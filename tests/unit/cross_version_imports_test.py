@@ -40,11 +40,15 @@ VERSIONS = (
     "0.9.99rc33-web",
     "0.9.99rc62",
     "0.9.99rc62-web",
+    "0.9.99rc74",
+    "0.9.99rc74-web",
+    "0.9.99rc74-daemon",
 )
 """The oldest release users update from (ADR 0180), the one everybody on Stable has, the last one with the channel Dev's
-earlier names, and a recent one, whose web app shows a chat's cards. Each is there as a command after boot, the later
-three also as the web server after a window opened, and Stable's as the background service after its first job: their
-files another process replaces, and they go on with what they hold until they restart."""
+earlier names, a recent one, whose web app shows a chat's cards, and the first one with jobs for a Heinzel. Each is
+there as a command after boot, the later four also as the web server after a window opened, and Stable's and the last
+one as the background service after its first job: their files another process replaces, and they go on with what they
+hold until they restart."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 UPDATER = "heinzel.modules.system.updater"
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
@@ -435,12 +439,12 @@ def test_each_record_names_what_an_older_hz_loads_before_it_installs(version: st
 @pytest.mark.parametrize("version", VERSIONS)
 def test_words_taken_from_the_older_checklist_after_the_install_are_found(version: str) -> None:
     # On 25 December 2026 each published hz ended its own update with an ImportError: `_render` came from the new files.
-    tree, render = Tree(SOURCE), "heinzel.modules.system._render"
+    tree, render, word = Tree(SOURCE), "heinzel.modules.system._render", "A_WORD_NO_RELEASE_HAS"
     file, package = tree.modules[render]
-    taken = ast.parse(f"from {UPDATER}._update_steps import APP_STAYS").body
+    taken = ast.parse(f"from {UPDATER}._update_steps import {word}").body
     tree.modules[render] = (ast.Module(body=[*file.body, *taken], type_ignores=[]), package)
     found = swap_problems(published(version), tree)["heinzel.modules.system._render"]
-    assert found == [f"{render} needs {UPDATER}._update_steps.APP_STAYS"]
+    assert found == [f"{render} needs {UPDATER}._update_steps.{word}"]
 
 
 def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:

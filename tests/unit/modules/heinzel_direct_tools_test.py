@@ -214,6 +214,16 @@ def test_the_turn_records_each_call_by_name_and_outcome_and_holds_its_chat(kerne
     assert not store(kernel).turn_running(box.actions)
 
 
+def test_a_tool_whose_every_call_is_a_card_says_so(kernel, owner):
+    """A Heinzel that isn't told so says it does this by itself: "I can file work items for you."."""
+    box = turn_toolbox(kernel, HEINZEL, owner, attended=True)
+    assert box is not None
+    tools = {tool.name: tool.tool_def for tool in box.pydantic_tools(pictures=False, record=lambda *_: None)}
+    waits = {name for name, tool in tools.items() if (tool.description or "").endswith("It waits for their press.")}
+    assert waits & {"mcp__hz__desk_look", "mcp__hz__desk_publish", "mcp__hz__desk_pin"} == {"mcp__hz__desk_publish"}
+    assert "mcp__hz__system_doctor" not in waits
+
+
 @pytest.mark.parametrize(
     ("name", "shown"),
     [
@@ -629,7 +639,7 @@ def test_a_found_tool_s_change_is_proposed_as_the_heinzel_audited_and_recorded(k
 def _service(tools_kernel, seen: dict) -> UserChatService:
     repository = SimpleNamespace(control_read=lambda _session: SimpleNamespace(events=[]), principal_id="u-owner")
     service = UserChatService(SimpleNamespace(repository=repository), None, None, tools_kernel=tools_kernel)  # type: ignore[arg-type]
-    service.plugin_selected = lambda _session=None: object()  # type: ignore[method-assign]
+    service.plugin_selected = lambda _session=None, _job=None: object()  # type: ignore[method-assign]
 
     async def plugin_model(*_args):
         return object(), lambda: True, None, object()

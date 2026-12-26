@@ -16,7 +16,7 @@ import stat
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Final, cast
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
@@ -208,6 +208,13 @@ def _read_body(parent: int, turn: str, expected_hash: str | None) -> list[JsonVa
             return values
 
 
+class SessionBusyError(HeinzelError):
+    """Another writer holds the session at this moment. Nothing was done, so the same call may be made again."""
+
+    busy: Final = True
+    """Read with `getattr`: a process that began before an update may hold a store without this class (ADR 0180)."""
+
+
 @contextlib.contextmanager
 def _lock(parent: int, name: str, *, wait: bool) -> Generator[None]:
     descriptor = open_file(parent, name, os.O_RDWR | os.O_CREAT)
@@ -216,7 +223,7 @@ def _lock(parent: int, name: str, *, wait: bool) -> Generator[None]:
             fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
             msg = "This session has another writer; retry after its current turn finishes"
-            raise HeinzelError(msg) from None
+            raise SessionBusyError(msg) from None
         yield
     finally:
         os.close(descriptor)

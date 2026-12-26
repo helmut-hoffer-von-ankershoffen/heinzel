@@ -239,6 +239,8 @@ describe("its clock and its words", () => {
   it("ignores an event it cannot read, as from a newer hz", () => {
     expect(workAfter(work, { event: "step", data: { step: "three" } })).toBeNull();
     expect(workAfter(work, { event: "task", data: { text: "x" } })).toBeNull();
+    expect(workAfter(work, { event: "turn", data: { turn } })).toEqual({ ...work, turn });
+    expect(workAfter(work, { event: "turn", data: {} })).toBeNull();
     expect(workAfter(work, { event: "step", data: { step: 3, title: "Read" } })).toMatchObject({ turn: null, step: 3 });
   });
 });

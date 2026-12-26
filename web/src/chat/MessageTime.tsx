@@ -31,6 +31,9 @@ function walk(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
+/** The room above a bubble for its time. A message without a time yet has it too, so nothing moves when it gets one. */
+export const TIME_ROOM = "pt-4";
+
 export function MessageTime({
   at,
   own,
@@ -64,7 +67,10 @@ export function MessageTime({
       tabIndex={tabbable ? 0 : -1}
       aria-describedby={id}
       data-message-time-row=""
-      className="relative min-h-11 rounded-lg pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        "relative min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        TIME_ROOM,
+      )}
       onPointerEnter={(event) => event.pointerType === "mouse" && setHover(true)}
       onPointerLeave={() => setHover(false)}
       onPointerDown={() => {

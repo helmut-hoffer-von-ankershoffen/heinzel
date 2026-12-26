@@ -14,10 +14,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._history_fts",
     "heinzel.modules.heinzel._history_search",
     "heinzel.modules.heinzel._input_receipts",
+    "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._level_operations",
     "heinzel.modules.heinzel._model_grants",
     "heinzel.modules.heinzel._model_policy_operations",
-    "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._notification_delivery",
     "heinzel.modules.heinzel._notification_proposals",
     "heinzel.modules.heinzel._schedule_suggestions",
@@ -34,12 +34,11 @@ import getpass
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
-from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue
 
-from heinzel import Config, ConfiguredApiAccess, CurrentUser, HeinzelError, Module, Notifications
+from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Module, Notifications
 from heinzel.kernel import (
     PRIVATE_WRITE,
     AiModelsSource,
@@ -78,10 +77,10 @@ from heinzel.modules.heinzel._draft_workflow_share import DraftWorkflowShare, sh
 from heinzel.modules.heinzel._history_fts import IndexedHistoryPage, indexed_search
 from heinzel.modules.heinzel._history_search import HistorySearchPage, HistorySearchRequest, search_history
 from heinzel.modules.heinzel._input_receipts import InputSnapshotPage, snapshot_history
+from heinzel.modules.heinzel._key_limit import limits_now
 from heinzel.modules.heinzel._level_operations import register_level_operations
 from heinzel.modules.heinzel._model_grants import ModelGrants
 from heinzel.modules.heinzel._model_policy_operations import ModelPolicyService, register_model_policy_operations
-from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._notification_delivery import NotificationDelivery
 from heinzel.modules.heinzel._notification_proposals import (
     NotificationProposal,
@@ -106,7 +105,6 @@ from heinzel.modules.heinzel._session_models import (
     ProfileProposal,
     RequestId,
     ScheduledAgentProposal,
-    SessionCosts,
     SessionId,
     SessionList,
     SessionSnapshot,
@@ -131,14 +129,7 @@ Appearance = Annotated[
 
 
 def _crud(current: CurrentUser) -> SessionCrud:
-    def costs() -> SessionCosts:
-        policy = Config.load(Path.home()).settings(HeinzelSettings, "heinzel")
-        return SessionCosts(
-            session_max_usd=policy.session_max_usd,
-            message_max_usd=min(policy.session_max_usd, policy.message_max_usd),
-        )
-
-    return SessionCrud(PersonalSessionRepository(current), costs)
+    return SessionCrud(PersonalSessionRepository(current), limits_now)
 
 
 class _SessionApprovalIssuer(ApprovalIssuer):

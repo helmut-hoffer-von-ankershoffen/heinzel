@@ -1,8 +1,11 @@
 // Under an answer that ended before the work was finished: why, in a few words, and "Go on", which asks for the rest.
 // Whoever does not see the page hears what became of their Stop, in one live region that is always there.
+import { Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { SchemaSessionMessage } from "@/api/schema";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
+import { limitSetting } from "@/heinzel/wrongAi";
 import { type MessageKey, t } from "@/i18n";
 
 type Ending = NonNullable<SchemaSessionMessage["ending"]>;
@@ -18,15 +21,25 @@ const WORDS: Record<Ending, MessageKey> = {
   restart: "chat.ending.restart",
 };
 
-/** `onGoOn`: only under the newest message, and only while a message can be sent. */
-export function TurnEnding({ ending, onGoOn }: { ending: Ending; onGoOn?: () => void }) {
+/**
+ * `limit`: the setting whose limit in dollars ended it. `onGoOn`: only under the newest message, and only while a
+ * message can be sent.
+ */
+export function TurnEnding({ ending, limit, onGoOn }: { ending: Ending; limit?: string | null; onGoOn?: () => void }) {
   return (
     <div data-turn-ending={ending} className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
-      <span>{t(WORDS[ending] ?? "chat.ending.provider")}</span>
+      <span>{t(limit ? "chat.ending.limit" : (WORDS[ending] ?? "chat.ending.provider"))}</span>
       {onGoOn && (
         <Button type="button" size="sm" className="min-h-9" onClick={onGoOn}>
           {t("chat.goOn")}
         </Button>
+      )}
+      {limit && (
+        <PaneActions className="mt-0 border-t-0 p-0">
+          <PaneAction icon={Settings} to={limitSetting(limit)}>
+            {t("chat.limit.change")}
+          </PaneAction>
+        </PaneActions>
       )}
     </div>
   );

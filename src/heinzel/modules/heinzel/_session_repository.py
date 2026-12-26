@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 from pydantic import JsonValue, TypeAdapter
 
-from heinzel import CurrentUser, HeinzelError, SessionHead, SessionRead, SessionStore, SessionWriter
+from heinzel import CurrentUser, HeinzelError, SessionHead, SessionProjector, SessionRead, SessionStore, SessionWriter
 from heinzel.kernel import Authentication
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
 
@@ -59,6 +59,11 @@ class PersonalSessionRepository:
     def _store(self, namespace: str) -> SessionStore:
         root = self.current.directory.parent / "heinzel-sessions" / self.principal_id / namespace
         return SessionStore(root, clock=self.clock)
+
+    def owner_store(self, namespace: str, project: SessionProjector, version: str) -> SessionStore:
+        """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
+        root = self._store(namespace).root
+        return SessionStore(root, clock=self.clock, project=project, projection_version=version)
 
     def _catalog(self) -> SessionRead:
         try:

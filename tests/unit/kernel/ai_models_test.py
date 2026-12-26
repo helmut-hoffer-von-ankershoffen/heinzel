@@ -192,7 +192,7 @@ def test_effort_maps_to_anthropic_native_settings_and_leaves_room_for_thinking()
         ModelOffer(id="c"),
     )
     assert effort_settings(adaptive, "high") == {
-        "max_tokens": OUTPUT_TOKENS,
+        "max_tokens": EFFORT_BUDGETS["high"] + OUTPUT_TOKENS,  # the API counts its thinking in here too
         "anthropic_thinking": {"type": "adaptive"},
         "anthropic_effort": "high",
         **PROMPT_CACHE,
@@ -202,7 +202,9 @@ def test_effort_maps_to_anthropic_native_settings_and_leaves_room_for_thinking()
     assert budgeted["max_tokens"] > EFFORT_BUDGETS["max"], "Anthropic refuses budget_tokens >= max_tokens"
     assert budgeted["anthropic_cache_instructions"] is True
     assert effort_settings(plain, "max") == {"max_tokens": OUTPUT_TOKENS, **PROMPT_CACHE}
-    assert effort_settings(adaptive, None) == {"max_tokens": OUTPUT_TOKENS, **PROMPT_CACHE}
+    assert effort_settings(budget, None) == {"max_tokens": OUTPUT_TOKENS, **PROMPT_CACHE}
+    unasked = {"max_tokens": EFFORT_BUDGETS["high"] + OUTPUT_TOKENS, **PROMPT_CACHE}
+    assert effort_settings(adaptive, None) == unasked, "an adaptive model may think without being asked"
 
 
 class Flaky:

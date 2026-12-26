@@ -186,7 +186,7 @@ def test_a_summary_that_is_gone_is_written_anew(talk, monkeypatch):
 
 def test_it_works_on_claude_code(desk, tmp_path):  # noqa: F811
     def respond(payload):
-        if "You keep the notes" in payload["instructions"]:
+        if "You keep the notes" in payload["system"]:
             return finish(NOTES)
         return finish("answer ".ljust(400, "a"))
 
@@ -195,7 +195,7 @@ def test_it_works_on_claude_code(desk, tmp_path):  # noqa: F811
     desk.chat.pace = lambda: TurnPace(history_bytes=ROOM, requests=1)
     for number in range(6):
         assert desk.ask(f"turn-{number}", "message ".ljust(400, "m")).status == "completed"
-    assert any("You keep the notes" in payload["instructions"] for payload in claude.asked)
+    assert any("You keep the notes" in payload["system"] for payload in claude.asked)
     assert NOTES in json.dumps(claude.asked[-1]["messages"])
 
 

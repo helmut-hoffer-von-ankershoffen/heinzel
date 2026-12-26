@@ -1,7 +1,18 @@
 // The card of a new Heinzel in the chat: how it looks, its name, what it is there for, when it works, where it tells
 // you, what it may use, what it costs and how to end it. One press makes it; nothing on the card can be changed, and its
 // prompts stand there word for word, never folded. After the press the same card says what hz knows of the first run and the next one.
-import { ArrowRight, Bell, BellOff, CirclePause, Clock, Gauge, ShieldCheck, Sun, TriangleAlert } from "lucide-react";
+import {
+  ArrowRight,
+  Bell,
+  BellOff,
+  Brain,
+  CirclePause,
+  Clock,
+  Gauge,
+  ShieldCheck,
+  Sun,
+  TriangleAlert,
+} from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -57,6 +68,8 @@ export function NewHeinzelCard({
   const today = jobs.some((job) => job.today);
   // Who shows its report on Today needs no line about the notifications it does not send.
   const tells = [...new Set(jobs.map(({ tell }) => tell))].filter((tell) => !(today && tell === "never"));
+  // Said only when the person spoke of it; else hz chooses by what the job needs.
+  const thinking = [...new Set(jobs.map((job) => job.thinking))].filter((one) => !!one);
   return (
     <section aria-labelledby={title} className={`${FRAME} border-warn`}>
       <Portrait heinzel={heinzel}>
@@ -84,6 +97,11 @@ export function NewHeinzelCard({
         {tells.map((tell) => (
           <Fact key={tell} icon={tell === "never" ? BellOff : Bell}>
             {t(`jobs.new.tell.${tell}`, { place: place ?? "" })}
+          </Fact>
+        ))}
+        {thinking.map((one) => (
+          <Fact key={one} icon={Brain}>
+            {t(`jobs.new.thinking.${one}`)}
           </Fact>
         ))}
         {access.may.length === 0 && <Fact icon={ShieldCheck}>{t("jobs.new.noAccess")}</Fact>}

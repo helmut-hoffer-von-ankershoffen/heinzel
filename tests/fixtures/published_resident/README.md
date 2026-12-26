@@ -61,6 +61,21 @@ modules and 585 lazy imports; its SHA-256 is `b24c05d29287391d79e82763be90eff763
 - `0.9.99rc62-web` records 717 resident modules, 408 defining modules and 668 lazy imports; its SHA-256 is
   `7d4e0b9ef66f69539f1b06d7f7930d52077f142f2e03b0f40dfaa71c5fe40041`.
 
+## Core 0.9.99rc74
+
+- The first release with jobs for a Heinzel. Read from the source of its tag, commit
+  `2bba6333b0a4d2456e334c01db30e8fa5486fbd0`, by the `record.py` of that commit, not from the published wheel. A checkout
+  takes its version from what is installed, so the first line was corrected to `version 0.9.99rc74` by hand; for the
+  web server the built app of a later checkout was put in place, which has no Python in it.
+- Two runs each of `record.py`, `record.py web` and `record.py daemon` with CPython 3.15 and fresh private homes produced
+  identical text.
+- `0.9.99rc74` records 591 resident modules, 324 defining modules and 697 lazy imports. Compressed with `gzip -n -9`,
+  its SHA-256 is `4502b7ae7623845d666f3dc6069f73dac4aa4c033fff0ba5ec05e8e933cc2456`.
+- `0.9.99rc74-web` records 737 resident modules, 423 defining modules and 706 lazy imports; its SHA-256 is
+  `47482d371ac5cd26136ce56c05410c36ae55dfb8fc8f1268905b79df79b32d6f`.
+- `0.9.99rc74-daemon` records 623 resident modules, 347 defining modules and 688 lazy imports; its SHA-256 is
+  `57ba80bba620e8881c1dcb8f44ab337c8d57b537c6505d70ee1b6321e9742800`.
+
 ## What an older hz can be asked for
 
 The `takes` lines say what the methods of `heinzel.Module` accepted in that release (26 in each record). They were

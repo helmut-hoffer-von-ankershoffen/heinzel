@@ -72,7 +72,7 @@ def test_the_unit_table_keeps_known_costs_drops_gone_files_and_leaves_new_ones_o
     assert (
         lane_costs.main(["--level", "unit", "--platform", "linux", str(_junit(tmp_path / "r.xml", *cases))], root) == 0
     )
-    assert "2 files, halves of 3 s and 2 s" in capsys.readouterr().out
+    assert "2 files, lanes of 3 s, 2 s" in capsys.readouterr().out
     # An integration file that lies among the unit files is no unit file.
     assert integration_lanes.read_costs(table)["linux"] == {"unit/a_test.py": 3.0, "unit/b_test.py": 2.0}
     for refused in (["--check"], ["--platform", "macos", "r.xml"], ["--platform", "linux"]):

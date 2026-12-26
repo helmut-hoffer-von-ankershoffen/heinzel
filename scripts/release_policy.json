@@ -68,6 +68,7 @@
         "Test (ubuntu-24.04, Python 3.15, integration-4)",
         "Test (ubuntu-24.04, Python 3.15, unit-1)",
         "Test (ubuntu-24.04, Python 3.15, unit-2)",
+        "Test (ubuntu-24.04, Python 3.15, unit-3)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end",
         "macOS supervised and web end-to-end",
@@ -145,6 +146,7 @@
         "Test (ubuntu-24.04, Python 3.15, integration-4)",
         "Test (ubuntu-24.04, Python 3.15, unit-1)",
         "Test (ubuntu-24.04, Python 3.15, unit-2)",
+        "Test (ubuntu-24.04, Python 3.15, unit-3)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end",
         "macOS supervised and web end-to-end",
@@ -185,6 +187,7 @@
     "Test (ubuntu-24.04, Python 3.15, integration-4)",
     "Test (ubuntu-24.04, Python 3.15, unit-1)",
     "Test (ubuntu-24.04, Python 3.15, unit-2)",
+    "Test (ubuntu-24.04, Python 3.15, unit-3)",
     "make setup (ubuntu-24.04)",
     "make setup (ubuntu-24.04-arm)"
   ],
@@ -239,6 +242,7 @@
         "Sonar scan",
         "Test (ubuntu-24.04, Python 3.15, unit-1)",
         "Test (ubuntu-24.04, Python 3.15, unit-2)",
+        "Test (ubuntu-24.04, Python 3.15, unit-3)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end"
       ]
@@ -292,6 +296,7 @@
         "Secret scan",
         "Test (ubuntu-24.04, Python 3.15, unit-1)",
         "Test (ubuntu-24.04, Python 3.15, unit-2)",
+        "Test (ubuntu-24.04, Python 3.15, unit-3)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end"
       ]
@@ -453,7 +458,8 @@
     "Test (ubuntu-24.04, Python 3.15, integration-3)",
     "Test (ubuntu-24.04, Python 3.15, integration-4)",
     "Test (ubuntu-24.04, Python 3.15, unit-1)",
-    "Test (ubuntu-24.04, Python 3.15, unit-2)"
+    "Test (ubuntu-24.04, Python 3.15, unit-2)",
+    "Test (ubuntu-24.04, Python 3.15, unit-3)"
   ],
   "workflow": ".github/workflows/ci.yml"
 }

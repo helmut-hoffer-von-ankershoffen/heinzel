@@ -37,7 +37,7 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 INTEGRATION_CELLS = ["integration-1", "integration-2", "integration-3", "integration-4"]
-UNIT_CELLS = ["unit-1", "unit-2"]
+UNIT_CELLS = ["unit-1", "unit-2", "unit-3"]
 TEST_CELLS = [*UNIT_CELLS, *INTEGRATION_CELLS]
 
 
@@ -1930,7 +1930,7 @@ def test_mac_unit_and_integration_run_by_event_and_ci_ok_waits_for_changes(event
     assert _mac_runs("macos-tests", event, outputs) is runs
     assert _mac_runs("macos-units", event, outputs) is runs
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
-    assert "-m '($(if $(UNIT_HALF),unit,$(TEST_LEVELS))) and not perf'" in recipe
+    assert "-m '($(if $(UNIT_LANE),unit,$(TEST_LEVELS))) and not perf'" in recipe
     assert "--session-timeout=420" in recipe  # integration shards retained their existing cap
     assert {"changes", "build", *MAC_JOBS} <= set(_ci_jobs()["ci-ok"]["needs"])
 
@@ -2103,8 +2103,8 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
     whole = {"unit": [], "integration": ["1", "2", "3", "4"], **{cell: [] for cell in UNIT_CELLS}}
     assert lanes == [(lane, "4") for lane in whole.get(level, [level[-1]])]
-    halves = re.findall(r"-m '\(unit\) and not perf' --unit-half=(\d)", plan)
-    assert halves == ([level[-1]] if level in UNIT_CELLS else [])
+    units = re.findall(r"-m '\(unit\) and not perf' --unit-lane=(\d)", plan)
+    assert units == ([level[-1]] if level in UNIT_CELLS else [])
     assert plan.count("(integration) and not perf") == len(lanes)
     # Without it one worker got all 44 slow tests of one file, and the other three waited two minutes for it.
     assert plan.count("--maxschedchunk=8") == len(lanes)
@@ -2119,7 +2119,7 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
         ("true", "[]", UNIT_CELLS),  # a release bump alone on a base whose main run passed every cell
     ],
 )
-def test_every_lane_and_half_has_its_own_linux_cell(monkeypatch, release_only, lane_exclude, cells):
+def test_every_lane_has_its_own_linux_cell(monkeypatch, release_only, lane_exclude, cells):
     """A lane without a cell would be tests that never run, and CI OK sees the matrix only as one result."""
     monkeypatch.syspath_prepend(str(REPO))
     from scripts import main_schedule_policy

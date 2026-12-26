@@ -3,7 +3,14 @@ import { helga, job, kuno, view } from "@/test/jobs";
 import type { HeinzelJobs, JobWhen } from "./types";
 import { createdWords, momentWords, timeWords, whenWords } from "./when";
 
-const when = (more: Partial<JobWhen>): JobWhen => ({ times: [], days: [], every_minutes: null, ...more });
+const when = (more: Partial<JobWhen>): JobWhen => ({
+  times: [],
+  days: [],
+  every_minutes: null,
+  first: null,
+  last: null,
+  ...more,
+});
 const hours = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => `${String(from + index).padStart(2, "0")}:00`);
 const WORK: JobWhen["days"] = ["mon", "tue", "wed", "thu", "fri"];
@@ -15,9 +22,15 @@ it.each<[Partial<JobWhen>, string]>([
   [{ times: ["08:00"], days: WORK }, "Weekdays at 08:00"],
   [{ times: ["10:00"], days: ["sun", "sat"] }, "Weekends at 10:00"],
   [{ times: ["10:00"], days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, "Every day at 10:00"],
-  [{ every_minutes: 30 }, "Every 30 minutes"],
+  [{ every_minutes: 30 }, "Every 30 minutes, day and night"],
   [{ every_minutes: 60 }, "Every hour, on the hour, day and night"],
-  [{ every_minutes: 240 }, "Every 4 hours"],
+  [{ every_minutes: 240 }, "Every 4 hours, on the hour, day and night"],
+  [{ every_minutes: 1440 }, "Every day at 00:00"],
+  [{ every_minutes: 120, first: "08:00", last: "22:00" }, "Every 2 hours from 08:00 to 22:00"],
+  [
+    { every_minutes: 15, first: "09:00", last: "17:00", days: ["mon", "tue", "wed", "thu", "fri"] },
+    "Weekdays, every 15 minutes from 09:00 to 17:00",
+  ],
   [{ times: hours(8, 22) }, "Every hour from 8:00 to 22:00"],
   [{ times: hours(8, 18).reverse(), days: WORK }, "Weekdays, every hour from 8:00 to 18:00"],
   // Not every hour in between, or not the full one: each time is said.
@@ -80,6 +93,6 @@ it.each([
   expect(createdWords("Helga", { ...base, jobs, service: false }, now)).toMatch(
     /\. Nothing starts by itself yet, because the background service is off\.$/,
   );
-  const problem = "Heinzels work through Claude Code for now. This hz uses Codex.";
+  const problem = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
   expect(createdWords("Helga", { ...base, jobs, problem }, now)).toBe(`Created, but it can't work yet. ${problem}`);
 });

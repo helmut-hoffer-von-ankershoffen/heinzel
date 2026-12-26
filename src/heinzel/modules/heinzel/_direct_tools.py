@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from heinzel.kernel import (
     ActionGate,
+    ChatTool,
     CurrentUser,
     FoundMcpServers,
     Kernel,
@@ -36,10 +37,11 @@ from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.services.session._data_guard import DRAFTS, kinds_behind
+from heinzel.spec._agent_write_policy import declared_agent_writes
 from heinzel.spec._private_data import DataRights
 
 if TYPE_CHECKING:
-    from heinzel.kernel import ChatTool
+    from pydantic_ai import Tool
 
 READS: Final = "mcp-stdio"
 """The identity the tool set is built with: the one every chat tool reads with (`kernel/session/_chat_tools.py`)."""
@@ -47,6 +49,8 @@ REFUSED = "Error: "
 """How the policy hands a refusal or a failure to the model (`direct_result`)."""
 PROPOSED: Final = "Not run"
 """How the answer to a change begins that waits for the person (`services/session/_chat_policy.py`)."""
+WAITS: Final = "It waits for their press."
+"""What the model reads of a tool whose every call is a card."""
 ENDING: Final = f"{REFUSED}this turn is ending; nothing was done."
 """What a call hears that came after the turn was stopped; nobody reads it but the turn's own record."""
 OWN_READS: Final = frozenset(
@@ -141,6 +145,8 @@ class TurnToolbox:
             return result
 
         tools = pydantic_ai_tools(self.tools, pictures=pictures, observe=observe)
+        for own, tool in zip(self.tools, tools, strict=False):
+            _mark(own, tool)
         if self.external is not None:
             tools.extend(self._external_tools(observe))
         return tools
@@ -215,7 +221,17 @@ class TurnToolbox:
         return result
 
 
-def _reads_the_person(tool: "ChatTool") -> bool:
+def _mark(own: TurnTool, tool: "Tool[Any]") -> None:
+    """Say of a `tool` that every call of it is a card.
+
+    Not told that it waits, a Heinzel says that it does this by itself: "I can file work items for you."
+    """
+    if isinstance(own, ChatTool) and own.kind == "operation" and not own.read_only:
+        waits = "direct" not in declared_agent_writes(own.item.operation)
+        tool.description = f"{tool.description} {WAITS}" if waits else tool.description
+
+
+def _reads_the_person(tool: ChatTool) -> bool:
     """Whether the tool needs the person's yes to a kind of their data, or hands over drafts made from it."""
     record, operation = tool.item.record, tool.item.operation
     return (record.qualname, operation.name) == DRAFTS or bool(kinds_behind(operation, record.module.lets)[0])

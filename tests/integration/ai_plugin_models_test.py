@@ -11,8 +11,9 @@ from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai.models.test import TestModel
 
-from heinzel import Config, Kernel, Module, NotSupportedError
+from heinzel import Config, Kernel, ModelOffer, Module, NotSupportedError
 from heinzel.kernel import Document, Documents, user_config_dir
 from heinzel.testing.heads import operate
 from tests.integration.chat_test import AUTH, web_client
@@ -79,6 +80,29 @@ def test_use_test_and_pick_a_model_through_the_cli(make_kernel):
         ("demo-retired", False),
     ]
     assert models["billing"] == "api"
+
+
+@pytest.mark.parametrize("every", [False, True])
+def test_a_connection_test_counts_with_its_price_and_who_paid(make_kernel, every):
+    """Else one press on Test makes every sum of the month "at least"."""
+    house = Module("house", "A made-up plan with models of a known price.")
+
+    @house.provides("ai-models", modes={"read"}, hosts=["ai.example.invalid"], name="house-plan")
+    class HousePlan:
+        title, summary, billing, prices = "House plan", "Made up.", "plan", "anthropic"
+
+        def models(self) -> list[ModelOffer]:
+            return [ModelOffer(id="claude-haiku-5-5")]
+
+        def model(self, model_id: str) -> TestModel:
+            return TestModel(custom_output_text="OK", model_name=model_id)
+
+    code, tested = hz(make_kernel(builtins=True, house=house), "ai.access.test", name="house-plan", all=every)
+    assert code == 0, tested
+    _, usage = hz(make_kernel(builtins=True, house=house), "ai.usage")
+    today = usage["today"]
+    assert (today["runs"], today["unpriced"]) == (1, 0)
+    assert today["cost_usd"] == today["covered_usd"] > 0
 
 
 def chat_on_demo_deep(make_kernel, tmp_path) -> tuple[TestClient, str]:

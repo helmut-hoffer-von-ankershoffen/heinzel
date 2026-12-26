@@ -462,14 +462,23 @@ marks for its intelligence level (ADR 0158). Reference
 | `AiModels.model(model_id) -> Model` | A ready `pydantic_ai.models.Model`, built without calling it. Called only with a listed, available id, off the event loop, once per turn. Raise `ModelUnavailableError` for an id you can't serve. |
 | `AiModels.test(model_id) -> AccessTest` | Optional: your own live check. Without it, Heinzel sends one short request. |
 | `title`, `summary` | Optional attributes: what the option is called and one sentence about it. |
+| `billing`, `prices` | Optional attributes: `"plan"` when a subscription pays, else `"api"`; and the provider whose list prices hold for these models, such as `"anthropic"`. Say both when a key pays: the person's limits in dollars then hold your models, and a model the price list doesn't know is refused. Without them Heinzel records tokens and no dollars. |
+| `goes_to` | Optional attribute, but say it: the company that gets the texts, such as `"ACME"`, or the address when a setting sends them somewhere else. Settings shows it before a person chooses your option. |
+| `AiModels.sign_in() -> dict` | Optional, answered offline and at once: `signed_in` (true, false or none when unsure), `says` (which sign-in it uses, or how to get one, in a sentence), `needs` (the one thing missing, in a few words), `fix` (a command) and `key` (`"kept"` or `"missing"` when it takes an API key). Settings shows it. |
+| `AiModels.keep_key(key)`, `AiModels.forget_key()` | For a plugin that takes a key: Heinzel hands over the key a person typed in Settings, or has it removed. Keep it with your module's own credentials; Heinzel never reads it back. |
 | `ModelOffer` | `id` (required), and optional `title` (shown instead of the id), `description`, `aliases`, `context_window`, `efforts`, `tools` (default true), `thinking` (`"adaptive"` or `"budget"`: Anthropic's two effort styles, which Heinzel maps; leave unset to handle effort yourself) `available` (default true; false keeps it visible, marked unavailable, and refused) and `level` (`"low"`, `"medium"` or `"high"`: the model Heinzel picks for that level; mark at most one offer per level). |
 | `ModelUnavailableError(model_id, others=None, reason="")` | The model can't be used now; the message names others to pick. |
+
+When an answer came and can't be used, such as one a safety check stopped, raise an error with the `ModelResponse` in its
+attribute `response`: it was paid for, so Heinzel counts it. Let Pydantic AI's own errors through, or raise yours while
+one is handled: from them Heinzel sees whether a failed request may have been billed. A client that sends a request
+again after a timeout by itself hides one from the person's limits: turn that off when a key pays.
 
 Within interface 1.x, changes are additive only: new optional fields and new optional methods. Never put a secret
 into an exception message: Heinzel shows failure messages, cut short.
 
-Heinzel sets each request's `max_tokens` itself: 16384 tokens of output, plus the thinking budget for a `budget`
-model. It also turns on Pydantic AI's Anthropic prompt
+Heinzel sets each request's `max_tokens` itself: 16384 tokens of output, plus room for the thinking of a
+`budget` or `adaptive` model, which counts in the same number. It also turns on Pydantic AI's Anthropic prompt
 caching of instructions and tool definitions; models of other APIs ignore it. The conformance kit only warns when
 `model()` accepts an unknown or unavailable id, since Heinzel never asks for one; refuse it anyway.
 

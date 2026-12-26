@@ -153,17 +153,24 @@ export function prefillDurableDraft(sessionId: string, text: string): boolean {
 
 /** How long a queued send waits for its chat to show the text before it lapses. */
 const SEND_WINDOW_MS = 60_000;
-/** Text a Shortcut or chat link asked to send at once (ADR 0170), per Heinzel, until its chat takes it. */
-const sends = new Map<string, { text: string; until: number }>();
+/** Whose words a queued text is: the person typed it into a box of the app, or a Shortcut or a chat link brought it. */
+export type SendFrom = "typed" | "link";
+/** A fresh id for words that go out again: what a link or a device brought stays brought (`passed_on` in hz). */
+export const anewId = (id: string | undefined) =>
+  `${/^(?:link|share)-/.test(id ?? "") ? "link-" : ""}${crypto.randomUUID()}`;
+/** Text to send at once (ADR 0170), per Heinzel, until its chat takes it. */
+const sends = new Map<string, { text: string; from: SendFrom; until: number }>();
 export const SEND_REQUESTED = "hz:durable-send-requested";
 
 /**
  * Put `text` in a Heinzel's composer and ask its chat to send it at once (ADR 0170). Never over the person's work: with
  * a draft or a message on its way the text only joins the draft ("busy"); "failed" when the tab can't keep it.
+ * `from`: hz counts a text nobody typed as somebody else's words (ADR 0198), so whoever hands it over says which it is.
  */
 export function queueDurableSend(
   sessionId: string,
   text: string,
+  from: SendFrom,
   now: () => number = Date.now,
 ): "queued" | "busy" | "failed" {
   const key = `${PREFIX}${sessionId}`;
@@ -171,22 +178,22 @@ export function queueDurableSend(
   if (error) return "failed";
   if (hasWork(state)) return prefillDurableDraft(sessionId, text) ? "busy" : "failed";
   if (!prefillDurableDraft(sessionId, text)) return "failed";
-  sends.set(sessionId, { text, until: now() + SEND_WINDOW_MS });
+  sends.set(sessionId, { text, from, until: now() + SEND_WINDOW_MS });
   window.dispatchEvent(new CustomEvent(SEND_REQUESTED, { detail: sessionId }));
   return "queued";
 }
 
-/** Whether the chat should send now: a queued send for this Heinzel whose text the composer shows; taken once. */
-export function takeDurableSend(sessionId: string, shown: string, now: () => number = Date.now): boolean {
+/** Whose text the chat should send now, or null: one queued for this Heinzel that the composer shows; taken once. */
+export function takeDurableSend(sessionId: string, shown: string, now: () => number = Date.now): SendFrom | null {
   const queued = sends.get(sessionId);
-  if (!queued) return false;
+  if (!queued) return null;
   if (now() > queued.until) {
     sends.delete(sessionId);
-    return false;
+    return null;
   }
-  if (queued.text !== shown) return false;
+  if (queued.text !== shown) return null;
   sends.delete(sessionId);
-  return true;
+  return queued.from;
 }
 
 /** Keep unsent and idempotently retryable work in this tab, scoped to one durable session. */

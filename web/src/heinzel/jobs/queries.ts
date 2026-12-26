@@ -6,7 +6,7 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { holds } from "./access";
-import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun } from "./types";
+import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView } from "./types";
 
 const WORKING_MS = 2_000;
 const RESTING_MS = 20_000;
@@ -61,6 +61,7 @@ async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs
   }
   void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
   void client.invalidateQueries({ queryKey: keys.heinzel.jobRuns.all(sessionId) });
+  void client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) });
   if (!jobs) await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
 }
 
@@ -70,7 +71,10 @@ export function useAnswerAsk(sessionId: string) {
   return useMutation({
     mutationFn: async (press: { ask_id: string; digest: string; yes: boolean }): Promise<Answered> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body: { session_id: sessionId, ...press } }))),
-    onSuccess: (jobs) => settle(client, sessionId, jobs),
+    onSuccess: async (jobs) => {
+      if (jobs.changed) void settle(client, jobs.changed.session_id);
+      await settle(client, sessionId, jobs);
+    },
     // The question may have changed or gone: the card shows what stands now before anything is pressed again.
     onError: () => settle(client, sessionId),
   });
@@ -79,24 +83,55 @@ export function useAnswerAsk(sessionId: string) {
 export function useSetRole(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (role: string): Promise<HeinzelJobs> =>
-      mine(sessionId, await unwrap(api.POST("/heinzel/set-role", { body: { session_id: sessionId, role } }))),
+    /** `saw`: the words these were written over; when they are others by now, hz refuses and says both. */
+    mutationFn: async (words: { role: string; saw: string }): Promise<HeinzelJobs> =>
+      mine(sessionId, await unwrap(api.POST("/heinzel/set-role", { body: { session_id: sessionId, ...words } }))),
     onSuccess: (jobs) => settle(client, sessionId, jobs),
+    onError: () => settle(client, sessionId),
   });
 }
 
-/** A new or changed job; it counts at once. One after the other, so that the last thing typed is what stands. */
+/** The writing of a job that somebody saw when they began to change it. It moves on with their own saves. */
+export type Seen = { current: Pick<JobView, "job" | "saved"> };
+
+/**
+ * A new or changed job; it counts at once. One after the other, so that the last thing typed is what stands. hz takes
+ * only what differs from the writing that was `seen`; what somebody else changed in the meantime stays. Without one it
+ * is a new job.
+ */
 export function useSaveJob(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     scope: { id: `heinzel-job-${sessionId}` },
-    mutationFn: async ({ job_id, title, task, when, tell, today }: HeinzelJob): Promise<HeinzelJobs> => {
-      const at =
-        when.every_minutes === null ? { at: when.times, days: when.days } : { every_minutes: when.every_minutes };
-      const body = { session_id: sessionId, job_id, title, task, tell, today, ...at };
-      return mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
+    mutationFn: async ({
+      words,
+      seen,
+    }: { words: Partial<HeinzelJob>; seen: Seen } | { words: HeinzelJob; seen?: undefined }): Promise<HeinzelJobs> => {
+      const { job_id, title, task, when, tell, today, thinking } = { ...seen?.current.job, ...words } as HeinzelJob;
+      const { times, days, every_minutes, first, last } = when;
+      const often = every_minutes === null ? { at: times } : { every_minutes };
+      const body = {
+        session_id: sessionId,
+        job_id,
+        title,
+        task,
+        tell,
+        today,
+        thinking,
+        days,
+        first: first ?? "",
+        last: last ?? "",
+        ...often,
+        saw: seen?.current.saved ?? 0,
+      };
+      const now: HeinzelJobs = mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
+      const own = now.jobs.find((view) => view.job.job_id === job_id);
+      if (seen && own) seen.current = own;
+      return now;
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
+    // Somebody else may have changed it: what stands now comes beside what was typed.
+    onError: () => settle(client, sessionId),
   });
 }
 
@@ -134,6 +169,20 @@ export function useTakeBack(sessionId: string) {
   });
 }
 
+/** How much its jobs may use in a day (an amount, or `none`), or that they go on today although they have used it. */
+export function useDayLimit(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (wish: "go-on" | { usd: string }): Promise<HeinzelJobs> => {
+      if (wish === "go-on")
+        return mine(sessionId, await unwrap(api.POST("/heinzel/go-on", { body: { session_id: sessionId } })));
+      const body = { session_id: sessionId, usd: wish.usd };
+      return mine(sessionId, await unwrap(api.POST("/heinzel/limit-jobs", { body })));
+    },
+    onSuccess: (jobs) => settle(client, sessionId, jobs),
+  });
+}
+
 export type JobChange = "pause" | "resume" | "remove";
 export function useChangeJob(sessionId: string) {
   const client = useQueryClient();
@@ -151,6 +200,16 @@ export function useChangeJob(sessionId: string) {
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
     onError: () => settle(client, sessionId),
+  });
+}
+
+/** Undo of retiring: it is there again, and its jobs wait until the person starts them. */
+export function useBringBack(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      unwrap(api.POST("/heinzel/restore", { body: { session_id: sessionId, request_id: crypto.randomUUID() } })),
+    onSuccess: () => settle(client, sessionId),
   });
 }
 

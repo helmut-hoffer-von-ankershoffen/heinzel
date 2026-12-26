@@ -7,6 +7,9 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\u00a0\u115f\u1160\u2000-\u200a\u
 export const seen = (text: string): string =>
   text.replace(UNSEEN, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`);
 
+/** The same for a text of several lines. */
+export const lines = (text: string): string => text.split("\n").map(seen).join("\n");
+
 /** `/Users/ada/blog` as `~/blog`; another folder as it is. */
 export function shortFolder(folder: string, home: string | undefined): string {
   if (!home || home === "/") return folder;

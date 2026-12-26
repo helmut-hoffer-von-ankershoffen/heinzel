@@ -8,9 +8,9 @@ it from JUnit reports), and the files go heaviest first to the cheapest lane (lo
 lane costs about the same no matter which unrelated file a pull request adds. Standard library only:
 scripts/lane_costs.py imports it without the test environment.
 
-The Linux Test jobs run the unit level as UNIT_LANES sessions (unit-1 and unit-2) cut the same way, by
-tests/unit/lane_costs.toml. A unit test file is small and there are hundreds, so a new one needs no measured cost: it
-counts as the median.
+The Linux Test jobs run the unit level as UNIT_LANES sessions (unit-1 to unit-3) cut the same way, by
+tests/unit/lane_costs.toml; the Mac runs it as one. A unit test file is small and there are hundreds, so a new one needs
+no measured cost: it counts as the median.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ COSTS = ROOT / "tests" / "integration" / "lane_costs.toml"
 UNIT_COSTS = ROOT / "tests" / "unit" / "lane_costs.toml"
 PLATFORMS = ("linux", "macos")
 INTEGRATION_LANES = 4
-UNIT_LANES = 2
+UNIT_LANES = 3
 
 # Keep these integration files' existing node IDs and unit-scoped fixtures until they can move together.
 LEGACY_FILES = frozenset(

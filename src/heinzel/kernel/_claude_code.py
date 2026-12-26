@@ -24,7 +24,6 @@ valid_version = _claude_code.valid_version
 prove_contract = _claude_code.prove_contract
 contract_proven = _claude_code.contract_proven
 remember_contract = _claude_code.remember_contract
-PROTOCOL = _claude_code.PROTOCOL
 structured_result = _claude_code.structured_result
 require_no_model_override = _claude_code.require_no_model_override
 require_subscription_login = _claude_code.require_subscription_login

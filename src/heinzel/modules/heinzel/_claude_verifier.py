@@ -19,6 +19,7 @@ class ClaudeVerifier:
         self, executable: Path, digest: str, version: str, flags: tuple[str, ...], policy: "SubscriptionAdmission"
     ) -> bool:
         from heinzel.kernel._claude_code import command_flags  # noqa: PLC0415 - model runtime only during an admitted turn
+        from heinzel.modules.heinzel._claude_pieces import pieces_flags  # noqa: PLC0415 - as above
         from heinzel.modules.heinzel._claude_subscription_model import (  # noqa: PLC0415 - model runtime only during an admitted turn
             VERSION,
             valid_version,
@@ -34,6 +35,6 @@ class ClaudeVerifier:
             self._check()
             and executable == self._path
             and digest == self._digest
-            and flags == command_flags(policy.model)
+            and flags in {command_flags(policy.model), pieces_flags(policy.model)}
             and policy == self._policy
         )

@@ -14,7 +14,7 @@ its lane). Pass the JUnit reports of one platform's whole integration level, for
 file that no longer exists is dropped. A file with no cost at all is refused with its name, so a new test file gets a
 measured number, never a guess. `--check` only verifies that the table names exactly the integration files of the tree.
 
-With `--level unit` it writes tests/unit/lane_costs.toml, which cuts Linux's two unit halves. There a file without a
+With `--level unit` it writes tests/unit/lane_costs.toml, which cuts Linux's unit lanes. There a file without a
 cost is left out and counts as the median: hundreds of small files, one of which most pull requests add.
 Standard library only (tests/integration_lanes.py holds the lane rules).
 """
@@ -42,8 +42,8 @@ HEADER = """\
 
 UNIT_HEADER = """\
 # What each unit file costs beside the others: the sum of its test cases' JUnit times (setup, call, teardown) over the
-# reports given. Linux's Test jobs cut the unit level into two halves by it (tests/integration_lanes.py); a file that is
-# not here counts as the median. Generated; do not edit by hand. Measure anew when one half nears its 420 s:
+# reports given. Linux's Test jobs cut the unit level into lanes by it (tests/integration_lanes.py); a file that is not
+# here counts as the median. Generated; do not edit by hand. Measure anew when one lane nears its 420 s:
 #   uv run --script scripts/lane_costs.py --level unit --platform linux JUNIT.xml [...]
 """
 
@@ -91,9 +91,9 @@ def write_unit(reports: list[Path], root: Path) -> int:
     known = integration_lanes.read_costs(table)["linux"] | measured(reports, root)
     costs = {name: max(0.1, round(known[name], 1)) for name in integration_lanes.unit_files(root) if name in known}
     table.write_text(UNIT_HEADER + "\n[linux]\n" + "".join(f'"{name}" = {cost}\n' for name, cost in costs.items()))
-    halves = integration_lanes.lanes(sorted(costs), costs, integration_lanes.UNIT_LANES)
-    loads = integration_lanes.loads(halves, costs)
-    print(f"{len(costs)} files, halves of " + " and ".join(f"{loads[half]:.0f} s" for half in sorted(loads)))
+    lanes = integration_lanes.lanes(sorted(costs), costs, integration_lanes.UNIT_LANES)
+    loads = integration_lanes.loads(lanes, costs)
+    print(f"{len(costs)} files, lanes of " + ", ".join(f"{loads[lane]:.0f} s" for lane in sorted(loads)))
     return 0
 
 

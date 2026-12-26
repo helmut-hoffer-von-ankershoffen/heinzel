@@ -2,6 +2,7 @@
 // The English messages live per area in ./messages/; this file assembles them and holds `t` and `format`.
 import { activity } from "./messages/activity";
 import { calendar } from "./messages/calendar";
+import { changes } from "./messages/changes";
 import { chat } from "./messages/chat";
 import { heinzel } from "./messages/heinzel";
 import { jobs } from "./messages/jobs";
@@ -16,6 +17,7 @@ import { shell } from "./messages/shell";
 const en = {
   ...activity,
   ...calendar,
+  ...changes,
   ...chat,
   ...heinzel,
   ...jobs,

@@ -5,7 +5,7 @@ from typing import Protocol
 
 from pydantic import JsonValue
 
-from heinzel import SessionHead, SessionRead, SessionWriter
+from heinzel import SessionHead, SessionProjector, SessionRead, SessionStore, SessionWriter
 from heinzel.kernel import Authentication
 
 
@@ -33,6 +33,10 @@ class SessionRepository(Protocol):
 
     def heads(self) -> list[SessionHead]:
         """Owned agents only; creation catalogs and control journals do not appear as extra agents."""
+        ...
+
+    def owner_store(self, namespace: str, project: SessionProjector, version: str) -> SessionStore:
+        """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
         ...
 
     def budget_read(self, session_id: str) -> SessionRead:

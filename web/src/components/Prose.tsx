@@ -66,15 +66,20 @@ const RUN_LABELS = {
   run: { title: "run.label", aria: "run.aria" },
 } as const;
 
+/** Whether a text has come to its end, is still being written, or was cut off before it was whole. */
+type ProseState = "whole" | "writing" | "cut";
+
 /**
  * A fenced code block: monospace, scrolling sideways, with Copy and, for a one-line shell command, a button. A model or
  * somebody outside wrote the text, so only a command known to only read runs at once; any other is put into the
- * terminal for the person to read and press Enter.
+ * terminal for the person to read and press Enter. One that may be half there never is: `rm -rf ~/old` is `rm -rf ~/`
+ * while it is being written, and stays so in an answer that was cut off.
  */
-export function CodeBlock({ code, language }: { code: string; language: string }) {
+export function CodeBlock({ code, language, state = "whole" }: { code: string; language: string; state?: ProseState }) {
   const [copied, setCopied] = useState(false);
   const command = code.trim().replace(/^\$ /, "");
-  const runnable = SHELLS.has(language) && command !== "" && !command.includes("\n");
+  const line = SHELLS.has(language) && command !== "" && !command.includes("\n");
+  const runnable = line && state === "whole";
   const action = suggestedAction(command);
   const label = action === "put" ? undefined : RUN_LABELS[action];
   const copy = async () => {
@@ -87,6 +92,7 @@ export function CodeBlock({ code, language }: { code: string; language: string }
       <pre className="overflow-x-auto p-3 pr-20 font-mono text-ui-sm leading-relaxed">
         <code>{code.replace(/\n$/, "")}</code>
       </pre>
+      {line && !label && state === "writing" && <div aria-hidden className="mb-1 h-8" /> /* the button's place */}
       {runnable && !label && (
         // In words, not only an icon: it doesn't run anything, the person does.
         <Button
@@ -112,15 +118,17 @@ export function CodeBlock({ code, language }: { code: string; language: string }
             {t(label.title)}
           </PaneAction>
         )}
-        <PaneAction
-          ghost
-          icon={copied ? Check : Copy}
-          onClick={() => void copy()}
-          aria-label={t("prose.copyCode")}
-          title={copied ? t("copy.done") : t("copy.label")}
-        >
-          {t("prose.copyCode")}
-        </PaneAction>
+        {state !== "writing" && (
+          <PaneAction
+            ghost
+            icon={copied ? Check : Copy}
+            onClick={() => void copy()}
+            aria-label={t("prose.copyCode")}
+            title={copied ? t("copy.done") : t("copy.label")}
+          >
+            {t("prose.copyCode")}
+          </PaneAction>
+        )}
       </PaneChrome>
     </div>
   );
@@ -199,6 +207,13 @@ const Outside = ({ href, children }: { href: string; children?: ReactNode }) => 
   </a>
 );
 
+/** The language a fenced code block names. */
+function languageOf(children: ReactNode): string {
+  const child = Array.isArray(children) ? children[0] : children;
+  const className = isValidElement<{ className?: string }>(child) ? (child.props.className ?? "") : "";
+  return /language-([\w-]+)/.exec(className)?.[1]?.toLowerCase() ?? "";
+}
+
 const components: Components = {
   a: ({ href = "", children }) =>
     speaks(href) ? (
@@ -218,12 +233,7 @@ const components: Components = {
     const label = t("prose.image", { alt: alt || t("prose.untitled") });
     return typeof src === "string" && OUTSIDE.test(src) ? <Outside href={src}>{label}</Outside> : <span>{label}</span>;
   },
-  pre: ({ children }) => {
-    const child = Array.isArray(children) ? children[0] : children;
-    const className = isValidElement<{ className?: string }>(child) ? (child.props.className ?? "") : "";
-    const language = /language-([\w-]+)/.exec(className)?.[1]?.toLowerCase() ?? "";
-    return <CodeBlock code={textOf(children)} language={language} />;
-  },
+  pre: ({ children }) => <CodeBlock code={textOf(children)} language={languageOf(children)} />,
   table: ({ children }) => (
     <div className="my-2 max-w-full overflow-x-auto">
       <table className="border-collapse text-ui-sm">{children}</table>
@@ -231,6 +241,23 @@ const components: Components = {
   ),
   input: (props: ComponentProps<"input">) => <input {...props} disabled className="mr-1.5 align-middle" />,
 };
+
+/** An answer that is still being written: a link or a command that is only half there looks as it will, and does nothing. */
+const growing: Components = {
+  ...components,
+  a: ({ href = "", children }) => (
+    <span className={speaks(href) ? undefined : "text-primary underline"}>{children}</span>
+  ),
+  img: ({ alt }) => <span>{t("prose.image", { alt: alt || t("prose.untitled") })}</span>,
+  pre: ({ children }) => <CodeBlock state="writing" code={textOf(children)} language={languageOf(children)} />,
+};
+
+/** An answer that was cut off: its last command may be half of one, so none of them is run from here. */
+const cut: Components = {
+  ...components,
+  pre: ({ children }) => <CodeBlock state="cut" code={textOf(children)} language={languageOf(children)} />,
+};
+const IN_STATE: Record<ProseState, Components> = { whole: components, writing: growing, cut };
 
 const STYLE =
   "min-w-0 break-words leading-relaxed [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_del]:text-muted-foreground [&_h1]:mt-3 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:font-medium [&_h4]:font-medium [&_hr]:my-3 [&_hr]:border-border [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_strong]:font-semibold [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-5 [&_li>ul]:my-0 [&_li>ol]:my-0 [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-1 [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.9em]";
@@ -282,24 +309,27 @@ const PLUGINS = [remarkGfm];
 const REPORT_PLUGINS = [remarkGfm, keepLines];
 
 /**
- * `text` as Markdown; an unfinished one (an answer still streaming) renders as far as it goes. `small` is for a
- * Heinzel's report, on a card or in its chat: no pictures, not even their links, no code block with buttons, no link
- * into hz, beside every other link the place it leads to, and its lines stay lines.
+ * `text` as Markdown. One that is still being written renders as far as it goes, and nothing in it can be pressed; no
+ * command of one that was cut off can be run.
+ * `small` is for a Heinzel's report, on a card or in its chat: no pictures, not even their links, no code block with
+ * buttons, no link into hz, beside every other link the place it leads to, and its lines stay lines.
  */
 export function Prose({
   children,
   className,
   small: onCard = false,
+  state = "whole",
 }: {
   children: string;
   className?: string;
   small?: boolean;
+  state?: ProseState;
 }) {
   return (
     <div className={cn(STYLE, onCard && "[&>:first-child]:mt-0 [&>:last-child]:mb-0", className)}>
       <Markdown
         remarkPlugins={onCard ? REPORT_PLUGINS : PLUGINS}
-        components={onCard ? small : components}
+        components={onCard ? small : IN_STATE[state]}
         allowedElements={onCard ? SMALL : undefined}
         unwrapDisallowed={onCard}
         skipHtml

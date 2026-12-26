@@ -33,7 +33,7 @@ from pathlib import Path
 marker=Path({str(calls)!r})
 n=len(marker.read_text()) if marker.exists() else 0
 marker.write_text('x'*(n+1))
-payload=json.load(sys.stdin)
+payload=request_of(sys.argv[1:], sys.stdin.read())
 with open({str(captured)!r},'a') as out: out.write(json.dumps(payload)+'\\n')
 if n in (0,3,5):
  revision=0 if n == 0 else 1
@@ -43,7 +43,7 @@ if n in (0,3,5):
 elif n == 2:
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':'agent:current','arguments':{{}}}},'text':None}}
 else:
- name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]
+ name=payload['outputs'][-1]
  wire={{'kind':'tool','name':name,'arguments':{{'report':'Ready for review'}},'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,
                    'permission_denials':[], 'structured_output':wire}}))

@@ -75,4 +75,4 @@ def test_probe_preview_on_a_non_claude_access_names_no_claude_alias(tmp_path):
         chat = chat_service(crud, current, Settings(access="pydantic-ai"))
         view = level_view(chat, crud, session)
     assert view.runs_as is None or view.runs_as.model not in {"haiku", "sonnet", "opus"}, view
-    assert "This hz uses Pydantic AI. Choose Claude Code" in (view.problem or "")
+    assert "can't work through the Model API yet" in (view.problem or "")

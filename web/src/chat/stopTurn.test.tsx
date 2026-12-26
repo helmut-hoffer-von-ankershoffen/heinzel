@@ -28,7 +28,7 @@ function server({ turn = null as string | null, hears = true, held = false, refu
   const reply = (id: string): Row => ({
     id: `reply-${id}`,
     role: "assistant",
-    text: "Two days are sorted.",
+    text: "Two days are sorted.\n\n```sh\nrm -rf ~/",
     status: "interrupted",
     ending: "stopped",
   });
@@ -123,6 +123,9 @@ describe("stopping an answer", () => {
     await user.click(stop);
     await ending("Stopped by you");
     expect(panel.getByText("Two days are sorted.")).toBeInTheDocument();
+    // `rm -rf ~/old` was cut off there: a command that may be half of one can't be put into the terminal.
+    expect(panel.getByText("rm -rf ~/")).toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: /rm -rf/ })).toBeNull();
     expect(panel.queryByText("Interrupted")).toBeNull();
     expect(stops).toHaveLength(1);
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());

@@ -35,6 +35,7 @@ import { setConversationBusy } from "@/chat/conversationBusy";
 import { DataQuestions } from "@/chat/DataQuestions";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
 import {
+  anewId,
   COMPOSER_LENGTH,
   type DurableRequest,
   SEND_REQUESTED,
@@ -50,7 +51,7 @@ import { HeinzelHeader } from "@/chat/HeinzelHeader";
 import { LeftMessage } from "@/chat/LeftMessage";
 import { keepLeftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
-import { DayHeading, MessageTime } from "@/chat/MessageTime";
+import { DayHeading, MessageTime, TIME_ROOM } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
 import { CONVERSATION, showInChat } from "@/chat/showInChat";
@@ -71,6 +72,7 @@ import { Button } from "@/components/ui/button";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { RunLine } from "@/heinzel/jobs/RunLine";
+import { TurnChanges } from "@/heinzel/jobs/UndoChange";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
@@ -83,6 +85,7 @@ import { stayAtEnd } from "@/lib/stayAtEnd";
 import { cn } from "@/lib/utils";
 import { AnsweredInChat } from "@/notifications/ChatChannelSettings";
 import { typed } from "@/sound/store";
+import { CostLine } from "./CostLine";
 import { SharedMessage, sharedItem } from "./SharedMessage";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -177,6 +180,7 @@ function MessageText({
   id,
   origin,
   report = false,
+  cut = false,
 }: {
   role: string;
   text: string;
@@ -184,11 +188,18 @@ function MessageText({
   origin?: string | null;
   /** A run of a job wrote it, with nobody there: it is read like the card on Today. */
   report?: boolean;
+  /** Something ended it early, so its last words may be half of what was meant. */
+  cut?: boolean;
 }) {
   const shared = role === "user" ? sharedItem({ id, origin, text }) : null;
   if (shared) return <SharedMessage item={shared} />;
   if (role === "tool") return <p>{t("durable.toolEvent")}</p>;
-  if (role === "assistant") return <Prose small={report}>{text}</Prose>;
+  if (role === "assistant")
+    return (
+      <Prose small={report} state={cut ? "cut" : "whole"}>
+        {text}
+      </Prose>
+    );
   return <p className="whitespace-pre-wrap">{text}</p>;
 }
 
@@ -204,6 +215,13 @@ function speakerOf(message: { role: string; origin?: string | null }): Speaker {
   if (message.role === "assistant") return "heinzel";
   return message.role === "user" ? "you" : "system";
 }
+
+/**
+ * Whether the list already has the answer of this turn, so that it never stands there twice. Only that one counts: the
+ * report of a job, or the answer to an earlier message, can come behind the question while its own is still written.
+ */
+const replied = (messages: { role: string; turn_id?: string | null }[] | undefined, turn: string | null): boolean =>
+  turn !== null && Boolean(messages?.some((message) => message.role === "assistant" && message.turn_id === turn));
 
 /** The words above a row: the Heinzel by its name, the others by what they are. */
 function speakerLabel(speaker: Speaker, heinzelName: string, role: string): string {
@@ -446,8 +464,19 @@ function DurableSessionView({
   // Opening a conversation or getting a new message shows the newest one, unless the person is paging or jumping.
   // A turn of this conversation is on its way: the message was handed over and the reply is awaited.
   const sending = busy && pending !== null;
+  /** Whether the newest answer was read while it was written. */
+  const readAlong = useRef(false);
+  useLayoutEffect(() => {
+    if (partial) readAlong.current = true;
+    if (partial || live) listEnd.current?.grown();
+  }, [partial, live]);
+  useEffect(() => {
+    if (sending) readAlong.current = false;
+  }, [sending]);
   useEffect(() => {
     if ((newestKey || sending) && !searchJump && historyCursors.length === 1 && !query.isPlaceholderData) {
+      // Who went up while the answer grew stays there when its final message takes its place.
+      if (readAlong.current && listEnd.current?.follows() === false) return;
       revealNewest(list.current, newest.current);
       listEnd.current?.shown();
     }
@@ -675,13 +704,17 @@ function DurableSessionView({
       "latest-schedule-suggestion",
       "latest-source-suggestion",
       "connected-read-set",
+      "level", // it may have reached a limit in dollars
       "records",
     ])
       await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
     await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
   };
-  /** `retry`: a message that got no answer, instead of what stands in the composer. */
-  const send = async (retry?: DurableRequest) => {
+  /**
+   * `retry`: a message that got no answer, instead of what stands in the composer. `from`: "link-" for a text nobody
+   * typed here; hz counts it as somebody else's words (ADR 0198, `passed_on` in `_connected_heard.py`).
+   */
+  const send = async (retry?: DurableRequest, from: "link-" | "" = "") => {
     if (agentChatUnavailable) return;
     if (recoveryBlocked || storageError) {
       setError(true);
@@ -817,7 +850,7 @@ function DurableSessionView({
       request_id,
       message,
       accepted: alreadyAccepted,
-    } = retry ?? pending ?? { request_id: crypto.randomUUID(), message: text };
+    } = retry ?? pending ?? { request_id: `${from}${crypto.randomUUID()}`, message: text };
     const request: DurableRequest = { request_id, message, ...(alreadyAccepted ? { accepted: true } : {}) };
     if ((retry || !pending) && !updateComposer({ pending: request })) {
       setError(true);
@@ -864,7 +897,8 @@ function DurableSessionView({
           setLive((work) => (work && workAfter(work, event)) ?? work);
           setPartial((previous) => {
             const text = grownReply(previous?.requestId === request.request_id ? previous.text : "", event);
-            return text ? { requestId: request.request_id, text } : previous;
+            if (text) return { requestId: request.request_id, text };
+            return event.event === "text" ? null : previous; // an answer hz refused leaves the screen
           });
         },
         undefined,
@@ -876,9 +910,10 @@ function DurableSessionView({
         answered.message.role !== "assistant"
       )
         throw new Error("Invalid answer acknowledgement");
-      dropPending(message);
       await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
-      setPartial(null); // the final message is in the list now
+      // Only now: the question and its answer are in the list. Dropped before, it left a gap that moved every line.
+      dropPending(message);
+      setPartial(null);
       setLive(null);
       await refreshConversation();
     } catch (reason) {
@@ -936,13 +971,14 @@ function DurableSessionView({
     if (next) await send(next);
     else if (authorityCurrent()) await refreshConversation();
   };
-  const anew = (message: string): DurableRequest => ({ request_id: crypto.randomUUID(), message });
+  /** The same words under a fresh id; `id`: the one they had, for it says whether the person typed them. */
+  const anew = (message: string, id?: string): DurableRequest => ({ request_id: anewId(id), message });
   const retryOwn = () => {
     if (!pending) return;
     // hz never had it, or never began to answer it: the very same request, which can only be answered once.
     if (!pending.accepted || turnState.data?.status === "pending") return void send(pending);
     void settle(pending.request_id, true, beginOwn, (ended) => {
-      if (ended === "left") return anew(pending.message);
+      if (ended === "left") return anew(pending.message, pending.request_id);
       dropPending(pending.message);
       return null;
     });
@@ -962,7 +998,7 @@ function DurableSessionView({
     if (!foreignHead) return;
     const { id, text: message } = foreignHead;
     if (headState.data?.status === "pending") return void send({ request_id: id, message, accepted: true });
-    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message) : null));
+    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message, id) : null));
   };
   const leaveHead = () => {
     if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
@@ -1264,11 +1300,13 @@ function DurableSessionView({
   useLayoutEffect(() => {
     if (added > 0 && composerInput.current) cursorToEnd(composerInput.current);
   }, [added]);
-  // A Shortcut or chat link asked to send this text at once (ADR 0170): sent once the composer shows it and can send.
+  // The message box, a Shortcut or a chat link asked to send this text at once (ADR 0170): sent once the composer shows
+  // it and can send. Only what the person typed goes out as their own words.
   useEffect(() => {
     if (composerDisabled) return;
     const take = () => {
-      if (takeDurableSend(sessionId, text)) void send();
+      const from = takeDurableSend(sessionId, text);
+      if (from) void send(undefined, from === "link" ? "link-" : "");
     };
     take();
     window.addEventListener(SEND_REQUESTED, take);
@@ -1441,12 +1479,14 @@ function DurableSessionView({
                 id={message.id}
                 origin={message.origin}
                 report={Boolean(message.job_run)}
+                cut={Boolean(message.ending)}
               />
               {message.ending ? (
                 <TurnEnding
                   ending={message.ending}
+                  limit={message.limit}
                   onGoOn={
-                    message.id === lastMessage?.id && !query.data?.has_more && !composerDisabled
+                    message.id === lastMessage?.id && !query.data?.has_more && !composerDisabled && !wrongAi?.limit
                       ? () => void send(anew(t("chat.goOn")))
                       : undefined
                   }
@@ -1460,12 +1500,7 @@ function DurableSessionView({
                 !(own && (message.status === "pending" || message.id === pending?.request_id)) && (
                   <p className="text-xs text-muted-foreground">{t(`durable.status.${message.status}`)}</p>
                 )}
-              {message.billing === "plan" && (
-                <p className="text-xs text-muted-foreground">Subscription usage · cost unknown</p>
-              )}
-              {message.billing === "api" && message.cost_usd != null && (
-                <p className="text-xs text-muted-foreground">API cost: ${message.cost_usd.toFixed(4)}</p>
-              )}
+              <CostLine message={message} />
             </div>
           );
           const row = (
@@ -1507,7 +1542,7 @@ function DurableSessionView({
                     sent={(query.data?.messages ?? [])
                       .slice(index + 1)
                       .some((next) => next.role === "user" && next.text === message.text)}
-                    onRetry={() => void send(anew(message.text))}
+                    onRetry={() => void send(anew(message.text, message.id))}
                   />
                 ) : own &&
                   message.seq > lastReply &&
@@ -1534,6 +1569,7 @@ function DurableSessionView({
                 ) : (
                   record
                 )}
+                {message.changed && message.turn_id && <TurnChanges sessionId={sessionId} turnId={message.turn_id} />}
                 {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                 {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                   <DaemonTurnInspection
@@ -1557,7 +1593,7 @@ function DurableSessionView({
         })}
         {pending && !query.data?.messages?.some((message) => message.id === pending.request_id) ? (
           <div data-message-speaker="you" className="flex min-w-0 text-sm">
-            <div className={cn("min-w-0 space-y-1", OWN_COLUMN)}>
+            <div className={cn("min-w-0 space-y-1", TIME_ROOM, OWN_COLUMN)}>
               <div className="break-words rounded-lg bg-accent px-3 py-2 text-accent-foreground">
                 <p className="sr-only">{t("chat.you")}</p>
                 <p className="whitespace-pre-wrap">{pending.message}</p>
@@ -1572,15 +1608,17 @@ function DurableSessionView({
           <div className="flex min-w-0 gap-2 text-sm">
             <HeinzelAvatar view="bust" {...look} state="thinking" className="mt-1 size-6 shrink-0 overflow-hidden" />
             <div className="min-w-0 flex-1">
-              {partial !== null && (
-                <div
-                  data-message-speaker="heinzel"
-                  data-streaming=""
-                  aria-busy="true"
-                  className="break-words rounded-lg border border-border px-3 py-2"
-                >
-                  <p className="text-xs font-medium">{heinzelName}</p>
-                  <Prose>{partial.text}</Prose>
+              {partial !== null && !replied(query.data?.messages, live?.turn ?? null) && (
+                <div className={TIME_ROOM}>
+                  <div
+                    data-message-speaker="heinzel"
+                    data-streaming=""
+                    aria-busy="true"
+                    className="break-words rounded-lg border border-border px-3 py-2"
+                  >
+                    <p className="text-xs font-medium">{heinzelName}</p>
+                    <Prose state="writing">{partial.text}</Prose>
+                  </div>
                 </div>
               )}
               {working && <WorkingLine sessionId={sessionId} name={heinzelName} work={working} stopping={stopping} />}

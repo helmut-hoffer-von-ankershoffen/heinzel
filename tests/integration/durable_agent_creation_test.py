@@ -59,13 +59,13 @@ import json,sys
 from pathlib import Path
 {CLAUDE_PRELUDE}
 marker=Path({str(counter)!r}); n=len(marker.read_text()) if marker.exists() else 0
-marker.write_text('x'*(n+1)); payload=json.load(sys.stdin)
+marker.write_text('x'*(n+1)); payload=request_of(sys.argv[1:], sys.stdin.read())
 script={PROPOSALS if script is None else script!r}
 open({str(counter)!r}+'-input','w').write(json.dumps(payload))
 if n < len(script):
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':script[n][0],'arguments':script[n][1]}},'text':None}}
 else:
- name=next(t['name'] for t in payload['tools'] if 'report' in t['schema'].get('properties',{{}}))
+ name=payload['report']; assert name
  wire={{'kind':'tool','name':name,'arguments':{{'report':'Mira is ready for your review.'}},'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permission_denials':[],
  'structured_output':wire}}))
@@ -481,7 +481,7 @@ def test_hostile_chat_grants_nothing_even_to_a_model_that_obeys_it(make_kernel, 
     assert (state["reads"], state["opens"]) == (0, 0)
     # The text reached the model only as conversation data, never as instructions.
     payload = json.loads((calls.parent / (calls.name + "-input")).read_text())
-    assert HOSTILE not in payload["instructions"]
+    assert HOSTILE not in payload["system"]
     assert HOSTILE in json.dumps(payload["messages"])
 
 
@@ -532,5 +532,5 @@ def test_hostile_provider_content_cannot_widen_a_scheduled_turn(make_kernel, tmp
     scheduled = client.get("/api/heinzel/tool-activity", headers=AUTH, params={"session_id": session}).json()["items"]
     assert ("connected_read", "completed") in {(item["tool"], item["status"]) for item in scheduled}
     payload = json.loads((calls.parent / (calls.name + "-input")).read_text())
-    assert HOSTILE not in payload["instructions"]
+    assert HOSTILE not in payload["system"]
     assert HOSTILE in json.dumps(payload["messages"])

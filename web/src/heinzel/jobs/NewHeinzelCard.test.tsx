@@ -66,6 +66,12 @@ it("names the job with its time, the Today page, and that it only reads", async 
   ]);
 });
 
+it("says how hard it thinks only when the person spoke of it", async () => {
+  show({ ...kuno, jobs: kuno.jobs.map((job) => ({ ...job, thinking: "thorough" as const })) });
+  await screen.findByText("Uses a little of your Claude plan");
+  expect(facts()).toContain("Thinks thoroughly each time, which uses the most");
+});
+
 const calendars = (more: object) => ({ provider: "larch", read: [], switched_off: [], problem: "", ...more });
 const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => ({
   data,
@@ -159,9 +165,11 @@ it.each([
 });
 
 it("says that it can't work yet instead of what it would use", async () => {
-  show(kuno, {}, "Heinzels work through Claude Code for now. This hz uses Codex.");
+  show(kuno, {}, "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.");
   await screen.findByText(/on this Mac$/);
-  expect(facts()).toContain("It can't work yet. Heinzels work through Claude Code for now. This hz uses Codex.");
+  expect(facts()).toContain(
+    "It can't work yet. Heinzels can't work through Codex yet. Choose another AI in Settings, AI.",
+  );
   expect(screen.queryByText(/Claude plan/)).toBeNull();
   expect(screen.getByRole("button", { name: "Create Kuno" })).toBeEnabled();
 });

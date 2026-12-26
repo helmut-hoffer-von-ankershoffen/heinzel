@@ -1,10 +1,14 @@
 """The usage ledger and its reports (ADR 0057): counts per run, today and this week, against the daily budget."""
 
+import io
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from rich.console import Console
 
 from heinzel import AgentResult, Config, Settings, TokenUsage, UsageEntry
+from heinzel.modules.ai import render
 from heinzel.modules.ai._usage import AiSettings, UsageLedger, compact, midnight, report
 
 pytestmark = pytest.mark.unit
@@ -166,3 +170,52 @@ def test_a_failed_prune_leaves_no_temporary_file_and_never_fails_recording(ledge
 
 def test_a_missing_ledger_has_no_entries(ledger):
     assert ledger.entries() == []
+
+
+def test_a_heinzels_chat_and_its_jobs_are_told_apart_by_their_ids_and_shown_by_their_latest_names(ledger):
+    clock = {"session": "hz-1", "job": "clock", "cost_usd": 0.25, "billing": "plan"}
+    ledger.record(entry(5, **clock, heinzel="Tom", job_title="Time", turn="t1"))
+    ledger.record(entry(5, **clock, heinzel="Tom", job_title="Time", turn="t1"))  # the second request of that answer
+    ledger.record(entry(4, **clock, heinzel="Tim", job_title="The time", turn="t2"))
+    ledger.record(entry(3, session="hz-1", heinzel="Tim", turn="t3", cost_usd=1.0, billing="plan"))
+    ledger.record(entry(2, session="hz-2", heinzel="Tim", turn="t4", cost_usd=0.5, billing="api"))
+    found = report(ledger, AiSettings(daily_budget_usd=1.0), "month", "job", now=NOW)
+    heinzels = [(r.key, r.name, r.runs, r.cost_usd, r.covered_usd) for r in found.breakdowns["heinzel"]]
+    assert heinzels == [("hz-1", "Tim", 3, 1.75, 1.75), ("hz-2", "Tim", 1, 0.5, 0.0)]
+    [job] = found.breakdowns["job"]
+    assert (job.key, job.name, job.of, job.runs, job.cost_usd) == ("hz-1/clock", "The time", "Tim", 2, 0.75)
+    assert (found.today.cost_usd, found.today.covered_usd) == (2.25, 1.75)
+    assert (found.level, found.tone) == (0.5, "ok")  # the budget is about what is billed, not what a plan covers
+
+
+def test_the_month_begins_on_its_first_day(ledger):
+    ledger.record(entry(24 * 20, cost_usd=1.0))
+    ledger.record(entry(24 * 25, cost_usd=5.0))  # in September
+    found = report(ledger, AiSettings(), "month", "model", now=NOW)
+    assert (found.month.cost_usd, found.week.cost_usd) == (1.0, 0.0)
+    assert [r.cost_usd for r in found.breakdowns["model"]] == [1.0]
+
+
+def test_a_line_holds_only_what_was_said(ledger):
+    ledger.record(entry(1))
+    assert set(json.loads(ledger.path.read_text(encoding="utf-8"))) == {"at", "cause", "access", "input_tokens"}
+
+
+@pytest.mark.parametrize(
+    ("costs", "money"),
+    [
+        ([(0.4, "plan")], "~$0.40"),
+        ([(0.4, "api")], "$0.40 of $5.00"),
+        ([(0.4, "api"), (3.0, "plan")], "$0.40 and ~$3.00 of $5.00"),
+        ([(None, "api")], "$0.00+ of $5.00"),
+        ([], "$0.00 of $5.00"),
+    ],
+)
+def test_what_a_plan_covers_is_never_shown_as_a_bill(ledger, costs, money):
+    for cost, billing in costs:
+        ledger.record(entry(1, cost_usd=cost, billing=billing))
+    console = Console(width=200, record=True, file=io.StringIO())
+    console.print(render(report(ledger, AiSettings(), "month", "heinzel", now=NOW)))
+    shown = console.export_text()
+    assert f"tokens · {money} · this week" in shown
+    assert ("your plan covers it" in shown) is any(billing == "plan" for _cost, billing in costs)

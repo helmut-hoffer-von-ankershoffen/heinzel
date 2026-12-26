@@ -202,6 +202,18 @@
             "title": "Fix",
             "type": "string"
           },
+          "goes_to": {
+            "default": "",
+            "description": "Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.",
+            "title": "Goes To",
+            "type": "string"
+          },
+          "heinzels": {
+            "default": false,
+            "description": "Whether Heinzels can chat, use hz's tools and do their jobs through it.",
+            "title": "Heinzels",
+            "type": "boolean"
+          },
           "hosts": {
             "description": "Hosts it passes prompts to, when known.",
             "items": {
@@ -215,6 +227,22 @@
             "title": "In Use",
             "type": "boolean"
           },
+          "key": {
+            "anyOf": [
+              {
+                "enum": [
+                  "kept",
+                  "missing"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the API key a plugin's option takes is kept; none when it takes none.",
+            "title": "Key"
+          },
           "last_test": {
             "anyOf": [
               {
@@ -225,6 +253,12 @@
               }
             ],
             "description": "The last `hz ai access test` of it, if any."
+          },
+          "limits": {
+            "default": false,
+            "description": "Whether each answer is billed and hz knows its price, so your limits in dollars hold.",
+            "title": "Limits",
+            "type": "boolean"
           },
           "model": {
             "anyOf": [
@@ -237,6 +271,14 @@
             ],
             "description": "The model it runs now, when it says.",
             "title": "Model"
+          },
+          "model_titles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.",
+            "title": "Model Titles",
+            "type": "object"
           },
           "models": {
             "description": "Models it offers or is configured with.",
@@ -1819,7 +1861,7 @@
         "type": "object"
       },
       "Answered": {
-        "description": "How the Heinzel stands after an answer, and which one was made by it.",
+        "description": "How the Heinzel stands after an answer, and which one was made or changed by it.",
         "properties": {
           "access": {
             "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
@@ -1832,6 +1874,17 @@
             },
             "title": "Asks",
             "type": "array"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangedHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The other Heinzel a yes has changed, or null."
           },
           "created": {
             "anyOf": [
@@ -1858,6 +1911,10 @@
             },
             "title": "Jobs",
             "type": "array"
+          },
+          "limit": {
+            "$ref": "#/components/schemas/DayLimit",
+            "description": "What its jobs may use in a day, and what they used today."
           },
           "problem": {
             "anyOf": [
@@ -1921,6 +1978,7 @@
           "access",
           "zone",
           "home",
+          "limit",
           "service",
           "readable"
         ],
@@ -2310,6 +2368,22 @@
             "description": "The selected installed AI backend.",
             "title": "Backend",
             "type": "string"
+          },
+          "billing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plan",
+                  "api"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who pays for the turn, when the plugin's models run on a subscription plan.",
+            "title": "Billing"
           },
           "capabilities": {
             "description": "Capabilities the selected adapter has proved it supports.",
@@ -3952,6 +4026,66 @@
         "title": "Chain",
         "type": "object"
       },
+      "ChangePart": {
+        "description": "One thing that is different.",
+        "properties": {
+          "now": {
+            "description": "After, in full; empty when there is nothing.",
+            "title": "Now",
+            "type": "string"
+          },
+          "was": {
+            "description": "Before, in full; empty when there was nothing.",
+            "title": "Was",
+            "type": "string"
+          },
+          "what": {
+            "description": "What it is.",
+            "enum": [
+              "role",
+              "name",
+              "look",
+              "title",
+              "task",
+              "when",
+              "tell",
+              "thinking",
+              "today",
+              "state"
+            ],
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "was",
+          "now"
+        ],
+        "title": "ChangePart",
+        "type": "object"
+      },
+      "ChangeRef": {
+        "description": "Another change, in one line.",
+        "properties": {
+          "change_id": {
+            "description": "That change.",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "line": {
+            "description": "What it changed.",
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "line"
+        ],
+        "title": "ChangeRef",
+        "type": "object"
+      },
       "Changed": {
         "additionalProperties": false,
         "description": "The meeting shown a moment ago changed: said once, quietly.",
@@ -4006,6 +4140,42 @@
           "was"
         ],
         "title": "Changed",
+        "type": "object"
+      },
+      "ChangedHeinzel": {
+        "description": "Another Heinzel that a yes has changed.",
+        "properties": {
+          "changes": {
+            "description": "What changed about it, as `changes` names it, each with an Undo.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "retired": {
+            "default": false,
+            "description": "Whether it is retired now; `restore` brings it back.",
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The one that changed.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "ChangedHeinzel",
         "type": "object"
       },
       "Channel": {
@@ -8367,6 +8537,96 @@
         "title": "DataRights",
         "type": "object"
       },
+      "DayAsk": {
+        "description": "What a Heinzel asks about the limit of its jobs' day.",
+        "properties": {
+          "go_on": {
+            "default": false,
+            "description": "Let the jobs go on today, for as much once more.",
+            "title": "Go On",
+            "type": "boolean"
+          },
+          "no_limit": {
+            "default": false,
+            "description": "No limit from then on.",
+            "title": "No Limit",
+            "type": "boolean"
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "So many US dollars a day; null: that stays as it is.",
+            "title": "Usd"
+          }
+        },
+        "title": "DayAsk",
+        "type": "object"
+      },
+      "DayLimit": {
+        "description": "How much the jobs of a Heinzel may use in one day, and how today stands.",
+        "properties": {
+          "counted_usd": {
+            "default": 0.0,
+            "description": "The part of it that counts against the limit: what they used since the person let them go on.",
+            "title": "Counted Usd",
+            "type": "number"
+          },
+          "unpriced": {
+            "default": false,
+            "description": "Whether hz knows no price for the AI that did the latest run: then the limit can't hold the jobs.",
+            "title": "Unpriced",
+            "type": "boolean"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the jobs go on by themselves, if they have used up their day; null otherwise.",
+            "title": "Until"
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In US dollars, on a plan at list prices; null: no limit.",
+            "title": "Usd"
+          },
+          "used_usd": {
+            "description": "What today's runs have used so far.",
+            "title": "Used Usd",
+            "type": "number"
+          },
+          "went_on": {
+            "default": 0,
+            "description": "How often the person let them go on today all the same.",
+            "title": "Went On",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usd",
+          "used_usd"
+        ],
+        "title": "DayLimit",
+        "type": "object"
+      },
       "DayLine": {
         "description": "One fact about your day at that time; the client words it.",
         "properties": {
@@ -11560,7 +11820,7 @@
           },
           "after_reading": {
             "default": false,
-            "description": "Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.",
+            "description": "Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is empty then.",
             "title": "After Reading",
             "type": "boolean"
           },
@@ -11584,6 +11844,17 @@
             ],
             "title": "By",
             "type": "string"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayAsk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What its jobs may use in a day (ADR 0203)."
           },
           "digest": {
             "description": "What the press must name.",
@@ -11617,6 +11888,28 @@
             ],
             "description": "One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once."
           },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How that other Heinzel looks."
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OtherHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. `was` is that job as it stands today."
+          },
           "problem": {
             "anyOf": [
               {
@@ -11626,8 +11919,19 @@
                 "type": "null"
               }
             ],
-            "description": "Why the other Heinzel could not work now, such as the chosen AI; null when it can.",
+            "description": "Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.",
             "title": "Problem"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelRole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written."
           },
           "session_id": {
             "description": "The Heinzel that asks, or that the person changes.",
@@ -11646,6 +11950,14 @@
             "title": "State",
             "type": "string"
           },
+          "touches": {
+            "description": "The jobs of the other Heinzel it is about, as they stand today.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelJob"
+            },
+            "title": "Touches",
+            "type": "array"
+          },
           "was": {
             "anyOf": [
               {
@@ -11656,6 +11968,12 @@
               }
             ],
             "description": "That job as it stands today, to show what is new."
+          },
+          "was_role": {
+            "default": "",
+            "description": "What it is there for today, to show what is new.",
+            "title": "Was Role",
+            "type": "string"
           },
           "why": {
             "default": "",
@@ -11673,6 +11991,173 @@
           "asked_at"
         ],
         "title": "HeinzelAsk",
+        "type": "object"
+      },
+      "HeinzelChange": {
+        "description": "One change of what a Heinzel is there for, its name, its look or one of its jobs.",
+        "properties": {
+          "after_reading": {
+            "default": false,
+            "description": "Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words.",
+            "title": "After Reading",
+            "type": "boolean"
+          },
+          "asked": {
+            "default": false,
+            "description": "Whether the person said yes to it on a card.",
+            "title": "Asked",
+            "type": "boolean"
+          },
+          "at": {
+            "description": "When it happened.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who did it.",
+            "enum": [
+              "person",
+              "heinzel"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "change_id": {
+            "description": "This change.",
+            "pattern": "^change-[0-9]{1,12}$",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job; null for the Heinzel itself.",
+            "title": "Job Id"
+          },
+          "kind": {
+            "description": "Whether a job came or went, or was changed.",
+            "enum": [
+              "changed",
+              "made",
+              "removed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "line": {
+            "description": "What changed, in one line.",
+            "title": "Line",
+            "type": "string"
+          },
+          "no_undo": {
+            "default": "",
+            "description": "Why there is no Undo, when that is not plain.",
+            "title": "No Undo",
+            "type": "string"
+          },
+          "parts": {
+            "description": "Each thing, before and after.",
+            "items": {
+              "$ref": "#/components/schemas/ChangePart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "description": "The job's name then.",
+            "title": "Title",
+            "type": "string"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The turn of its chat in which it happened.",
+            "title": "Turn Id"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoOffer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Undo would do; null when there is none."
+          },
+          "undoes": {
+            "description": "The changes this one took back.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Undoes",
+            "type": "array"
+          },
+          "undone": {
+            "default": false,
+            "description": "Whether it was taken back.",
+            "title": "Undone",
+            "type": "boolean"
+          },
+          "why": {
+            "default": "",
+            "description": "Why, in the Heinzel's own words; empty when nobody said.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "at",
+          "by",
+          "kind",
+          "line"
+        ],
+        "title": "HeinzelChange",
+        "type": "object"
+      },
+      "HeinzelChanges": {
+        "description": "What changed about a Heinzel, the newest first. What it may use is not among it, and no Undo gives that back.",
+        "properties": {
+          "changes": {
+            "description": "Each change.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "more": {
+            "default": false,
+            "description": "Whether there are older ones.",
+            "title": "More",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "HeinzelChanges",
         "type": "object"
       },
       "HeinzelJob": {
@@ -11702,6 +12187,23 @@
             ],
             "title": "Tell",
             "type": "string"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quick",
+                  "normal",
+                  "thorough"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.",
+            "title": "Thinking"
           },
           "title": {
             "description": "A short name for the job.",
@@ -11757,6 +12259,10 @@
             },
             "title": "Jobs",
             "type": "array"
+          },
+          "limit": {
+            "$ref": "#/components/schemas/DayLimit",
+            "description": "What its jobs may use in a day, and what they used today."
           },
           "problem": {
             "anyOf": [
@@ -11820,6 +12326,7 @@
           "access",
           "zone",
           "home",
+          "limit",
           "service",
           "readable"
         ],
@@ -11973,6 +12480,24 @@
           }
         },
         "title": "HeinzelLook",
+        "type": "object"
+      },
+      "HeinzelRole": {
+        "additionalProperties": false,
+        "description": "What a Heinzel is there for: the words it works by, in its chat and in each of its runs.",
+        "properties": {
+          "words": {
+            "description": "In plain words.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words"
+        ],
+        "title": "HeinzelRole",
         "type": "object"
       },
       "HeinzelSummary": {
@@ -13126,11 +13651,35 @@
       "JobRun": {
         "description": "One run of a job.",
         "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",
+            "title": "Cost Usd"
+          },
           "job_id": {
             "description": "The job.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
             "title": "Job Id",
             "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.",
+            "title": "Limit"
           },
           "meant_for": {
             "anyOf": [
@@ -13303,6 +13852,12 @@
             "description": "When it runs next.",
             "title": "Next Run"
           },
+          "saved": {
+            "default": 0,
+            "description": "Which writing of it this is; save-job takes it as `saw`.",
+            "title": "Saved",
+            "type": "integer"
+          },
           "state": {
             "description": "Whether its times count.",
             "enum": [
@@ -13355,6 +13910,32 @@
             ],
             "description": "Instead of clock times: every so many minutes.",
             "title": "Every Minutes"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With every so many minutes: the first time of the day, e.g. 08:00; null means day and night.",
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
+            "title": "Last"
           },
           "times": {
             "description": "Clock times, HH:MM.",
@@ -13467,10 +14048,10 @@
         "type": "object"
       },
       "KeyState": {
-        "description": "Whether the Model API's key is stored in the credentials store; never the key itself.",
+        "description": "Whether a key is stored in the credentials store; never the key itself.",
         "properties": {
           "stored": {
-            "description": "Whether a key is kept for the Model API (`ai.access api-key`).",
+            "description": "Whether a key is kept for the Model API or a plugin's option.",
             "title": "Stored",
             "type": "boolean"
           }
@@ -13867,6 +14448,18 @@
             ],
             "title": "Level",
             "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars is that reason, e.g. `heinzel.session_max_usd`.",
+            "title": "Limit"
           },
           "model": {
             "anyOf": [
@@ -15840,7 +16433,7 @@
           },
           "role": {
             "description": "What it is there for, in plain words.",
-            "maxLength": 600,
+            "maxLength": 2000,
             "minLength": 1,
             "title": "Role",
             "type": "string"
@@ -17208,6 +17801,75 @@
           "end"
         ],
         "title": "Option",
+        "type": "object"
+      },
+      "OtherHeinzel": {
+        "description": "A change of another Heinzel that its person said to this one.",
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its job as it would be after a yes; null when only its state changes."
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one job it is about; null for all of them.",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel that would change.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "several": {
+            "default": false,
+            "description": "Whether it has other jobs too, so the card says which one it is.",
+            "title": "Several",
+            "type": "boolean"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pause",
+                  "resume",
+                  "retire"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it pauses, goes on or is retired; null when that stays as it is.",
+            "title": "State"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "OtherHeinzel",
         "type": "object"
       },
       "Overlap": {
@@ -22782,21 +23444,35 @@
       "SessionCosts": {
         "description": "The same visible budget for every head and backend, with plan estimates labelled separately.",
         "properties": {
+          "all_month_max_usd": {
+            "default": 20.0,
+            "description": "The most all Heinzels together may cost in a month when a key pays, in US dollars.",
+            "exclusiveMinimum": 0.0,
+            "title": "All Month Max Usd",
+            "type": "number"
+          },
+          "jobs_day_max_usd": {
+            "default": 1.0,
+            "description": "The most its jobs may use in a day, in US dollars at list prices, on a plan too.",
+            "exclusiveMinimum": 0.0,
+            "title": "Jobs Day Max Usd",
+            "type": "number"
+          },
           "message_max_usd": {
-            "description": "The current allowed cap for the next model turn.",
+            "description": "The most the next answer may cost when a key pays, in US dollars.",
             "minimum": 0.0,
             "title": "Message Max Usd",
             "type": "number"
           },
           "session_max_usd": {
-            "description": "The current policy cap for the whole conversation.",
+            "description": "The most it may cost in a month when a key pays, in US dollars.",
             "exclusiveMinimum": 0.0,
             "title": "Session Max Usd",
             "type": "number"
           },
           "spent_usd": {
             "default": 0,
-            "description": "Accounted usage in US dollars across this conversation.",
+            "description": "What a key paid for this Heinzel this month, in US dollars at list prices.",
             "minimum": 0.0,
             "title": "Spent Usd",
             "type": "number"
@@ -22903,6 +23579,12 @@
             "title": "Blocks",
             "type": "array"
           },
+          "changed": {
+            "default": false,
+            "description": "Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
+            "title": "Changed",
+            "type": "boolean"
+          },
           "cost_usd": {
             "anyOf": [
               {
@@ -22913,7 +23595,7 @@
                 "type": "null"
               }
             ],
-            "description": "Reported or priced cost in US dollars; absent when unknown.",
+            "description": "What it cost in US dollars, on a plan what it is worth at list prices; absent when unknown.",
             "title": "Cost Usd"
           },
           "ending": {
@@ -22955,6 +23637,18 @@
             ],
             "description": "The job's run this message belongs to; null for everything else."
           },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.",
+            "title": "Limit"
+          },
           "origin": {
             "default": "unknown",
             "description": "Authenticated acceptance channel if recorded; not proof of human authorship or permission.",
@@ -22969,6 +23663,12 @@
               "self-chat"
             ],
             "title": "Origin",
+            "type": "string"
+          },
+          "problem": {
+            "default": "",
+            "description": "What was wrong when the AI ended it, as the end of a sentence.",
+            "title": "Problem",
             "type": "string"
           },
           "role": {
@@ -23046,6 +23746,17 @@
             ],
             "description": "The owning turn id, when one has been assigned.",
             "title": "Turn Id"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnUse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the AI read and wrote for this reply, if recorded."
           }
         },
         "required": [
@@ -28441,6 +29152,85 @@
         "title": "TurnStep",
         "type": "object"
       },
+      "TurnUse": {
+        "description": "What the AI read and wrote for one answer, all its requests together.",
+        "properties": {
+          "cache_read_tokens": {
+            "default": 0,
+            "description": "Tokens it read again from its cache, at a tenth.",
+            "minimum": 0.0,
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "default": 0,
+            "description": "Tokens it read and kept in its cache.",
+            "minimum": 0.0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "default": 0,
+            "description": "Tokens it read anew.",
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model that wrote most of it, when reported.",
+            "title": "Model"
+          },
+          "output_tokens": {
+            "default": 0,
+            "description": "Tokens it wrote.",
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "requests": {
+            "description": "How often the AI was asked.",
+            "minimum": 1.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests"
+        ],
+        "title": "TurnUse",
+        "type": "object"
+      },
+      "UndoOffer": {
+        "description": "What one press on Undo would do.",
+        "properties": {
+          "also": {
+            "description": "Later changes of the same thing that go too, newest first; the press must name exactly these.",
+            "items": {
+              "$ref": "#/components/schemas/ChangeRef"
+            },
+            "title": "Also",
+            "type": "array"
+          },
+          "result": {
+            "description": "What will be different then: as it is today, and as it will be. Empty when a job comes or goes.",
+            "items": {
+              "$ref": "#/components/schemas/ChangePart"
+            },
+            "title": "Result",
+            "type": "array"
+          }
+        },
+        "title": "UndoOffer",
+        "type": "object"
+      },
       "Uninstalled": {
         "description": "What `uninstall` removed.",
         "properties": {
@@ -28748,7 +29538,7 @@
         "type": "object"
       },
       "UsageReport": {
-        "description": "Today's and this week's tokens and cost, and one period broken down by access, model, Heinzelmännchen, cause.",
+        "description": "Tokens and cost of today, the week and the month, and one period broken down by each dimension.",
         "properties": {
           "breakdowns": {
             "additionalProperties": {
@@ -28757,13 +29547,14 @@
               },
               "type": "array"
             },
-            "description": "The period's rows by access, model, Heinzelmännchen and cause, most tokens first.",
+            "description": "The period's rows by access, model, Heinzel, cause and job, most tokens first.",
             "propertyNames": {
               "enum": [
                 "access",
                 "model",
                 "heinzel",
-                "cause"
+                "cause",
+                "job"
               ]
             },
             "title": "Breakdowns",
@@ -28775,12 +29566,13 @@
             "type": "number"
           },
           "by": {
-            "description": "The breakdown the CLI shows; all four are in `breakdowns`.",
+            "description": "The breakdown the CLI shows; all of them are in `breakdowns`.",
             "enum": [
               "access",
               "model",
               "heinzel",
-              "cause"
+              "cause",
+              "job"
             ],
             "title": "By",
             "type": "string"
@@ -28791,15 +29583,20 @@
             "type": "string"
           },
           "level": {
-            "description": "Today's cost against the daily budget, 0 to 1 (capped), for a meter.",
+            "description": "What today is billed, without what a plan covers, against the daily budget, 0 to 1, for a meter.",
             "title": "Level",
             "type": "number"
           },
+          "month": {
+            "$ref": "#/components/schemas/UsageTotal",
+            "description": "Since the first of this month."
+          },
           "period": {
-            "description": "The period the breakdowns cover: `today` or `week` (the last seven days).",
+            "description": "The period the breakdowns cover: `today`, `week` (the last seven days) or `month` (since the 1st).",
             "enum": [
               "today",
-              "week"
+              "week",
+              "month"
             ],
             "title": "Period",
             "type": "string"
@@ -28828,6 +29625,7 @@
           "by",
           "today",
           "week",
+          "month",
           "budget_usd",
           "level",
           "tone",
@@ -28838,11 +29636,16 @@
         "type": "object"
       },
       "UsageRow": {
-        "description": "What one access option, model, Heinzelmännchen or cause spent in the period.",
+        "description": "What one access option, model, Heinzel, cause or job spent in the period.",
         "properties": {
           "cost_usd": {
-            "description": "What the runs that report a cost cost, in US dollars.",
+            "description": "What the runs that report a cost cost, or are worth on a plan, in US dollars.",
             "title": "Cost Usd",
+            "type": "number"
+          },
+          "covered_usd": {
+            "description": "The part of `cost_usd` that a subscription covers: nobody is billed for it.",
+            "title": "Covered Usd",
             "type": "number"
           },
           "input_tokens": {
@@ -28851,9 +29654,26 @@
             "type": "integer"
           },
           "key": {
-            "description": "The access option, model, Heinzelmännchen or cause; `unknown` when not reported.",
+            "description": "The access option, model or cause; for a Heinzel the id of its chat, for a job that id, `/` and the job's; `unknown` when not reported.",
             "title": "Key",
             "type": "string"
+          },
+          "name": {
+            "description": "What people call it: the latest name of the Heinzel or job, else the key.",
+            "title": "Name",
+            "type": "string"
+          },
+          "of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a job, the name of its Heinzel.",
+            "title": "Of"
           },
           "output_tokens": {
             "description": "Tokens produced.",
@@ -28861,7 +29681,7 @@
             "type": "integer"
           },
           "runs": {
-            "description": "Runs counted.",
+            "description": "Runs counted; all requests for one answer are one run.",
             "title": "Runs",
             "type": "integer"
           },
@@ -28871,18 +29691,20 @@
             "type": "integer"
           },
           "unpriced": {
-            "description": "Runs that reported no cost, so the cost is at least `cost_usd`.",
+            "description": "Requests that reported no cost, so the cost is at least `cost_usd`.",
             "title": "Unpriced",
             "type": "integer"
           }
         },
         "required": [
           "key",
+          "name",
           "runs",
           "tokens",
           "input_tokens",
           "output_tokens",
           "cost_usd",
+          "covered_usd",
           "unpriced"
         ],
         "title": "UsageRow",
@@ -28892,17 +29714,22 @@
         "description": "What a period spent in all.",
         "properties": {
           "cost_usd": {
-            "description": "What the priced runs cost, in US dollars.",
+            "description": "What the priced runs cost, or are worth on a plan, in US dollars.",
             "title": "Cost Usd",
             "type": "number"
           },
+          "covered_usd": {
+            "description": "The part of `cost_usd` that a subscription covers: nobody is billed for it.",
+            "title": "Covered Usd",
+            "type": "number"
+          },
           "runs": {
-            "description": "Runs counted.",
+            "description": "Runs counted; all requests for one answer are one run.",
             "title": "Runs",
             "type": "integer"
           },
           "since": {
-            "description": "The start of the period, in UTC: local midnight today, or seven days ago.",
+            "description": "The start of the period, in UTC: local midnight today, seven days ago, or the first of the month.",
             "format": "date-time",
             "title": "Since",
             "type": "string"
@@ -28913,7 +29740,7 @@
             "type": "integer"
           },
           "unpriced": {
-            "description": "Runs that reported no cost.",
+            "description": "Requests that reported no cost.",
             "title": "Unpriced",
             "type": "integer"
           }
@@ -28923,6 +29750,7 @@
           "runs",
           "tokens",
           "cost_usd",
+          "covered_usd",
           "unpriced"
         ],
         "title": "UsageTotal",
@@ -30617,6 +31445,23 @@
         "title": "ai_access_remove_key_Input",
         "type": "object"
       },
+      "ai_access_remove_plugin_key_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "description": "The plugin's option the key is for.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Option",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option"
+        ],
+        "title": "ai_access_remove_plugin_key_Input",
+        "type": "object"
+      },
       "ai_access_set_key_Input": {
         "additionalProperties": false,
         "properties": {
@@ -30634,6 +31479,33 @@
           "value"
         ],
         "title": "ai_access_set_key_Input",
+        "type": "object"
+      },
+      "ai_access_set_plugin_key_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "description": "The plugin's option the key is for.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Option",
+            "type": "string"
+          },
+          "value": {
+            "description": "The API key, as the vendor shows it.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "option",
+          "value"
+        ],
+        "title": "ai_access_set_plugin_key_Input",
         "type": "object"
       },
       "heinzel__modules__graph___models__Waiting": {
@@ -31343,6 +32215,22 @@
         "title": "heinzel_chat_Input",
         "type": "object"
       },
+      "heinzel_go_on_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "heinzel_go_on_Input",
+        "type": "object"
+      },
       "heinzel_indexed_conversation_search_Input": {
         "additionalProperties": false,
         "properties": {
@@ -31354,6 +32242,29 @@
           "request"
         ],
         "title": "heinzel_indexed_conversation_search_Input",
+        "type": "object"
+      },
+      "heinzel_limit_jobs_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "usd": {
+            "description": "US dollars a day at list prices, like 2.50; none: no limit.",
+            "pattern": "^(?:none|\\d{1,4}(?:\\.\\d{1,2})?)$",
+            "title": "Usd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "usd"
+        ],
+        "title": "heinzel_limit_jobs_Input",
         "type": "object"
       },
       "heinzel_new_chat_Input": {
@@ -32366,12 +33277,31 @@
             "description": "Every so many minutes; 60 is every full hour.",
             "title": "Every Minutes"
           },
+          "first": {
+            "default": "",
+            "description": "With every so many minutes: not before this time, like 08:00.",
+            "title": "First",
+            "type": "string"
+          },
           "job_id": {
             "default": "",
             "description": "The job this replaces; empty: a new one.",
             "maxLength": 128,
             "title": "Job Id",
             "type": "string"
+          },
+          "last": {
+            "default": "",
+            "description": "And not after this one, like 22:00.",
+            "title": "Last",
+            "type": "string"
+          },
+          "saw": {
+            "default": 0,
+            "description": "Its `saved` as you saw it: only what you changed since counts. 0: all of it.",
+            "minimum": 0.0,
+            "title": "Saw",
+            "type": "integer"
           },
           "session_id": {
             "description": "The stable personal session id returned by new-chat or sessions.",
@@ -32396,6 +33326,23 @@
             ],
             "title": "Tell",
             "type": "string"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quick",
+                  "normal",
+                  "thorough"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks in each run; empty: hz chooses by the job.",
+            "title": "Thinking"
           },
           "title": {
             "default": "",
@@ -32597,9 +33544,22 @@
         "properties": {
           "role": {
             "description": "What it is there for, in plain words.",
-            "maxLength": 600,
+            "maxLength": 2000,
             "title": "Role",
             "type": "string"
+          },
+          "saw": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words you write this over; others by now: refused.",
+            "title": "Saw"
           },
           "session_id": {
             "description": "The stable personal session id returned by new-chat or sessions.",
@@ -32718,6 +33678,51 @@
           "kind"
         ],
         "title": "heinzel_take_back_data_Input",
+        "type": "object"
+      },
+      "heinzel_undo_change_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "also": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every later change that goes with it, as `changes` names them.",
+            "title": "Also"
+          },
+          "change_id": {
+            "description": "The change, as `changes` names it.",
+            "pattern": "^change-[0-9]{1,12}$",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "newest": {
+            "default": "",
+            "description": "The newest change you saw; refused when the same thing changed since.",
+            "maxLength": 64,
+            "title": "Newest",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "change_id"
+        ],
+        "title": "heinzel_undo_change_Input",
         "type": "object"
       },
       "org_attention_web_act_Input": {
@@ -33650,6 +34655,48 @@
         ]
       }
     },
+    "/ai/access/remove-plugin-key": {
+      "post": {
+        "description": "Remove the key a plugin's option keeps in your keychain.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or the keychain can't remove it.",
+        "operationId": "ai_access_remove_plugin_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ai_access_remove_plugin_key_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove the key a plugin's option keeps in your keychain.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/ai/access/set-key": {
       "post": {
         "description": "Keep the Model API key you typed in your keychain, replacing any before; it is never shown again.\n\nRaises:\n    HeinzelError: If the key is empty or the keychain can't keep it; never with the key in the message.",
@@ -33687,6 +34734,48 @@
           }
         },
         "summary": "Keep the Model API key you typed in your keychain, replacing any before; it is never shown again.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/ai/access/set-plugin-key": {
+      "post": {
+        "description": "Give a plugin's option the key you typed; it is kept in your keychain and never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
+        "operationId": "ai_access_set_plugin_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ai_access_set_plugin_key_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a plugin's option the key you typed; it is kept in your keychain and never shown again.",
         "tags": [
           "ai"
         ]
@@ -33825,38 +34914,40 @@
     },
     "/ai/usage": {
       "get": {
-        "description": "Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.",
+        "description": "Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.",
         "operationId": "ai_usage",
         "parameters": [
           {
-            "description": "`today` (since local midnight) or `week` (the last seven days).",
+            "description": "`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st).",
             "in": "query",
             "name": "period",
             "required": false,
             "schema": {
               "default": "today",
-              "description": "`today` (since local midnight) or `week` (the last seven days).",
+              "description": "`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st).",
               "enum": [
                 "today",
-                "week"
+                "week",
+                "month"
               ],
               "title": "Period",
               "type": "string"
             }
           },
           {
-            "description": "Break down by `access`, `model`, `heinzel` or `cause`.",
+            "description": "Break down by `access`, `model`, `heinzel`, `cause` or `job`.",
             "in": "query",
             "name": "by",
             "required": false,
             "schema": {
               "default": "model",
-              "description": "Break down by `access`, `model`, `heinzel` or `cause`.",
+              "description": "Break down by `access`, `model`, `heinzel`, `cause` or `job`.",
               "enum": [
                 "access",
                 "model",
                 "heinzel",
-                "cause"
+                "cause",
+                "job"
               ],
               "title": "By",
               "type": "string"
@@ -33885,7 +34976,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.",
+        "summary": "Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.",
         "tags": [
           "ai"
         ]
@@ -34836,6 +35927,61 @@
         ]
       }
     },
+    "/heinzel/changes": {
+      "get": {
+        "description": "Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.\n\nRaises:\n    HeinzelError: If an agent asks.",
+        "operationId": "heinzel_changes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many, newest first.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many, newest first.",
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/chat": {
       "post": {
         "description": "Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer.",
@@ -35485,6 +36631,48 @@
         ]
       }
     },
+    "/heinzel/go-on": {
+      "post": {
+        "description": "Let jobs that have used up their day go on today, for as much once more.",
+        "operationId": "heinzel_go_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_go_on_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let jobs that have used up their day go on today, for as much once more.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/graph": {
       "get": {
         "description": "Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.",
@@ -36106,6 +37294,48 @@
           }
         },
         "summary": "Read this Heinzel's intelligence level, provider and exact model, and what a turn runs on now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/limit-jobs": {
+      "post": {
+        "description": "Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.\n\nRaises:\n    HeinzelError: If it isn't you, or the amount is less than a cent.",
+        "operationId": "heinzel_limit_jobs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_limit_jobs_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.",
         "tags": [
           "heinzel"
         ]
@@ -38742,6 +39972,48 @@
           }
         },
         "summary": "Show owner-private host-observed tool decisions, without their arguments.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/undo-change": {
+      "post": {
+        "description": "Take one change back; the old words, times or look count again at once.",
+        "operationId": "heinzel_undo_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_undo_change_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take one change back; the old words, times or look count again at once.",
         "tags": [
           "heinzel"
         ]

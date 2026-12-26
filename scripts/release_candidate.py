@@ -126,9 +126,9 @@ ACCEPTANCE_ENTRY = re.compile(r'(\s*)"([^"]+)": (.+)')
 RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
 """The version and the lock: every release diff changes both."""
 RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
-UNIT_LEVELS = ("unit-1", "unit-2")
+UNIT_LEVELS = ("unit-1", "unit-2", "unit-3")
 TEST_LEVELS = (*UNIT_LEVELS, "integration-1", "integration-2", "integration-3", "integration-4")
-"""The Linux test cells (ci.yml `test`): the unit level's two halves and the integration level's four lanes."""
+"""The Linux test cells (ci.yml `test`): the unit level's three lanes and the integration level's four."""
 UNIT_CELLS = frozenset(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in UNIT_LEVELS)
 FOCUSED_SUCCESS = frozenset(
     {

@@ -58,7 +58,7 @@ How hz reaches AI, and what it spends: tokens and cost per run.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause. | `hz ai usage` | `ai_usage` | — | `GET /api/ai/usage` |  | expert |
+| Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause. | `hz ai usage` | `ai_usage` | — | `GET /api/ai/usage` |  | expert |
 | List the models and efforts of the AI access in use, to pick from with `hz chat send --model`. | `hz ai models` | `ai_models` | — | `GET /api/ai/models` |  | expert |
 
 Settings: [`[ai]`](CONFIGURATION.md#ai).
@@ -76,6 +76,8 @@ Pick how hz reaches AI: Claude Code, your company's gateway, or an option a plug
 | Whether a Model API key is stored in your keychain; never shows it. | `hz ai access key` | — | — | `GET /api/ai/access/key` |  | expert |
 | Keep the Model API key you typed in your keychain, replacing any before; it is never shown again. | — | — | — | `POST /api/ai/access/set-key` | yes |  |
 | Remove the Model API key from your keychain. | — | — | — | `POST /api/ai/access/remove-key` | yes |  |
+| Give a plugin's option the key you typed; it is kept in your keychain and never shown again. | — | — | — | `POST /api/ai/access/set-plugin-key` | yes |  |
+| Remove the key a plugin's option keeps in your keychain. | — | — | — | `POST /api/ai/access/remove-plugin-key` | yes |  |
 
 Settings: [`[ai.access]`](CONFIGURATION.md#aiaccess).
 
@@ -152,6 +154,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Pause a job; it runs at none of its times until you let it go on. | `hz heinzel pause-job` | — | — | `POST /api/heinzel/pause-job` | yes |  |
 | Let a paused job run again at its times. | `hz heinzel resume-job` | — | — | `POST /api/heinzel/resume-job` | yes |  |
 | Remove a job; its reports stay in the chat. | `hz heinzel remove-job` | — | — | `POST /api/heinzel/remove-job` | yes |  |
+| Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow. | `hz heinzel limit-jobs` | — | — | `POST /api/heinzel/limit-jobs` | yes |  |
+| Let jobs that have used up their day go on today, for as much once more. | `hz heinzel go-on` | — | — | `POST /api/heinzel/go-on` | yes |  |
 | Ask for what a Heinzel may use in its jobs; it counts after your press in the app. | `hz heinzel ask-access` | — | — | `POST /api/heinzel/ask-access` | yes |  |
 | Take back all a Heinzel may use; its jobs go on without it. | `hz heinzel take-access` | — | — | `POST /api/heinzel/take-access` | yes |  |
 | Answer a Heinzel's question with a press in the app; a new Heinzel starts at once. | `hz heinzel answer-ask` | — | — | `POST /api/heinzel/answer-ask` | yes |  |
@@ -159,6 +163,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end. | `hz heinzel run-job-now` | — | — | `POST /api/heinzel/run-job-now` | yes |  |
 | List the latest runs of a job with their reports. | `hz heinzel job-runs` | — | — | `GET /api/heinzel/job-runs` |  |  |
 | Show one run with its report. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |
+| Show what changed about a Heinzel and its jobs: when, who did it, why, before and after. | `hz heinzel changes` | — | — | `GET /api/heinzel/changes` |  |  |
+| Take one change back; the old words, times or look count again at once. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |

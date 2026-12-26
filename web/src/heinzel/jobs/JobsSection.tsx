@@ -11,6 +11,7 @@ import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
 import { requestOperation } from "@/lib/operationRun";
+import { HeldUntilTomorrow } from "./DayLimit";
 import { JobAsks } from "./JobAsks";
 import { JobCard } from "./JobCard";
 import { NewJob } from "./NewJob";
@@ -100,6 +101,7 @@ export function JobsSection({
         )}
         {!retired && <JobAsks sessionId={sessionId} name={name} look={look} about="jobs" />}
         {!jobs.service && !retired && <NoService jobs={jobs} />}
+        {!retired && jobs.jobs.length > 0 && <HeldUntilTomorrow sessionId={sessionId} jobs={jobs} />}
         {jobs.jobs.length === 0 && !writing && (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
             <p>{t("jobs.none", { name })}</p>

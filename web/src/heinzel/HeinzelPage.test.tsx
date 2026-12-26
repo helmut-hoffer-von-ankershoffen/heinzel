@@ -34,6 +34,7 @@ describe("the Heinzel's page", () => {
       "/api/heinzel/session": snapshot,
       "/api/heinzel/sessions": sessions,
       "/api/heinzel/jobs": heinzelJobs(),
+      "/api/heinzel/changes": { session_id: sessionId, changes: [], more: false },
     });
     const { container } = renderPage(<HeinzelPage />);
     const heading = await screen.findByRole("heading", { name: "Helmi, your Heinzel", level: 1 });
@@ -62,6 +63,7 @@ describe("the Heinzel's page", () => {
       "/api/heinzel/session": { ...snapshot, schedule: null },
       "/api/heinzel/sessions": sessions,
       "/api/heinzel/jobs": heinzelJobs({ role: "" }),
+      "/api/heinzel/changes": { session_id: sessionId, changes: [], more: false },
       "/api/heinzel/latest-scheduled-agent-proposal": null,
     });
     const { container } = renderPage(<HeinzelPage />);

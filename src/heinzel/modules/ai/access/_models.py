@@ -258,8 +258,26 @@ class AccessOption(BaseModel):
     models: list[str] = Field(default_factory=list[str], description="Models it offers or is configured with.")
     runner: str | None = Field(default=None, description="The agent runner that serves its chat and coding uses.")
     model: str | None = Field(default=None, description="The model it runs now, when it says.")
+    key: Literal["kept", "missing"] | None = Field(
+        default=None, description="Whether the API key a plugin's option takes is kept; none when it takes none."
+    )
+    goes_to: str = Field(
+        default="",
+        description="Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.",
+    )
+    limits: bool = Field(
+        default=False,
+        description="Whether each answer is billed and hz knows its price, so your limits in dollars hold.",
+    )
+    heinzels: bool = Field(
+        default=False, description="Whether Heinzels can chat, use hz's tools and do their jobs through it."
+    )
     core_engine: bool = Field(
         default=False, description="Whether hz's own engine runs chat, drafts and schedules on its models (a plugin's)."
+    )
+    model_titles: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description="What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.",
     )
     unavailable_models: list[str] = Field(
         default_factory=list[str], description="Models it lists that didn't answer when last probed; still pickable."

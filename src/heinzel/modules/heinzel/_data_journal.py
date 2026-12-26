@@ -39,6 +39,11 @@ MISSED: Final = "data.missed"
 """A turn nobody watched wanted to read a kind and had no Always for it; it asked nothing."""
 READ: Final = "data.read"
 """A turn read a kind, or a draft made from such data, or heard an answer that may repeat it: so may its own."""
+STRANGER: Final = "outside.heard"
+"""A turn heard words from outside that are not the person's data: a page, a plugin, an MCP server (ADR 0197).
+
+They may be a stranger's, so what the Heinzel then wants to change about itself waits for the person. Nothing private is
+in them, so nothing has to stay in: this is not `READ`."""
 KEPT_IN: Final = "data.kept-in"
 """A turn nobody watched went without a tool, for what it had read could have gone out with the call."""
 RETIRED: Final = "heinzel.retired"
@@ -76,6 +81,17 @@ def follow_up_id(turn: str) -> str:
 def turns_that_read(events: Iterable[SessionEvent]) -> frozenset[str]:
     """The turns whose answers may repeat something of the person's data: they read it, or heard such an answer."""
     return frozenset(event.turn for event in events if event.kind == READ and event.turn)
+
+
+def turns_that_heard_a_stranger(events: Iterable[SessionEvent]) -> frozenset[str]:
+    """The turns whose answers may repeat what somebody outside wrote."""
+    return frozenset(event.turn for event in events if event.kind == STRANGER and event.turn)
+
+
+def note_stranger(repository: SessionRepository, session: str, turn: str, where: str) -> None:
+    """Record that `turn` heard words from outside; `where` is a word of hz's own. The same again changes nothing."""
+    with repository.control_writer(session) as writer:
+        writer.append(STRANGER, key=f"outside-heard-{_digest(f'{turn}:{where}')}", turn=turn, data={"where": where})
 
 
 def note_read(repository: SessionRepository, session: str, turn: str, what: DataRead) -> None:

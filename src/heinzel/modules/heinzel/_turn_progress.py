@@ -56,6 +56,7 @@ _WORDS: Mapping[str, str] = {
     "profile:propose": "Suggest a name and look",
     "schedule:current": "Read this Heinzel's schedule",
     "schedule:propose": "Suggest a schedule",
+    "role:change": "Change what it is there for",
     "skill:propose-draft": "Suggest a skill",
     "source:current": "Read this Heinzel's source",
     "source:propose": "Suggest a source",
@@ -123,9 +124,14 @@ class Titles:
 
 
 def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, str, bool], None] | None:
-    """Relays each step to the window that waits for the answer; what it shows after a reload is read back."""
+    """Relays each step to the window that waits for the answer; what it shows after a reload is read back.
+
+    Which turn it is comes first, before any word: by that the window knows the finished answer from another one.
+    """
     if emit is None:
         return None
+    with contextlib.suppress(Exception):
+        emit("turn", {"turn": turn})
 
     def tell(step: int, name: str, writes: bool) -> None:
         with contextlib.suppress(Exception):  # nobody looks any more: the turn goes on

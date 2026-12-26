@@ -91,10 +91,12 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
   const configured = options.find((option) => option.name === selected);
   const providerName = view.provider ?? selected;
   const offer = options.find((option) => option.name === providerName);
-  // The configured AI access is the first row ("as set in Settings"), so it is not listed a second time unless pinned.
+  // Only what Heinzels can work through. The configured AI access is the first row ("as set in Settings"), so it is not
+  // listed a second time unless pinned.
   const providers = options.filter(
     (option) =>
-      option.name === view.provider || (option.name !== selected && (option.status !== "needs setup" || option.in_use)),
+      option.name === view.provider ||
+      (option.name !== selected && option.heinzels !== false && option.status !== "needs setup"),
   );
   const pending = save.isPending;
   const known = [view.model ?? "", ...options.flatMap((option) => option.models ?? [])];
@@ -168,6 +170,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
               ? t("intelligence.providerConfigured", { title: configured.title })
               : t("intelligence.providerConfiguredNone")
           }
+          goesTo={configured?.goes_to}
           checked={!view.provider}
           disabled={pending}
           onPick={pickProvider}
@@ -177,6 +180,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
             key={option.name}
             name={option.name}
             label={option.title}
+            goesTo={option.goes_to}
             checked={view.provider === option.name}
             disabled={pending}
             onPick={pickProvider}
@@ -246,22 +250,33 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
 function ProviderRow(props: {
   readonly name: string;
   readonly label: string;
+  /** The company that reads along, said before the press. */
+  readonly goesTo?: string | undefined;
   readonly checked: boolean;
   readonly disabled: boolean;
   readonly onPick: (name: string) => void;
 }) {
+  const goesTo = useId();
   return (
-    <label className={ROW}>
-      <input
-        type="radio"
-        name="intelligence-provider"
-        className="size-4"
-        checked={props.checked}
-        aria-disabled={props.disabled || undefined}
-        onChange={() => props.onPick(props.name)}
-      />
-      {props.label}
-    </label>
+    <div>
+      <label className={ROW}>
+        <input
+          type="radio"
+          name="intelligence-provider"
+          className="size-4"
+          aria-describedby={props.goesTo ? goesTo : undefined}
+          checked={props.checked}
+          aria-disabled={props.disabled || undefined}
+          onChange={() => props.onPick(props.name)}
+        />
+        {props.label}
+      </label>
+      {props.goesTo && (
+        <p id={goesTo} className="-mt-2 pb-2 pl-8 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {t("intelligence.goesTo", { who: props.goesTo })}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -275,6 +290,7 @@ function Offers(props: {
   const models = props.offer?.models ?? [];
   if (models.length === 0) return <p className="text-ui text-muted-foreground">{t("intelligence.modelsEmpty")}</p>;
   const silent = new Set(props.offer?.unavailable_models ?? []);
+  const titles = props.offer?.model_titles ?? {};
   return (
     <fieldset className="space-y-1">
       <legend className="text-xs text-muted-foreground">{t("intelligence.models")}</legend>
@@ -311,7 +327,7 @@ function Offers(props: {
                 if (!gone) props.onPick(name);
               }}
             />
-            {gone ? t("intelligence.modelUnavailable", { name }) : name}
+            {gone ? t("intelligence.modelUnavailable", { name: titles[name] ?? name }) : (titles[name] ?? name)}
           </label>
         );
       })}

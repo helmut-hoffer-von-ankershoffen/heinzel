@@ -26,6 +26,7 @@ from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._process import Outcome
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.testing._timing import scaled
+from tests._fake_claude import request_of
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
@@ -159,7 +160,7 @@ class FakeClaude:
             return Outcome(0, "2.1.312 (Claude Code)\n", "")
         if command[1:] == ["--help"]:
             return Outcome(0, " ".join(CONTRACT_OPTIONS), "")
-        self.asked.append(json.loads(options["input"]))
+        self.asked.append(request_of(command, options["input"]))
         answer = self.respond(self.asked[-1])
         if answer == ("hang", {}):
             assert options["cancel"].wait(scaled(5)), "the bridge never ended its process"
@@ -182,7 +183,7 @@ def finish(text: str) -> tuple[str, dict]:
 
 
 def tools_in(payload: dict) -> set[str]:
-    return {tool["name"] for tool in payload["tools"]}
+    return set(payload["tools"])
 
 
 @pytest.mark.parametrize(("size", "steps"), [(6000, 20), (20_000, 12)])

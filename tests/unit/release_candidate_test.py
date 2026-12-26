@@ -131,10 +131,10 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["event"] == event
     assert value == original
     # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311) + Sonar scan + three more integration cells
-    # + one more unit half + Plugins in the browser + macOS unit and integration tests
-    assert len(value["jobs"]) == 71
+    # + two more unit lanes + Plugins in the browser + macOS unit and integration tests
+    assert len(value["jobs"]) == 72
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
-    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 6
+    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 7
     assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 6
     assert set(candidate.MAC_JOBS) <= {job["name"] for job in value["jobs"]}
 
@@ -315,6 +315,20 @@ def test_incomplete_or_changed_job_inventory_is_refused(defect):
         validate(result)
 
 
+@pytest.mark.parametrize("level", candidate.TEST_LEVELS)
+@pytest.mark.parametrize("how", ["absent", "skipped"])
+def test_a_candidate_without_one_of_the_linux_test_lanes_is_refused(level, how):
+    """A lane is a share of the tests: without it they never ran, whatever `CI OK` says."""
+    result = evidence()
+    name = f"Test (ubuntu-24.04, Python 3.15, {level})"
+    if how == "absent":
+        result["jobs"] = [job for job in result["jobs"] if job["name"] != name]
+    else:
+        next(job for job in result["jobs"] if job["name"] == name)["conclusion"] = "skipped"
+    with pytest.raises(candidate.CandidateError, match="job"):
+        validate(result)
+
+
 def test_all_job_pages_are_exhausted_and_totals_must_agree():
     pages = []
 
@@ -413,7 +427,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 71
+    assert result["job_count"] == 72
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -651,7 +665,7 @@ def test_candidate_demands_exactly_the_python_3_15_test_cells(event):
     names = {name for name in candidate.expected_jobs(event) if name.startswith("Test (")}
     assert names == {
         f"Test (ubuntu-24.04, Python 3.15, {level})"
-        for level in ("unit-1", "unit-2", "integration-1", "integration-2", "integration-3", "integration-4")
+        for level in ("unit-1", "unit-2", "unit-3", "integration-1", "integration-2", "integration-3", "integration-4")
     }
     # The Mac's unit, integration and macOS-only tests are one job, its suites two more.
     assert set(candidate.MAC_JOBS) <= set(candidate.expected_jobs(event))
@@ -725,7 +739,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 71
+    assert result["job_count"] == 72
     assert validate(evidence())["reruns"] == []
 
 
@@ -1002,7 +1016,7 @@ def test_a_final_is_never_admitted_on_the_focused_inventory(event):
     with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
         validate(focused_evidence(event, version="0.9.18"))
     assert "inventory" not in validate(focused_evidence(event, version="0.9.18", jobs="full"))
-    assert len(candidate.expected_jobs(event)) == 71  # the full inventory is unchanged
+    assert len(candidate.expected_jobs(event)) == 72  # the full inventory is unchanged
 
 
 def test_a_focused_candidate_still_binds_its_exact_tree():
@@ -1230,7 +1244,12 @@ def test_a_prose_only_base_whose_push_run_skipped_the_workload_is_refused(ancest
 
 
 @pytest.mark.parametrize(
-    "missing", ["Coverage", "Test (ubuntu-24.04, Python 3.15, integration-4)", "Performance tests"]
+    "missing",
+    [
+        "Coverage",
+        "Performance tests",
+        *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in candidate.TEST_LEVELS),
+    ],
 )
 def test_a_base_with_one_workload_job_skipped_or_missing_is_refused(missing):
     skipped = _jobs([name for name in [*candidate.FULL_MAIN_PUSH, "CI OK"] if name != missing], [missing])

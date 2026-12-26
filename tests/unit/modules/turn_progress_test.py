@@ -1,11 +1,10 @@
 """What a turn does is said in plain words: the operation's own title, the step's number and how long it has been."""
 
-import json
 import threading
 from datetime import timedelta
 
 import pytest
-from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from heinzel import HeinzelError
 from heinzel.kernel import exposed
@@ -17,7 +16,7 @@ from heinzel.modules.heinzel._turn_progress import Titles, seconds_since
 from heinzel.modules.heinzel._turn_words import closing_text
 from heinzel.testing._timing import scaled
 from tests.unit.modules.long_turn_test import desk, look, say, size  # noqa: F401 - fixtures
-from tests.unit.modules.turn_stop_test import hammer, hangs, run  # noqa: F401 - fixtures
+from tests.unit.modules.turn_stop_test import hammer, hangs, run, told  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -134,6 +133,20 @@ def test_the_model_never_writes_the_line(desk):  # noqa: F811
     assert (step.title, step.status) == ("Ask for a tool that is not there", "denied")
 
 
+def test_the_window_hears_which_turn_it_is_before_anything_else():
+    heard, writes = [], False
+    tell = _turn_progress.step_teller(lambda name, data: heard.append((name, data)), Titles(None), "turn-1")
+    assert heard == [("turn", {"turn": "turn-1"})]
+    tell(1, "", writes)
+    assert [name for name, _ in heard] == ["turn", "step"]
+
+    def gone(_name, _data):
+        raise BrokenPipeError
+
+    _turn_progress.step_teller(gone, Titles(None), "turn-1")(1, "", writes)  # nobody looks any more: it goes on
+    assert _turn_progress.step_teller(None, Titles(None), "turn-1") is None
+
+
 def test_the_time_never_runs_backwards(desk):  # noqa: F811
     desk.respond = lambda _messages, info: say(info, "Done.")
     desk.ask("long")
@@ -151,12 +164,6 @@ def test_the_closing_words_name_each_kind_of_step():
     assert "Waiting for your approval:\n\n- c" in text
     assert "Asked for, but not done:\n\n- d" in text
     assert "- e" not in text  # a read that was dropped
-
-
-def told(desk) -> list[dict]:  # noqa: F811
-    """The conversation as the newest request gave it to the model."""
-    parts = [part for message in desk.sent[-1] for part in message.parts if isinstance(part, UserPromptPart)]
-    return json.loads(str(parts[0].content))
 
 
 def test_a_suggestion_that_stands_on_its_card_is_no_work_to_go_on_with():

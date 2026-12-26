@@ -36,7 +36,7 @@ from pathlib import Path
 marker=Path({str(counter)!r})
 count=len(marker.read_text()) if marker.exists() else 0
 marker.write_text('x'*(count+1))
-payload=json.load(sys.stdin)
+payload=request_of(sys.argv[1:], sys.stdin.read())
 with open({str(captured)!r},'a') as out: out.write(json.dumps(payload)+'\\n')
 if count == 0:
  args={{'template':'demo:example'}}
@@ -47,7 +47,7 @@ elif count == 1:
        'timeout_seconds':30,'expected_revision':0}}
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':'playbook:propose','arguments':args}},'text':None}}
 else:
- name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]
+ name=payload['outputs'][-1]
  wire={{'kind':'tool','name':name,'arguments':{{'report':'Ready for your review'}},'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,
                    'permission_denials':[], 'structured_output':wire}}))
@@ -91,21 +91,14 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,
     payloads = [json.loads(line) for line in captured.read_text().splitlines()]
     assert len(payloads) == 3
     assert all(
-        INJECTION not in payload["instructions"]
-        and INJECTION not in payload["protocol"]
+        INJECTION not in payload["system"]
         and all(
-            INJECTION not in part["content"]
-            for message in payload["messages"]
-            for part in message["parts"]
-            if part["part_kind"] == "system-prompt"
+            INJECTION not in json.dumps(part) for parts in payload["messages"] for part in parts if "result" not in part
         )
         for payload in payloads
     )
     returned = [
-        json.loads(part["content"])
-        for message in payloads[1]["messages"]
-        for part in message["parts"]
-        if part["part_kind"] == "tool-return"
+        json.loads(part["result"]) for message in payloads[1]["messages"] for part in message if "result" in part
     ]
     assert returned[0]["text"] == source
     assert returned[0]["status"] == "untrusted-source"

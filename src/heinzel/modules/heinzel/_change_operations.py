@@ -1,0 +1,83 @@
+"""What changed about a Heinzel, and one press that takes it back (ADR 0194).
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._changes",
+    "heinzel.modules.heinzel._job_operations",
+    "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._session_crud",
+]
+
+from typing import Annotated
+
+from pydantic import Field
+from rich.console import RenderableType
+
+from heinzel import CurrentUser, HeinzelError, Kernel, Module
+from heinzel.modules.heinzel._change_models import HeinzelChanges
+from heinzel.modules.heinzel._changes import Changes
+from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
+from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.services.core import _jobs_changed
+
+ChangeId = Annotated[str, Field(pattern=r"^change-[0-9]{1,12}$", description="The change, as `changes` names it.")]
+
+
+def _render(result: HeinzelChanges) -> RenderableType:
+    from heinzel.modules.heinzel import _job_render  # noqa: PLC0415 - only a terminal needs it
+
+    return _job_render.render_changes(result)
+
+
+def _person_only(current: CurrentUser) -> None:
+    """Keep the list from agents: words that were taken back must not be heard again as if they counted.
+
+    Raises:
+        HeinzelError: If anybody but the person asks.
+    """
+    if not is_the_owner(current):
+        msg = "Only you see what changed about a Heinzel, in the app or at a terminal"
+        raise HeinzelError(msg)
+
+
+def register_change_operations(module: Module) -> None:
+    """Declare the list of changes and Undo; no agent has either."""
+
+    @module.operation(private=True, heads=HEADS, audience="everyday", render=_render)
+    def changes(
+        service: SessionCrud,
+        current: CurrentUser,
+        session_id: Identity,
+        limit: Annotated[int, Field(ge=1, le=200, description="How many, newest first.")] = 50,
+    ) -> HeinzelChanges:
+        """Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.
+
+        Raises:
+            HeinzelError: If an agent asks.
+        """
+        _person_only(current)
+        return Changes(service, session_id).seen(limit)
+
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render)
+    def undo_change(  # noqa: PLR0913, PLR0917 - the change, and what the person saw go with it
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        session_id: Identity,
+        change_id: ChangeId,
+        also: Annotated[
+            list[str] | None, Field(description="Every later change that goes with it, as `changes` names them.")
+        ] = None,
+        newest: Annotated[
+            str,
+            Field(max_length=64, description="The newest change you saw; refused when the same thing changed since."),
+        ] = "",
+    ) -> HeinzelChanges:
+        """Take one change back; the old words, times or look count again at once."""
+        owner_only(current)
+        now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
+        _jobs_changed.tell(kernel.settings.state_dir)
+        return now

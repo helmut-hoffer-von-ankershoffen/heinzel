@@ -28,6 +28,8 @@ from heinzel.kernel.ai._ai_models import (
     mark_answered,
 )
 from heinzel.modules.ai.access._models import AccessSettings
+from heinzel.services.ai._sign_in import ModelSignIn, sign_in_of
+from heinzel.services.ai._spent import price_of
 
 TEST_INSTRUCTIONS = "Reply with the single word OK."
 TEST_TIMEOUT = 60.0
@@ -39,6 +41,14 @@ DETAIL_LIMIT = 300
 SET_MODEL = "hz system config set ai.access.plugin_model <model>"
 ENGINE_RUNNER = "engine"
 """The agent runner that runs coding handoffs on hz's engine, so choosing a plugin's models binds it when installed."""
+
+
+def _priced(source: AiModelsSource, result: AccessTest) -> AccessTest:
+    """`result` with what its tokens cost at the list prices the plugin names, unless the plugin said it itself."""
+    if result.cost_usd is not None or not result.model or not (result.input_tokens or result.output_tokens):
+        return result
+    cost = price_of(result.model, source.prices, result.input_tokens or 0, result.output_tokens or 0)
+    return result.model_copy(update={"cost_usd": cost})
 
 
 def _current_settings() -> AccessSettings:
@@ -82,14 +92,23 @@ class PluginModelsAccess:
             getattr(adapter, "summary", None), f"Models {source.distribution} reaches its own way, run by hz.", 200
         )
         offers, note = list_offers(source)
+        sign_in = sign_in_of(source) or ModelSignIn()
         status = AccessStatus(
             title=title,
-            summary=summary,
+            summary=sign_in.says or summary,
+            signed_in=sign_in.signed_in,
+            needs=sign_in.needs,
+            fix=sign_in.fix,
+            key=sign_in.key,
             installed=bool(offers),
             models=[o.id for o in offers],
+            model_titles={o.id: o.title for o in offers if o.title},
             unavailable_models=[o.id for o in offers if o.available is False],
-            billing="api",
+            billing=source.billing,
+            goes_to=source.goes_to,
+            limits=source.billing == "api" and source.prices is not None,
             core_engine=True,
+            heinzels=True,
             runner=ENGINE_RUNNER,
         )
         if not offers:
@@ -132,7 +151,7 @@ class PluginModelsAccess:
         """`result`, after an answer cleared its model's mark; a failure of the single check marks nothing."""
         if result.ok and result.model and not result.skipped:
             mark_answered(source, result.model, answered=True)
-        return result
+        return _priced(source, result)
 
     def test_model(self, model_id: str) -> AccessTest:
         """One tiny request to `model_id`, within the option's model timeout, and keep whether it answered.
@@ -164,7 +183,7 @@ class PluginModelsAccess:
                 model=model_id,
                 duration_seconds=time.monotonic() - started,
             )
-        result = result.model_copy(update={"model": model_id})
+        result = _priced(source, result.model_copy(update={"model": model_id}))
         if not result.skipped:  # the plugin's own check may say it didn't ask: then nothing was learned
             mark_answered(source, model_id, answered=result.ok, offered=[o.id for o in offers])
         return result

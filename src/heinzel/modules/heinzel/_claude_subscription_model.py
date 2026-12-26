@@ -5,30 +5,36 @@ The verifier is a trusted host boundary, not an assertion from the CLI, model, u
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._claude_pieces",
+    "heinzel.modules.heinzel._cut_off",
     "heinzel.modules.heinzel._subscription_slots",
+    "heinzel.modules.heinzel._tool_words",
     "heinzel.modules.heinzel._turn_authority_fence",
 ]
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import logging
 import math
 import re
+import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from pydantic import JsonValue
 from pydantic_ai._instrumentation import get_instructions
 from pydantic_ai.messages import (
     ModelMessage,
-    ModelMessagesTypeAdapter,
-    ModelRequest,
+    ModelRequestPart,
     ModelResponse,
+    ModelResponsePart,
     RetryFeedbackPart,
     SystemPromptPart,
     TextPart,
@@ -40,6 +46,7 @@ from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RequestUsage
+from pydantic_core import to_jsonable_python
 
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome as Outcome
@@ -49,7 +56,6 @@ from heinzel.kernel._claude_code import (
     COMMAND_FLAGS,
     CONTRACT_OPTIONS,
     MAX_HELP,
-    PROTOCOL,
     VERSION,
     Denial,
     SubscriptionDeniedError,
@@ -67,8 +73,22 @@ from heinzel.kernel._claude_code import (
     valid_version,
 )
 from heinzel.kernel._logging import log_event
+from heinzel.modules.heinzel._claude_pieces import (
+    MAX_PIECES,
+    PIECES_ENVIRONMENT,
+    offers_pieces,
+    pieces_flags,
+    remember_offer,
+)
+from heinzel.modules.heinzel._cut_off import used
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
+from heinzel.modules.heinzel._tool_words import DETAILS, ToolWords, meant, spoken, tool_lines
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
+from heinzel.services.core import _claude_wire
+from heinzel.services.core._claude_wire import ClaudeUse
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._claude_pieces import ReplyPieces
 
 logger = logging.getLogger(__name__)
 _MAX_INPUT = 256 * 1024
@@ -80,6 +100,8 @@ _MAX_RESPONSE = 128 * 1024
 _MAX_REQUESTS = 100
 _TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 """What the name of a tool looks like, here or behind `use_tool`; anything else is no answer in the agreed form."""
+_FENCE = "```"
+_OBJECT = re.compile(r'\{\s*"')
 _MAX_SECONDS = 7200
 __all__ = [
     "COMMAND_FLAGS",
@@ -131,22 +153,52 @@ class SubscriptionVerifier(Protocol):
         ...
 
 
-async def _run_cancelable(execute: Callable[..., Outcome], command: list[str], **kwargs: object) -> Outcome:
+async def _run_cancelable(
+    execute: Callable[..., Outcome],
+    command: list[str],
+    *,
+    cut: Callable[[str], None] | None = None,
+    **kwargs: object,
+) -> Outcome:
+    """Run it off the loop. Whoever stops waiting ends the process, and `cut` hears what it had printed until then.
+
+    Raises:
+        asyncio.CancelledError: If the caller stops waiting.
+    """
     cancel = threading.Event()
     worker = asyncio.create_task(asyncio.to_thread(execute, command, **kwargs, cancel=cancel))
     try:
         return await asyncio.shield(worker)
     except asyncio.CancelledError:
         cancel.set()
-        with contextlib.suppress(Exception):  # Process details remain private.
-            await asyncio.shield(worker)
+        printed = ""
+        try:
+            with contextlib.suppress(Exception):  # Process details remain private.
+                printed = (await asyncio.shield(worker)).stdout
+        finally:  # also when it is stopped once more while the process ends
+            if cut is not None:
+                cut(printed)
         raise
 
 
-async def _admit(
-    execute: Callable[..., Outcome], executable: Path, digest: str, cwd: Path, environment: dict[str, str]
+def _on_the_loop(hear: Callable[[str], None]) -> Callable[[str], None]:
+    """`hear`, called in this turn's own thread and context: the lines of a program come on a thread without them."""
+    loop, turn = asyncio.get_running_loop(), contextvars.copy_context()
+    return lambda line: cast("None", loop.call_soon_threadsafe(hear, line, context=turn))
+
+
+async def _admit(  # noqa: PLR0913 - the program, and how it is run
+    execute: Callable[..., Outcome],
+    executable: Path,
+    digest: str,
+    cwd: Path,
+    environment: dict[str, str],
+    *,
+    watched: bool,
 ) -> str:
     """Admit this exact executable: its help lists every option, proven once per digest.
+
+    For a `watched` turn the same help says whether it can also print its events as they come.
 
     Raises:
         SubscriptionDeniedError: If the release, its options or its bytes cannot be admitted.
@@ -156,16 +208,16 @@ async def _admit(
             execute, [str(executable), "--version"], input=None, cwd=cwd, env=environment, timeout=5, limit=1024
         )
     )
-    if not contract_proven(executable, digest):
-        prove_contract(
-            await _run_cancelable(
-                execute, [str(executable), "--help"], input=None, cwd=cwd, env=environment, timeout=10, limit=MAX_HELP
-            ),
-            version,
+    if not contract_proven(executable, digest) or (watched and offers_pieces(executable, digest) is None):
+        helps = await _run_cancelable(
+            execute, [str(executable), "--help"], input=None, cwd=cwd, env=environment, timeout=10, limit=MAX_HELP
         )
+        prove_contract(helps, version)
         if executable_digest(executable) != digest:
             raise SubscriptionDeniedError(Denial.EXECUTABLE_CHANGED)
         remember_contract(executable, digest)
+        if watched:
+            remember_offer(executable, digest, helps.stdout)
     return version
 
 
@@ -179,32 +231,197 @@ def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | R
     return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
 
 
-def _written_out(text: str) -> dict[str, Any]:
-    """The JSON object `text` is; empty when it is anything else."""
-    if not text.lstrip().startswith("{"):
-        return {}
+def _system(instructions: str | None, tools: list[ToolDefinition], outputs: list[ToolDefinition], *, text: bool) -> str:
+    """What stands in front of the conversation: the same text for every request of a turn, and of the next turn."""
+    parts = [instructions or ""]
+    if tools:
+        parts.append(
+            "The listed actions; ? marks an argument you may leave out:\n" + tool_lines(map(ToolWords.of, tools))
+        )
+    if outputs:
+        parts.append("The listed outputs:\n" + tool_lines(map(ToolWords.of, outputs)))
+    # Last, for what stands next to the conversation is followed best: a tool called by itself costs a request.
+    field = _main(outputs)
+    deliver = _claude_wire.delivering(outputs[0].name, field) if field is not None else ""
+    return spoken("\n\n".join(filter(None, [*parts, _claude_wire.answering(allow_text=text, deliver=deliver)])))
+
+
+def _blocks(messages: list[ModelMessage], tools: list[ToolDefinition]) -> list[str]:
+    """The conversation, one text for each message, written the same way in every request that repeats it."""
+    named = {tool.name: tool for tool in tools}
+    return [_block([_part(part, named) for part in message.parts]) for message in messages]
+
+
+def _block(parts: list[dict[str, Any]]) -> str:
+    return "\n".join(json.dumps(part, ensure_ascii=False, separators=(",", ":")) for part in parts)
+
+
+def _part(part: ModelRequestPart | ModelResponsePart, tools: dict[str, ToolDefinition]) -> dict[str, Any]:
+    """One part in the words `_claude_wire.ANSWER` explains.
+
+    Raises:
+        SubscriptionDeniedError: If the bridge can't carry it, such as a picture.
+    """
+    match part:
+        case TextPart(content=text):
+            return {"you": text}
+        case ToolCallPart():
+            return {"call": spoken(part.tool_name), "arguments": _named(part.tool_name, part.args_as_dict(), spoken)}
+        case ToolReturnPart() if isinstance(part.content, str) or _what_was_wrong(part):
+            # A call that did not fit: now the model needs to hear everything about its arguments.
+            missed = tools.get(part.tool_name) if part.retry is not None else None
+            takes = {"takes": spoken(ToolWords.of(missed).whole)} if missed is not None else {}
+            # What a tool gave back stays as it is; hz's own words about a call that did not fit name tools.
+            told = spoken(part.content) if isinstance(part.content, str) and part.retry is not None else part.content
+            return {"result": to_jsonable_python(told), "of": spoken(part.tool_name), **takes}
+        case RetryFeedbackPart(content=str(text)):
+            return {"message": spoken(text)}
+        case SystemPromptPart() | UserPromptPart() | RetryFeedbackPart() if isinstance(
+            part.content, str
+        ) or _what_was_wrong(part):
+            return {"message": to_jsonable_python(part.content)}
+        case _:
+            raise SubscriptionDeniedError(Denial.REFUSED)
+
+
+def _named(tool: str, arguments: dict[str, Any], words: Callable[[str], str]) -> dict[str, Any]:
+    """The arguments of a call; two of hz's tools take the name of another one, and that goes through `words`."""
+    name = arguments.get("name")
+    return arguments | {"name": words(name)} if tool in {"use_tool", DETAILS} and isinstance(name, str) else arguments
+
+
+def _usage(use: ClaudeUse | None) -> RequestUsage:
+    """The same in Pydantic AI's words, where the input counts what a cache held; no cost, for nobody is billed."""
+    if use is None or not (use.all_input or use.output_tokens):
+        return RequestUsage(unmeasured_requests=1)
+    return RequestUsage(
+        input_tokens=use.all_input,
+        cache_read_tokens=use.cache_read_tokens,
+        cache_write_tokens=use.cache_write_tokens,
+        output_tokens=use.output_tokens,
+    )
+
+
+def _actions(wires: list[Any], names: list[str], outputs: list[ToolDefinition]) -> list[ToolCallPart]:
+    """Every action among several answers to one request, as an API's model may ask for several at once.
+
+    An output among them waits: it was written before the actions had a result, and the next request asks for it. A
+    sentence beside an action is for nobody, as when it comes alone.
+
+    Raises:
+        SubscriptionDeniedError: If one names no tool at all.
+    """
+    delivered = {tool.name for tool in outputs}
+    found: list[ToolCallPart] = []
+    for wire in wires:
+        if (
+            wire.kind == "tool"
+            and wire.name is not None
+            and wire.name not in delivered
+            and (wire.arguments or not wire.text)
+        ):
+            call = _called(wire.name, wire.arguments or {}, names)
+            if all((call.tool_name, call.args) != (other.tool_name, other.args) for other in found):
+                found.append(call)
+    return found
+
+
+def _called(name: str, arguments: dict[str, JsonValue], names: list[str]) -> ToolCallPart:
+    """The call of what the model named in the wire's words."""
+    full = name if name in names else meant(name)
+    return _call(full, _named(full, arguments, meant), names)
+
+
+def _in_words(kind: str, name: str | None, outputs: list[ToolDefinition]) -> bool:
+    """Whether an answer is a plain text, also when it names the only output beside it; never one for a tool."""
+    return (kind == "text" and name is None) or (len(outputs) == 1 and name == outputs[0].name)
+
+
+def _main(outputs: list[ToolDefinition]) -> str | None:
+    """The one field the only output needs, if that is a text: what the person reads."""
+    if len(outputs) != 1:
+        return None
+    schema = outputs[0].parameters_json_schema
+    needed, fields = schema.get("required", []), schema.get("properties", {})
+    return needed[0] if len(needed) == 1 and _letters(fields.get(needed[0])) else None
+
+
+def _written_out(text: str) -> dict[str, Any] | None:
+    """The JSON object `text` is, also in a code fence; empty for one that is broken, None when it is anything else.
+
+    An object with words behind it is an example in an answer.
+    """
+    bare = text.strip()
+    opening, _, inside = bare.partition("\n")
+    if opening.rstrip() in {_FENCE, f"{_FENCE}json"} and inside.endswith(_FENCE):
+        bare = inside.removesuffix(_FENCE).strip()
+    if _OBJECT.match(bare) is None:
+        return None
     try:
-        found: object = json.loads(text)
+        found, end = json.JSONDecoder().raw_decode(bare)
     except ValueError:
         return {}
-    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+    return cast("dict[str, Any]", found) if end == len(bare) else None
 
 
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
-    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
+    One too long for that field is the tool's `summary`, which the person reads before every other field of it.
+    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these. Other JSON that is
+    broken or has a sentence in it is not what a person reads, and the model is asked once more. In a code fence, or
+    with nothing but values, it may be what they wanted.
     """
-    if len(outputs) == 1:
+    whole = _written_out(text) if len(outputs) == 1 else None
+    if whole is not None:
         schema = outputs[0].parameters_json_schema
-        needed, fields = schema.get("required", []), schema.get("properties", {})
-        if (whole := _written_out(text)) and set(needed) <= whole.keys() <= set(fields):
-            return ToolCallPart(outputs[0].name, whole)
-        field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
-        if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
-            return ToolCallPart(outputs[0].name, {needed[0]: text})
-    return TextPart(text)
+        fits = {name: value for name, value in whole.items() if name in schema.get("properties", {})}
+        if fits and set(schema.get("required", [])) <= fits.keys():
+            return ToolCallPart(outputs[0].name, fits)
+        wrapped = any(isinstance(value, str) and " " in value.strip() for value in whole.values())
+        if not whole or (wrapped and not text.lstrip().startswith("`")):
+            return TextPart(text)
+    fields = _worded(text, outputs)
+    return ToolCallPart(outputs[0].name, fields) if fields else TextPart(text)
+
+
+def _worded(text: str, outputs: list[ToolDefinition]) -> dict[str, JsonValue]:
+    """The fields of the only output that `text` fills; none when it takes no text of that length."""
+    if (field := _main(outputs)) is None:
+        return {}
+    fields = outputs[0].parameters_json_schema["properties"]
+    if len(text) <= (most := _letters(fields[field])):
+        return {field: text}
+    if len(text) <= _letters(fields.get("summary")):
+        return {field: f"{text[: most - 1].rstrip()}…", "summary": text}
+    return {}
+
+
+def _letters(field: object) -> int:
+    """How long a text this field of a tool takes, by its schema; 0 when it takes none."""
+    kinds = cast("dict[str, Any]", field) if isinstance(field, dict) else {}
+    return max(
+        (
+            int(kind.get("maxLength", sys.maxsize))
+            for kind in kinds.get("anyOf", [kinds])
+            if kind.get("type") == "string"
+        ),
+        default=0,
+    )
+
+
+def _filled(
+    name: str | None, arguments: dict[str, JsonValue] | None, text: str | None, outputs: list[ToolDefinition]
+) -> tuple[dict[str, JsonValue] | None, str | None]:
+    """An answer's arguments and text, where the text of a delivered output has gone to its field in the arguments.
+
+    One that fills the field itself stays as it is; the text beside it is a sentence about the report.
+    """
+    field = _main(outputs)
+    if text and arguments and field is not None and name == outputs[0].name and field not in arguments:
+        return (_worded(text, outputs) or {field: text}) | arguments, None
+    return arguments, text if text and text.strip() else None
 
 
 def _call(name: str, arguments: dict[str, JsonValue], names: list[str]) -> ToolCallPart:
@@ -239,8 +456,15 @@ class ClaudeSubscriptionModel(Model):
         slots: SubscriptionSlots,
         turn_id: str,
         execute: Callable[..., Outcome] = run_bounded,
+        used: Callable[[ClaudeUse], None] | None = None,
     ) -> None:
+        """`used` hears what each request used, also one whose answer was no use.
+
+        Raises:
+            HeinzelError: If the bridge can't enforce this policy.
+        """
         super().__init__()
+        self._used = used
         self._fence: TurnAuthorityFence | None = None
         self._executable = executable
         self._policy = policy
@@ -254,6 +478,7 @@ class ClaudeSubscriptionModel(Model):
         self._interrupted = False
         self._inflight = False
         self._digest: str | None = None
+        self._pieces: ReplyPieces | None = None
         if (
             not executable.is_absolute()
             or re.fullmatch(r"u-[0-9a-f]{32}", policy.owner) is None
@@ -285,6 +510,10 @@ class ClaudeSubscriptionModel(Model):
             raise HeinzelError(msg)
         self._fence = fence
 
+    def show_to(self, pieces: "ReplyPieces | None") -> None:
+        """Show the words of the next answer while they are written, or of none; `ReplyPieces` says so by itself."""
+        self._pieces = pieces
+
     def reopen(self) -> None:
         """Allow the turn's closing answer after a request was interrupted; a refusal stays final.
 
@@ -300,6 +529,10 @@ class ClaudeSubscriptionModel(Model):
     @property
     def system(self) -> str:
         return "claude-code"
+
+    def _hear(self, use: ClaudeUse | None) -> None:
+        if use is not None and self._used is not None:
+            self._used(use)
 
     async def request(  # noqa: C901, PLR0912, PLR0915 - one fail-closed admission boundary
         self,
@@ -332,44 +565,28 @@ class ClaudeSubscriptionModel(Model):
         names = [tool.name for tool in tools]
         if len(set(names)) != len(names):
             raise SubscriptionDeniedError(Denial.REFUSED)
-        for message in messages:
-            if isinstance(message, ModelRequest):
-                if any(
-                    not isinstance(part, (SystemPromptPart, UserPromptPart, ToolReturnPart, RetryFeedbackPart))
-                    or not (isinstance(part.content, str) or _what_was_wrong(part))
-                    for part in message.parts
-                ):
-                    raise SubscriptionDeniedError(Denial.REFUSED)
-            elif isinstance(message, ModelResponse) and any(  # type: ignore[redundant-expr]  # runtime guard
-                not isinstance(part, (TextPart, ToolCallPart)) for part in message.parts
-            ):
-                raise SubscriptionDeniedError(Denial.REFUSED)
+        # An answer in words costs a second request when the turn wants its output tool.
+        asked = model_request_parameters.with_default_output_mode("tool")
         try:
-            payload = json.dumps(
-                {
-                    "protocol": PROTOCOL,
-                    "instructions": get_instructions(messages, model_request_parameters),
-                    # Every request in the history repeats the instructions; once at the top is what the model needs.
-                    "messages": [
-                        {key: value for key, value in message.items() if key != "instructions"}
-                        for message in json.loads(ModelMessagesTypeAdapter.dump_json(messages))
-                    ],
-                    "tools": [
-                        {"name": tool.name, "description": tool.description, "schema": tool.parameters_json_schema}
-                        for tool in tools
-                    ],
-                    "allow_text": model_request_parameters.allow_text_output,
-                },
-                ensure_ascii=True,
-                separators=(",", ":"),
+            system = _system(
+                get_instructions(messages, asked),
+                asked.function_tools,
+                asked.output_tools,
+                text=asked.allow_text_output,
             )
+            blocks = _blocks(messages, tools)
+            options, payload = _claude_wire.sent(system, blocks)
         except Exception:  # noqa: BLE001 - payload errors can contain private conversation content
             raise SubscriptionDeniedError(Denial.REFUSED) from None
-        if len(payload.encode()) > _MAX_INPUT:
+        if sum(len(text.encode(errors="replace")) for text in (system, *blocks)) > _MAX_INPUT:
             self._calls -= 1  # nothing was sent and no slot taken: a shorter request is this same one
             raise SubscriptionDeniedError(getattr(Denial, "TOO_LONG", Denial.REFUSED))
         self._inflight = True
         reserved = False
+        pieces = self._pieces
+        flags = pieces_flags(self._policy.model) if pieces is not None else command_flags(self._policy.model)
+        if pieces is not None:
+            pieces.begins(frozenset(tool.name for tool in model_request_parameters.output_tools))
         try:
             try:
                 executable = self._executable.resolve(strict=True)
@@ -380,19 +597,21 @@ class ClaudeSubscriptionModel(Model):
                 raise SubscriptionDeniedError(Denial.EXECUTABLE_CHANGED)  # noqa: TRY301 - typed, redacted at this boundary
             self._digest = digest
             if self._current_policy() != self._policy or not self._verifier.verify(
-                executable, digest, VERSION, command_flags(self._policy.model), self._policy
+                executable, digest, VERSION, flags, self._policy
             ):
                 raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
             environment = subscription_environment()
             with tempfile.TemporaryDirectory(prefix="hz-model-") as directory:
-                version = await _admit(self._execute, executable, digest, Path(directory), environment)
+                version = await _admit(
+                    self._execute, executable, digest, Path(directory), environment, watched=pieces is not None
+                )
+                if pieces is not None and not offers_pieces(executable, digest):
+                    pieces, flags = None, command_flags(self._policy.model)  # an older one answers whole, as before
                 if self._current_policy() != self._policy:
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
                 if executable_digest(executable) != digest:
                     raise SubscriptionDeniedError(Denial.EXECUTABLE_CHANGED)  # noqa: TRY301
-                if not self._verifier.verify(
-                    executable, digest, version, command_flags(self._policy.model), self._policy
-                ):
+                if not self._verifier.verify(executable, digest, version, flags, self._policy):
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
                 self._slots.reserve(
                     self._policy.owner,
@@ -408,41 +627,62 @@ class ClaudeSubscriptionModel(Model):
                 # The ledger lock can block; do not launch on a policy revoked while waiting.
                 if self._current_policy() != self._policy:
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
+                sent = sum(len(text.encode(errors="replace")) for text in (*options, payload))
+                began = time.monotonic()
+
+                def use_in(printed: str, *, stopped: bool) -> ClaudeUse | None:
+                    return used(printed, sent, time.monotonic() - began, self._policy.model, stopped=stopped)
+
                 outcome = await _run_cancelable(
                     self._execute,
-                    [str(executable), *command_flags(self._policy.model)],
+                    [str(executable), *flags, *options],
                     input=payload,
                     cwd=Path(directory),
-                    env=environment,
+                    env=environment if pieces is None else environment | PIECES_ENVIRONMENT,
                     timeout=self._policy.timeout_seconds,
-                    limit=self._policy.max_output_bytes,
+                    limit=_claude_wire.MAX_STREAM if pieces is None else MAX_PIECES,
+                    cut=lambda printed: self._hear(use_in(printed, stopped=True)),
+                    **({} if pieces is None else {"on_line": _on_the_loop(pieces.hear)}),
                 )
+            use = use_in(outcome.stdout, stopped=outcome.timed_out)
+            self._hear(use)
             wire = structured_result(outcome)
-            parts: list[TextPart | ToolCallPart]
             outputs = model_request_parameters.output_tools
+            several = [type(wire).model_validate(answer) for answer in _claude_wire.answers(outcome.stdout)]
+            if sum(len(each.model_dump_json()) for each in several or [wire]) > self._policy.max_output_bytes:
+                raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
+            if len(several) > 1 and (actions := _actions(several, names, outputs)):
+                if self._pieces is not None:
+                    self._pieces.ends(refused=False)
+                return ModelResponse(actions, model_name=self.model_name, usage=_usage(use))
+            parts: list[TextPart | ToolCallPart]
             # The real CLI can omit the name of the only output: that delivers a validated result, never a host tool.
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
-            if wire.kind == "tool" and name is not None and (wire.text is None or wire.arguments):
-                # Without arguments it is the call with none: the tool says what it needs, and the model asks again.
-                # A sentence beside a call that has them, such as "The report is in the field.", is for nobody.
-                parts = [_call(name, wire.arguments or {}, names)]
-            elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
-                parts = [
-                    TextPart(wire.text) if model_request_parameters.allow_text_output else _said(wire.text, outputs)
-                ]
-            elif wire.kind == "text" and not wire.text and name is not None and wire.arguments is None:
-                # The form came back empty, which Claude Code does now and then: the output without its words, so the
-                # engine says what is missing and asks once more.
-                parts = [_call(name, {}, names)]
+            # The smallest model says `text` when it fills in the output, for its answer is a text.
+            delivers = wire.kind == "tool" or name in {tool.name for tool in outputs}
+            arguments, text = _filled(name, wire.arguments, wire.text, outputs)
+            if delivers and name is not None and (arguments or text is None):
+                # Without arguments it is the call with none, as from a form that came back empty: the tool or the
+                # engine says what is missing, and the model is asked again. A sentence beside a call that has them,
+                # such as "The report is in the field.", is for nobody.
+                parts = [_called(name, arguments or {}, names)]
+            elif text and not arguments and _in_words(wire.kind, wire.name, outputs):
+                parts = [TextPart(text) if asked.allow_text_output else _said(text, outputs)]
+            elif wire.kind == "text" and text is None and not arguments:
+                parts = []  # an answer without words is none: the engine asks for one, and ends the turn at last
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
-            return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))
+            if self._pieces is not None:
+                self._pieces.ends(refused=False)
+            return ModelResponse(parts, model_name=self.model_name, usage=_usage(use))
         except asyncio.CancelledError:
             self._blocked = self._interrupted = True
             if not reserved:
                 self._calls -= 1
             raise
         except Exception as error:  # noqa: BLE001 - verifier, process and response errors can contain private data
+            if self._pieces is not None:
+                self._pieces.ends(refused=True)
             # Only a request refused for its size may be sent again, shorter; its slot stays used.
             self._blocked = getattr(error, "reason", None) != _TOO_LONG
             if isinstance(error, SubscriptionUsageLimitError):

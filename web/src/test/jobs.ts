@@ -20,9 +20,10 @@ export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({
   job_id: "job-blog-0001",
   title: "Look after the blog",
   task: "Look whether the blog is well: the page answers, no link is dead, and the last text went out. Say what needs me.",
-  when: { times: ["00:25", "07:25"], days: [], every_minutes: null },
+  when: { times: ["00:25", "07:25"], days: [], every_minutes: null, first: null, last: null },
   tell: "needs-you",
   today: false,
+  thinking: null,
   ...more,
 });
 
@@ -32,7 +33,7 @@ export const morning = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
     job_id: "job-morning-0001",
     title: "Prepare my day",
     task: "Look at my calendar. Tell me what today brings, and remind me of one thing.",
-    when: { times: ["07:00"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null },
+    when: { times: ["07:00"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null, first: null, last: null },
     ...more,
   });
 
@@ -42,7 +43,7 @@ export const talks = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
     job_id: "job-talks-0001",
     title: "Get my one-to-ones ready",
     task: "Look at what changed in the issues and at my calendar. Write me one question for each one-to-one.",
-    when: { times: ["08:00"], days: ["mon"], every_minutes: null },
+    when: { times: ["08:00"], days: ["mon"], every_minutes: null, first: null, last: null },
     ...more,
   });
 
@@ -59,7 +60,13 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   state: "open",
   has: reads(),
   job: null,
+  day: null,
   was: null,
+  role: null,
+  was_role: "",
+  other: null,
+  look: null,
+  touches: [],
   after_reading: false,
   problem: null,
   ...more,
@@ -79,7 +86,7 @@ export const kuno: NewHeinzel = {
       job_id: "job-time-0001",
       title: "Tell the time",
       task: "Send me a notification with the current time.",
-      when: { times: [], days: [], every_minutes: 60 },
+      when: { times: [], days: [], every_minutes: 60, first: null, last: null },
       tell: "every-time",
     }),
   ],
@@ -95,7 +102,7 @@ export const helga: NewHeinzel = {
     morning({
       title: "Morning brief",
       task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
-      when: { times: ["07:00"], days: [], every_minutes: null },
+      when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null },
       tell: "never",
       today: true,
     }),
@@ -114,12 +121,15 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   unread: [],
   reason: "",
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
+  cost_usd: 0.03,
+  limit: null,
   ...more,
 });
 
 export const view = (more: Partial<JobView> = {}): JobView => ({
   job: job(),
   state: "on",
+  saved: 7,
   next_run: "2026-03-04T23:25:00Z",
   last_run: run(),
   ...more,
@@ -132,6 +142,7 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   access: reads(),
   asks: [],
   problem: null,
+  limit: { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false },
   service: true,
   zone: "Europe/Berlin",
   home: "/Users/ada",

@@ -10,6 +10,7 @@ import { reasonOf } from "./JobAsks";
 import { JobFields } from "./JobFields";
 import { JobRuns, runLine, runMoment } from "./JobRuns";
 import { useChangeJob, useTryJob } from "./queries";
+import { Saved } from "./Saved";
 import type { HeinzelJobs, JobView } from "./types";
 import { useDraft } from "./useDraft";
 import { momentWords, whenWords } from "./when";
@@ -29,12 +30,13 @@ function nextWords(view: JobView, { service, zone, problem }: HeinzelJobs): stri
 
 /** The job to write in, and one quiet word on whether hz has it. */
 function Editor({ sessionId, name, view }: { sessionId: string; name: string; view: JobView }) {
-  const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view.job);
+  const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view);
   return (
     <div className="flex flex-col gap-2">
       <JobFields job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
-      <p role="status" className="min-h-4 text-xs text-muted-foreground">
-        {!missing && (state === "saving" || state === "saved") && t(`jobs.save.${state}`)}
+      <p role="status" className="min-h-5 text-sm">
+        {!missing && state === "saving" && t("jobs.save.saving")}
+        {!missing && state === "saved" && <Saved />}
       </p>
       {state === "failed" && (
         <div data-row-actions="" className="flex flex-wrap items-center gap-3">

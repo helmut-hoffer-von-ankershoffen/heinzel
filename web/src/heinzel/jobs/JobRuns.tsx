@@ -1,7 +1,10 @@
 // The last runs of a job, each with its report, or with the reason why there is none.
+import { Settings } from "lucide-react";
 import { useState } from "react";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { Notes } from "@/components/TextCard";
+import { limitSetting } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
 import { useJobRuns } from "./queries";
 import type { JobRun } from "./types";
@@ -37,13 +40,20 @@ export function runLine(run: JobRun): string {
 }
 
 /** One run in full. */
-function RunDetails({ run: { outcome, reason, report, unread } }: { run: JobRun }) {
+function RunDetails({ run: { outcome, reason, report, unread, limit } }: { run: JobRun }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 text-sm">
       {outcome === "running" && <p role="status">{t("jobs.run.running")}</p>}
       {outcome === "partly" && <p className="text-warn [overflow-wrap:anywhere]">{reason}</p>}
       {(outcome === "failed" || outcome === "skipped") && (
         <p className="text-warn [overflow-wrap:anywhere]">{reason || t(`jobs.run.${outcome}`)}</p>
+      )}
+      {limit && (
+        <PaneActions>
+          <PaneAction icon={Settings} to={limitSetting(limit)}>
+            {t("chat.limit.change")}
+          </PaneAction>
+        </PaneActions>
       )}
       <Notes notes={unread ?? []} />
       {report && <Prose small>{report}</Prose>}

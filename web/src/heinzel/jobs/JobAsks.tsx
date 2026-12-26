@@ -3,18 +3,36 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
 import type { HeinzelLook } from "@/components/heinzel";
+import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { useFollows } from "@/lib/useFollows";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
-import { JobAsk } from "./JobAsk";
+import { DayAsk } from "./DayAsk";
+import { JobAsk, RoleAsk } from "./JobAsk";
 import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
+import { ChangedOther, OtherAsk } from "./OtherAsk";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
-import type { HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
+import type { Answered, HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
 
-/** One place on the screen for one matter: a newer question about access, or about the same job, takes the older one's
- * place, and says so. */
-const place = (ask: HeinzelAsk) => (ask.access ? "access" : ask.job ? `job ${ask.job.job_id}` : ask.ask_id);
+/** One place on the screen for one matter: a newer question about access, its own words, the same job, or the same job of
+ * another Heinzel takes the older one's place, and says so. New words and a pause of that job are two matters. */
+const place = (ask: HeinzelAsk) =>
+  ask.access
+    ? "access"
+    : ask.role
+      ? "role"
+      : ask.job
+        ? `job ${ask.job.job_id}`
+        : ask.other
+          ? `other ${ask.other.session_id} ${ask.other.job_id ?? ""} ${ask.other.job ? "words" : "state"}`
+          : ask.day
+            ? "day"
+            : ask.ask_id;
+
+/** What is said after a yes, where the card does not say it itself. */
+const doneWith = (ask: HeinzelAsk) =>
+  ask.job ? "jobs.other.done" : ask.role ? "role.done" : ask.day ? "jobs.day.done" : "jobs.may.done";
 
 /** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */
 export const reasonOf = (error: unknown): string =>
@@ -22,7 +40,16 @@ export const reasonOf = (error: unknown): string =>
     ? `${error.message.replace(/[.!]?$/, "")}.`
     : t("jobs.noAnswer");
 
-type Said = { yes: boolean; heinzel: NewHeinzel | null; job: boolean; created: string | null };
+type Said = {
+  yes: boolean;
+  heinzel: NewHeinzel | null;
+  done: ReturnType<typeof doneWith>;
+  created: string | null;
+  changed: Answered["changed"];
+  /** The face of the other Heinzel the question was about. */
+  face: HeinzelLook | undefined;
+  several: boolean;
+};
 type Refused = { place: string; digest: string; reason: string };
 
 type AsksProps = {
@@ -70,8 +97,10 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
     answer.mutate(
       { ask_id: ask.ask_id, digest, yes },
       {
-        onSuccess: ({ created = null }) => {
-          setSaid({ yes, heinzel: ask.heinzel, job: ask.job !== null, created });
+        onSuccess: ({ created = null, changed = null }) => {
+          const face = ask.look ? appearanceLook(ask.look) : undefined;
+          const several = ask.other?.several ?? false;
+          setSaid({ yes, heinzel: ask.heinzel, done: doneWith(ask), created, changed, face, several });
           box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
         onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
@@ -86,11 +115,10 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       className="flex flex-col gap-2 text-sm outline-none"
     >
       {gone && <p role="alert">{t("jobs.ask.closed")}</p>}
-      {said && !(said.yes && said.heinzel) && (
+      {said?.changed && <ChangedOther changed={said.changed} look={said.face} several={said.several} />}
+      {said && !said.changed && !(said.yes && said.heinzel) && (
         <p role="status" className="text-muted-foreground">
-          {said.yes
-            ? t(said.job ? "jobs.other.done" : "jobs.may.done", { name })
-            : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
+          {said.yes ? t(said.done, { name }) : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
         </p>
       )}
       {said?.heinzel && said.created && <CreatedHeinzel sessionId={said.created} heinzel={said.heinzel} />}
@@ -106,7 +134,9 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
             return (
               <Waiting key={place(ask)}>
                 <AskBoundary of={ask.digest} name={name}>
-                  {!ask.heinzel && !ask.access && !ask.job && <Unreadable name={name} />}
+                  {!ask.heinzel && !ask.access && !ask.job && !ask.role && !ask.other && !ask.day && (
+                    <Unreadable name={name} />
+                  )}
                   {ask.heinzel && (
                     <NewHeinzelCard
                       {...card}
@@ -125,6 +155,37 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       access={ask.access}
                       home={jobs.home}
                       sources={jobs.sources}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.day && (
+                    <DayAsk
+                      {...card}
+                      ask={ask}
+                      day={ask.day}
+                      limit={jobs.limit}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.other && (
+                    <OtherAsk
+                      {...card}
+                      ask={ask}
+                      other={ask.other}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.role && (
+                    <RoleAsk
+                      {...card}
+                      ask={ask}
+                      words={ask.role.words}
                       name={name}
                       look={look}
                       onAnswer={(yes, digest) => press(ask, yes, digest)}
