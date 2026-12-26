@@ -144,6 +144,26 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
 
+const opus = { model: "opus", effort: "high" as const, access: "claude-code", title: "Opus 5.6" };
+const DEAR = "This job will cost clearly more than now. Opus 5.6 costs clearly more than Haiku 5.5 for the same work.";
+
+it.each([
+  ["what it costs", { costs_more: true, warning: DEAR, problem: null }, DEAR],
+  ["that hz can't say", { status: 503, body: { error: "hz is away" } }, /hz can't say now whether this costs more/],
+])("a card where only the model is another one names both, and says %s", async (_, answer, says) => {
+  mockApi({
+    "/api/heinzel/jobs": heinzelJobs({ asks: [change({ job: morning({ runs_on: opus }) })] }),
+    "/api/heinzel/job-model": answer,
+  });
+  show();
+  const card = await screen.findByRole("region", { name: CHANGE });
+  const part = within(card).getByRole("region", { name: "What it runs on" });
+  expect(part).toHaveTextContent("Opus 5.6 · HighUntil now: Auto");
+  expect(within(card).queryByRole("region", { name: "What it does" })).toBeNull();
+  expect(await within(card).findByText(says)).toBeVisible();
+  await expectAccessible(card);
+});
+
 it("names another level of a job, for the yes covers it too", async () => {
   hz(heinzelJobs({ asks: [change({ job: morning({ thinking: "thorough" }) })] }), () => heinzelJobs());
   show();

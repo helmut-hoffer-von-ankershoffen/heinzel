@@ -22,7 +22,7 @@ from heinzel.kernel import Effort
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_choice import JobChoices
 from heinzel.modules.heinzel._job_model import JobModel, in_words, one_of_both, words_in
-from heinzel.modules.heinzel._job_named import names_effort, names_model
+from heinzel.modules.heinzel._job_named import is_long, mentions, names_effort, names_model
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._model import BaseModel
@@ -136,13 +136,14 @@ class JobModelTool:
         if after == job:
             msg = f"That is so already: it runs on {in_words(chosen)}"
             raise HeinzelError(msg)
-        named = self._named(choices, chosen)
-        if not named and (what := choices.by_hand_only(chosen)):
+        named, dear = self._named(choices, chosen), choices.by_hand_only(chosen)
+        if dear and not named and not self._spoken_of(choices, chosen):
             msg = (
-                f"Only your person chooses {what} for a job: in their own words here, or on the page of the job. By "
+                f"Only your person chooses {dear} for a job: in their own words here, or on the page of the job. By "
                 "yourself take no more than high, and none of the dearest models. Say so if it matters to them"
             )
             raise HeinzelError(msg)
+        named = named and not (dear and is_long(self._message))
         weighed = choices.weigh(now, choices.runs(after))
         if self._message and not self._heard() and (named or not weighed.more):
             before = self._crew.stand(one.session)
@@ -163,21 +164,28 @@ class JobModelTool:
         """The choice without what the Heinzel added to the one thing its person has named."""
         if chosen is None or chosen.model is None or chosen.effort is None:
             return chosen
-        model = names_model(self._message, self._words(choices, chosen))
-        effort = names_effort(self._message, chosen.effort)
+        model = any(mentions(self._message, each) for each in self._words(choices, chosen))
+        effort = mentions(self._message, chosen.effort)
         if model is effort:
             return chosen
         return choices.chosen(chosen.model, None) if model else choices.chosen(None, chosen.effort)
 
     @staticmethod
     def _words(choices: JobChoices, chosen: JobModel) -> frozenset[str]:
-        offer = next(each for each in choices.offers if each.id == chosen.model)
-        return words_in(offer, choices.offers)
+        offer = next((each for each in choices.offers if each.id == chosen.model), None)
+        return words_in(offer, choices.offers) if offer is not None else frozenset()
 
     def _named(self, choices: JobChoices, chosen: JobModel) -> bool:
-        """Whether all of the choice stands in the person's own message."""
-        model = chosen.model is None or names_model(self._message, self._words(choices, chosen))
-        return model and (chosen.effort is None or names_effort(self._message, chosen.effort))
+        """Whether the person wishes for all of the choice in their own message."""
+        words = self._words(choices, chosen)
+        model = chosen.model is None or names_model(self._message, words)
+        return model and (chosen.effort is None or names_effort(self._message, chosen.effort, words))
+
+    def _spoken_of(self, choices: JobChoices, chosen: JobModel) -> bool:
+        """Whether what only a person chooses stands in their message at all: then it may be asked for with a card."""
+        words = self._words(choices, chosen)
+        model = chosen.model is None or any(mentions(self._message, each) for each in words)
+        return model and (chosen.effort is None or mentions(self._message, chosen.effort))
 
     def _on_a_card(self, asked: _Asked, one: "Living", fields: dict[str, Any], weighed: "Weighed") -> str:
         itself = one.session == self._session

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { type HeinzelChange, useHeinzelChanges } from "./changes";
 import { JobParts, Part } from "./JobAsk";
 import { reasonOf } from "./JobAsks";
+import { JobCosts } from "./JobCosts";
 import { CARD, CardHead, QuestionCard, type QuestionProps } from "./QuestionCard";
 import { useBringBack, useHeinzelJobs } from "./queries";
 import { Saved } from "./Saved";

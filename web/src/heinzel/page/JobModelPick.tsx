@@ -1,55 +1,19 @@
 // What one job runs on: hz's own choice, one of the three simple ones, or a model and an effort by name. Each choice says
 // which model it means. What will cost clearly more than now is said before it is saved, and waits for a press.
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { api, unwrap } from "@/api/client";
-import { keys } from "@/api/keys";
-import type { SchemaJobModelView } from "@/api/schema";
 import { runsOnWords } from "@/chat/model/effort";
 import { ModelRows } from "@/chat/model/ModelChoice";
 import type { ModelChange } from "@/chat/model/useChatModel";
 import { StableSelect } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { choiceOf, type RunsOnChoice, sameChoice, useJobModel } from "@/heinzel/jobs/JobCosts";
 import type { HeinzelJob, Thinking } from "@/heinzel/jobs/types";
 import { t } from "@/i18n";
 
 const SIMPLE: readonly (Thinking | null)[] = [null, "quick", "normal", "thorough"];
 /** The value of the last choice in the list: a model by its name. */
 const NAMED = "named";
-
-/** A job has one of the two. */
-export type RunsOnChoice = Pick<HeinzelJob, "thinking" | "runs_on">;
-const same = (one: RunsOnChoice, other: RunsOnChoice) =>
-  one.thinking === other.thinking &&
-  one.runs_on?.model === other.runs_on?.model &&
-  one.runs_on?.effort === other.runs_on?.effort;
-
-/** What the job runs on, and what it would with `choice`; nothing is saved by it. */
-export const useJobModel = (sessionId: string, jobId: string, choice: RunsOnChoice | null, enabled = true) =>
-  useQuery({
-    queryKey: keys.heinzel.jobModel(sessionId, jobId, JSON.stringify(choice)),
-    queryFn: () =>
-      unwrap(
-        api.GET("/heinzel/job-model", {
-          params: {
-            query: {
-              session_id: sessionId,
-              job_id: jobId,
-              ...(choice && {
-                ...(choice.thinking && { thinking: choice.thinking }),
-                model: choice.runs_on?.model ?? "",
-                ...(choice.runs_on?.effort && { effort: choice.runs_on.effort }),
-              }),
-            },
-          },
-        }),
-      ),
-    retry: false,
-    enabled,
-    // Another choice is looked at while the one before stays on the screen.
-    placeholderData: (before: SchemaJobModelView | undefined) => before,
-  });
 
 export function JobModelPick({
   sessionId,
@@ -63,7 +27,7 @@ export function JobModelPick({
   const id = useId();
   // A job that is not there yet is saved with a press of its own: there the sentence is enough.
   const isNew = !job.job_id;
-  const kept: RunsOnChoice = { thinking: job.thinking, runs_on: job.runs_on ?? null };
+  const kept = choiceOf(job);
   const [asked, setAsked] = useState<RunsOnChoice | null>(null);
   const [naming, setNaming] = useState(false);
   const shown = asked ?? kept;
@@ -79,7 +43,7 @@ export function JobModelPick({
   }, [asked, fresh, view]);
   const pick = (choice: RunsOnChoice) => {
     if (isNew) return onChange(choice);
-    setAsked(same(choice, kept) ? null : choice);
+    setAsked(sameChoice(choice, kept) ? null : choice);
   };
   const means = (thinking: Thinking | null) => {
     const on = view?.simple.find((one) => one.thinking === thinking)?.runs_on;
@@ -177,12 +141,4 @@ export function JobModelPick({
       )}
     </div>
   );
-}
-
-/** Under a card about a job: whether a yes makes it clearly dearer. */
-export function JobCosts({ sessionId, job, was }: { sessionId: string; job: HeinzelJob; was: HeinzelJob | null }) {
-  const choice: RunsOnChoice = { thinking: job.thinking, runs_on: job.runs_on ?? null };
-  const other = !!was && !same(choice, { thinking: was.thinking, runs_on: was.runs_on ?? null });
-  const { data } = useJobModel(sessionId, job.job_id, choice, other);
-  return other && data?.costs_more ? <p className="text-warn">{data.warning}</p> : null;
 }

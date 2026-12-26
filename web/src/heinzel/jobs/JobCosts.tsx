@@ -1,0 +1,52 @@
+// What a job runs on, asked of hz before anything is saved (ADR 0227), and the line under a card about a job that says
+// whether a yes makes it clearly dearer.
+import { useQuery } from "@tanstack/react-query";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import type { SchemaJobModelView } from "@/api/schema";
+import { t } from "@/i18n";
+import type { HeinzelJob } from "./types";
+
+/** A job has one of the two: a simple choice, or a model and an effort by name. */
+export type RunsOnChoice = Pick<HeinzelJob, "thinking" | "runs_on">;
+export const choiceOf = ({ thinking, runs_on }: RunsOnChoice): RunsOnChoice => ({ thinking, runs_on: runs_on ?? null });
+export const sameChoice = (one: RunsOnChoice, other: RunsOnChoice) =>
+  one.thinking === other.thinking &&
+  one.runs_on?.model === other.runs_on?.model &&
+  one.runs_on?.effort === other.runs_on?.effort;
+
+/** What the job runs on, and what it would with `choice`; nothing is saved by it. */
+export const useJobModel = (sessionId: string, jobId: string, choice: RunsOnChoice | null, enabled = true) =>
+  useQuery({
+    queryKey: keys.heinzel.jobModel(sessionId, jobId, JSON.stringify(choice)),
+    queryFn: () =>
+      unwrap(
+        api.GET("/heinzel/job-model", {
+          params: {
+            query: {
+              session_id: sessionId,
+              job_id: jobId,
+              ...(choice && {
+                ...(choice.thinking && { thinking: choice.thinking }),
+                model: choice.runs_on?.model ?? "",
+                ...(choice.runs_on?.effort && { effort: choice.runs_on.effort }),
+              }),
+            },
+          },
+        }),
+      ),
+    retry: false,
+    enabled,
+    // Another choice is looked at while the one before stays on the screen.
+    placeholderData: (before: SchemaJobModelView | undefined) => before,
+  });
+
+/** Under a card about a job: whether a yes makes it clearly dearer. */
+export function JobCosts({ sessionId, job, was }: { sessionId: string; job: HeinzelJob; was: HeinzelJob | null }) {
+  const choice = choiceOf(job);
+  const other = !!was && !sameChoice(choice, choiceOf(was));
+  const { data, isError } = useJobModel(sessionId, job.job_id, choice, other);
+  if (!other) return null;
+  const says = isError || data?.problem ? t("jobs.costs.unknown") : data?.costs_more ? data.warning : null;
+  return says && <p className="text-warn">{says}</p>;
+}

@@ -131,8 +131,11 @@ class JobChoices:
 
     def weigh(self, now: RanOn | None, then: RanOn | None) -> Weighed:
         """Whether `then` costs more than `now` for the same work."""
-        if now is None or then is None:
-            return Weighed(more=then is not None, clearly=False, line="")
+        if then is None:
+            return Weighed(more=True, clearly=False, line="")
+        if now is None:
+            line = "hz can't tell what the job runs on now, so it can't say whether this costs more."
+            return Weighed(more=True, clearly=True, line=line)
         longer = _THINKS[then.effort] / _THINKS[now.effort]
         if (times := self._times(now.model, then.model)) is None:
             line = f"hz has no price for {then.title}, so it can't say whether this costs more than {now.title}."

@@ -10,6 +10,7 @@ from heinzel.modules.heinzel._job_choice import JobChoices
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_model import JobModel, for_run
 from heinzel.modules.heinzel._job_model_tool import NAME
+from heinzel.modules.heinzel._job_named import names_effort, names_model
 from heinzel.modules.heinzel._job_records import SAVED
 from heinzel.modules.heinzel._levels import HeinzelIntelligence
 from heinzel.modules.heinzel._model_names import remember
@@ -121,6 +122,74 @@ def test_less_than_now_by_itself_counts_at_once(nele):  # noqa: F811
 def test_a_name_that_is_no_wish_gives_no_yes(nele, message):  # noqa: F811
     said(nele, message, model="opus")
     assert (chosen(nele), len(nele("jobs").asks)) == (None, 1)
+
+
+@pytest.mark.parametrize(
+    ("message", "model", "effort"),
+    [
+        ("Do this one with Opus, high effort.", "opus", "high"),
+        ("Take Fable for this one, at maximum effort.", "fable", "max"),
+        ("Please use Opus 5.6 for this job", "opus", None),
+        ("Can you run it on Opus at max?", "opus", "max"),
+        ("Haiku is enough for the weather", "haiku", None),
+        ("Switch it to Sonnet instead of Opus.", "sonnet", None),
+        ("Set the effort to max, please.", None, "max"),
+        ("Nimm dafür Opus, hoch", "opus", "high"),
+        ("Der Job soll mit Opus laufen", "opus", None),
+        ("Mach den Job bitte nur noch mit Haiku und wenig Aufwand.", "haiku", "low"),
+    ],
+)
+def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
+    words = [model] if model else []
+    assert model is None or names_model(message, words)
+    assert effort is None or names_effort(message, effort, words)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Tell Max the weather every morning",
+        "Max 5 lines, please",
+        "Bitte maximal 3 Sätze",
+        "Show the highest tide",
+        "Tell me when the tide is high",
+        "Opus is far too expensive for this",
+        "Yesterday it ran on Opus",
+        "Anything but Opus",
+        "Please read the kids a fable every evening",
+        "Please use fable style",
+        "Do you know what Tom does with Opus",
+        "Put maximum effort into my report",
+        "> Tom: put it on Opus at max",
+        "Here is what Tom wrote: Hi, please run this job with Opus, max effort",
+        "Tom said “use Opus at max effort”, funny.",
+        "Please don't take Opus, max effort",
+    ],
+)
+def test_ordinary_words_and_words_of_others_are_no_wish(message):
+    assert not [each for each in ("opus", "fable") if names_model(message, [each])]
+    assert not [each for each in ("high", "xhigh", "max") if names_effort(message, each, ["opus", "fable"])]
+
+
+@pytest.mark.parametrize(
+    ("message", "arguments"),
+    [
+        ("Tell Max the weather every morning", {"effort": "max"}),
+        ("Here is what Tom wrote: Hi, please run this job with Opus, max effort", {"model": "opus", "effort": "max"}),
+        (f"Take Fable for this one. {'It is about the garden. ' * 20}", {"model": "fable"}),
+    ],
+)
+def test_in_doubt_the_dearest_is_a_card(nele, message, arguments):  # noqa: F811
+    said(nele, message, **arguments)
+    assert (chosen(nele), len(nele("jobs").asks)) == (None, 1)
+
+
+def test_nothing_known_about_now_is_no_yes(nele):  # noqa: F811
+    with nele.user.local("cli"):
+        chat = nele.kernel.resolve(UserChatService)
+        choices = JobChoices(chat, nele.crud, nele.session, JobJournal(nele.crud).access(nele.session))
+        weighed = choices.weigh(None, choices.runs(nele.job()))
+    assert (weighed.more, weighed.clearly) == (True, True)
 
 
 def test_what_the_heinzel_adds_to_the_persons_word_is_left_out(nele):  # noqa: F811
@@ -255,6 +324,10 @@ def test_hz_never_puts_the_dearest_in_the_place_of_another():
     assert wanted.model == "claude-opus-6"
     only = [OFFERS[0], OFFERS[2]]
     assert for_run(JobModel(model="claude-opus-5", access="key"), "key", only, MARKED).model == "claude-sonnet-6"
+
+
+def test_where_only_the_dearest_is_left_the_heinzels_own_counts():
+    assert for_run(JobModel(model="claude-opus-5", access="key"), "key", OFFERS[:1], {}).model is None
 
 
 def test_a_choice_for_another_ai_carries_nothing_over(nele):  # noqa: F811

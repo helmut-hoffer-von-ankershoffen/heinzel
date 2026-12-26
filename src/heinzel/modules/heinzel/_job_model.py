@@ -102,24 +102,26 @@ def words_in(offer: "ModelOffer", offers: "Sequence[ModelOffer]") -> frozenset[s
 
 
 def nearest(chosen: JobModel, offers: "Sequence[ModelOffer]", marked: "Mapping[Tier, str]") -> "ModelOffer | None":
-    """The chosen model, or the one of the same maker that comes closest; None where nobody can be asked now.
+    """The chosen model, or the one of the same maker that comes closest; None where hz knows of none.
 
     The same model under its new number first, then the family beside it, and else the middle one of its maker. What hz
-    puts in its place is never the dearest: Fable runs a job only where a person has chosen Fable.
+    puts in its place is never the dearest: Fable runs a job only where a person has chosen Fable. None then is what the
+    Heinzel begins with.
     """
     usable = [offer for offer in offers if not why_not(offer)]
     if (exact := next((offer for offer in usable if offer.id == chosen.model), None)) is not None:
         return exact
     was = frozenset(_WORDS.findall(f"{chosen.model} {chosen.title}".casefold()))
+    above = frozenset(_FAMILIES[_FAMILIES.index(_BY_ITSELF) + 1 :])
+    # The dearest does a job only where a person chose that very family.
+    usable = [each for each in usable if not above & words_in(each, ()) or above & words_in(each, ()) & was]
     if (same := next((offer for offer in usable if words_in(offer, offers) & was), None)) is not None:
         return same
     ranks = {offer.id: rank for offer in usable for rank, name in enumerate(_FAMILIES) if name in offer.id.casefold()}
     at = next((rank for rank, name in enumerate(_FAMILIES) if name in was), None)
-    known = [offer for offer in usable if ranks.get(offer.id, len(_FAMILIES)) <= _FAMILIES.index(_BY_ITSELF)]
-    if at is not None and known:
+    if at is not None and (known := [offer for offer in usable if offer.id in ranks]):
         return min(known, key=lambda offer: (abs(ranks[offer.id] - at), ranks[offer.id]))
-    middle = marked.get("medium")
-    return next((offer for offer in usable if offer.id == middle), usable[0] if usable else None)
+    return next((offer for offer in usable if offer.id == marked.get("medium")), None)
 
 
 def as_chosen(stored: object) -> JobModel | None:
