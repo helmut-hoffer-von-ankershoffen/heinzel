@@ -52,6 +52,7 @@ from heinzel.services.session._data_guard import DRAFTS, keep_in, kinds_behind, 
 from heinzel.services.session._data_heard import note_answer, note_failure, note_stranger
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
+from heinzel.services.session._tool_schemas import schema_of
 from heinzel.spec._agent_models import ChatToolSet, ToolProfile
 from heinzel.spec._agent_write_policy import (
     AgentWriteLog,
@@ -174,8 +175,7 @@ class ChatTool:
 
     def schema(self) -> dict[str, Any]:
         """The JSON Schema of the tool's arguments."""
-        schema: dict[str, Any] = _kernel_name("input_schema")(self.item)
-        return schema
+        return schema_of(self.item, _kernel_name("input_schema"))
 
     def call(self, arguments: Mapping[str, Any]) -> object:
         """Run, propose or refuse one call by the chat's rule; the result is what the agent gets.
