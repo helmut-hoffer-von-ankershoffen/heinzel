@@ -5,6 +5,7 @@ import type { SchemaDataQuestion } from "@/api/client";
 import { type DataAnswer, useAnswerDataQuestion, useDataRights } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { useFollows } from "@/lib/useFollows";
 
 const ANSWERS: readonly DataAnswer[] = ["always", "once", "no"];
 
@@ -24,7 +25,7 @@ function Question({
   const title = useId();
   const sees = useId();
   return (
-    <li className="rounded-lg border border-warn bg-muted p-3 text-sm">
+    <li ref={useFollows()} className="rounded-lg border border-warn bg-muted p-3 text-sm">
       <section aria-labelledby={title} aria-describedby={sees}>
         <h3 id={title} className="font-semibold [overflow-wrap:anywhere]">
           {t("data.wants", { name, kind: t(`data.kind.${question.kind}`) })}

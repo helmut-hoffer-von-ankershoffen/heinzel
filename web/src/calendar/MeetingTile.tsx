@@ -6,6 +6,7 @@ import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { isExpiredSignIn, SignInProblem } from "@/layout/SignInProblem";
 import { useSignedIn } from "@/layout/signedIn";
+import { useFollows } from "@/lib/useFollows";
 import { MeetingCards } from "./MeetingCards";
 import { notConnected, useMeetings } from "./meetings";
 
@@ -28,6 +29,7 @@ function OpenCalendar({ onOpen }: { onOpen: () => void }) {
 function UnreadTile({ problem, onOpen }: { problem: string; onOpen?: () => void }) {
   return (
     <li
+      ref={useFollows()}
       data-widget="meeting-tile"
       className="relative flex min-w-0 flex-col gap-2 self-start rounded-lg border-l-4 border-l-warn bg-card p-3 text-sm shadow-sm"
     >
@@ -56,6 +58,7 @@ function SignedInTile({ said }: { said: string }) {
 export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
   const cards = useMeetings();
   const signedIn = useSignedIn();
+  const follows = useFollows();
   // Nothing connected is nothing to show here: setup offers it.
   if (cards.data?.problem)
     return notConnected(cards.data.problem) ? null : <UnreadTile problem={cards.data.problem} onOpen={onOpen} />;
@@ -63,6 +66,7 @@ export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
     return signedIn ? <SignedInTile said={signedIn} /> : null;
   return (
     <li
+      ref={follows}
       data-widget="meeting-tile"
       // It is taller than most cards: they stack beside it instead of growing with it.
       className="relative row-span-2 flex min-w-0 flex-col gap-2 self-start rounded-lg border-l-4 border-l-border bg-card p-2 pt-1 text-sm shadow-sm"

@@ -162,8 +162,7 @@ export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) 
     ...(said.has("failed") ? [] : jobCards(jobs.data)),
     ...profileCards(profile.data),
   ];
-  const dismiss = (id: string) => {
-    const next = new Set(dismissed).add(id);
+  const keep = (next: Set<string>) => {
     setDismissed(next);
     try {
       // Only ids still shown, so the list doesn't grow forever.
@@ -172,9 +171,12 @@ export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) 
       // No storage: dismissed for this visit only.
     }
   };
+  const dismiss = (id: string) => keep(new Set(dismissed).add(id));
+  const restore = (id: string) => keep(new Set([...dismissed].filter((other) => other !== id)));
   return {
     cards: all.filter((card) => !dismissed.has(card.id) && !(deferSetup && setupFinding(card))),
     loading: doctor.isLoading || jobs.isLoading || profile.isLoading,
     dismiss,
+    restore,
   };
 }
