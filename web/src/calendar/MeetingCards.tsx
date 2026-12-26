@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { clock, dateLabel, dayKey } from "@/layout/agendaModel";
 import { spanText } from "@/layout/calendarModel";
-import { SignInProblem } from "@/layout/SignInProblem";
+import { isExpiredSignIn, SignInProblem } from "@/layout/SignInProblem";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
 import { AsOf } from "./AsOf";
@@ -72,7 +72,7 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
         className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm"
         aria-label={t("calendar.title")}
       >
-        {variant === "window" || variant === "compact" || variant === "tile" ? (
+        {variant !== "sidebar" && !isExpiredSignIn(cards.problem) ? (
           <>
             <p className="break-words">{cards.problem}</p>
             {unreadText(cards) && <p>{unreadText(cards)}</p>}

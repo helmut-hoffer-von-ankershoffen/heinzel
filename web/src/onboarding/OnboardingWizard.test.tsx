@@ -149,6 +149,26 @@ describe("Onboarding", { timeout: 20_000 }, () => {
     }
   });
 
+  it("does not come over the page of someone hz knew last time while the profile is slow", async () => {
+    mockApi(answers);
+    const before = renderAt("/doctor");
+    await waitFor(() => expect(localStorage.getItem("hz.onboarding.known")).toBe("true"));
+    before.unmount();
+    let finish!: (value: typeof profile) => void;
+    const pending = new Promise<typeof profile>((resolve) => {
+      finish = resolve;
+    });
+    mockApi({ ...answers, "/api/org/show": () => pending });
+    renderAt("/doctor");
+    // The slow answer: longer than a browser that knows nobody waits before the wizard opens.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
+    // The answer decides: whoever is not known any more gets the wizard, and the next start waits for it again.
+    finish(newcomer);
+    expect(await screen.findByRole("dialog", { name: "Set up hz" })).toBeInTheDocument();
+    expect(localStorage.getItem("hz.onboarding.known")).toBeNull();
+  });
+
   it("does not reopen setup when a healthy profile refresh fails", async () => {
     let fail = false;
     mockApi({ ...answers, "/api/org/show": () => (fail ? { status: 400, body: { error: "unavailable" } } : profile) });

@@ -280,7 +280,7 @@ def jobs(service: DaemonService) -> list[JobInfo]:
     return service.jobs()
 
 
-# Housekeeping is an ordinary job (ADR 0020, decision 10); listed and run only with the flag `pack_receipts` (ADR 0115).
+# Housekeeping is an ordinary job (ADR 0020, decision 10).
 @module.job(schedule="41 */3 * * *", name="pack-receipts", timeout="5m")
 def pack_receipts(service: DaemonService) -> JsonValue | JobInactive:
     """Pack old job receipts into one file per job and month; none is deleted."""

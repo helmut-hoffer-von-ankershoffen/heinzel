@@ -1,14 +1,17 @@
 import { useIsMutating, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { askAfresh } from "@/api/afresh";
 import { api, authorityMiddleware, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { askDoctorAgain, signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
+import { signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
+import { announceSignedIn } from "./signedIn";
+import { asksInWords, firstChoice, thingsOf } from "./signInAsks";
 
 const OUTCOME = {
   succeeded: "signIn.ended.succeeded",
@@ -17,23 +20,24 @@ const OUTCOME = {
   "timed-out": "signIn.ended.timedOut",
 } as const;
 
-// The one-click Google choice: every read and write permission, named here so it is never implied.
-const GOOGLE_READ_WRITE = new Set([
-  "docs-read",
-  "calendar-read",
-  "mail-read",
-  "calendar-write",
-  "docs-write",
-  "mail-write",
-]);
+type Props = Readonly<{
+  name: string;
+  title: string;
+  /** On a card that already says what is wrong: only the way back in. */
+  brief?: boolean;
+}>;
 
-export function ConnectorSignIn({ name, title }: Readonly<{ name: string; title: string }>) {
+/**
+ * One press signs a connector in: hz starts the vendor's own step and opens its page on the computer hz runs on, where
+ * the vendor's answer goes. At another device the words name that computer; the page there is all that is left to do.
+ */
+export function ConnectorSignIn({ name, title, brief = false }: Props) {
   const epoch = useSyncExternalStore(subscribeAuthority, authorityEpoch);
   // The picked permissions belong to one provider under one authority.
-  return <SignIn key={`${epoch}:${name}`} name={name} title={title} epoch={epoch} />;
+  return <SignIn key={`${epoch}:${name}`} name={name} title={title} brief={brief} epoch={epoch} />;
 }
 
-function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; epoch: number }>) {
+function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch: number }>) {
   const local = isLocalServer();
   const google = name === "google";
   const [customize, setCustomize] = useState(false);
@@ -41,8 +45,9 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
   const statusRef = useRef<HTMLParagraphElement>(null);
   const focusProgress = useRef(false);
   const client = useQueryClient();
-  // Others ask the vendor once (live), so permissions a feature needs and lacks are known, not guessed.
-  const access = useConnectorAccess(local ? name : null, epoch, !google);
+  // Others ask the vendor once (live), so permissions a feature needs and lacks are known, not guessed. A card asks
+  // nobody: it only offers the way back in.
+  const access = useConnectorAccess(name, epoch, !google && !brief);
   const key = ["system", "connector", "connect", name, epoch];
   const pending = useIsMutating({ mutationKey: key, exact: true }) > 0;
   // Both calendar surfaces can reopen a sign-in this browser started under the same authority.
@@ -50,7 +55,13 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
     filters: { mutationKey: key, exact: true, status: "success" },
     select: ({ state }) => (state.data as { id: string } | undefined)?.id,
   });
-  const id = local ? flowIds.at(-1) : undefined;
+  // One started at another device goes on here: the person walks to the computer, or back to the tablet. It counts
+  // unless one from here runs.
+  const own = flowIds.at(-1);
+  const ownState = useSignInFlow(own ?? null, epoch).data?.state;
+  const other = access.data?.flow;
+  const elsewhere = other && !(other.state in OUTCOME) ? other.id : undefined;
+  const id = own && !(ownState && ownState in OUTCOME) ? own : (elsewhere ?? own);
   const flow = useSignInFlow(id ?? null, epoch);
   const connect = useMutation({
     mutationKey: key,
@@ -59,7 +70,7 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
     mutationFn: (allow?: string[]) =>
       unwrap(
         api.POST("/system/connector/connect", {
-          body: allow ? { name, allow, wait: false } : { name, wait: false },
+          body: allow ? { name, allow, wait: false, show: true } : { name, wait: false, show: true },
           middleware: authorityMiddleware(epoch),
         }),
       ),
@@ -71,6 +82,7 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
   });
   const missing = signInFlowMissing(flow.error);
   const state = flow.data?.state;
+  const account = flow.data?.account ?? "";
   const running =
     id && !missing && (state === undefined || state === "waiting" || state === "starting") ? { id, epoch } : null;
   const active = running !== null;
@@ -81,19 +93,24 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
     }
   }, [active]);
   const outcome = state && state !== "starting" && state !== "waiting" ? OUTCOME[state] : null;
+  // Everything that waited for this sign-in is read again; until then its card says so instead of asking once more.
+  const [again, setAgain] = useState(false);
   useEffect(() => {
-    if (state === "succeeded") {
-      askDoctorAgain(client);
-      void client.invalidateQueries({ queryKey: ["system", "connector", "list"] });
-      void client.invalidateQueries({ queryKey: keys.system.connector.accesses });
-      void client.invalidateQueries({ queryKey: ["org", "calendar"] });
-      void client.invalidateQueries({ queryKey: ["org", "agenda"] });
-    }
-  }, [state, client]);
+    if (state !== "succeeded" || !id || !announceSignedIn(id, title, account)) return;
+    setAgain(true);
+    // hz keeps the calendar's last answer for a moment, and that one still says that nobody is signed in.
+    const answered = askAfresh();
+    void Promise.all(
+      [keys.org.all, keys.system.doctor, keys.system.connector.list, keys.system.connector.accesses].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
+    ).finally(() => {
+      answered();
+      setAgain(false);
+    });
+  }, [state, id, title, account, client]);
 
   const grants = access.data?.status.grants ?? [];
-  const googleReadWrite = grants.flatMap(({ grant }) => (GOOGLE_READ_WRITE.has(grant.id) ? [grant.id] : []));
-  const readWriteAvailable = googleReadWrite.length === GOOGLE_READ_WRITE.size;
   const holdsOrNeeds = grants.some(
     ({ grant, state, needed }) => state === "granted" || needed || (grant.default && state === "unknown"),
   );
@@ -103,18 +120,52 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
     ? grants.filter(({ state, needed }) => needed && state === "missing").map(({ grant }) => grant)
     : [];
   const status = access.data?.status;
-  const chooseReadWrite = google && !customize;
-  const start = (event: { currentTarget: Element }) => {
+  // One press asks for what was allowed last time, and the line above it says so. When nobody knows what that was, the
+  // person chooses first: a new sign-in takes away whatever it does not ask for.
+  const required = ({ grant, state, needed }: (typeof grants)[number]) =>
+    state === "granted" ||
+    needed ||
+    (grant.default && state === "unknown") ||
+    (grant.default && !holdsOrNeeds && selected.length === 0);
+  const asks = access.data?.asks ?? [];
+  const chosen = grants.filter((entry) =>
+    customize ? required(entry) || selected.includes(entry.grant.id) : asks.includes(entry.grant.id),
+  );
+  const askedFor = asksInWords(chosen.map(({ grant }) => grant));
+  const choice = customize || access.data?.remembered ? null : firstChoice(grants, asks);
+  const computer = access.data?.computer || t("signIn.thatComputer");
+  const progress = state === "waiting" ? flow.data?.progress : undefined;
+  // A page with a code can be answered anywhere; every other one only where the vendor's answer arrives.
+  const anywhere = progress?.finish_on === "anywhere";
+  const where = !progress
+    ? null
+    : anywhere
+      ? t("signIn.waitingAnywhere", { title })
+      : flow.data?.opened === true
+        ? t(local ? "signIn.waitingHere" : "signIn.waitingThere", { title, computer })
+        : flow.data?.opened === false
+          ? t("signIn.notOpened", { computer })
+          : t("signIn.waiting", { title });
+  const start = (event: { currentTarget: Element }, allow?: string[]) => {
     focusProgress.current = document.activeElement === event.currentTarget;
     step.reset();
-    if (!google) connect.mutate(undefined);
-    else connect.mutate(chooseReadWrite ? googleReadWrite : selected);
+    connect.mutate(allow ?? (customize ? chosen.map(({ grant }) => grant.id) : undefined));
+  };
+  const ready = toolReady && !pending && (!google || access.data !== undefined);
+  // What was allowed last time is ticked already, so that a change starts from there.
+  const choose = () => {
+    if (!customize) setSelected(asks);
+    setCustomize(!customize);
   };
 
-  if (!local) return <p>{t("signIn.otherDevice", { title })}</p>;
   return (
     <div className="space-y-2">
-      {outcome && !missing && !connect.isError && <p role="status">{flow.data?.message || t(outcome)}</p>}
+      {outcome && !missing && !connect.isError && (
+        <p role="status" className="wrap-anywhere">
+          {flow.data?.message || t(outcome)}
+          {account && !flow.data?.message?.includes(account) && ` ${t("signIn.account", { account })}`}
+        </p>
+      )}
       {connect.isError && <p role="alert">{t("signIn.couldNotStart", { title })}</p>}
       {flow.isError && (
         <p role="alert">{t(missing ? "calendar.signInFlowMissing" : "calendar.signInStatusUnavailable")}</p>
@@ -123,22 +174,27 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
       {running ? (
         <>
           <p ref={statusRef} role="status" tabIndex={-1}>
-            {t(state === "waiting" ? "signIn.waiting" : "signIn.starting", { title })}
+            {where ?? t("signIn.starting", { title })}
           </p>
-          {state === "waiting" && flow.data?.progress?.code?.trim() && (
+          {progress?.code?.trim() && (
             <p className="break-words">
-              {t("signIn.enterCode", { title })} <code>{flow.data.progress.code}</code>
+              {t("signIn.enterCode", { title })} <code>{progress.code}</code>
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            {state === "waiting" && flow.data?.progress && (
+            {progress && anywhere && (
+              <PaneAction icon={ExternalLink} href={progress.url}>
+                {t("signIn.openPage", { title })}
+              </PaneAction>
+            )}
+            {progress && !anywhere && (
               <Button
                 type="button"
                 className="min-h-11 min-w-11"
                 disabled={step.isPending}
                 onClick={() => step.mutate({ action: "open", ...running })}
               >
-                {t("signIn.openPage", { title })}
+                {t(flow.data?.opened === true ? "signIn.openAgain" : "signIn.openPage", { title })}
               </Button>
             )}
             <Button
@@ -152,11 +208,14 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
             </Button>
           </div>
         </>
+      ) : again ? (
+        <p className="text-muted-foreground">{t("signIn.readingAgain")}</p>
       ) : (
         <>
           {google && access.isPending && <p role="status">{t("signIn.accessLoading")}</p>}
           {google && access.isError && <p role="alert">{t("signIn.accessFailed")}</p>}
-          {status?.problem && <p>{status.problem}</p>}
+          {/* The card around it has said that it ended; why it ends every week is news, and belongs to the advice. */}
+          {status?.problem && !(brief && status.tool === "ready" && !status.configure) && <p>{status.problem}</p>}
           {status?.install && <p>{status.install}</p>}
           {status?.configure && (
             <div className="space-y-1">
@@ -200,24 +259,47 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
               </Button>
             </div>
           )}
-          {chooseReadWrite && access.data && <p className="text-muted-foreground">{t("signIn.googleReadWriteHint")}</p>}
-          {google && customize && access.data && (
+          {choice ? (
+            <div className="space-y-1">
+              <p className="font-medium">{t("signIn.which")}</p>
+              <p className="text-muted-foreground">
+                {t("signIn.whichFor", { things: thingsOf(choice.read) })}
+                {choice.left.length > 0 && ` ${t("signIn.leftOut", { things: thingsOf(choice.left) })}`}
+              </p>
+            </div>
+          ) : askedFor ? (
+            <p className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
+              <span>{askedFor} ·</span>
+              <Button
+                type="button"
+                className="min-h-11 min-w-11 px-2"
+                variant="ghost"
+                disabled={pending}
+                aria-expanded={customize}
+                aria-label={t("signIn.changeAria", { title })}
+                onClick={choose}
+              >
+                {t("signIn.change")}
+              </Button>
+            </p>
+          ) : null}
+          {!local && access.data && (
+            <p className="text-muted-foreground">{t("signIn.opensThere", { title, computer })}</p>
+          )}
+          {customize && access.data && (
             <fieldset disabled={pending} className="space-y-2">
               <legend className="font-medium">{t("signIn.permissions", { title })}</legend>
-              <p className="text-muted-foreground">{t("signIn.googleSelectHint")}</p>
-              {grants.map(({ grant, state, needed }) => {
-                const required =
-                  state === "granted" ||
-                  needed ||
-                  (grant.default && state === "unknown") ||
-                  (grant.default && !holdsOrNeeds && selected.length === 0);
+              <p className="text-muted-foreground">{t("signIn.changeHint")}</p>
+              {grants.map((entry) => {
+                const { grant } = entry;
+                const fixed = required(entry);
                 return (
                   <label key={grant.id} className="flex min-h-11 items-start gap-2">
                     <input
                       type="checkbox"
                       className="mt-1 size-5"
-                      checked={required || selected.includes(grant.id)}
-                      disabled={required}
+                      checked={fixed || selected.includes(grant.id)}
+                      disabled={fixed}
                       onChange={(event) =>
                         setSelected((old) =>
                           event.target.checked ? [...old, grant.id] : old.filter((id) => id !== grant.id),
@@ -234,28 +316,55 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
             </fieldset>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              className="min-h-11 min-w-11"
-              disabled={
-                pending ||
-                (google ? !access.data || !toolReady || (chooseReadWrite && !readWriteAvailable) : !toolReady)
-              }
-              onClick={start}
-            >
-              {t(google ? (customize ? "signIn.googleSelected" : "signIn.googleReadWrite") : "signIn.button", {
-                title,
-              })}
-            </Button>
-            {google && access.data && (
+            {choice ? (
+              <>
+                <Button
+                  type="button"
+                  className="min-h-11 min-w-11"
+                  disabled={!ready}
+                  aria-label={t("signIn.readOnlyAria", { title })}
+                  onClick={(event) =>
+                    start(
+                      event,
+                      choice.read.map(({ id }) => id),
+                    )
+                  }
+                >
+                  {t("signIn.readOnly")}
+                </Button>
+                <Button
+                  type="button"
+                  className="min-h-11 min-w-11"
+                  disabled={!ready}
+                  aria-label={t("signIn.readAndChangeAria", { title })}
+                  onClick={(event) =>
+                    start(
+                      event,
+                      choice.change.map(({ id }) => id),
+                    )
+                  }
+                >
+                  {t("signIn.readAndChange")}
+                </Button>
+                <Button
+                  type="button"
+                  className="min-h-11 min-w-11"
+                  variant="ghost"
+                  disabled={pending}
+                  aria-label={t("signIn.eachAria", { title })}
+                  onClick={choose}
+                >
+                  {t("signIn.each")}
+                </Button>
+              </>
+            ) : (
               <Button
                 type="button"
                 className="min-h-11 min-w-11"
-                variant="outline"
-                disabled={pending}
-                onClick={() => setCustomize(!customize)}
+                disabled={!ready || (customize && !chosen.length)}
+                onClick={(event) => start(event)}
               >
-                {t(customize ? "signIn.googleUseReadWrite" : "signIn.googleCustomize")}
+                {t("signIn.button", { title })}
               </Button>
             )}
           </div>

@@ -54,11 +54,23 @@ try {
   assert.equal((await saved).status(), 200);
   await editor.getByRole("button", { name: "Undo" }).waitFor();
   assert.equal(await hat(), "Blue");
+  // hz says who this is only after About was pressed, as on a slow machine: setup must not come over the page of someone
+  // it knew before the reload, and close the menu under their hand.
+  let pressed;
+  const about = new Promise((resolve) => {
+    pressed = resolve;
+  });
+  const held = async (route) => {
+    await about;
+    await route.continue();
+  };
+  await page.route("**/api/org/show", held, { times: 1 });
   await page.reload();
   await appTakesInput(page);
   await message.or(chatTab).first().waitFor({ timeout: 30000 });
   if (!(await message.isVisible())) await chatTab.click();
   await openDetails(page);
+  pressed();
   assert.equal(await hat(), "Blue");
   await checkHeader(true);
   const avatar = editor.getByRole("img", { name: /, as it looks now/ });

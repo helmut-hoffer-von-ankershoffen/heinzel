@@ -100,6 +100,7 @@ export function UpdateStatus() {
   const query = useQuery({ queryKey: ["web", "update-status"], ...updateStatusPoll(watchDesktop) });
   useUpdateLine(query.refetch);
   const queryClient = useQueryClient();
+  const rereadStatus = () => queryClient.invalidateQueries({ queryKey: ["web", "update-status"] });
   const operation = useOperationRun();
   const updateDialogOpen = operation.stage !== "idle" && operation.call.path === "/system/update";
   const active = useRef<AbortController | null>(null);
@@ -132,10 +133,7 @@ export function UpdateStatus() {
           plugins_checked: result.plugins_checked,
         }),
       );
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["web", "update-status"] }),
-        queryClient.invalidateQueries({ queryKey: KEY }),
-      ]);
+      await Promise.all([rereadStatus(), queryClient.invalidateQueries({ queryKey: KEY })]);
     },
     onError: () => console.info(JSON.stringify({ event: "web.update.check", outcome: "failed" })),
   });
@@ -187,7 +185,11 @@ export function UpdateStatus() {
   const [previewPlan, setPreviewPlan] = useState<SchemaUpdatePlan>();
   const preview = useMutation({
     mutationFn: () => readUpdatePlan(AbortSignal.timeout(PLAN_TIMEOUT_MS)),
-    onSuccess: setPreviewPlan,
+    onSuccess: (next) => {
+      setPreviewPlan(next);
+      // The plan asked just now and knows more than the headline: read again what the server keeps since.
+      if (next.target && query.data?.available === false) void rereadStatus();
+    },
   });
   // hz on the main channel is moved by a person, never by automatic updates; on Dev they install candidates too.
   const config = useConfig();
@@ -304,7 +306,7 @@ export function UpdateStatus() {
   const aim = previewPlan && channelKnown ? target(previewPlan, { auto: plan, channel, mode }) : null;
   const install = () => {
     if (active.current || preview.isPending || !aim?.changes) return;
-    const refreshStatus = () => void queryClient.invalidateQueries({ queryKey: ["web", "update-status"] });
+    const refreshStatus = () => void rereadStatus();
     // A release that has not passed its safety checks installs only after a confirmation that names it.
     const unchecked = aim.unchecked;
     const call = updateCall();
@@ -635,7 +637,7 @@ export function UpdateStatus() {
           {installedDate && <p>{t("updates.installedDate", { date: installedDate })}</p>}
           {status?.reason && <p>{status.reason}</p>}
         </div>
-        <PaneChannel channel={channelKnown ? (channel ?? "stable") : null} />
+        <PaneChannel channel={channelKnown ? (channel ?? "stable") : null} leftOut={previewPlan?.left_out} />
         <AutoUpdateToggle />
         {/* The line above the button names exactly what a click installs, from the same plan as the details. */}
         {canUpdate && (

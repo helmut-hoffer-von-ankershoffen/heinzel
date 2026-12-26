@@ -201,8 +201,8 @@ def test_a_next_check_time_past_the_local_calendar_is_left_out_never_a_crash(mon
             1,
             0,
             (
-                "checks about every minute and installs the newest release for Dev, prereleases included, once it is "
-                "out (plugins 24 h)."
+                "checks about every minute and installs the newest release for Dev, prereleases included, once it "
+                "passed its tests (plugins 24 h)."
             ),
         ),
         ("beta", 30, 2, "the newest release for Beta, prereleases included, once it is 2 h old (plugins 24 h)."),

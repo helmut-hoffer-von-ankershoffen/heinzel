@@ -53,6 +53,7 @@ import { useNavigationOpen, useNavigationWidth } from "./navigationColumn";
 import { PhoneNavigation } from "./PhoneNavigation";
 import { PullSign } from "./PullSign";
 import { PHONE_WIDTH, tightTop, useBarButton } from "./phoneBar";
+import { usePulledPanels } from "./pulledPanels";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar, VizStageSlot } from "./Sidebar";
@@ -189,6 +190,7 @@ function Layout() {
   const mainContent = useRef<HTMLElement>(null);
   const pageContent = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLElement>(null);
   const pageScroll = useRef<(() => void) | null>(null);
   // Stops keeping the panel just scrolled to in view while the page above it loads (lib/panelFollow).
   const panelFollow = useRef<(() => void) | null>(null);
@@ -436,6 +438,16 @@ function Layout() {
     calendarOpen ||
     viewOpen ||
     retainedViews.some((id) => panelViews.some((view) => view.id === id));
+  usePulledPanels({
+    workspace,
+    scroller,
+    column,
+    place: full || !workspaceShown ? null : beside ? "beside" : "below",
+    navOpen: compact ? null : navOpen,
+    onNavigation: (open) => setNavOpen(() => open),
+    onCloseChat: () => setChatOpen(false),
+    onPanel: (wanted) => setActivePanel(wanted ? "chat" : "page"),
+  });
   useLayoutEffect(() => {
     if (!flowingWorkspace || !workspaceShown || !scroller.current || !pageContent.current || !workspace.current) return;
     // With Page selected, protect only the press that opens a workspace tab.
@@ -828,6 +840,7 @@ function Layout() {
         </dialog>
       ) : (
         <aside
+          ref={column}
           aria-label={t("nav.label")}
           className={cn(
             "relative shrink-0 border-r border-border bg-sidebar transition-[width] duration-200 in-data-sidebar-resizing:transition-none",

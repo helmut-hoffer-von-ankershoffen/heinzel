@@ -62,8 +62,21 @@ export function useWidgetVisibility() {
   };
 }
 
-/** "Hidden. Undo" right after hiding; it goes by itself. */
+/** Takes away the line that shows now. */
+let lineShown: (() => void) | null = null;
+
+/** "Hidden. Undo" right after hiding; it goes by itself, or when the next card is hidden: one line at a time. */
 export function HideToast({ onUndo, onDone }: { onUndo: () => void; onDone: () => void }) {
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const go = () => done.current();
+    lineShown?.();
+    lineShown = go;
+    return () => {
+      if (lineShown === go) lineShown = null;
+    };
+  }, []);
   useEffect(() => {
     const timer = window.setTimeout(onDone, 8000);
     return () => window.clearTimeout(timer);

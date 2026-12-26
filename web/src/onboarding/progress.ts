@@ -31,6 +31,26 @@ export function saveProgress(progress: Progress): void {
   }
 }
 
+const KNOWN = "hz.onboarding.known";
+
+/** Whether hz called the profile complete when this browser last heard of it. */
+export function profileWasComplete(): boolean {
+  try {
+    return localStorage.getItem(KNOWN) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function keepProfileComplete(complete: boolean): void {
+  try {
+    if (complete) localStorage.setItem(KNOWN, "true");
+    else localStorage.removeItem(KNOWN);
+  } catch {
+    // Not remembered: a slow first answer gates the next start.
+  }
+}
+
 /** What decides whether the wizard is shown; `Onboarding` owns these, `wizardOpen` is the one rule. */
 export type OpenState = {
   /** `?settings` is in the URL: Settings is open over everything. */
@@ -41,7 +61,7 @@ export type OpenState = {
   first: boolean;
   /** No profile answer yet. */
   unknown: boolean;
-  /** The first read's grace period is over. */
+  /** The first read's grace period is over; it never is for someone hz knew last time. */
   waited: boolean;
   /** The first read failed. */
   failed: boolean;

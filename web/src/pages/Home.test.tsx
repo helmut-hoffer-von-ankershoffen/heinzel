@@ -26,6 +26,7 @@ describe("Home", () => {
       title: "Your AI isn't signed in",
       detail: "Sign in under Settings, AI. 10 more in Doctor.",
       calm: false,
+      fresh: false,
     },
     checks: {
       "system.doctor": Array.from({ length: count }, (_, n) => ({
@@ -91,7 +92,7 @@ describe("Home", () => {
       "/api/system/doctor": {
         status: "down",
         checks: { "system.doctor": [{ name: "disk", status: "down", detail: "full", fix: "" }] },
-        headline: { title: "The disk is full", detail: "Doctor shows what it found.", calm: false },
+        headline: { title: "The disk is full", detail: "Doctor shows what it found.", calm: false, fresh: false },
       },
     });
     renderAt("/?onboarding");
@@ -131,6 +132,31 @@ describe("Home", () => {
     renderAt("/");
     await screen.findByRole("heading", { level: 1, hidden: true });
     expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
+  });
+
+  it("does not say that nothing needs you beside a calendar that asks for a sign-in", async () => {
+    const problem = "fictional is not signed in. Sign in again: hz setup fictional.";
+    mockApi({ ...base, "/api/org/meetings": { ...FIXTURES.nothing, problem } });
+    renderAt("/");
+    expect(await screen.findByText("Your calendar could not be read")).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+    expect(screen.queryByText(/^Nothing needs you/)).not.toBeInTheDocument();
+  });
+
+  it("shows one card for one ended sign-in: the calendar's own, not the doctor's beside it", async () => {
+    const report = degraded(1);
+    const headline = { ...report.headline, title: "Fictional asks you to sign in", fresh: false, sign_in: "fictional" };
+    const problem = "fictional is not signed in. Sign in again: hz setup fictional.";
+    mockApi({
+      ...base,
+      "/api/system/doctor": { ...report, headline },
+      "/api/org/meetings": { ...FIXTURES.nothing, problem },
+    });
+    renderAt("/");
+    expect(await screen.findByText("Your calendar could not be read")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Fictional asks you to sign in" })).not.toBeInTheDocument(),
+    );
   });
 
   it("shows the warn Doctor card while setup is closed", async () => {

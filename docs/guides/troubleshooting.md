@@ -35,8 +35,9 @@ paused, run `hz system daemon resume`.
 
 ## 5. The calendar is not read
 
-**Calendar** says "Can't read your calendar since" and a time. On the computer that runs Heinzel, choose the sign-in
-button there, such as **Sign in to Google with read and write access**.
+**Calendar** says "Can't read your calendar since" and a time. Choose **Sign in to Google** there. If Heinzel asks
+instead whether to **Read only** or to **Read and change**, choose one of the two. Google's page opens on the computer
+that runs Heinzel: allow access there.
 
 If there is no button, run `hz system connector test google`. It makes one read-only call and says whether it worked.
 With a wrong name it lists the right ones.

@@ -47,8 +47,8 @@ def build(
     from heinzel.heads.cli._chat import HELP as CHAT_HELP  # noqa: PLC0415 - only full CLI trees need these commands
     from heinzel.heads.cli._join import HELP as JOIN_HELP  # noqa: PLC0415 - only full CLI trees need these commands
     from heinzel.heads.cli._join import JoinCommand  # noqa: PLC0415 - only full CLI trees need these commands
-    from heinzel.heads.cli._setup import HELP as SETUP_HELP  # noqa: PLC0415 - only full CLI trees need these commands
     from heinzel.heads.cli._setup import SetupCommands  # noqa: PLC0415 - only full CLI trees need these commands
+    from heinzel.heads.cli._setup_words import HELP as SETUP_HELP  # noqa: PLC0415 - only full CLI trees need these commands
 
     footer = mount.footer
     progress = mount.progress

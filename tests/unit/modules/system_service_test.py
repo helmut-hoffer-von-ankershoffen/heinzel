@@ -8,10 +8,11 @@ import pytest
 from pydantic import BaseModel
 
 from heinzel import Config, Kernel, Module, ModuleRecord, Settings, Status, __version__
-from heinzel.kernel import ConfigFile, Installation, Origin, Progress, ReleaseCache, ReleaseSource
+from heinzel.kernel import ConfigFile, Installation, Origin, Progress, ReleaseCache, ReleaseSource, WheelRelease
 from heinzel.modules.system import GitHubReleases, SystemService, _github, github_releases
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, repository_of
 from heinzel.modules.system.doctor import channel_checks, release_check
+from heinzel.services.install._passed import Candidate, Marker
 
 pytestmark = pytest.mark.unit
 
@@ -283,7 +284,9 @@ def test_a_final_release_with_the_flag_false_is_still_offered(github):
 
 def test_the_dev_channel_still_follows_release_candidates(monkeypatch):
     dev = GitHubReleases("someone/heinzel", channel="dev")
-    monkeypatch.setattr(dev, "dev_release", lambda _t: SimpleNamespace(version="99.1.0rc1"))
+    candidate = Candidate(WheelRelease("99.1.0rc1", "https://example.invalid/hz.whl", "a" * 64))
+    monkeypatch.setattr(dev, "published", lambda *_: iter([candidate]))
+    monkeypatch.setattr(dev, "marker", lambda *_: Marker(accepted=True, sha256="a" * 64))
     assert dev.latest(2) == ("99.1.0rc1", None)
 
 

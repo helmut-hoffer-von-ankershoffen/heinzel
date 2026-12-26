@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
-import { openAppWithSetupClosed } from "./chat-ready.mjs";
+import { findingsHaveStood, openAppWithSetupClosed } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 
 const [address, shots, phase, engine, size, scheme] = process.argv.slice(2);
@@ -60,6 +60,7 @@ try {
       await route.continue();
     };
     await page.route("**/api/suggest/ready", held, { times: 1 });
+    await findingsHaveStood(page); // the card it points at
     await openAppWithSetupClosed(page, url);
     await send({ page, shot, accessible, pressed });
   }

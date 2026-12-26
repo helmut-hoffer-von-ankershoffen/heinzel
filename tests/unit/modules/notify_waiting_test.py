@@ -13,6 +13,7 @@ from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._channels import DaemonState
 from heinzel.modules.system.notify._macos import NotifierApp
 from heinzel.modules.system.notify._native import HEINZEL, Native
+from heinzel.modules.system.notify._waiting import LOOK_AGAIN
 from heinzel.modules.system.notify._watch import looks
 from heinzel.testing import scaled
 
@@ -267,17 +268,44 @@ def test_a_look_that_finds_something_asks_doctor_once(make, clock, mac, doctor):
     kernel, asked = doctor
     service = make(doctor=True)
     service.watcher, service.problems = looks(kernel, service)
-    assert service.show_waiting() == 1
+    first = service.show_waiting()  # it may pass by itself: nobody is told before it has stood for a minute
+    assert isinstance(first, NothingDue)
+    assert first.until == clock.now + LOOK_AGAIN  # not an hour
     assert len(asked) == 1
+    clock.now += LOOK_AGAIN
+    assert service.show_waiting() == 1
+    assert len(asked) == 2
     clock.now += HOUR
     service.show_waiting()
-    assert len(asked) == 2
+    assert len(asked) == 3
+
+
+def test_what_passes_within_a_minute_is_told_nobody(make, clock, make_kernel):
+    """After an update the services start again: for some seconds a check fails, and then all is well."""
+    from heinzel.modules.system.doctor import doctor as run_doctor
+
+    sample, found = Module("sample", "Sample health provider."), [Status.DEGRADED]
+
+    @sample.health
+    def health() -> list[Check]:
+        """What the test says."""
+        return [Check(name="service", status=found[0], detail="restarting")]
+
+    own = Module("doctor", "The real doctor, over this one check and none of this computer's.")
+    own.operation()(run_doctor)
+    service = make(doctor=True)
+    service.watcher, service.problems = looks(make_kernel(system__doctor=own, sample=sample), service)
+    for status, wait in ((Status.DEGRADED, LOOK_AGAIN), (Status.UP, HOUR), (Status.DEGRADED, HOUR)):
+        found[0] = status  # the last one comes back later, and begins anew
+        assert isinstance(service.show_waiting(), NothingDue)
+        assert service.listing(50).notices == []
+        clock.now += wait
 
 
 def test_a_new_process_within_the_hour_does_not_ask_doctor_again(make, clock, doctor):
-    """The notice that waits for a check is there, and only the look an hour later may ask whether it is up."""
+    """The notice that waits for a check is there after the second look, and only the next hour asks again."""
     kernel, asked = doctor
-    for minutes, times in ((0, 1), (5, 1), (55, 1), (60, 2)):
+    for minutes, times in ((0, 1), (1, 2), (5, 2), (55, 2), (61, 3)):
         clock.now = NOON + timedelta(minutes=minutes)
         service = make(doctor=True)
         service.watcher, service.problems = looks(kernel, service)

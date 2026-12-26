@@ -186,6 +186,11 @@ class UpdatePlan(BaseModel):
         description="The release Heinzelmännchen moves to; none when it stays, or follows main, which names none.",
     )
     core: str = Field(description="What happens to Heinzelmännchen itself, in one line.")
+    left_out: str | None = Field(
+        default=None,
+        description="What is newer but not offered, and why, such as a release that did not pass its tests; also when "
+        "the installed version did not. None when nothing was left out.",
+    )
     plugins: list[PluginPlan] = Field(default_factory=list[PluginPlan], description="Each installed plugin.")
     desktop: bool = Field(
         default=False, description="Whether a desktop app is installed that the update can bring along afterwards."
@@ -237,6 +242,11 @@ class ChannelReport(BaseModel):
     dev_candidate: bool = Field(
         default=False, description="Whether Dev's release is a build or a release candidate by its number."
     )
+    left_out: str | None = Field(
+        default=None,
+        description="What is newer than the followed channel's release but not offered, and why, such as a release "
+        "that did not pass its tests; also when the installed version did not.",
+    )
     installed: str = Field(default="", description="The hz version running here.")
     installed_ahead: bool = Field(
         default=False,
@@ -287,6 +297,11 @@ class UpdateResult(BaseModel):
     updated: bool = Field(description="Whether Heinzelmännchen was reinstalled.")
     message: str = Field(description="What happened, or what the installation is pinned to and how to move it.")
     next: list[str] = Field(description="Commands that would move the installation, when it was left pinned.")
+    left_out: str | None = Field(
+        default=None,
+        description="What the channel has that is newer but did not pass its tests, or not yet, or that nobody could "
+        "say; or what the tests said of the version asked for by its number. The message says it too.",
+    )
     plugins: list[PluginUpdate] = Field(
         default_factory=list[PluginUpdate],
         description="What happened to each installed plugin: upgraded together with hz, unchanged or failed. A plugin "
@@ -307,8 +322,8 @@ class UpdateResult(BaseModel):
     seconds: float | None = Field(default=None, description="How long the update took, in seconds.")
     previewed: bool = Field(
         default=False,
-        description="Whether this was only a preview (`--preview`, or a plan that changed since it was shown): nothing "
-        "was changed.",
+        description="Whether this was only a preview (`--preview`, or a plan that changed since it was shown), or the "
+        "person said no to a version that did not pass its tests: nothing was changed.",
     )
 
 

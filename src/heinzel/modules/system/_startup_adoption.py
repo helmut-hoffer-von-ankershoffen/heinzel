@@ -15,6 +15,9 @@ and again right before the record. One exception, for `hz system doctor fix` onl
 whose owner provably ended, which the repair holds the daemon lifecycle lock over; only a proven tool lets the repair
 archive it (otherwise the marker and the tool fence each other's repair for good).
 
+A tool that only the computer's restart made differ (macOS numbers its disks anew) is recorded again from its own old
+record, without any release: see `_restarted`.
+
 One tool state that is definitely not proven is walked once: it leaves
 `daemon/startup-state-attempt-<fingerprint>.json` with the reason and is not walked again. Nothing else is
 remembered for good: a missing profile or release wheel is asked for again after a day, a walk that could not finish
@@ -81,7 +84,8 @@ def wheel_core(version: str) -> CoreRelease | None:
     Raises:
         AdoptionDeferredError: If GitHub or the release server can't be asked now (its rate limit, no network).
     """
-    from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases  # noqa: PLC0415 - only for a release wheel
+    from heinzel.modules.system._listed_releases import DEFAULT_REPOSITORY  # noqa: PLC0415 - only for a release wheel
+    from heinzel.modules.system._service import GitHubReleases  # noqa: PLC0415 - only for a release wheel
 
     try:
         found = GitHubReleases(DEFAULT_REPOSITORY, signed=False).release_wheel(version, WHEEL_TIMEOUT)
@@ -247,6 +251,25 @@ def adopt(  # noqa: PLR0913 - the tool, its folders, and the proof's knobs, all 
         return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
 
 
+def adopt_restarted(installation: Installation, state: Path) -> Adoption:
+    """Record the tool again if only a restart of the computer renumbered its disk; proves nothing else, never raises.
+
+    The caller holds the lock its update would hold; the two every other change takes are taken here (`adopt_locked`).
+    Nothing is asked from a server. Undecided is an answer nobody could give now: a later look may.
+    """
+    try:
+        with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
+            blocked, changed = _blocked(installation, state, frozenset()), None
+            if blocked is None:
+                blocked, changed = _restarted(installation, state, datetime.now(UTC), frozenset())
+    except (HeinzelError, OSError) as exc:
+        return _refused(f"the tool can't be looked at now ({exc})", undecided=True)
+    except Exception as exc:  # noqa: BLE001 - as in `adopt`
+        return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
+    said = "The tool changed since it was recorded."
+    return blocked or Adoption(adopted=False, reason=said, undecided=changed is None)
+
+
 def adopt_locked(
     installation: Installation, state: Path, data: Path, tolerated: frozenset[Path] = frozenset()
 ) -> Adoption:
@@ -382,9 +405,12 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     release_core: Wheel = wheel_core,
     recorded: bool = False,
 ) -> Adoption:
-    blocked = _blocked(installation, state, tolerated, recorded=recorded)
-    if blocked is not None:
-        return blocked
+    changed: str | None = None
+    answer = _blocked(installation, state, tolerated, recorded=recorded)
+    if answer is None:
+        answer, changed = _restarted(installation, state, now(), tolerated)
+    if answer is not None:
+        return answer
     fingerprint = installation.startup_fingerprint()
     attempt = attempt_path(state, fingerprint)
     earlier, moment = _note(attempt), now()
@@ -393,7 +419,7 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     held = _held(earlier, moment, from_wheel=from_wheel)
     if held is not None:
         return _refused(held, undecided=earlier.get("status") != "refused")
-    facts = _facts(installation, fingerprint, earlier, moment)
+    facts = _facts(installation, fingerprint, earlier, moment) | ({RESTARTED: False} if changed == fingerprint else {})
     trusted = _lookup(version, data, published, release_core if from_wheel else None)
     if isinstance(trusted, str):
         return _refused(trusted, undecided=True)
@@ -404,6 +430,65 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
             return _refused(f"no verified release wheel is available for heinzel {version}")
         return _refused("the installed heinzel is no release whose wheel a verified profile names")
     return _walk(installation, state, trusted, facts, tolerated)
+
+
+def _restarted(
+    installation: Installation, state: Path, moment: datetime, tolerated: frozenset[Path]
+) -> tuple[Adoption | None, str | None]:
+    """Record an unchanged tool again after a restart of the computer; else None, and the state that surely is not that.
+
+    macOS gives its disks new numbers at every start, and the record counts the disk's. Nothing needs to be proven
+    from a release then: the old record itself comes out of today's bytes with another disk number. This holds for
+    every tool hz verified, also one from a build that no release names. The answer hangs on the record and the bytes
+    alone, so the note of this state keeps a no, and such a tool is not read for it again.
+    """
+    look = getattr(installation, "startup_state_restarted", None)
+    if not callable(look):  # a published release's updater has its own, older installation
+        return None, None
+    stored = _old_record(installation.prefix)
+    try:
+        fingerprint = installation.startup_fingerprint()
+        attempt = attempt_path(state, fingerprint)
+        note = _note(attempt)
+        known = note.get(RESTARTED) if note.get("previous_record") == stored else None
+        if known is True and (until := _time(note.get("until"))) is not None and until > moment:
+            return _refused(f"the unchanged tool is recorded again after {until.isoformat()}", undecided=True), None
+        said = False if known is False else look(expected=fingerprint)
+        if said is None:  # something wrote meanwhile: no answer to keep
+            return None, None
+        if not said:
+            if note and known is None:
+                _write(attempt, note | {"previous_record": stored, RESTARTED: False}, str(note.get("status")))
+            return None, fingerprint
+    except HeinzelError:  # the ordinary proof looks too, and says what is wrong
+        return None, None
+    return _record_restarted(installation, state, _facts(installation, fingerprint, note, moment), tolerated), None
+
+
+def _record_restarted(
+    installation: Installation, state: Path, facts: dict[str, object], tolerated: frozenset[Path]
+) -> Adoption:
+    """Record the unchanged tool again; what an earlier proof of the same state found stays in its receipt."""
+    fingerprint = cast("str", facts["fingerprint"])
+    attempt, receipt = attempt_path(state, fingerprint), receipt_path(state, fingerprint)
+    proven = _note(receipt).get("proven")  # also of one whose record did not land: the proof held
+    kept = cast("dict[str, object]", proven) if isinstance(proven, dict) else {}
+    facts |= {"proven": kept | {RESTARTED: True}}
+    _write(receipt, facts, "proven")
+    failure = _record(installation, state, fingerprint, tolerated)
+    if failure is None:
+        _write(receipt, facts, "adopted")
+        with suppress(OSError):
+            attempt.unlink()
+        log_event(logger, "install.startup.restarted", fingerprint=fingerprint, receipt=receipt.name)
+        return Adoption(adopted=True, receipt=receipt)
+    reason, passing = failure
+    _write(receipt, facts | {"reason": reason}, "not-recorded")
+    reason = f"the unchanged tool could not be recorded now ({reason})"
+    if passing:
+        return _refused(reason, undecided=True)
+    hold = RETRY_HOLD if cast("int", facts["count"]) < QUICK_RETRIES else LONG_HOLD
+    return _later(attempt, facts | {RESTARTED: True}, reason, hold)
 
 
 def _walk(
@@ -450,3 +535,7 @@ def _walk(
         return _later(attempt, facts, f"the proven tool could not be recorded ({reason})", RETRY_HOLD)
     attempt.unlink()
     return _refused(f"the proven tool could not be recorded now ({reason})", undecided=True)
+
+
+RESTARTED = "restarted"
+"""In a note and a receipt: whether the record is of the same files before a restart of the computer."""

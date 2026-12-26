@@ -17,6 +17,8 @@ from heinzel.modules.system.updater._update_rules import SETTLED, is_newer, plug
 
 APP_STAYS = "The Mac app stays "
 """How `app_stays` begins; `_render` has its own (see there)."""
+PINNED = ("Installed from ", "Pinned to ")
+"""How the message about an hz that stays because a person pinned it begins (`_update_channels._pinned`); see there."""
 
 
 def own_rows(names: Sequence[str], plan: UpdatePlan | None) -> list[str]:
@@ -75,6 +77,8 @@ class Steps:
         """Finish hz, then tell what became of each plugin; the ones that stay as they are share one row."""
         if result.updated and result.after != result.before:
             detail = f"{result.before} → {result.after}"
+        elif not result.updated and result.message.startswith(PINNED):
+            detail = "stays where it was installed from"
         elif result.latest is not None and is_newer(result.after, result.latest):
             detail = f"stays, newer than {result.latest}"
         else:

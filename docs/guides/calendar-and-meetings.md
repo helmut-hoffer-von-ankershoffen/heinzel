@@ -18,7 +18,7 @@ Heinzel reads Google Calendar through a plugin.
 1. In Terminal run `hz system plugin add google --confirm`.
 2. Follow [its set-up](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-google#set-up).
    It needs Google's program `gws` and, once, an OAuth client of your own from Google Cloud. This is the longest step.
-3. Open **Calendar**. If it asks, choose **Sign in to Google with read and write access**.
+3. Open **Calendar**. If it asks, choose **Read and change**, or **Read only** if Heinzel should never change an event.
 
 **Today** and **Calendar** then show your day.
 

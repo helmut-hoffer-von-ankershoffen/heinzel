@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system",
+    "heinzel.modules.system._listed_releases",
     "heinzel.modules.system._models",
     "heinzel.modules.system._pypi",
     "heinzel.modules.system._release_pages",
@@ -9,20 +10,20 @@ __lazy_modules__ = [
 
 import contextlib
 import hashlib
+import heapq
 import importlib.metadata
 import json
 import logging
 import platform
 import re
 import sys
-import unicodedata
 import urllib.error
 import urllib.parse
 from collections import defaultdict
-from collections.abc import Callable
-from datetime import UTC, date, datetime
+from collections.abc import Callable, Iterator
+from datetime import date, datetime
 from email.parser import HeaderParser
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, Literal, cast, override
 from urllib.parse import urlsplit
@@ -37,6 +38,17 @@ from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system import _channel_file, _channel_list, _github, _release_index, _tagged_notes
+from heinzel.modules.system._listed_releases import (
+    DEFAULT_REPOSITORY,
+    RELEASE_WHEELS,
+    candidates,
+    clean,
+    moment_of,
+    offered_release,
+    published_version,
+    settled,
+    version_of,
+)
 from heinzel.modules.system._models import (
     InstalledPlugin,
     ModuleInfo,
@@ -51,14 +63,10 @@ from heinzel.modules.system._signed_source import SignedSource
 from heinzel.services.install._channels import (
     CANDIDATE_CHANNELS,
     NothingOfferedError,
-    Offer,
-    channel_release,
     label,
-    offered,
 )
+from heinzel.services.install._passed import MOST_ASKED, Candidate, Marker, newest_passed
 
-DEFAULT_REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-"""Where releases come from when the installation doesn't say, e.g. in a development checkout."""
 RELEASE_TIMEOUT = 5
 """Seconds to wait for the package source, when someone asked, before giving up with a warning."""
 _SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
@@ -70,26 +78,7 @@ NEWEST = 32
 """Releases the channels choose among when only GitHub's REST API answers, in one request; a power of two."""
 MAX_NOTES = 20_000
 """Characters of one release's notes kept at most; longer notes end with a pointer to the release page."""
-CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
-"""Control characters but tab and line feed, and the Unicode line and paragraph separators."""
-ZERO_WIDTH_JOINER = "\u200d"
-"""The one invisible format character kept: emoji are built with it."""
-VARIATION_SELECTORS = re.compile(r"[\U000e0100-\U000e01ef]|(?<=[\ufe00-\ufe0f])[\ufe00-\ufe0f]+|^[\ufe00-\ufe0f]+")
-"""Supplementary variation selectors, and the basic ones but the first after a character (emoji need U+FE0F): a run of
-them after one visible character can carry a payload a reader can't see."""
 _TAG = re.compile(r"[A-Za-z0-9._+-]+")
-
-
-def clean(text: str) -> str:
-    """Third-party text without control or invisible format characters, with line feeds for line breaks.
-
-    Format characters (Unicode category Cf) are bidirectional controls, zero-width characters and tag characters: they
-    make text show something other than it says, or hide text a reader can't see but a model reads. So can a run of
-    variation selectors, which keeps at most one.
-    """
-    text = CONTROLS.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
-    text = "".join(c for c in text if c == ZERO_WIDTH_JOINER or unicodedata.category(c) != "Cf")
-    return VARIATION_SELECTORS.sub("", text)
 
 
 def repository_of(requirement: str | None) -> str:
@@ -110,8 +99,6 @@ def _github_link(url: object) -> str | None:
     return url if isinstance(url, str) and url.startswith("https://github.com/") else None
 
 
-RELEASE_WHEELS = f"https://github.com/{DEFAULT_REPOSITORY}/releases/download/v"
-"""Where each release's wheel lives; Dev installs only from here (ADR 0114)."""
 MAX_POINTER = 4096
 ACCEPTANCE_ASSET = "acceptance.json"
 """The release asset the release train uploads once acceptance has judged the published release."""
@@ -150,18 +137,19 @@ class GitHubReleases(SignedSource):
         return f"{_github.GITHUB_API}/repos/{self.repository}/releases/latest"
 
     def latest(self, timeout: float) -> tuple[str, str | None]:
-        """The version of the latest release and its page on github.com.
+        """The version of the latest release and its page on github.com; on Beta and Dev the newest that passed.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
-            ValueError: If the answer is no release (`InvalidVersion` is one).
+            ValueError: If the answer is no release (`InvalidVersion` is one), or a marker could not be asked.
             KeyError: If the answer lacks a field.
             TypeError: If the answer is no JSON object.
         """
         if self.channel in CANDIDATE_CHANNELS:  # their newest build or candidate, or Stable once it is newer
-            return channel_release(self, self.channel, timeout).version, None
+            return newest_passed(self, self.channel, timeout).release.version, None
         return self._signed.stable(timeout, partial(self._latest_listed, timeout))
 
+    @override
     def _latest_listed(self, timeout: float) -> tuple[str, str | None]:
         try:  # first from github.com's redirect, which costs none of the anonymous REST API's hourly quota
             url = _github.latest_release_url(self.repository, timeout)
@@ -225,7 +213,8 @@ class GitHubReleases(SignedSource):
             OSError: If GitHub can't be reached.
             ValueError: If the marker is too large or not JSON.
         """
-        return self._marker(version, timeout) is not None
+        found = self.marker(version, timeout)
+        return found is not None and found.accepted
 
     @override
     def accepted_wheel(self, version: str, timeout: float) -> str | None:
@@ -239,15 +228,32 @@ class GitHubReleases(SignedSource):
             OSError: If GitHub can't be reached.
             ValueError: If the marker is too large or not JSON.
         """
+        found = self.marker(version, timeout)
+        return None if found is None or not found.accepted else found.sha256
+
+    @override
+    def marker(self, version: str, timeout: float) -> Marker | None:
+        """What release `version`'s acceptance marker says; None while the release has none.
+
+        One that doesn't clearly accept this project and version is a refusal.
+
+        Raises:
+            HTTPError: If GitHub answers with any error but not found (an `OSError`).
+            OSError: If GitHub can't be reached.
+            ValueError: If the marker is too large or not JSON.
+        """
         fields = self._marker(version, timeout)
         if fields is None:
             return None
+        accepted = (
+            fields.get("project") == "heinzel" and fields.get("version") == version and fields.get("accepted") is True
+        )
         wheel = fields.get("wheel_sha256")
         bound = fields.get("schema") == 1 and isinstance(wheel, str) and _SHA256.fullmatch(wheel) is not None
-        return cast("str", wheel) if bound else ""
+        return Marker(accepted=accepted, sha256=cast("str", wheel) if bound else "")
 
     def _marker(self, version: str, timeout: float) -> dict[str, object] | None:
-        """Release `version`'s acceptance marker when it names this project and version and says accepted.
+        """The fields of release `version`'s acceptance marker; None while the release has none.
 
         Raises:
             HTTPError: If GitHub answers with any error but not found (an `OSError`).
@@ -257,29 +263,22 @@ class GitHubReleases(SignedSource):
         try:
             body = _github.read_asset(url, timeout)
         except urllib.error.HTTPError as exc:
+            exc.close()  # an HTTPError holds the open response
             if exc.code == 404:  # noqa: PLR2004 - not found: no verdict published yet
-                exc.close()  # an HTTPError holds the open response
                 return None
             raise
         if len(body) > MAX_POINTER:
             msg = "the acceptance marker is too large"
             raise ValueError(msg)
         marker: object = json.loads(body)
-        if not isinstance(marker, dict):
-            return None
-        fields = cast("dict[str, object]", marker)
-        accepted = (
-            fields.get("project") == "heinzel" and fields.get("version") == version and fields.get("accepted") is True
-        )
-        return fields if accepted else None
+        return cast("dict[str, object]", marker) if isinstance(marker, dict) else {}
 
     @override
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
-        """The highest version among the newest releases, down to the newest Stable, in SemVer order and not by date.
+        """The highest version among the newest releases, down to the newest final one, in SemVer order, not by date.
 
-        GitHub's latest release is the one published last, so a fix for an older line published after a newer release
-        would be "latest"; `hz system update` must never move back to it. Without PyPI one unauthenticated GET, and more
-        only when an answer is too large or a page holds nothing but builds. Asked anew each time, for a person.
+        It says nothing about tests: Stable takes `stable_version`. Without PyPI one unauthenticated GET, and more
+        only when an answer is too large or a page holds nothing but builds. Asked anew each time.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
@@ -291,7 +290,7 @@ class GitHubReleases(SignedSource):
                 return str(self._index.newest(timeout, prereleases=prereleases)[0].version)
         answer = self._listing.read(NEWEST, timeout, asked_now=True)
         versions = [
-            version for item in answer if (version := _published_version(item, prereleases=prereleases)) is not None
+            version for item in answer if (version := published_version(item, prereleases=prereleases)) is not None
         ]
         if not versions:
             msg = f"{self.repository} has no published release"
@@ -351,12 +350,92 @@ class GitHubReleases(SignedSource):
         return None
 
     @override
+    def published(self, channel: str, timeout: float) -> Iterator[Candidate]:
+        """What `dev_release` and `beta_release` choose among, newest first and whatever its tests said (ADR 0209).
+
+        From the signed channel file it is the one release that names, which passed. Else PyPI and GitHub's kept list
+        together, each asked only as far as the caller goes: while one is away the other answers, but on Beta never
+        PyPI alone, which would pass Stable's release off as Beta's newest. For Stable PyPI alone: it has every final.
+
+        Yields:
+            Each release once.
+
+        Raises:
+            OSError: If neither can be asked.
+            TypeError: If GitHub's answer is no list.
+            ValueError: If GitHub's answer is too large or not JSON.
+            NothingOfferedError: If both answered and none is for this channel.
+        """
+        if (named := self._named(channel, timeout)) is not None:
+            yield Candidate(named, passed=True)
+            return
+        listed, problem = list[Candidate](), None
+        try:
+            if channel != "stable" or not self._indexed():
+                listed = candidates(self._listing.read(NEWEST, timeout), channel)
+        except (OSError, ValueError, TypeError) as exc:
+            if channel != "dev":
+                raise
+            problem = exc
+        known = [c for c in listed[:MOST_ASKED] if version_of(c).is_prerelease]
+        # Learned here, their moments cost no request of their own below.
+        self._index.moments.learn(self.repository, {c.release.version: c.since for c in known if c.since is not None})
+        both = heapq.merge(self._on_index(channel, timeout, problem), listed, key=version_of, reverse=True)
+        last: Version | None = None
+        latest = cache(partial(self._index.latest, timeout))
+        for candidate in both:
+            if (version := version_of(candidate)) != last:
+                last = version
+                yield settled(candidate, latest)
+        if last is None:
+            raise problem or NothingOfferedError(f"no published release to follow on {label(channel)}")
+
+    def _on_index(self, channel: str, timeout: float, problem: Exception | None) -> Iterator[Candidate]:
+        """PyPI's part of `published`; where PyPI or github.com can't be asked it ends, or raises the list's `problem`.
+
+        Yields:
+            Each release that github.com shows, newest first.
+        """
+        if not self._indexed():
+            return
+        try:
+            for release, moment in self._index.walk(timeout, prereleases=channel == "dev", most=MOST_ASKED):
+                since = moment or release.uploaded_at
+                yield Candidate(self._index.bound(release, moment), not release.version.is_prerelease, since)
+        except (OSError, ValueError, TypeError) as exc:
+            if problem is not None:  # nobody knows what else there is
+                raise problem from exc
+
+    @override
+    def named(self, version: str, timeout: float) -> Candidate:
+        """Release `version` with its wheel, whatever its tests said; with the signed channel file only what it names.
+
+        Raises:
+            OSError: If GitHub can't be reached or answers with an error, e.g. a release that is gone.
+            TypeError: If the answer is no JSON object.
+            ValueError: If there is no such published release with a wheel and a digest.
+        """
+        if self._signed.read(timeout) is not None:
+            return Candidate(self.release_wheel(version, timeout), passed=True)
+        if self._indexed():
+            with contextlib.suppress(_release_index.IndexUnavailableError, _release_index.NotListedError):
+                release, moment = self._index.wheel(version, timeout)
+                since = moment or release.uploaded_at
+                found = Candidate(self._index.bound(release, moment), not release.version.is_prerelease, since)
+                return settled(found, partial(self._index.latest, timeout))
+        listed = candidates([self._tagged(version, timeout)], "dev")
+        if not listed or version_of(listed[0]) != Version(version) or not listed[0].release.sha256:
+            msg = f"GitHub shows no published release {version} with a wheel"
+            raise ValueError(msg)
+        return settled(listed[0], partial(self._index.latest, timeout))
+
+    @override
     def _listed(
         self, channel: str, timeout: float, keep: Callable[[object], bool] = lambda _item: True
     ) -> WheelRelease:
         """The newest release of `channel` in GitHub's list that `keep` keeps; its publication moment is kept."""
         answer = [item for item in self._listing.read(NEWEST, timeout) if keep(item)]
-        release = _offered_release(answer, channel, lambda version: self.accepted_wheel(version, timeout))
+        release = offered_release(answer, channel, lambda version: self.accepted_wheel(version, timeout))
         if release.published_at is not None:
             self._index.moments.remember(self.repository, release.version, release.published_at)
         return release
@@ -383,17 +462,26 @@ class GitHubReleases(SignedSource):
                 return self._index.bound(*self._index.wheel(version, timeout))
             except (_release_index.IndexUnavailableError, _release_index.NotListedError):
                 pass  # the REST API answers or says why not
+        answer = self._tagged(version, timeout)
+        release = offered_release([answer], "dev", lambda asked: self.accepted_wheel(asked, timeout))
+        if Version(release.version) != Version(version):
+            msg = f"GitHub answered release {release.version} when asked for {version}"
+            raise ValueError(msg)
+        return release
+
+    def _tagged(self, version: str, timeout: float) -> object:
+        """GitHub's answer about the release of `version`, by its tag.
+
+        Raises:
+            TypeError: If the answer is no JSON object.
+        """
         tag = urllib.parse.quote(f"v{version}", safe="")
         url = f"{_github.GITHUB_API}/repos/{self.repository}/releases/tags/{tag}"
         answer: object = _github.get_json(url, None, timeout)
         if not isinstance(answer, dict):
             msg = "the answer is no release"
             raise TypeError(msg)
-        release = _offered_release([answer], "dev", lambda asked: self.accepted_wheel(asked, timeout))
-        if Version(release.version) != Version(version):
-            msg = f"GitHub answered release {release.version} when asked for {version}"
-            raise ValueError(msg)
-        return release
+        return cast("object", answer)
 
     def _indexed(self) -> bool:
         """Whether PyPI's `heinzel` is this repository's: only the official repository publishes there."""
@@ -427,61 +515,6 @@ class GitHubReleases(SignedSource):
         return [found[key] for key in sorted(found, reverse=True)]
 
 
-def _not_accepted(_version: str) -> str | None:
-    return None
-
-
-def _offered_release(
-    releases: list[object], channel: str = "dev", accepted: Callable[[str], str | None] = _not_accepted
-) -> WheelRelease:
-    """The highest release in `releases` that `channel` takes, with its wheel and that wheel's digest, each checked.
-
-    Drafts, final versions still held for acceptance and tags of another shape never count. The installer then
-    verifies the wheel against the digest GitHub computed for the asset.
-
-    Raises:
-        NothingOfferedError: If no release counts.
-        ValueError: If the highest one has no wheel of the official repository with a digest.
-    """
-    found = {
-        Offer(version, _release_index.flagged(release), _wheel_digest(release, version)): release
-        for release in (cast("dict[str, object]", item) for item in releases if isinstance(item, dict))
-        if (version := _tagged_version(release)) is not None
-    }
-    newest = next(offered(channel, found, accepted), None)
-    if newest is None:
-        msg = f"no published release to follow on {label(channel)}"
-        raise NothingOfferedError(msg)
-    version, release = newest.version, found[newest]
-    if newest.sha256 is None:
-        msg = f"release {version} has no wheel with a digest to install on {label(channel)}"
-        raise ValueError(msg)
-    # A moment that is absent, odd or without a time zone is unknown: too new for updates that wait any hours.
-    return WheelRelease(str(version), _wheel_url(version), newest.sha256, _moment(release.get("published_at")))
-
-
-def _wheel_url(version: Version) -> str:
-    return f"{RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"
-
-
-def _wheel_digest(release: dict[str, object], version: Version) -> str | None:
-    """The sha256 GitHub computed for the official wheel of `version` in `release`; None when there is none."""
-    expected = _wheel_url(version)
-    assets = release.get("assets")
-    for asset in cast("list[object]", assets) if isinstance(assets, list) else []:
-        fields = cast("dict[str, object]", asset) if isinstance(asset, dict) else {}
-        digest = fields.get("digest")
-        if (
-            fields.get("name") == expected.rsplit("/", 1)[1]
-            and fields.get("browser_download_url") == expected
-            and isinstance(digest, str)
-            and digest.startswith("sha256:")
-            and _SHA256.fullmatch(digest.removeprefix("sha256:"))
-        ):
-            return digest.removeprefix("sha256:")
-    return None
-
-
 def _stable(tag: object, *, prerelease: bool) -> Version:
     """The final version a stable installation may take from a Latest answer.
 
@@ -495,31 +528,6 @@ def _stable(tag: object, *, prerelease: bool) -> Version:
     if prerelease or version.is_prerelease or version.is_devrelease:
         msg = f"the latest release {version} is a pre-release; the stable channel takes final releases only"
         raise ValueError(msg)
-    return version
-
-
-def _tagged_version(release: dict[str, object]) -> Version | None:
-    """The version a published release's tag names; None for a draft and for a tag that is no version."""
-    if release.get("draft") is not False:
-        return None
-    try:
-        return Version(clean(str(release.get("tag_name", ""))).removeprefix("v"))
-    except InvalidVersion:
-        return None
-
-
-def _published_version(item: object, *, prereleases: bool) -> Version | None:
-    """A published release's version from GitHub's answer; None for drafts, unwanted pre-releases and non-releases."""
-    if not isinstance(item, dict):
-        return None
-    release = cast("dict[str, object]", item)
-    version = _tagged_version(release)
-    if version is None:
-        return None
-    if (_release_index.flagged(release) or version.is_prerelease) and not prereleases:
-        return None
-    if _release_index.flagged(release) and not version.is_prerelease:
-        return None  # a final version still held for acceptance (ADR 0114): not released yet, whoever asks
     return version
 
 
@@ -564,18 +572,7 @@ def _release_notes(item: object, repository: str) -> ReleaseNotes | None:
     url = _release_page(release.get("html_url"), repository)
     body = release.get("body")
     notes = _shaped(body, url) if isinstance(body, str) else ""
-    return ReleaseNotes(version=str(version), date=day, published_at=_moment(published), notes=notes, url=url)
-
-
-def _moment(published: object) -> datetime | None:
-    """GitHub's `published_at` as an aware UTC moment; None if absent or odd."""
-    if not isinstance(published, str):
-        return None
-    try:
-        moment = datetime.fromisoformat(published)
-    except ValueError:
-        return None
-    return moment.astimezone(UTC) if moment.tzinfo is not None else None
+    return ReleaseNotes(version=str(version), date=day, published_at=moment_of(published), notes=notes, url=url)
 
 
 CHANGELOG_HEADING = r"(?m)^## \[{version}\][^\n]*? - (\d{{4}}-\d\d-\d\d)(?: \d\d:\d\d UTC)?[ \t]*$"
@@ -597,7 +594,7 @@ def release_time(
     identity = hashlib.sha256(repository.encode("utf-8")).hexdigest()
     cached = cache_dir / f"release-time-{identity}-{version}.json"
     try:
-        moment = _moment(json.loads(cached.read_text(encoding="utf-8")).get("published_at"))
+        moment = moment_of(json.loads(cached.read_text(encoding="utf-8")).get("published_at"))
     except (OSError, ValueError, AttributeError):
         moment = None
     if moment is None:
@@ -606,7 +603,7 @@ def release_time(
                 f"{_github.GITHUB_API}/repos/{repository}/releases/tags/v{version}", token, RELEASE_TIMEOUT
             )
             moment = (
-                _moment(cast("dict[str, object]", answer).get("published_at")) if isinstance(answer, dict) else None
+                moment_of(cast("dict[str, object]", answer).get("published_at")) if isinstance(answer, dict) else None
             )
         except (OSError, ValueError, TypeError):
             moment = None
@@ -762,13 +759,16 @@ class SystemService:
     def release(self, requirement: str | None) -> ReleaseCheck:
         """Ask the package source for the latest release and cache it; offline or rate-limited is a warning.
 
+        On Beta and Dev the newest that passed its tests there, else Stable's (`GitHubReleases.latest`).
         Never sends a token (ADR 0031): one unauthenticated GET with the `heinzel/<version>` User-Agent.
 
         Args:
             requirement: The requirement Heinzelmännchen was installed from, as in the uv tool receipt.
         """
-        releases = GitHubReleases(repository_of(requirement))
-        source, cache = releases.latest_url, ReleaseCache(self._kernel.settings.cache_dir)
+        settings = self._kernel.settings
+        channel = settings.update_channel if settings.update_channel in CANDIDATE_CHANNELS else "stable"
+        releases = GitHubReleases(repository_of(requirement), channel, settings.cache_dir)
+        source, cache = releases.latest_url, ReleaseCache(settings.cache_dir)
         try:
             latest, url = releases.latest(RELEASE_TIMEOUT)
         # Isolation boundary: an unreachable, rate-limited or odd package source is a warning, never a crash.
@@ -777,12 +777,12 @@ class SystemService:
             reason: object = exc
             if isinstance(exc, urllib.error.URLError) and not isinstance(exc, urllib.error.HTTPError):
                 reason = exc.reason
-            cache.stamp(error=str(reason))  # the hourly check waits too: nobody gains from asking again right away
+            cache.stamp(error=str(reason), channel=channel)  # the hourly check waits too: asking again gains nothing
             warning = f"Could not ask {source} for the latest release ({reason})."
             return ReleaseCheck(
                 current=__version__, latest=None, update_available=False, url=None, source=source, warnings=[warning]
             )
-        cache.remember(latest)
+        cache.remember(latest, channel=channel)
         return ReleaseCheck(
             current=__version__,
             latest=latest,

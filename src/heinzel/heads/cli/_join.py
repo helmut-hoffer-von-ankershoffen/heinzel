@@ -26,8 +26,6 @@ from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli._journey import SetupState, load_answers
 from heinzel.heads.cli._render import message
 from heinzel.heads.cli._setup import (
-    ANSWERS_HELP,
-    PRIVACY,
     Outcome,
     Runner,
     SetupCommands,
@@ -35,6 +33,7 @@ from heinzel.heads.cli._setup import (
     is_configured,
     steps,
 )
+from heinzel.heads.cli._setup_words import ANSWERS_HELP, PRIVACY
 from heinzel.kernel import Config, HeinzelError, Kernel, ModuleRecord, OperationLet, Prompter, SettingsLet, SetupLet
 
 if TYPE_CHECKING:

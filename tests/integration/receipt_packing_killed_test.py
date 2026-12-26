@@ -156,7 +156,7 @@ def assert_nothing_lost(place: Path, before: Counter[str], monkeypatch: pytest.M
     assert copies_of(folder) == before, place.name  # each once
     assert len(list(folder.glob("*.json"))) == len(JOBS), place.name
     files = {path.name for path in (folder / "packed").rglob("*") if path.is_file()}
-    assert all(name == packing.LOCK or name.endswith(".jsonl") for name in files), place.name
+    assert all(name in {packing.LOCK, packing.CHECKED} or name.endswith(".jsonl") for name in files), place.name
     assert Ledger(folder).broken() == {}, place.name
 
 

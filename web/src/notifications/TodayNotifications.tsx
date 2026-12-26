@@ -9,6 +9,7 @@ import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { useNoticeLook } from "@/heinzel/useNoticeLook";
 import { t } from "@/i18n";
 import { useLiveNotices, useOpened, useSeen, when } from "@/layout/NotificationCenter";
+import { useFollows } from "@/lib/useFollows";
 
 const TEASED = 3;
 
@@ -19,6 +20,7 @@ export function TodayNotifications() {
   const doctor = useDoctor().data;
   const unread = (notices.data?.notices ?? []).filter((notice) => notice.id > seen && !outdated(notice, doctor));
   const lookOf = useNoticeLook(unread);
+  const follows = useFollows();
   if (unread.length === 0) return null;
   // The same notice repeated (a test sent three times) is one line; the count above still counts them all.
   const teased = [...new Map(unread.map((notice) => [`${notice.title}\n${notice.route}`, notice])).values()].slice(
@@ -28,6 +30,7 @@ export function TodayNotifications() {
   const heading = t("today.notifications");
   return (
     <li
+      ref={follows}
       data-widget="notifications"
       className="relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 border-l-primary bg-card p-3 text-sm shadow-sm @[31rem]:col-span-2"
     >

@@ -32,7 +32,7 @@ const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "components/HiddenWidgets.tsx": { sites: 4, reason: "slice 3: components" },
   "components/OperationDialog.tsx": { sites: 3, reason: "slice 3: components" },
   "features/runtime/LifecycleSection.tsx": { sites: 3, reason: "slice 3: features" },
-  "features/runtime/UpdateStatus.tsx": { sites: 4, reason: "slice 3: features" },
+  "features/runtime/UpdateStatus.tsx": { sites: 3, reason: "slice 3: features" },
   "features/runtime/updates/AutoUpdate.tsx": { sites: 2, reason: "slice 3: features" },
   "features/runtime/updates/PluginUnpin.tsx": { sites: 1, reason: "slice 3: features" },
   "features/runtime/updates/autoUpdateApi.ts": { sites: 2, reason: "slice 3: features" },

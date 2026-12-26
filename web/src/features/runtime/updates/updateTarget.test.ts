@@ -69,20 +69,35 @@ it("claims nothing about a release nobody asked about", () => {
   expect(target(plan("0.9.94"), { auto: off }).label).toBe("Update to 0.9.94");
 });
 
-it.each(["dev", "main"])("names the %s build, never the stable version the click does not install", (channel) => {
-  // On Dev and main the plan's `latest` is the newest stable release; the install takes the channel's newest build.
+it("names main's build, never the stable version the click does not install", () => {
+  // On main the plan's `latest` is the newest stable release; the install takes the branch's newest build.
+  const channel = "main";
   const aim = target(plan("0.9.94", [sm]), { auto, channel });
   expect(aim.core).toBeNull();
   expect(aim.build).toBe(channel);
-  const name = channel === "dev" ? "Dev" : channel;
-  expect(aim.label).toBe(`Get the newest ${name} build`);
-  expect(aim.line).toBe(`Installs the newest ${name} build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts`);
+  expect(aim.label).toBe("Get the newest main build");
+  expect(aim.line).toBe("Installs the newest main build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts");
   expect(`${aim.label} ${aim.line}`).not.toContain("0.9.94");
   expect(aim.unchecked).toBeNull();
   expect(aim.changes).toBe(true);
   expect(aim.token).toBe("plan-0.9.94");
   // Nothing newer is published, yet the channel's build may be: the click is still offered.
   expect(target(plan("0.9.92"), { auto, channel }).changes).toBe(true);
+});
+
+it.each(["beta", "dev"])("names on %s the version that passed its tests, and nothing when none is newer", (channel) => {
+  // Automatic updates have not looked at it yet; the plan asked for its tests itself, so nothing is left to confirm.
+  const aim = target(plan("0.9.99rc74", [sm]), { auto, channel });
+  expect([aim.core, aim.build, aim.unchecked]).toEqual(["0.9.99rc74", null, null]);
+  expect(aim.label).toBe("Update to 0.9.99rc74");
+  expect(aim.line).toBe("Installs Heinzelmännchen 0.9.99rc74 and heinzel-sm 0.4.5, then restarts");
+  expect(target(plan("0.9.99rc74"), { auto, channel, mode: "optional" }).line).toBe(
+    "To skip the wait: installs Heinzelmännchen 0.9.99rc74, then restarts",
+  );
+  // The newest one did not pass, so the plan has no target: there is no button that says otherwise.
+  const failed = { ...plan("0.9.99rc74"), current: "0.9.99rc74", target: null };
+  const stays = target(failed, { auto, channel });
+  expect([stays.core, stays.changes, stays.label]).toEqual([null, false, "Nothing to install"]);
 });
 
 it("offers the click as an option beside automatic updates, and as a second try after their failure", () => {

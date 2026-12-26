@@ -200,6 +200,17 @@ def test_one_module_runs_without_the_skip_question(kernel):
     assert prompter.transcript[-1] == "Greeting [Hello]: Hi"
 
 
+def test_a_connectors_step_makes_hz_forget_what_its_last_sign_in_was_allowed(kernel):
+    """The step may sign in with other permissions than hz knows of: the next sign-in asks the person."""
+    from heinzel.services.core._sign_in_grants import SignInGrants
+
+    grants = SignInGrants(kernel.settings.state_dir)
+    for connector in ("greet", "vault"):
+        grants.keep(connector, frozenset({"read"}))
+    Runner(kernel, ScriptedPrompter(["", "n", "s3cret"])).run(steps(kernel), offer_skip=True)
+    assert (grants.of("greet"), grants.of("vault")) == (frozenset({"read"}), None)  # greet was skipped
+
+
 def test_ctrl_c_keeps_finished_steps_and_reaches_no_further(kernel, tmp_path):
     prompter = ScriptedPrompter(["", "", "Hi", INTERRUPT])
     results = Runner(kernel, prompter).run(steps(kernel), offer_skip=True)

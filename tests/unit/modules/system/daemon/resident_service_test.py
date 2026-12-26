@@ -799,6 +799,21 @@ def test_the_first_jobs_run_while_a_new_version_is_still_being_proven(service, m
     assert jobs  # they had begun, and the proof was written down beside them
 
 
+@pytest.mark.parametrize("bound", [True, False])
+def test_a_service_the_manager_started_asks_what_a_restart_changed_and_ends_after_the_answer(
+    service, monkeypatch, bound
+):
+    """A computer that shuts down ends the service within seconds of its start: it must not leave a half record."""
+    answered = []
+    monkeypatch.setattr(service, "_service_manager_pid", lambda: os.getpid() if bound else None)
+    monkeypatch.setattr(service, "_begin_handover_observation", lambda: None)
+    monkeypatch.setattr(OwedProof, "_ask", lambda _self: (time.sleep(scaled(0.2)), answered.append(1)))
+    service.serve(
+        foreground=not bound, spawner=lambda task, slot: Child(1), sleep=lambda _s: None, loops=1, drain_seconds=0
+    )
+    assert answered == ([1] if bound else [])
+
+
 def test_a_proof_that_needs_a_replaced_file_ends_the_supervisor_for_the_new_hz(service, monkeypatch):
     """Without the proof no job is let in, so a supervisor that can't write it down would stand still for ever."""
     another = _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",))

@@ -496,6 +496,9 @@ def test_once_an_hour_the_tick_reports_what_doctor_finds(make_kernel, monkeypatc
         service, "_clock", clock
     )  # a pinned clock: the hour passes when the test says so, not under load
     service.post_native()
+    assert service.recent() == []  # found for the first time: it may pass by itself
+    clock.now += timedelta(minutes=1)
+    assert service.look() == 1  # still there a minute later
     assert len(service.recent()) == 1
     assert service.look() == 0  # not again within the hour
     clock.now += timedelta(hours=2)

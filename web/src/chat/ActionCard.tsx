@@ -8,6 +8,7 @@ import { type Read, standing } from "@/api/standing";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { clock } from "@/layout/agendaModel";
+import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
 
 export type ReviewRead = Read & { refetch: () => unknown };
@@ -112,7 +113,7 @@ export function ActionCard({
   const who = name ?? t("chat.yourHeinzel");
   const wish = action.does ? t("chat.wants", { name: who, does: action.does }) : t("chat.wantsUnknown", { name: who });
   return (
-    <li className="rounded-lg border border-warn bg-muted p-3 text-sm">
+    <li ref={useFollows()} className="rounded-lg border border-warn bg-muted p-3 text-sm">
       <section aria-labelledby={titleId}>
         <h3 id={titleId} className="font-semibold [overflow-wrap:anywhere]">
           {proposalTitle ?? wish}

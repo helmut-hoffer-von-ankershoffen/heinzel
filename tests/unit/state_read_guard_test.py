@@ -51,6 +51,7 @@ UNUSED_ENTRY = (
     "an entry of `push.json` that does not parse stays in the file and gets no pushes; it is never written over"
 )
 TOLD = "a note of what was told: a failure leaves the memory of the process and the notice key"
+FOUND = "since when a finding stands; lost, it counts as found now, so its notice comes later and never not at all"
 NAMED = "the chat is skipped and named; refused if nothing else is found"
 LINES = "a journal of lines: a line that does not parse is skipped, a failed read is the caller's or not swallowed"
 READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
@@ -59,6 +60,7 @@ KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are 
 ALLOWED: dict[tuple[str, str], str] = {
     ("heads/cli/_completion.py", "end_old"): "a shell's script, no list: the person reads which file failed and why",
     ("heads/install.py", "excluded_plugins"): INSTALLER,
+    ("modules/system/notify/_store.py", "Store._found_before"): FOUND,
     ("modules/system/notify/_told.py", "remember"): TOLD,
     ("modules/system/notify/_told.py", "told_names"): TOLD,
     ("modules/system/runner/chat/_find.py", "naming"): NAMED,

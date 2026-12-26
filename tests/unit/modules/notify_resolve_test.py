@@ -328,7 +328,7 @@ def doctor(service: NotifyService, problems: list[str], *, condition: bool = Tru
     return service.emit(
         NoticeKind.DOCTOR,
         "Heinzelmännchen is degraded",
-        f"{len(problems)} check(s) need you: {', '.join(problems)}",
+        f"Doctor shows how to fix {' and '.join(problems)}.",
         route="/doctor",
         command="hz system doctor",
         key=f"doctor:degraded:{'|'.join(problems)}",
@@ -485,7 +485,7 @@ def test_the_doctor_watcher_attaches_its_checks_as_the_condition(service, make_k
 
     monkeypatch.setattr(
         "heinzel.modules.system.notify._watch._report",
-        lambda kernel: (
+        lambda kernel, stood=None: (
             Health.DEGRADED,
             ["system.credential: weather/api-key"],
             set(),
@@ -564,8 +564,27 @@ def test_the_doctor_notice_says_what_the_doctors_own_report_says(service, make_k
     assert watch(kernel, service, {NoticeKind.DOCTOR}) == 1
     (notice,) = service.listing(50).notices
     report = run_doctor(kernel)
-    assert report.headline == Headline(title=notice.title, detail=notice.body)
+    assert (report.headline.title, report.headline.detail) == (notice.title, notice.body)
     assert (notice.title, notice.body) == ("The second thing is broken", "Mend it. 1 more in Doctor.")
+
+
+@pytest.mark.parametrize("check_health", [False, True])
+def test_a_notice_in_the_words_of_an_earlier_hz_is_gone_after_the_update(service, check_health):
+    """ "3 check(s) need you: system.daemon: checks, …" tells nobody anything; what still stands is said anew."""
+    names = ["system.daemon: checks", "ai: access", "google: gws"]
+    words = f"3 check(s) need you: {', '.join(names)}"
+    title = "Heinzelmännchen is degraded"
+    where = {"route": "/doctor", "command": "hz system doctor"}
+    when = ResolveWhen(checks_up=names)
+    kept = service.emit(NoticeKind.DOCTOR, title, words, key="doctor:degraded:a", resolve_when=when, **where)
+    assert kept is not None
+    own = "2 check(s) need you: a sentence that is no doctor's"
+    assert service.emit(NoticeKind.RELEASE, "Two tasks", own, key="other", **where) is not None
+    assert shown(service) == ["Two tasks"]  # at once, before any look
+    service.problems = lambda: pytest.fail("nobody has to ask the doctor for that") if not check_health else set()
+    assert service.resolve(check_health=check_health) == 1
+    gone = {notice.id: notice.resolved for notice in service.listing(50, resolved=True).notices if notice.resolved}
+    assert gone == {kept.id: "doctor says it in plain words now"}
 
 
 def legacy_doctor(key: str) -> Notice:

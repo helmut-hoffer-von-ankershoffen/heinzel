@@ -184,8 +184,9 @@ class Settings(ModuleSettings):
         default="stable",
         title="Update channel",
         description="What updating moves to. Stable has passed every test. Beta gets the next release about a day "
-        "earlier, Dev every new build with fewer tests; both take Stable when that is newer. Choosing installs nothing "
-        "until you update. Going back never downgrades: what is installed stays until the channel is as new.",
+        "earlier, Dev every new build as soon as it passed a few tests; both take Stable when that is newer. Choosing "
+        "installs nothing until you update. Going back never downgrades: what is installed stays until the channel is "
+        "as new.",
         json_schema_extra={
             "x-live": True,  # the web app's server reads it again with every update status and release list
             "x-labels": {

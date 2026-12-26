@@ -172,7 +172,7 @@ class ScheduleReload(ScheduleRetry):
         """A release newer than the hz that doesn't start here; asked for as often as at other times."""
         with suppress(HeinzelError, OSError, ValueError, ImportError):  # its files may be gone: the command stays
             settings, cache = self._read_settings(), ReleaseCache(self._kernel.settings.cache_dir)
-            if settings.update_check and not cache.is_fresh(CHECK_EVERY):
+            if settings.update_check and not cache.is_fresh(CHECK_EVERY, channel=settings.update_channel):
                 cache.refresh(self._kernel.resolve(ReleaseSource), TIMEOUT)
             return cache.newer_than(installed or self._version, settings.update_channel)
         return None

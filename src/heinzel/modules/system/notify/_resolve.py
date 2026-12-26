@@ -8,6 +8,7 @@ Release notices recorded before conditions existed carry none; their key (`relea
 """
 
 import logging
+import re
 from collections.abc import Callable
 from importlib import metadata
 
@@ -22,6 +23,9 @@ RELEASE_KEY = "release:"
 
 DOCTOR_KEY = "doctor:"
 """The key prefix of a doctor notice: `doctor:<status>:<check>|<check>…`."""
+
+_OLD_WORDS = re.compile(r"\d+ check\(s\) need you: ")
+"""How an hz up to 0.9.99rc74 began a doctor notice, before the names of its own checks."""
 
 CapabilityProbe = Callable[[CapabilityState], bool | None]
 """Whether a capability is in the state named; None when it can't tell, which never resolves a notice."""
@@ -69,6 +73,14 @@ def condition(notice: Notice) -> ResolveWhen | None:
     except ValueError:
         return None
     return None
+
+
+def old_words(notice: Notice) -> bool:
+    """Whether an earlier hz wrote this doctor notice in words that tell a person nothing.
+
+    It is not shown any more: whatever still stands, the next look says in plain words.
+    """
+    return notice.kind is NoticeKind.DOCTOR and _OLD_WORDS.match(notice.body) is not None
 
 
 def at_read(when: ResolveWhen) -> bool:

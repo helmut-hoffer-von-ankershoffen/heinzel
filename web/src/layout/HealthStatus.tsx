@@ -1,12 +1,17 @@
 import { HeartPulse, RefreshCw, Stethoscope } from "lucide-react";
+import type { SchemaHealthReport } from "@/api/client";
 import { useFooterHealth } from "@/api/resources";
 import { CodeText } from "@/components/common";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { PaneAction } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { ConnectorSignIn } from "./ConnectorSignIn";
+import { signInTitle, useSignInForCheck } from "./SignInProblem";
+import { useSignedIn } from "./signedIn";
 
 export function HealthStatus() {
   const query = useFooterHealth();
+  const signedIn = useSignedIn();
   const report = query.isError ? undefined : query.data;
   const checks = Object.entries(report?.checks ?? {}).flatMap(([module, items]) =>
     items.map((check) => ({ ...check, module })),
@@ -56,23 +61,43 @@ export function HealthStatus() {
         ) : (
           <p>{t("health.empty")}</p>
         )}
+        {signedIn && (
+          <p role="status" className="wrap-anywhere">
+            {signedIn}
+          </p>
+        )}
         {problems.slice(0, 3).map((check) => (
-          <div key={`${check.module}:${check.name}`} className="text-xs">
-            <p className="font-medium">
-              {check.module} · {check.name}
-            </p>
-            <p className="break-words text-muted-foreground">
-              <CodeText text={check.detail} />
-            </p>
-            {check.fix && check.fix !== check.detail && (
-              <p className="mt-0.5 break-words">
-                <CodeText text={check.fix} />
-              </p>
-            )}
-          </div>
+          <Finding key={`${check.module}:${check.name}`} module={check.module} check={check} />
         ))}
         {more > 0 && <p>{more === 1 ? t("health.more.one") : t("health.more.many", { count: more })}</p>}
       </div>
     </FooterItem>
+  );
+}
+
+type Check = SchemaHealthReport["checks"][string][number];
+
+/** One finding: what is wrong, the button when a sign-in mends it, and what to do in words. */
+function Finding({ module, check }: Readonly<{ module: string; check: Check }>) {
+  const connector = useSignInForCheck(module, check);
+  return (
+    <div className="space-y-1 text-xs">
+      <p className="font-medium">
+        {connector?.title ?? check.cause ?? signInTitle(module, check) ?? `${module} · ${check.name}`}
+      </p>
+      <p className="break-words text-muted-foreground">
+        <CodeText text={check.detail} />
+      </p>
+      {connector && (
+        <div data-row-actions="">
+          <ConnectorSignIn name={connector.name} title={connector.title} brief />
+        </div>
+      )}
+      {check.fix && check.fix !== check.detail && (
+        <p className="break-words">
+          <CodeText text={check.fix} />
+        </p>
+      )}
+    </div>
   );
 }

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
-import { chooseFirst, openAppWithSetupClosed } from "./chat-ready.mjs";
+import { chooseFirst, findingsHaveStood, openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -30,6 +30,7 @@ async function accessible(selector) {
 }
 
 try {
+  await findingsHaveStood(page); // Today's card with "Ask Helmi"
   // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
   await openAppWithSetupClosed(page, url);
   const chat = page.getByRole("complementary", { name: "Chat" });

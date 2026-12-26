@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._github",
+    "heinzel.modules.system._listed_releases",
     "heinzel.modules.system._models",
     "heinzel.modules.system._plain_notes",
     "heinzel.modules.system._service",
@@ -24,9 +25,10 @@ from rich.text import Text
 from heinzel import HeinzelError, Kernel, Module, ModuleSettings, __version__
 from heinzel.kernel import Installation
 from heinzel.modules.system._github import RateLimitedError
+from heinzel.modules.system._listed_releases import clean
 from heinzel.modules.system._models import PlainNotes, ReleaseNotes, ReleaseTime
 from heinzel.modules.system._plain_notes import leads_to, plain_notes, sentences
-from heinzel.modules.system._service import RELEASE_TIMEOUT, GitHubReleases, clean, github_releases, release_time
+from heinzel.modules.system._service import RELEASE_TIMEOUT, GitHubReleases, github_releases, release_time
 from heinzel.services.install._channels import shown_version
 
 FILENAME = "CHANGELOG.md"

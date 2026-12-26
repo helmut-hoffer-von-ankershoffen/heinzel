@@ -115,6 +115,18 @@ def test_every_other_error_stays_what_it_is(swapped, monkeypatch, state):
     assert not _replaced_files.noticed()
 
 
+@pytest.mark.parametrize("error", [ImportError(LATE), AttributeError(LATE), _replaced_files.RestartingError()])
+def test_a_check_that_failed_over_replaced_files_is_known_as_that(swapped, error):
+    assert _replaced_files.caused(error)
+
+
+def test_a_check_that_failed_over_anything_else_is_not(swapped, monkeypatch):
+    assert not _replaced_files.caused(ValueError(LATE))
+    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
+    assert not _replaced_files.caused(ImportError(LATE))
+    assert not _replaced_files.noticed()
+
+
 @pytest.fixture
 def tool(tmp_path, monkeypatch):
     """The package of this hz in a tool folder, as version 1.0; a function that puts a version there."""

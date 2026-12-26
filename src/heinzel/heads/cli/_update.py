@@ -100,14 +100,14 @@ def start_check(kernel: "_head_view.HeadKernel") -> Check | None:
     """
     if not enabled(kernel):
         return None
-    cache = ReleaseCache(kernel.settings.cache_dir)
-    if cache.is_fresh(MAX_AGE):
+    cache, channel = ReleaseCache(kernel.settings.cache_dir), kernel.settings.update_channel
+    if cache.is_fresh(MAX_AGE, channel=channel):
         return None
     try:
         source = kernel.resolve(ReleaseSource)
     except HeinzelError:
         return None
-    cache.stamp(error=cache.error)  # before asking: a check cut short still waits an hour
+    cache.stamp(error=cache.error, channel=channel)  # before asking: a check cut short still waits an hour
     # A daemon thread: the command never waits longer than the budget, even if DNS hangs past the socket timeout.
     thread = threading.Thread(target=cache.refresh, args=(source, TIMEOUT), name="hz-update-check", daemon=True)
     thread.start()

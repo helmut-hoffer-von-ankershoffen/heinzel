@@ -11,7 +11,7 @@ __lazy_modules__ = [
 import logging
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -33,6 +33,9 @@ SAME_LOOK = 60.0
 type Report = tuple[Status, list[str], set[str], Headline | None]
 """Doctor's status, the checks that aren't up, those that are, and what to say about the first; None if all are up."""
 type Asked = Callable[[], Report | None]
+type Stood = Callable[[Sequence[str]], set[str]]
+"""Of all that is wrong now, what an earlier look found too: what passes by itself is no notice."""
+WORST = (Status.UP, Status.DEGRADED, Status.DOWN)
 
 
 def looks(kernel: Kernel, service: "NotifyService") -> "tuple[Callable[[], int], Callable[[], set[str] | None]]":
@@ -43,7 +46,7 @@ def looks(kernel: Kernel, service: "NotifyService") -> "tuple[Callable[[], int],
     kept: list[tuple[float, Report | None]] = []
 
     def asked() -> Report | None:
-        found = _report(kernel)
+        found = _report(kernel, service.stood)
         kept[:] = [(time.monotonic(), found)]
         return found
 
@@ -95,10 +98,11 @@ def daemon_state(kernel: Kernel) -> DaemonState | None:
     )
 
 
-def _report(kernel: Kernel) -> Report | None:
+def _report(kernel: Kernel, stood: "Stood | None" = None) -> Report | None:
     """Doctor's status and the checks that aren't up (`<module>: <check>`); None if it can't run.
 
-    It runs through the kernel: modules don't import each other.
+    It runs through the kernel: modules don't import each other. With `stood` only what lasts counts as a problem;
+    what is wrong for the first time is neither one nor up.
     """
     found = next(
         (let for owner, let in kernel.lets(OperationLet) if (owner.qualname, let.name) == ("system.doctor", "doctor")),
@@ -114,7 +118,13 @@ def _report(kernel: Kernel) -> Report | None:
     # A module whose checks failed or did not answer has the one finding `checks`. Once it answers, that is over,
     # though no check has that name.
     up |= {f"{qualname}: checks" for qualname in others}
-    return report.status, problems, up - set(problems), headline(others, leaves=True)
+    up -= set(problems)
+    if stood is None:
+        return report.status, problems, up, headline(others, leaves=True)
+    lasts = stood(problems)
+    others = {o: [check for check in checks if f"{o}: {check.name}" in lasts] for o, checks in others.items()}
+    worst = max((check.status for checks in others.values() for check in checks), key=WORST.index, default=Status.UP)
+    return worst, sorted(lasts), up, headline(others, leaves=True)
 
 
 def doctor_problems(kernel: Kernel, report: "Asked | None" = None) -> set[str] | None:

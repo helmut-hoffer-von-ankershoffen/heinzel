@@ -34,6 +34,9 @@ from heinzel.modules.system.daemon._models import Disposition, Receipt, Wake
 from heinzel.modules.system.daemon._receipt_packs import Pack, all_packs, folder_of, receipt_id, signature
 from heinzel.modules.system.daemon._runtime import write_private
 
+LOOKS = 4
+"""How often a look at all receipts is made at most until two in a row name the same jobs as damaged, or none."""
+
 
 class Ledger:
     """Reads and appends receipts in one directory; loads them once and keeps its view current as it appends."""
@@ -167,34 +170,52 @@ class Ledger:
         return receipt
 
     def _load(self) -> dict[str, list[Receipt]]:
+        """Look at all receipts, and once more before a job is called damaged.
+
+        A listing can miss a receipt that is written while it is made, and hold the one that follows it. So a job is
+        damaged only if two looks in a row say so.
+        """
         if self._chains is None:
-            by_job: dict[str, list[Receipt]] = defaultdict(list)
-            missing: list[str] = []
-            for entry in _entries(self.directory):
-                self.count, self.newest = self.count + 1, entry.name
-                try:
-                    self._read(entry, by_job)
-                except FileNotFoundError:  # packed since the folder was listed, lost, or a link that leads nowhere
-                    missing.append(entry.name)
-            self._packs, damaged = all_packs(self.directory)  # after the single files: see `_receipt_packs`
-            self.unreadable = sorted([*self.unreadable, *(name for name in missing if not self._is_packed(name))])
-            self._broken = damaged | self._broken
-            self._chains = {}
-            for job in dict.fromkeys([*by_job, *self._packs]):
-                if job in self._broken:
-                    continue
-                try:
-                    self._chains[job] = _ordered(self.directory, job, by_job.get(job, []), self._packs.get(job, []))
-                except HeinzelError as exc:
-                    self._broken[job] = str(exc)
+            chains, said = self._look(), set[str]()
+            for _ in range(LOOKS - 1):
+                if said >= self._broken.keys():
+                    break
+                said = set(self._broken)
+                chains = self._look()
+            self._chains = chains
         return self._chains
 
-    def _is_packed(self, file: str) -> bool:
-        for packs in self._packs.values():
+    def _look(self) -> dict[str, list[Receipt]]:
+        """Read everything afresh; the jobs whose receipts form no chain now are in `_broken`."""
+        self.count, self.newest, self.files, self.unreadable, self._broken = 0, "", {}, [], {}
+        by_job: dict[str, list[Receipt]] = defaultdict(list)
+        missing: list[str] = []
+        for entry in _entries(self.directory):
+            self.count, self.newest = self.count + 1, entry.name
+            try:
+                self._read(entry, by_job)
+            except FileNotFoundError:  # packed since the folder was listed, lost, or a link that leads nowhere
+                missing.append(entry.name)
+        self._packs, damaged = all_packs(self.directory)  # after the single files: see `_receipt_packs`
+        self.unreadable = sorted([*self.unreadable, *(set(missing) - self._packed(missing))])
+        self._broken = damaged | self._broken
+        chains: dict[str, list[Receipt]] = {}
+        for job in dict.fromkeys([*by_job, *self._packs]):
+            if job in self._broken:
+                continue
+            try:
+                chains[job] = _ordered(self.directory, job, by_job.get(job, []), self._packs.get(job, []))
+            except HeinzelError as exc:
+                self._broken[job] = str(exc)
+        return chains
+
+    def _packed(self, files: Sequence[str]) -> set[str]:
+        """The names of the files that were packed in the months of `files`; each pack of those is read once."""
+        months, found = {f"{file[:4]}-{file[4:6]}" for file in files}, set[str]()
+        for pack in (pack for packs in self._packs.values() for pack in packs if pack.head.month in months):
             with contextlib.suppress(HeinzelError):  # damaged just now: the next look says so
-                if any(pack.holds(file) for pack in packs):
-                    return True
-        return False
+                found |= pack.files()
+        return found
 
     def _read(self, entry: os.DirEntry[str], by_job: dict[str, list[Receipt]]) -> None:
         """Read one file.

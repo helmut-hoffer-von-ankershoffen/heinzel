@@ -20,6 +20,8 @@ unmeasured = 30
 "tests/e2e/audio_visualizer_test.py" = 36
 "tests/e2e/auto_update_test.py" = 22
 "tests/e2e/calendar_event_detail_test.py" = 31
+# No run here has had it yet: 71 s on a busy Mac.
+"tests/e2e/cards_follow_test.py" = 71
 "tests/e2e/channel_choice_browser_test.py" = 28
 "tests/e2e/chat_only_workshop_test.py" = 20
 "tests/e2e/chat_profile_color_test.py" = 11

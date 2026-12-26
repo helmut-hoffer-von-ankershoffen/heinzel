@@ -124,6 +124,16 @@ def answering() -> Generator[None]:
         raise RestartingError from exc
 
 
+def caused(problem: Exception) -> bool:
+    """Whether `problem`, caught by somebody else, came only from replaced files (`answering`)."""
+    if isinstance(problem, RestartingError):
+        return True
+    if not isinstance(problem, ImportError | AttributeError | TypeError) or _loaded or not replaced():
+        return False
+    notice()
+    return True
+
+
 def runs_from(prefix: Path) -> bool:
     """Whether this process runs hz from the environment `prefix`."""
     running = Path(sys.prefix)
@@ -174,6 +184,7 @@ __all__ = [
     "RestartingError",
     "answering",
     "built_in_modules",
+    "caused",
     "changed",
     "files",
     "forget",

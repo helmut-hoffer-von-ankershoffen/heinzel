@@ -26,8 +26,10 @@ import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from
 import { NotificationTest } from "@/notifications/NotificationTest";
 import { unreachableError } from "@/splash/store";
 import {
+  keepProfileComplete,
   loadProgress,
   type Progress,
+  profileWasComplete,
   publishOnboardingOpen,
   ROLES,
   STEPS,
@@ -56,11 +58,18 @@ export function Onboarding() {
   // Answering the required step shouldn't close the wizard while the person is still using it.
   const [auto, setAuto] = useState(false);
   // A healthy profile answers within moments; gating before that would flash the wizard over every page load.
+  // Someone hz knew last time is at work by then: the wizard would come over the page and close the menu they opened.
+  const [known] = useState(profileWasComplete);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
+    if (known) return;
     const timer = setTimeout(() => setWaited(true), FIRST_READ_GRACE_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [known]);
+  const complete = profile.data?.complete;
+  useEffect(() => {
+    if (complete !== undefined) keepProfileComplete(complete);
+  }, [complete]);
   useEffect(() => {
     if (!first) return;
     setAuto(true);

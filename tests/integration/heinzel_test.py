@@ -488,6 +488,7 @@ def test_the_daemon_runs_a_contract_and_writes_a_receipt_naming_the_draft(kernel
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
+        "system.daemon:pack-receipts",
         "system.notify:notices",
         "system.state:push",
         "heinzel:me-weekly-digest",
@@ -534,6 +535,7 @@ def test_disabling_the_module_removes_its_jobs(make_kernel, contracts):
     assert [job["job"] for job in jobs] == [
         "org:calendar-reminders",
         "suggest:progress",
+        "system.daemon:pack-receipts",
         "system.notify:notices",
         "system.state:push",
     ]
@@ -559,6 +561,7 @@ def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, t
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
+        "system.daemon:pack-receipts",
         "system.notify:notices",
         "system.state:push",
     ]
@@ -584,6 +587,7 @@ def test_one_bad_schedule_leaves_the_other_jobs_and_matrix_rows_and_fails_check(
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
+        "system.daemon:pack-receipts",
         "system.notify:notices",
         "system.state:push",
         "heinzel:me-weekly-digest",

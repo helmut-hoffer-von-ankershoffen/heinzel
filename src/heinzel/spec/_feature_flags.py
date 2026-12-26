@@ -31,10 +31,6 @@ FEATURES: dict[str, str] = {
     "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
     "issue with a picture in the tracker you choose for it in `suggest.tracker` (ADR 0141); a project's hz.toml can't "
     "switch it.",
-    "pack_receipts": "Job receipts older than three days are packed into one file per job and month (ADR 0020), from "
-    "the next start of the background service on. An older hz takes packed receipts for lost ones and stops the jobs, "
-    "so don't go back to one that doesn't know this flag; if you did, update again and move nothing. A project's "
-    "hz.toml can't switch it.",
     "work_sessions": "A Heinzel works in a folder you give it, inside a boundary hz proves first (ADR 0192); so far "
     "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }
@@ -53,12 +49,13 @@ RETIRED_FEATURES = frozenset(
         "managed_mcp",
         "native_audio",
         "app_cookie_import",
+        "pack_receipts",
     }
 )
 """Flags that shipped or were removed (one_chat: the one kind of chat, ADR 0157; connected_channels: deleted, notices
 and questions go to the owner's own chat, ADR 0160; captured_writes: deleted, ADR 0121 was not built;
 managed_mcp: shipped, Start is always on, ADR 0175; native_audio: shipped, ADR 0166; app_cookie_import: shipped, ADR
-0189); a setting still naming one is ignored, not reported."""
+0189; pack_receipts: shipped, ADR 0020); a setting still naming one is ignored, not reported."""
 
 
 class _Flagged(Protocol):

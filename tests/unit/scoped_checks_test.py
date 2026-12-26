@@ -491,7 +491,8 @@ def test_the_push_hook_runs_the_types_and_only_the_unit_tests_related_to_the_cha
     given = overrides(["src/heinzel/modules/system/updater/_update.py"])
     targets = given["UNIT_TARGETS"].split()
     assert "tests/unit/runtime/updater/system_update_test.py" in targets
-    assert 0 < len(targets) < 20  # not the ~340 test files of the full run
+    every = list((REPO / "tests/unit").rglob("*_test.py"))
+    assert 0 < 17 * len(targets) < len(every)  # a few, not the full run: 20 of 340 when this was written
     assert "mypy" in given["FAST_TYPES"]
     assert "pyright" in given["FAST_TYPES"]
     assert given["WEB_TESTS"] == given["MANAGED_CHECK"] == ""

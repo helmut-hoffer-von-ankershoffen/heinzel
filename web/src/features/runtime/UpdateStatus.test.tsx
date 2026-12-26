@@ -910,57 +910,97 @@ it("refuses a click when what would be installed changed, shows it, and waits fo
   expect(vi.mocked(startUpdate).mock.calls[1]?.[4]).toEqual({ plan: "server-plan", desktop: true });
 });
 
-it.each(["dev", "main"])(
-  "names the %s build on the button, never a stable version, and sends that plan",
-  async (channel) => {
-    const followed = {
-      ...autoUpdate,
-      key: "update_channel",
-      value: channel,
-      default: "stable",
-      env: "HZ_UPDATE_CHANNEL",
-    };
-    mockApi({
-      ...shell,
-      "/api/update-status": status,
-      "/api/system/config/show": { ...config, settings: [autoUpdate, followed] },
-      "/api/auto-update": { ...autoOn, core_held: null, message: null },
-    });
-    const core = channel === "dev" ? "hz 0.1.0 → 0.3.0rc1" : "hz 0.1.0 moves to the newest commit of main.";
-    vi.mocked(readUpdatePlan).mockResolvedValue({ ...updatePlan, core, token: "channel-plan" });
-    const user = userEvent.setup();
-    renderAt("/");
-    // On Dev automatic updates install release candidates themselves, so the pane says one waits; on main a person acts.
-    const headline =
-      channel === "dev" ? "You have 0.1.0 · 0.2.0 is waiting" : "A newer build is available · install it here";
-    await user.click(await screen.findByRole("button", { name: new RegExp(`^${headline}, `) }));
-    const pane = await screen.findByRole("region", { name: headline });
-    const button = await within(pane).findByRole("button", {
-      name: `Get the newest ${channel === "dev" ? "Dev" : channel} build`,
-    });
-    // The click does not install the stable release the plan's `latest` names: no line of the pane says it would.
-    expect(
-      within(pane).getByText(
-        `${channel === "dev" ? "Skips its tests: installs" : "Installs"} the newest ${channel === "dev" ? "Dev" : channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
-      ),
-    ).toBeVisible();
-    expect(pane).not.toHaveTextContent(/(Heinzelmännchen|→|to|Install) 0\.2\.0/);
-    await user.click(within(pane).getByText("Review update details"));
-    expect(await within(pane).findByText(core)).toBeVisible();
-    expect(pane).not.toHaveTextContent("0.1.0 → 0.2.0");
-    await user.click(button);
-    await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "channel-plan", desktop: true });
-  },
-);
+const following = (value: string) => ({
+  ...autoUpdate,
+  key: "update_channel",
+  value,
+  default: "stable",
+  env: "HZ_UPDATE_CHANNEL",
+});
+
+it("names main's build on the button, never a stable version, and sends that plan", async () => {
+  mockApi({
+    ...shell,
+    "/api/update-status": status,
+    "/api/system/config/show": { ...config, settings: [autoUpdate, following("main")] },
+    "/api/auto-update": { ...autoOn, core_held: null, message: null },
+  });
+  const core = "hz 0.1.0 moves to the newest commit of main.";
+  vi.mocked(readUpdatePlan).mockResolvedValue({ ...updatePlan, core, token: "channel-plan" });
+  const user = userEvent.setup();
+  renderAt("/");
+  const headline = "A newer build is available · install it here";
+  await user.click(await screen.findByRole("button", { name: new RegExp(`^${headline}, `) }));
+  const pane = await screen.findByRole("region", { name: headline });
+  const button = await within(pane).findByRole("button", { name: "Get the newest main build" });
+  // The click does not install the stable release the plan's `latest` names: no line of the pane says it would.
+  expect(
+    within(pane).getByText(
+      "Installs the newest main build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.",
+    ),
+  ).toBeVisible();
+  expect(pane).not.toHaveTextContent(/(Heinzelmännchen|→|to|Install) 0\.2\.0/);
+  await user.click(within(pane).getByText("Review update details"));
+  expect(await within(pane).findByText(core)).toBeVisible();
+  expect(pane).not.toHaveTextContent("0.1.0 → 0.2.0");
+  await user.click(button);
+  await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "channel-plan", desktop: true });
+});
+
+it("names on Dev the version that passed its tests and the one left out, and sends that plan", async () => {
+  const leftOut = "0.3.0rc2 did not pass its tests, so it is left out.";
+  mockApi({
+    ...shell,
+    "/api/update-status": { ...status, latest: "0.3.0rc1" },
+    "/api/system/config/show": { ...config, settings: [autoUpdate, following("dev")] },
+    "/api/auto-update": { ...autoOn, core_held: null, message: null },
+  });
+  const plan = { ...updatePlan, latest: "0.3.0rc1", target: "0.3.0rc1", core: "hz 0.1.0 → 0.3.0rc1" };
+  vi.mocked(readUpdatePlan).mockResolvedValue({ ...plan, left_out: leftOut, token: "dev-plan" });
+  const user = userEvent.setup();
+  renderAt("/");
+  const headline = "You have 0.1.0 · 0.3.0rc1 is waiting";
+  await user.click(await screen.findByRole("button", { name: new RegExp(`^${headline}, `) }));
+  const pane = await screen.findByRole("region", { name: headline });
+  // The plan asked for the tests itself: the button installs at once and needs no second yes.
+  const button = await within(pane).findByRole("button", { name: "Install 0.3.0rc1 now" });
+  expect(within(pane).getByText(leftOut)).toBeVisible();
+  expect(pane).not.toHaveTextContent("Skips its tests");
+  await user.click(button);
+  await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "dev-plan", desktop: true });
+});
+
+it("never says up to date over a button that names a newer version: the headline follows the plan", async () => {
+  // Kept from Stable, just before the change to Dev. Reading the plan makes the server keep what Dev has.
+  const now = new Date().toISOString();
+  const asked = { ...status, checked_at: now, last_ok_at: now, check_failed: false };
+  let kept = { ...asked, latest: "0.0.9", available: false };
+  mockApi({
+    ...shell,
+    "/api/update-status": () => kept,
+    "/api/system/config/show": { ...config, settings: [autoUpdate, following("dev")] },
+    "/api/auto-update": { ...autoOn, enabled: false, core_checked: false, core_held: null, message: null },
+  });
+  vi.mocked(readUpdatePlan).mockImplementation(async () => {
+    kept = { ...asked, latest: "0.3.0rc1", available: true };
+    return { ...updatePlan, latest: "0.3.0rc1", target: "0.3.0rc1", core: "hz 0.1.0 → 0.3.0rc1" };
+  });
+  const user = userEvent.setup();
+  renderAt("/");
+  await user.click(await screen.findByRole("button", { name: /^Heinzelmännchen 0\.1\.0 is up to date/ }));
+  expect(await screen.findByRole("button", { name: /0\.3\.0rc1$/ })).toBeEnabled();
+  expect(await screen.findByRole("region", { name: /0\.3\.0rc1/ })).toBeVisible();
+  expect(screen.queryByText(/is up to date/)).not.toBeInTheDocument();
+});
 
 it("offers no install before the settings say which channel hz follows", async () => {
-  // On Dev the plan's `latest` is the newest stable release, which a click does not install.
+  // On main the plan's `latest` is the newest stable release, which a click does not install.
   let answer: (value: unknown) => void = () => {};
   const answered = new Promise((resolve) => {
     answer = resolve;
   });
-  const followed = { ...autoUpdate, key: "update_channel", value: "dev", default: "stable", env: "HZ_UPDATE_CHANNEL" };
   mockApi({ ...shell, "/api/update-status": status, "/api/system/config/show": () => answered });
   vi.mocked(readUpdatePlan).mockResolvedValue(updatePlan);
   const user = userEvent.setup();
@@ -971,8 +1011,8 @@ it("offers no install before the settings say which channel hz follows", async (
   expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: /0\.2\.0$/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/^Installs /)).not.toBeInTheDocument();
-  await act(async () => answer({ ...config, settings: [autoUpdate, followed] }));
-  expect(await screen.findByRole("button", { name: "Get the newest Dev build" })).toBeEnabled();
+  await act(async () => answer({ ...config, settings: [autoUpdate, following("main")] }));
+  expect(await screen.findByRole("button", { name: "Get the newest main build" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: /Update to 0\.2\.0/ })).not.toBeInTheDocument();
   expect(startUpdate).not.toHaveBeenCalled();
 });
