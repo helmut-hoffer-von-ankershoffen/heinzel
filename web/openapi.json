@@ -6864,6 +6864,12 @@
             "title": "Last",
             "type": "integer"
           },
+          "naming": {
+            "default": false,
+            "description": "Whether a small model is giving sections their headings now.",
+            "title": "Naming",
+            "type": "boolean"
+          },
           "sections": {
             "description": "Its sections, the oldest first.",
             "items": {

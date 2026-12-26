@@ -76,6 +76,7 @@ class ChatTimes(BaseModel):
     zone: str = Field(description="The time zone its days are counted in.")
     sections: list[ChatSection] = Field(description="Its sections, the oldest first.")
     days: list[ChatDay] = Field(description="The days on which something was said, the oldest first.")
+    naming: bool = Field(default=False, description="Whether a small model is giving sections their headings now.")
 
 
 @dataclass(slots=True)
@@ -145,6 +146,8 @@ def _section(lines: "Sequence[Line]", begins: Mapping[int, str], headings: Mappi
     first, last = lines[0], lines[-1]
     runs = bool(first.run)
     heading = headings.get(first.event.seq)
+    if heading is not None and heading.by == "model" and not any(line.event.seq in begins for line in lines):
+        heading = None  # what it was made from is no longer kept, so it is not told either
     speaks = [line for line in lines if line.who == "person"] or lines
     return ChatSection(
         place=first.event.seq,

@@ -22,6 +22,8 @@ const STAYS_MS = 1500;
 /** Jumps that follow each other so fast are one: the way back leads to before the first. */
 const ONE_MOVE_MS = 8000;
 /** The talk is on the screen before its times are asked for. */
+/** While a small model names the sections, the headings are looked for this often. */
+const NAMED_MS = 15_000;
 const LATER_MS = 250;
 
 export type Spot = {
@@ -82,6 +84,7 @@ export function useChatTime(chat: Chat) {
     queryFn: () => result(api.GET("/heinzel/chat-times", { params: { query: { session_id: sessionId, zone } } })),
     enabled: settled && query.data !== undefined,
     placeholderData: (previous) => (previous?.session_id === sessionId ? previous : undefined),
+    refetchInterval: ({ state }) => (state.data?.naming ? NAMED_MS : false),
     // An hz from before knows no such question: the chat is as it was.
     retry: false,
     gcTime: 60_000,

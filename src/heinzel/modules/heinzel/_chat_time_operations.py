@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_find",
     "heinzel.modules.heinzel._chat_headings",
+    "heinzel.modules.heinzel._chat_naming",
     "heinzel.modules.heinzel._chat_times",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._transcript",
@@ -21,9 +22,11 @@ from pydantic import AwareDatetime, Field
 from heinzel import HeinzelError, Module
 from heinzel.modules.heinzel._chat_find import ChatFound, ChatQuestion, find
 from heinzel.modules.heinzel._chat_headings import LONGEST, keep_headings
+from heinzel.modules.heinzel._chat_naming import NAMING
 from heinzel.modules.heinzel._chat_times import ChatSection, ChatTimes, times_of
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId, SessionSnapshot
+from heinzel.services.ai._local_mind import LocalMind
 
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
 Zone = Annotated[str, Field(description="The time zone the days are counted in, e.g. Europe/Berlin.", max_length=128)]
@@ -53,9 +56,11 @@ def register_chat_time_operations(module: Module) -> None:
     """Declare the two reads and the one small write."""
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
-    def chat_times(service: SessionCrud, session_id: Identity, zone: Zone = "UTC") -> ChatTimes:
+    def chat_times(service: SessionCrud, mind: LocalMind, session_id: Identity, zone: Zone = "UTC") -> ChatTimes:
         """Show on which days and in which sections something was said in a chat, without its messages."""
-        return times_of(service, session_id, zone)
+        times = times_of(service, session_id, zone)
+        times.naming = NAMING.begin(service, mind, times)
+        return times
 
     @module.operation(private=True, read_only=False, heads={"web", "api-private"}, audience="everyday", agents="never")
     def chat_find(service: SessionCrud, question: ChatQuestion) -> ChatFound:
@@ -86,4 +91,6 @@ def register_chat_time_operations(module: Module) -> None:
 
         named()
         keep_headings(service, session_id, {place: title}, "person")
+        if not title.strip():
+            NAMING.again(session_id, place)
         return named()

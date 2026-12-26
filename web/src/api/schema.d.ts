@@ -12436,6 +12436,12 @@ export interface components {
              */
             last: number;
             /**
+             * Naming
+             * @description Whether a small model is giving sections their headings now.
+             * @default false
+             */
+            naming: boolean;
+            /**
              * Sections
              * @description Its sections, the oldest first.
              */

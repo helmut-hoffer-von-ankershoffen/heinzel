@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-26
 implementation: partial
 decision-makers: owner (behaviour), builder (shape)
-related: 0118, 0157, 0194, 0221, 0222
+related: 0118, 0157, 0194, 0221, 0222, 0235
 ---
 
 # 0234: A chat is walked by its time and its sections
@@ -40,7 +40,9 @@ a few kilobytes.
    stays with its question. A cut never moves when more is said.
 2. **The name of a section** is what the person called it, else what a small model called it, else the first words of
    the person. A model never writes over the person. Headings stand in files of their own beside the chat's journal: they
-   are no record of what was said, and they go when the chat goes.
+   are no record of what was said, and they go when the chat goes. The small model of ADR 0235 is asked when the person
+   looks at the chat, for one section after another that is over, never in the thread that answers, and without what
+   somebody outside wrote. Its heading is a guess: plain text that starts nothing, and gone once its messages are.
 3. **A page opens around a message or a moment** (`session` with `place` or `at`): some messages above it, the others
    from it on, and both ways lead on. A place is the message's number in the journal, which never changes.
 4. **The page keeps about 300 messages** and lets the far ones go. Marked text, the focus and what is near stay. As the
@@ -62,5 +64,5 @@ a few kilobytes.
 
 ### Confirmation
 
-`tests/unit/modules/chat_times_test.py` and `turn_doing_test.py` hold the rules; `web/e2e/chat-time.mjs` walks a talk of
+`tests/unit/modules/chat_times_test.py`, `chat_naming_test.py` and `turn_doing_test.py` hold the rules; `web/e2e/chat-time.mjs` walks a talk of
 5,000 messages in Chromium and WebKit, at 390 and 1280.
