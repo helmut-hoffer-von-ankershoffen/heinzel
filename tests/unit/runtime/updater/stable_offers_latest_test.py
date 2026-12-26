@@ -155,10 +155,9 @@ def test_with_the_pins_kept_a_plugin_that_forbids_latest_stays_and_so_does_hz(hz
     service = hz("0.9.97", f'specifier = "{asked}"' if asked else "")
     service.uv.needs = "<0.9.98"
     _plan, result = by_hand(service, "0.9.97", keep_pins=True)
-    assert [line for line in service.uv.constraint_contents if "heinzel==" in line] == [
-        "heinzel==0.9.98\n",
-        "heinzel==0.9.97\n",
-    ]
+    held = [line.strip() for line in service.uv.constraint_contents if "heinzel==" in line]
+    assert (set(held[:-1]), held[-1]) == ({"heinzel==0.9.98"}, "heinzel==0.9.97")
+    assert len(held) > 2
     assert (service.uv.version, service.uv.plugins) == ("0.9.97", {"heinzel-acme": "1.0.0"})
     assert "newest stable release is 0.9.98" in result.message
     receipt = service._installation.prefix / "uv-receipt.toml"
@@ -203,6 +202,24 @@ def test_beside_a_constraint_that_names_a_file_nothing_is_held():
     held = {"heinzel": "0.9.98"}
     assert within(["heinzel @ file:///opt/heinzel-0.9.97-py3-none-any.whl"], held, "0.9.97") == {}
     assert within(["heinzel-acme<2", "heinzel>=0.9.90"], held, "0.9.97") == held
+
+
+def test_without_the_pins_kept_such_a_constraint_still_stops_the_update(hz, final):
+    """The plan promised Latest; the installation's own rule forbids it, so nothing changes and the person is told."""
+    final(verdict=False)
+    service = hz("0.9.97")
+    receipt = service._installation.prefix / "uv-receipt.toml"
+    limit = 'constraints = [{ name = "heinzel", specifier = "!=0.9.98" }]'
+    receipt.write_text(
+        receipt.read_text(encoding="utf-8").replace("[tool]\n", f"[tool]\n{limit}\n", 1), encoding="utf-8"
+    )
+    with pytest.raises(HeinzelError):
+        by_hand(service, "0.9.97")
+    assert (service.uv.version, service.uv.plugins) == ("0.9.97", {"heinzel-acme": "1.0.0"})
+
+
+def test_every_constraint_on_hz_counts():
+    assert within(["heinzel>=0.9.90", "heinzel!=0.9.98"], {"heinzel": "0.9.98"}, "0.9.97") == {"heinzel": "0.9.97"}
 
 
 @pytest.mark.parametrize("keep_pins", [False, True], ids=["pins move", "pins kept"])

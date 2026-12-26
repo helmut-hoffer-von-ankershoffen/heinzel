@@ -39,7 +39,7 @@ class Held:
     ) -> None:
         """`exact` is the version each distribution must end at, by canonical name; empty when nothing is held.
 
-        `instead` is what `exact` changes to when the first attempt finds no solution (`give_way`).
+        `instead` is what `exact` changes to before a plugin would be taken out (`give_way`).
 
         Raises:
             HeinzelError: In an older hz that has replaced its files: it gives no receipt, or also a copy to put back.
@@ -58,6 +58,10 @@ class Held:
             return False
         self.exact, self.instead = {**self.exact, **self.instead}, {}
         return True
+
+    def spares(self, suspects: Sequence[str], modes: Mapping[str, Mode]) -> bool:
+        """Give way before a plugin is taken out: each was tried at the version it has, or none is left to step down."""
+        return (not suspects or any(modes[name] == "keep" for name in suspects)) and self.give_way()
 
     def settle_guards(self, installation: Installation, modes: Mapping[str, Mode], selected: list[str]) -> list[str]:
         """Remove the guards used to install the agreed versions, or return the versions uv installed instead."""
