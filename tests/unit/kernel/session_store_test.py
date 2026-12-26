@@ -6,6 +6,8 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import threading
 from datetime import UTC, datetime
 
@@ -15,7 +17,7 @@ from pydantic import ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionStore
 from heinzel.kernel.session import _session as published_records
 from heinzel.kernel.session import _session_store as published_store
-from heinzel.services.session import _session_io, _session_store
+from heinzel.services.session import _session_io, _session_store, _spine_memory
 from heinzel.services.session._session_io import MAX_LINE
 from heinzel.spec import _session as session_records
 
@@ -780,24 +782,270 @@ def test_readers_wait_for_no_other_reader(tmp_path):
         assert done == [[event], [1], [event]]
 
 
-def test_a_reader_shows_no_line_before_it_is_confirmed(tmp_path, monkeypatch):
+@pytest.fixture
+def meanwhile(monkeypatch):
+    """Do something in the middle of a read: before and after the index is asked."""
+
+    def around(before, after):
+        real = SessionStore._asked
+
+        def asked(self, *args):
+            with monkeypatch.context() as patch:
+                patch.setattr(SessionStore, "_asked", real)
+                before()
+                answer = real(self, *args)
+                after()
+            return answer
+
+        monkeypatch.setattr(SessionStore, "_asked", asked)
+
+    return around
+
+
+def test_a_reader_shows_no_line_that_the_index_has_not_confirmed(tmp_path, meanwhile):
     sessions = store(tmp_path)
-    first = append(sessions)
-    scan, meanwhile = _session_store.scan, []
+    events = [append(sessions)]
 
-    def late(folder):
-        if not meanwhile:
-            meanwhile.append(None)
-            meanwhile.append(append(sessions, kind="turn.finished"))
-        return scan(folder)
+    def more():
+        events.append(append(sessions, kind="turn.finished"))
 
-    monkeypatch.setattr(_session_store, "scan", late)
-    assert sessions.read("one").events == [first]
-    assert sessions.read("one").events == [first, meanwhile[1]]
+    meanwhile(more, more)
+    assert sessions.read("one").events == events[:2]
+    assert len(events) == 3
 
 
-def test_a_spine_cut_off_between_the_look_and_the_read_is_damage(tmp_path, monkeypatch):
+def test_a_spine_cut_off_in_the_middle_of_a_read_is_damage(tmp_path, meanwhile):
     sessions = store(tmp_path)
     append(sessions)
-    monkeypatch.setattr(_session_store, "scan", lambda _folder: session_records.SessionRead())
+    meanwhile(
+        lambda: append(sessions, kind="turn.finished"), lambda: (sessions.root / "one/session.jsonl").write_bytes(b"")
+    )
     assert "differs" in sessions.read("one").problem
+
+
+@pytest.fixture
+def parsed(monkeypatch):
+    """How often a line of a journal was parsed for a read, not for the index."""
+    counted, real = [], _spine_memory.follow
+
+    def follow(handle, read):
+        for line in real(handle, read):
+            counted.append(line)
+            yield line
+
+    monkeypatch.setattr(_spine_memory, "follow", follow)
+    return counted
+
+
+@pytest.fixture
+def settled(monkeypatch):
+    """The clock of the file system has long gone on since the last write."""
+    monkeypatch.setattr(_spine_memory, "SETTLED", 0)
+
+
+def test_a_line_is_parsed_once_however_often_the_journal_is_read(tmp_path, parsed):
+    sessions = store(tmp_path)
+    events = [append(sessions), append(sessions, kind="turn.finished")]
+    for _ in range(5):
+        assert sessions.read("one").events == events
+    assert len(parsed) == 2
+
+
+def test_the_line_this_process_wrote_itself_is_known_and_that_of_another_is_parsed(tmp_path, parsed):
+    sessions = store(tmp_path)
+    events = [append(sessions)]
+    assert sessions.read("one").events == events
+    events.append(append(sessions, kind="turn.finished", data={"text": "Grüße"}))
+    assert store(tmp_path).read("one").events == events
+    assert len(parsed) == 1
+    code = "import sys; from pathlib import Path; from heinzel.services.session._session_store import SessionStore\n"
+    code += "with SessionStore(Path(sys.argv[1])).writer('one') as w: w.append('later', turn='t1')"
+    subprocess.run([sys.executable, "-c", code, str(sessions.root)], check=True, timeout=30)
+    assert [event.kind for event in sessions.read("one").events] == ["turn.started", "turn.finished", "later"]
+    assert len(parsed) == 2
+
+
+@pytest.mark.usefixtures("settled")
+def test_an_unchanged_journal_is_not_even_opened(tmp_path, looked_into):
+    sessions = store(tmp_path)
+    event = append(sessions)
+    sessions.read("one")
+    looked_into.clear()
+    assert sessions.read("one").events == [event]
+    assert looked_into == []
+
+
+def test_a_journal_written_a_moment_ago_is_opened_again(tmp_path, looked_into, monkeypatch):
+    monkeypatch.setattr(_spine_memory, "SETTLED", 3600 * 10**9)
+    sessions = store(tmp_path)
+    append(sessions)
+    sessions.read("one")
+    looked_into.clear()
+    sessions.read("one")
+    assert looked_into
+
+
+@pytest.mark.usefixtures("settled")
+@pytest.mark.parametrize("change", ["edited", "times put back", "swapped", "cut", "grown by hand"])
+def test_what_was_read_before_never_hides_a_changed_file(tmp_path, change):
+    sessions = store(tmp_path)
+    append(sessions, data={"count": 1})
+    append(sessions, kind="turn.finished")
+    assert sessions.read("one").problem is None
+    path = sessions.root / "one/session.jsonl"
+    was, content = path.stat(), path.read_bytes()
+    if change in {"edited", "times put back"}:
+        path.write_bytes(content.replace(b'"count":1', b'"count":2'))
+    elif change == "swapped":
+        other = path.with_name("other")
+        other.write_bytes(content.replace(b'"count":1', b'"count":2'))
+        other.chmod(0o600)
+        other.replace(path)
+    elif change == "cut":
+        path.write_bytes(content.splitlines(keepends=True)[0])
+    else:
+        path.write_bytes(content + b'{"v":1}\n')
+    if change == "times put back":
+        os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+    assert sessions.read("one").problem
+
+
+def _said(sessions):
+    """What is wrong with the journal, whether the store refuses it or tells it as its problem."""
+    try:
+        return sessions.read("one").problem
+    except HeinzelError as refused:
+        return str(refused)
+
+
+@pytest.mark.usefixtures("settled")
+@pytest.mark.parametrize("opened", ["store", "folder", "journal", "second name", "link"])
+def test_what_was_read_before_never_passes_a_check_that_opening_would_fail(tmp_path, monkeypatch, opened):
+    sessions = store(tmp_path)
+    append(sessions)
+    assert sessions.read("one").problem is None
+    path = sessions.root / "one/session.jsonl"
+    if opened == "store":
+        sessions.root.chmod(0o755)
+    elif opened == "folder":
+        path.parent.chmod(0o755)
+    elif opened == "journal":
+        path.chmod(0o644)
+    elif opened == "second name":
+        os.link(path, tmp_path / "second")
+    else:
+        path.rename(tmp_path / "elsewhere")
+        path.symlink_to(tmp_path / "elsewhere")
+    refused = _said(sessions)
+    assert refused
+    monkeypatch.setattr(_session_store, "_REMEMBERED", _spine_memory.SpineMemory())
+    assert _said(sessions) == refused
+
+
+def test_a_caller_may_change_the_list_it_was_given(tmp_path):
+    sessions = store(tmp_path)
+    event = append(sessions)
+    for _ in range(3):
+        read = sessions.read("one")
+        assert read.events == [event]
+        read.events.clear()
+        read.hashes.append("mine")
+
+
+def test_only_the_journals_read_last_are_remembered(tmp_path, monkeypatch):
+    sessions = store(tmp_path)
+    for name in ("one", "two", "three"):
+        append(sessions, session=name)
+    size = (sessions.root / "three/session.jsonl").stat().st_size
+    memory = _spine_memory.SpineMemory(most=2 * size)
+    monkeypatch.setattr(_session_store, "_REMEMBERED", memory)
+    for name in ("one", "two", "one", "three"):
+        sessions.read(name)
+    assert {session for _root, session in memory.held.things} == {"one", "three"}
+    assert memory.held.size == 2 * size
+    append(sessions, session="three", data={"text": "x" * 3 * size})
+    assert len(sessions.read("three").events) == 2
+    assert {session for _root, session in memory.held.things} == {"one"}
+    shutil.rmtree(sessions.root / "one")
+    (sessions.root / "one").mkdir(mode=0o700)
+    assert sessions.read("one").events == []
+    assert (len(memory.held.things), memory.held.size) == (0, 0)
+
+
+def _body(sessions, words):
+    with sessions.writer("one") as writer:
+        digest = writer.append_body("t1", words)
+    return digest, sessions.root / "one/turns/t1.jsonl"
+
+
+@pytest.mark.usefixtures("settled")
+def test_unchanged_words_are_not_opened_again_and_each_caller_has_their_own(tmp_path, monkeypatch):
+    sessions = store(tmp_path)
+    digest, _path = _body(sessions, {"text": "hello"})
+    opened, real = [], _session_store._body_lines
+    monkeypatch.setattr(_session_store, "_body_lines", lambda *asked: opened.append(asked) or real(*asked))
+    for _ in range(3):
+        words = sessions.body("one", "t1", expected_hash=digest)
+        assert words == [{"text": "hello"}]
+        words[0]["text"] = "mine"
+    assert len(opened) == 1
+
+
+@pytest.mark.usefixtures("settled")
+@pytest.mark.parametrize("change", ["edited", "times put back", "another hash", "expired", "folder", "file", "link"])
+def test_words_read_before_never_pass_a_check_that_reading_would_fail(tmp_path, monkeypatch, change):
+    sessions = store(tmp_path)
+    digest, path = _body(sessions, {"text": "hello"})
+    assert sessions.body("one", "t1", expected_hash=digest)
+    was = path.stat()
+    if change in {"edited", "times put back"}:
+        path.write_bytes(path.read_bytes().replace(b"hello", b"jello"))
+    if change == "times put back":
+        os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+    elif change == "another hash":
+        digest = "0" * 64
+    elif change == "expired":
+        path.unlink()
+    elif change == "folder":
+        path.parent.chmod(0o755)
+    elif change == "file":
+        path.chmod(0o644)
+    elif change == "link":
+        path.rename(tmp_path / "elsewhere")
+        path.symlink_to(tmp_path / "elsewhere")
+    said = []
+    for memory in (_session_store._WORDS, _spine_memory.BodyMemory()):
+        monkeypatch.setattr(_session_store, "_WORDS", memory)
+        with pytest.raises((HeinzelError, OSError)) as refused:
+            sessions.body("one", "t1", expected_hash=digest)
+        said.append((refused.type, str(refused.value)))
+    assert said[0] == said[1]
+
+
+@pytest.mark.parametrize("asked", ["heads", "read", "append", "indexed page", "writer"])
+def test_a_folder_is_judged_by_what_was_opened_never_by_its_name(tmp_path, monkeypatch, asked):
+    """A look by name is quicker, and may be answered by another folder than the one that is read a moment later."""
+    sessions = store(tmp_path)
+    for name in ("one", "two"):
+        append(sessions, session=name)
+    monkeypatch.setattr(_session_store, "_REMEMBERED", _spine_memory.SpineMemory())
+    real, by_name = os.stat, []
+
+    def looked(path, *args, **kwargs):
+        if kwargs.get("dir_fd") is not None and str(path).partition("/")[0] in {"one", "two"}:
+            by_name.append(path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", looked)
+    if asked == "heads":
+        assert len(sessions.heads()) == 2
+    elif asked == "read":
+        assert len(sessions.read("one").events) == 1
+    elif asked == "append":
+        assert append(sessions, kind="turn.finished").seq == 2
+    elif asked == "indexed page":
+        assert sessions.indexed_page("one", position=(0, None), anchor=None, limit=5)[1][0] == 1
+    else:
+        with sessions.writer("one") as writer:
+            writer.append_body("t1", {"text": "hello"})
+    assert by_name == []

@@ -42,6 +42,7 @@ from heinzel.services.session._session_io import (
     scan,
     temporary_name,
 )
+from heinzel.services.session._spine_memory import BodyMemory, Spine, SpineMemory
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._session import SessionEvent, SessionHead, SessionProjector, SessionRead
 
@@ -86,6 +87,19 @@ def _read_spine(folder: int) -> SessionRead:
         return scan(folder)
     except (OSError, HeinzelError):
         return SessionRead(problem="Session spine is not a readable private regular file")
+
+
+_REMEMBERED: Final = SpineMemory()
+_WORDS: Final = BodyMemory()
+
+
+def _remembered(root: int, store: Path, session: str) -> Spine:
+    with child(root, session) as folder:
+        try:
+            return _REMEMBERED.scan(store, session, folder)
+        except (OSError, HeinzelError):
+            problem = "Session spine is not a readable private regular file"
+            return Spine(SessionRead(problem=problem), None, confirmed=False)
 
 
 def _names(root: int, session: str | None) -> list[str]:
@@ -167,6 +181,21 @@ def _describes(root: int, rows: _Rows, names: Iterable[str]) -> bool:
             if row is None or not isinstance(spine, tuple) or not _unchanged(row, spine[1]):
                 return False
     return not left
+
+
+def _is_of(row: sqlite3.Row | None, spine: Spine | None) -> bool:
+    """Whether the index speaks of the very file that was read, up to its last line."""
+    if row is None or row["problem"] or spine is None or spine.stamp is None or spine.read.problem:
+        return False
+    _device, inode, size, mtime, _changed = spine.stamp
+    last = spine.read.hashes[-1] if spine.read.hashes else None
+    return (row["inode"], row["size"], row["mtime"], row["seq"], row["hash"]) == (
+        inode,
+        size,
+        mtime,
+        len(spine.read.events),
+        last,
+    )
 
 
 def _as_indexed(result: SessionRead, row: sqlite3.Row | None) -> SessionRead:
@@ -286,6 +315,16 @@ def _page_events(
 
 
 def _read_body(parent: int, turn: str, expected_hash: str | None) -> list[JsonValue]:
+    return [JSON_VALUE.validate_json(line) for line in _body_lines(parent, turn, expected_hash)]
+
+
+def _body_lines(parent: int, turn: str, expected_hash: str | None) -> tuple[bytes, ...]:
+    """The records of a body, each of them valid JSON, all together with this hash.
+
+    Raises:
+        HeinzelError: If the reference or the body is malformed, truncated or fails its hash.
+        FileNotFoundError: If the body is no longer retained.
+    """
     identifier(turn)
     if expected_hash is not None and re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None:
         msg = "A body checkpoint hash must be a SHA-256 hex digest"
@@ -293,7 +332,7 @@ def _read_body(parent: int, turn: str, expected_hash: str | None) -> list[JsonVa
     with child(parent, "turns") as folder:
         descriptor = open_file(folder, f"{turn}.jsonl", os.O_RDONLY)
         with os.fdopen(descriptor, "rb") as handle:
-            values: list[JsonValue] = []
+            lines: list[bytes] = []
             digest = hashlib.sha256()
             for line in handle:
                 digest.update(line)
@@ -301,14 +340,15 @@ def _read_body(parent: int, turn: str, expected_hash: str | None) -> list[JsonVa
                     msg = "The turn body ends with an incomplete record"
                     raise HeinzelError(msg)
                 try:
-                    values.append(JSON_VALUE.validate_json(line))
+                    JSON_VALUE.validate_json(line)
                 except ValidationError:
                     msg = "The turn body contains an invalid JSON record"
                     raise HeinzelError(msg) from None
+                lines.append(line)
             if expected_hash is not None and digest.hexdigest() != expected_hash:
                 msg = "The turn body differs from its saved checkpoint; restore the body before resuming"
                 raise HeinzelError(msg)
-            return values
+            return tuple(lines)
 
 
 class SessionBusyError(HeinzelError):
@@ -395,19 +435,32 @@ class SessionStore:
             OSError: If the private storage cannot be read.
         """
         identifier(session)
-        with directory(self.root) as root:
-            row = self._asked(root, session, lambda _index, rows: rows.get(session))
-            with child(root, session) as folder:
-                result = _as_indexed(_read_spine(folder), row)
-            if kinds is not None:
-                pairs = [
-                    (event, digest)
-                    for event, digest in zip(result.events, result.hashes, strict=True)
-                    if event.kind in kinds
-                ]
-                result.events = [event for event, _ in pairs]
-                result.hashes = [digest for _, digest in pairs]
-            return result
+        result = _REMEMBERED.unchanged(self.root, session)
+        if result is None:
+            with directory(self.root) as root:
+                result = self._read(root, session)
+        if kinds is not None:
+            pairs = [
+                (event, digest)
+                for event, digest in zip(result.events, result.hashes, strict=True)
+                if event.kind in kinds
+            ]
+            result.events = [event for event, _ in pairs]
+            result.hashes = [digest for _, digest in pairs]
+        return result
+
+    def _read(self, root: int, session: str) -> SessionRead:
+        spine: Spine | None = None
+        with contextlib.suppress(FileNotFoundError):
+            spine = _remembered(root, self.root, session)
+            if spine.confirmed:
+                return spine.read
+        row = self._asked(root, session, lambda _index, rows: rows.get(session))
+        if spine is None or not _is_of(row, spine):  # it went on meanwhile, or something is wrong with it
+            spine = _remembered(root, self.root, session)
+        if _is_of(row, spine):
+            _REMEMBERED.confirm(self.root, session, spine)
+        return _as_indexed(spine.read, row)
 
     def indexed_page(
         self, session: str, *, position: tuple[int, str | None], anchor: tuple[int, str | None] | None, limit: int
@@ -502,8 +555,14 @@ class SessionStore:
         if re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None:
             msg = "A body checkpoint hash must be a SHA-256 hex digest"
             raise HeinzelError(msg)
-        with directory(self.root) as root, child(root, session) as folder:
-            return _read_body(folder, turn, expected_hash)
+        identifier(turn)
+        asked = str(self.root), session, turn, expected_hash
+        if (lines := _WORDS.unchanged(asked)) is None:
+            seal = _WORDS.seal(asked)
+            with directory(self.root) as root, child(root, session) as folder:
+                lines = _body_lines(folder, turn, expected_hash)
+            _WORDS.keep(asked, lines, seal)
+        return [JSON_VALUE.validate_json(line) for line in lines]
 
     def _asked[Answer](
         self, root: int, session: str | None, question: Callable[[sqlite3.Connection, _Rows], Answer]
@@ -782,7 +841,8 @@ class SessionWriter:
                 projection,
                 info,
             )
-            return event
+        _REMEMBERED.appended(self.store.root, self.session, line, info)  # only now does the index know it on disk
+        return event
 
     def append_body(self, turn: str, value: JsonValue) -> str:
         """Append opaque conversation JSON to a private turn body and return its complete content hash.

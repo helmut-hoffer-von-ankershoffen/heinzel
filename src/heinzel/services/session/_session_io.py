@@ -10,6 +10,7 @@ import stat
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
@@ -45,9 +46,13 @@ def directory(path: Path) -> Generator[int]:
     Raises:
         HeinzelError: If the root is not a private directory owned by this user.
     """
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        path.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
-        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            descriptor = os.open(path, flags)
+        except FileNotFoundError:
+            path.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
+            descriptor = os.open(path, flags)
     except OSError:
         msg = "The session root cannot be opened safely; choose a private directory owned by you"
         raise HeinzelError(msg) from None
@@ -238,27 +243,38 @@ def scan(parent: int) -> SessionRead:
     except FileNotFoundError:
         return SessionRead()
     result = SessionRead()
-    previous: str | None = None
     with os.fdopen(descriptor, "rb") as handle:
-        while line := handle.readline(MAX_LINE + 1):
-            number = len(result.events) + 1
-            if len(line) > MAX_LINE:
-                result.problem = f"Session line {number} is oversized"
-                break
-            if not line.endswith(b"\n"):
-                break
-            try:
-                event = SessionEvent.model_validate_json(line)
-            except ValidationError:
-                result.problem = f"Session line {number} is not a supported event envelope"
-                break
-            if event.seq != number or event.prev != previous:
-                result.problem = f"Session chain is broken at line {number}"
-                break
-            previous = hashlib.sha256(line).hexdigest()
-            result.events.append(event)
-            result.hashes.append(previous)
+        for _line in follow(handle, result):
+            pass
     return result
+
+
+def follow(handle: BinaryIO, result: SessionRead) -> Generator[bytes]:
+    """Verify the lines from where `handle` stands as those that come after `result`, and add their events to it.
+
+    Yields:
+        Each line that is good, once its event stands in `result`.
+    """
+    previous = result.hashes[-1] if result.hashes else None
+    while line := handle.readline(MAX_LINE + 1):
+        number = len(result.events) + 1
+        if len(line) > MAX_LINE:
+            result.problem = f"Session line {number} is oversized"
+            break
+        if not line.endswith(b"\n"):
+            break
+        try:
+            event = SessionEvent.model_validate_json(line)
+        except ValidationError:
+            result.problem = f"Session line {number} is not a supported event envelope"
+            break
+        if event.seq != number or event.prev != previous:
+            result.problem = f"Session chain is broken at line {number}"
+            break
+        previous = hashlib.sha256(line).hexdigest()
+        result.events.append(event)
+        result.hashes.append(previous)
+        yield line
 
 
 def temporary_name() -> str:
