@@ -238,7 +238,7 @@ def test_a_page_that_finishes_anywhere_is_left_to_the_browser_at_hand(sign_ins, 
 
     def anywhere(_self, _grants, progress, stop):
         progress(SignInProgress(url=PAGE, code="ABCD-1234", finish_on="anywhere"))
-        if stop.wait(0) or not Fake.release.wait(scaled(10)):
+        if stop.is_set() or not Fake.release.wait(scaled(10)):
             return SignInOutcome(state="cancelled", message="stopped by the caller")
         return Fake.outcome
 

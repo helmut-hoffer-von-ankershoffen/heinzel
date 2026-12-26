@@ -1077,7 +1077,7 @@ def test_the_look_at_the_start_waits_for_a_running_update_and_sees_its_change(re
     with other._across_processes("manual"):
         look = threading.Thread(target=lambda: answers.append(one.prove_left(datetime.now(UTC))))
         look.start()
-        look.join(0.5)
+        look.join(scaled(0.5))
         assert answers == []
         (restarted.site / "heinzel" / "__init__.py").write_text("VERSION = 'the update'\n")
     look.join(scaled(60))

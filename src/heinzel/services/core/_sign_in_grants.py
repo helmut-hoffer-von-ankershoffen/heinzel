@@ -8,11 +8,15 @@ with the names of its grants; never an account, an address or a secret.
 import contextlib
 import json
 from pathlib import Path
+from typing import Final
 
-from heinzel import HeinzelError
-from heinzel.kernel import private_read, private_write
+from pydantic import TypeAdapter, ValidationError
+
+from heinzel.services.core._private_control import private_read, private_write
+from heinzel.spec._errors import HeinzelError
 
 FOLDER = "sign-in-grants"
+_KEPT: Final = TypeAdapter(frozenset[str])
 
 
 class SignInGrants:
@@ -25,11 +29,9 @@ class SignInGrants:
     def of(self, connector: str) -> frozenset[str] | None:
         """What `connector` was last allowed; None when hz does not know."""
         try:
-            kept = json.loads(private_read(self._folder / f"{connector}.json"))
-        except (HeinzelError, OSError, ValueError):
+            return _KEPT.validate_json(private_read(self._folder / f"{connector}.json")) or None
+        except (HeinzelError, OSError, ValidationError):
             return None
-        names = frozenset(item for item in kept if isinstance(item, str)) if isinstance(kept, list) else frozenset()
-        return names or None
 
     def keep(self, connector: str, grants: frozenset[str]) -> None:
         """Remember them; one that can't be written only means that the person is asked next time."""
