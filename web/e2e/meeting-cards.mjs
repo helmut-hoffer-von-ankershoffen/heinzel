@@ -55,6 +55,16 @@ const week = {
   adapter: "fake",
   excluded: [],
 };
+/** The week in one line, with the sign that says where its counts come from. */
+const weekLine = {
+  meetings: 17,
+  in_time: 14,
+  unknown: 2,
+  given: 35,
+  joined: 6,
+  on_time: 5,
+  about: { where: "Your calendar's planned times.", missing: "How a meeting ended when you pressed nothing." },
+};
 const widgets = [
   {
     id: "clock:zones",
@@ -115,7 +125,7 @@ try {
               (route) => {
                 const path = new URL(route.request().url()).pathname;
                 const answer = {
-                  "/api/org/meetings": cards,
+                  "/api/org/meetings": { ...cards, week: cards.week ?? weekLine },
                   "/api/org/calendar": { ...week, events: answered(cards.now), answerable: true },
                   "/api/org/calendar-reminders-status": { enabled: true, service: "running", owner: "daemon" },
                   "/api/system/ui/widgets": widgets,

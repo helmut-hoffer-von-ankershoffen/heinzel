@@ -3,6 +3,7 @@
 // plugin items get it for free: they declare `tone` as data and the renderer does the rest.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { type About, AboutNumbers } from "@/components/AboutNumbers";
 import type { AppIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
@@ -55,6 +56,7 @@ export function FooterItem({
   popoverClassName,
   paneName,
   hideHeading = false,
+  about,
   heading = "p",
   steady = false,
   openRequest = 0,
@@ -89,6 +91,8 @@ export function FooterItem({
   paneName?: string;
   /** No visible heading, when the trigger already shows the same words. */
   hideHeading?: boolean;
+  /** Where the pane's numbers come from: a small (i) beside its heading, which then shows. */
+  about?: About | null;
   /** The element of the pane's title: a pane whose title is its state names it as a heading. */
   heading?: "p" | "h2";
   /** `text` changes while shown (a clock): fixed-width digits and a width that never shrinks, so neighbours stay put. */
@@ -320,7 +324,11 @@ export function FooterItem({
                   popoverClassName,
                 )}
               >
-                {!hideHeading && <PaneTitle as={heading}>{label}</PaneTitle>}
+                {(!hideHeading || about) && (
+                  <PaneTitle as={heading} chrome={about && <AboutNumbers about={about} />}>
+                    {label}
+                  </PaneTitle>
+                )}
                 {typeof children === "function" ? children(close) : children}
                 <PaneActions frame words="fit" {...actionRow}>
                   {actions}

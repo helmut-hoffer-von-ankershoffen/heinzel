@@ -19,6 +19,14 @@ if [ -n "${BODY_FILE:-}" ]; then
   [ -f "$BODY_FILE" ] && [ -r "$BODY_FILE" ] || { echo "BODY_FILE=$BODY_FILE: no such readable file." >&2; exit 2; }
   [ -n "$(tr -d '[:space:]' < "$BODY_FILE")" ] || { echo "BODY_FILE=$BODY_FILE is empty." >&2; exit 2; }
 fi
+# hz shows people a sentence of the description as "What's new" (docs/dev/WHAT_IS_NEW.md); plugins have no such check.
+says_what_is_new() {
+  if [ -f scripts/changelog_news.py ]; then
+    BODY="$1" uv run --quiet --frozen --no-sync --no-build python scripts/changelog_news.py --check "$title" || exit 2
+  fi
+}
+[ -z "${BODY_FILE:-}" ] || says_what_is_new "$(cat "$BODY_FILE")"
+[ -z "${BODY:-}" ] || says_what_is_new "$BODY"
 PATH="$(cd "$(dirname "$0")/.." && pwd)/.tools/bin:$PATH"  # the pinned gh, also when run without make
 command -v gh >/dev/null || { echo "make pr needs gh; run make install (make doctor shows what is missing)." >&2; exit 2; }
 
@@ -114,6 +122,7 @@ if [[ -n "$tested_head" ]] && { [[ "$(git rev-parse HEAD)" != "$tested_head" ]] 
   echo "The working tree changed after preflight; review the changes and run make pr again." >&2
   exit 2
 fi
+[ -n "$url" ] || says_what_is_new "$body"
 git push --quiet --set-upstream origin HEAD
 if [ -z "$url" ]; then
   url="$(gh pr create --repo "$repo" --base main --head "$owner:$branch" --title "$title" --body "$body" ${DRAFT:+--draft})"

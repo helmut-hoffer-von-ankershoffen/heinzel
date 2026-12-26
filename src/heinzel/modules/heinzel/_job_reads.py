@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 _LONGER: Final = frozenset({("org", "agenda"), ("org", "calendar")})
-"""Reads a run is not offered, because `org coming` says the same shorter, for all calendars and from now on."""
+"""Reads a run is not offered, because `org coming` says the same shorter, for all calendars and all of today."""
 
 
 def _kinds(record: "ModuleRecord", operation: OperationLet) -> frozenset[DataKind]:

@@ -137,6 +137,7 @@ nav:
       - Coding standards: CODING_STANDARDS.md
   - For maintainers:
       - Shipping small changes: dev/SHIP_SMALL.md
+      - What is new, in plain sentences: dev/WHAT_IS_NEW.md
       - Docs style check: dev/DOCS_CHECK.md
       - Sonar security findings: dev/SONAR_SECURITY.md
       - Settings that need no explaining: dev/SETTINGS_UX.md

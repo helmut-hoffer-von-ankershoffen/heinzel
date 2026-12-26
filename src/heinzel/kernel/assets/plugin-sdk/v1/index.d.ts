@@ -40,7 +40,8 @@ export interface RunOptions {
  * `sdk.features?.includes("save-on-click")`. Known: `form-long-values`, `settings-diagnostics`, `open-link`,
  * `confirm-summary`, `save-on-click` (a write declared `consent="click"` saves on a genuine click, ADR 0186),
  * `save-retry` (`submit` settles as the toast's Retry ends), `key-press` (the key a button names in
- * `aria-keyshortcuts` counts as its press), `press-answer` (`pressDoes` says whether a press saves or asks).
+ * `aria-keyshortcuts` counts as its press), `press-answer` (`pressDoes` says whether a press saves or asks),
+ * `about-numbers` (`AboutNumbers`, the small (i) that says where the numbers of a chart or table come from).
  */
 export type Feature =
   | "form-long-values"
@@ -50,7 +51,19 @@ export type Feature =
   | "save-on-click"
   | "save-retry"
   | "key-press"
-  | "press-answer";
+  | "press-answer"
+  | "about-numbers";
+/**
+ * Where numbers come from, for `AboutNumbers`: at least one line, each one short sentence (100 characters) of plain
+ * text that is understood alone. `read_at` is an ISO time with its offset.
+ */
+export interface About {
+  where?: string | null;
+  what?: string | null;
+  how?: string | null;
+  missing?: string | null;
+  read_at?: string | null;
+}
 export interface PluginSDK {
   abi: 1;
   /** Absent on the oldest hosts: treat a missing list as empty. */
@@ -83,5 +96,10 @@ export interface PluginSDK {
   }>;
   /** A title row with at most three ghost `PaneAction`s acting on the container itself. */
   PaneTitle: React.ComponentType<{ children: React.ReactNode; chrome?: React.ReactNode }>;
+  /**
+   * The small (i) for a chart or table a view draws itself (`about-numbers`): put it right after its title, at the end
+   * of the line, e.g. as the `chrome` of `PaneTitle`. It draws nothing without a line. Undefined on older hosts.
+   */
+  AboutNumbers?: React.ComponentType<{ about: About | null | undefined; className?: string }>;
 }
 export type ViewFactory<T = unknown> = (sdk: PluginSDK) => React.ComponentType<ViewProps<T>>;

@@ -110,6 +110,9 @@ browser, the native Mac app, release acceptance) and its limits.
   Never on a pull request: the merge queue waits for every check on a head, also one that nothing requires.
 - `update-prs.yml`: core keeps tested PR heads for the merge queue; plugin repositories update behind branches and
   approve the resulting CI runs. Closed code-scanning threads are resolved in both.
+- `pr-text.yml` ("Pull request text", core only, `scripts/changelog_news.py`): says in a notice when the text of a
+  `feat`, `fix` or `perf` has no line `What is new: ...` ([the rule](../docs/dev/WHAT_IS_NEW.md)). It stays green, so the
+  merge queue never waits for a text. A run of its own, so that editing the text runs it again and nothing else.
 - `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. Its
   macOS shards lend the harness (never hz) the job's read-only token, because our Macs share one address and its 60
   anonymous GitHub requests an hour; the Linux shards must stay without one, the reducer checks it. A

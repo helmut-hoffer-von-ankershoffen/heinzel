@@ -10,6 +10,7 @@ import {
   unwrap,
 } from "./client";
 import { keys } from "./keys";
+import { askDoctorAgain } from "./queries";
 
 /** @deprecated use keys */
 export const daemonStatusKey = keys.system.daemon.status;
@@ -56,6 +57,7 @@ export function useChangeDaemon() {
         );
     },
     onSettled: async () => {
+      askDoctorAgain(client);
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.daemon.status, refetchType: "all" }),
         client.invalidateQueries({ queryKey: keys.ui.status, refetchType: "all" }),
