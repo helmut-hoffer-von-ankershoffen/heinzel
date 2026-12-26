@@ -1,14 +1,17 @@
-"""Opening hz, or a chat in it, loads what the first answer needs: once, in the background, for a person in the app."""
+"""The start of the service, the page and a chat in it load what the first answer needs: once, in the background."""
 
 import threading
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.heads.web import _serve
 from heinzel.kernel import OperationLet
 from heinzel.modules import heinzel
 from heinzel.modules.heinzel import _level_operations, _turn_ahead, _user_chat
+from heinzel.services.session._first_answer import FirstAnswer
 from tests.unit.modules.heinzel_job_runs_test import house
 
 __all__ = ["house"]
@@ -118,3 +121,44 @@ def test_the_model_is_built_as_the_turn_builds_it_and_not_called(house, monkeypa
     house.chat.build_ahead(house.session)
     assert built == [(view.runs_as.provider, view.runs_as.model)]
     assert house.prompts == []
+
+
+def test_the_service_prepares_for_the_heinzel_somebody_talked_to_last(monkeypatch, tmp_path):
+    begun, current = [], CurrentUser(tmp_path / "identity")
+    monkeypatch.setattr(
+        _turn_ahead, "load_ahead", lambda _chat, session: begun.append((session, current.context().authentication))
+    )
+    heads = [
+        SimpleNamespace(session="never", updated=None, problem=None),
+        SimpleNamespace(session="last", updated=datetime(2026, 12, 26, tzinfo=UTC), problem=None),
+        SimpleNamespace(session="earlier", updated=datetime(2026, 12, 25, tzinfo=UTC), problem=None),
+        SimpleNamespace(session="damaged", updated=datetime(2026, 12, 27, tzinfo=UTC), problem="Its journal differs"),
+    ]
+    crud = SimpleNamespace(repository=SimpleNamespace(heads=lambda: heads))
+    _turn_ahead.FirstAnswerOfTheLastChat(None, crud, current).prepare()
+    assert begun == [("last", "daemon")]
+
+
+def test_without_a_heinzel_nothing_is_loaded(monkeypatch, tmp_path):
+    begun = []
+    monkeypatch.setattr(_turn_ahead, "load_ahead", lambda *asked: begun.append(asked))
+    crud = SimpleNamespace(repository=SimpleNamespace(heads=list))
+    _turn_ahead.FirstAnswerOfTheLastChat(None, crud, CurrentUser(tmp_path / "identity")).prepare()
+    assert begun == []
+
+
+@pytest.mark.parametrize("bound", ["bound", "not bound", "broken"])
+def test_the_web_service_asks_whoever_answers_and_never_fails_for_it(bound):
+    asked = []
+
+    class Bound(FirstAnswer):
+        def prepare(self):
+            asked.append(bound)
+            if bound == "broken":
+                msg = "no identity"
+                raise HeinzelError(msg)
+
+    there = bound != "not bound"
+    kernel = SimpleNamespace(provides=lambda kind: there and kind is FirstAnswer, resolve=lambda _kind: Bound())
+    _serve._prepare_first_answer(kernel)
+    assert asked == ([bound] if there else [])

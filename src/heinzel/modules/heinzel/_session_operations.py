@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_repository",
     "heinzel.modules.heinzel._source_suggestions",
+    "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._turn_operations",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._user_chat_models",
@@ -115,10 +116,12 @@ from heinzel.modules.heinzel._session_models import (
 )
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestion, latest_source_suggestion
+from heinzel.modules.heinzel._turn_ahead import FirstAnswerOfTheLastChat
 from heinzel.modules.heinzel._turn_operations import register_turn_operations
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserToolActivity
+from heinzel.services.session._first_answer import FirstAnswer
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
@@ -655,6 +658,7 @@ def _register_user_chat_operations(module: Module) -> None:
         return latest_source_suggestion(service, session_id)
 
     register_turn_operations(module)
+    module.service(FirstAnswer, _first_answer)
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def input_snapshot_history(
@@ -689,6 +693,10 @@ class KernelPluginModels:
     def source(self, access: str) -> AiModelsSource:
         """That adapter with its plugin's name and version."""
         return self._kernel.ai_models(access)
+
+
+def _first_answer(chat: UserChatService, crud: SessionCrud, current: CurrentUser) -> FirstAnswer:
+    return FirstAnswerOfTheLastChat(chat, crud, current)
 
 
 def _user_chat_service(crud: SessionCrud, current: CurrentUser, kernel: Kernel) -> UserChatService:

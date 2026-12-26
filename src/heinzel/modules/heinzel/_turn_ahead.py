@@ -1,10 +1,11 @@
-"""What the first answer needs is loaded when a person opens hz, not after they press Send.
+"""What the first answer needs is loaded before a person presses Send, not after.
 
-The libraries behind an answer take seconds to load and some 190 MB, so the app starts without them: a service nobody
-looks at never pays for them, and a job loads them when it runs. A person who opens the page, or a chat in it, is the
-first sign that somebody will ask. Then hz loads them once, in the background, and builds the chosen model without
-calling it, if the chosen AI can answer at all. What fails is not said here: the answer meets the same thing and says
-it.
+The libraries behind an answer take a second of processor time to load and some 65 MB. hz loads them once, in the
+background, and builds the chosen model without calling it: as soon as its service runs if there is a Heinzel, for
+people write within seconds after an update (not at a low priority: the thread holds Python's lock, and hz would wait
+for it); else when the page, or a chat in it, is opened. It does so only when the
+AI can answer at all, and a job loads them when it runs. What fails is not said here: the answer meets the same thing
+and says it.
 
 The thread has no lower priority: whoever sends a message meanwhile waits for the very same imports, and Python lets
 only one thread at a time go on.
@@ -14,9 +15,14 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 import threading
 from contextvars import copy_context
-from typing import Final, Protocol
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final, Protocol
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.services.session._first_answer import FirstAnswer
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._session_crud import SessionCrud
 
 _IN_THE_APP: Final = frozenset({"api-bearer", "web-session", "web-device"})
 """Who asks from an app that goes on running; a command in a terminal ends before anything loaded would help it."""
@@ -83,6 +89,22 @@ def load_ahead(chat: Answers, session: str | None = None) -> threading.Thread | 
     thread = threading.Thread(target=load, name="hz-turn-ahead", daemon=True)
     thread.start()
     return thread
+
+
+class FirstAnswerOfTheLastChat(FirstAnswer):
+    """Prepares for the Heinzel that somebody talked to last: each may have an AI of its own."""
+
+    def __init__(self, chat: Answers, crud: "SessionCrud", current: CurrentUser) -> None:
+        """Nothing is read before `prepare`."""
+        self._chat, self._crud, self._current = chat, crud, current
+
+    def prepare(self) -> None:
+        """Begin to load, as the owner of this hz; without a Heinzel there is nothing to prepare for."""
+        with self._current.local_read("daemon"):
+            chats = [head for head in self._crud.repository.heads() if not head.problem]
+            if chats:
+                last = max(chats, key=lambda head: head.updated or datetime(1, 1, 1, tzinfo=UTC))
+                load_ahead(self._chat, last.session)
 
 
 def is_in_the_app(current: CurrentUser) -> bool:
