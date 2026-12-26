@@ -24,7 +24,9 @@ import { AiAccessSetting } from "./AiAccessSetting";
 import { AiSettings } from "./AiSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { ConnectorsSection } from "./ConnectorsSection";
+import { foundPlugins } from "./connectorMatches";
 import { DaemonSettings } from "./DaemonSettings";
+import { FoundConnectors, useFoundServers } from "./FoundConnectors";
 import { FROM_CLAUDE, FromClaudeSection } from "./FromClaudeSection";
 import { McpSettings } from "./McpSettings";
 import { ModuleHeader, PluginsSection } from "./PluginsSection";
@@ -221,6 +223,9 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   const pageHits = needle
     ? nav.pages.filter((entry) => `${entry.title} ${entry.keywords ?? ""}`.toLowerCase().includes(needle))
     : [];
+  const found = foundPlugins(needle, nav.connectors, settings);
+  const { servers, looking } = useFoundServers(needle);
+  const connectorHits = found.length + servers.length;
   const item = (active: boolean) =>
     cn(
       "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-ui text-foreground/90 transition-colors hover:bg-accent/70 [&_svg]:size-(--icon) [&_svg]:shrink-0 [&_svg]:stroke-[1.75] [&_svg]:text-icon",
@@ -305,6 +310,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
       >
         {needle ? (
           <>
+            <FoundConnectors plugins={found} servers={servers} onOpen={go} />
             {pageHits.length > 0 && (
               <section aria-label={t("settings.pages")} className="mb-4">
                 <h3 className="mb-1 text-ui font-medium">{t("settings.pages")}</h3>
@@ -320,7 +326,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 </ul>
               </section>
             )}
-            {(matching.length > 0 || pageHits.length === 0) && (
+            {(matching.length > 0 || (pageHits.length === 0 && connectorHits === 0 && !looking)) && (
               <Sections settings={matching} heading={t("settings.results")} empty={t("settings.none")} />
             )}
           </>

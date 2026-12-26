@@ -20,7 +20,8 @@ type Skill = SchemaClaudeScan["skills"][number];
 
 const KEY = ["system", "claude", "list"];
 
-const useClaude = () => useQuery({ queryKey: KEY, queryFn: () => unwrap(api.GET("/system/claude/list")) });
+export const useClaude = (enabled = true) =>
+  useQuery({ queryKey: KEY, queryFn: () => unwrap(api.GET("/system/claude/list")), enabled });
 
 /** Switch one server on or off; the list is read again so the switch shows what the server says. The id goes in
  * the body: it can name a project folder, and an address ends up in logs. */
