@@ -6,8 +6,9 @@ can say which of the imports at its top wait until a name is used, by `__lazy_mo
 yet, so their loader says it for each of their files. The packages themselves stay as they are.
 
 Only the releases that were tried, and their patches, load this way. Another one, a file that isn't plain source, or
-one that fails while its imports wait is loaded as Python always does. That costs a second, so the log and `hz doctor`
-say it.
+one that fails while its imports wait is loaded as Python always does. Another release costs a second, so the log and
+`hz system doctor` say it; a single file that failed is said in the log only. Only the version is compared: a file that
+was changed within a tried release loads like the others.
 
 Python's switch for the whole process is not used: while it is on, Python no longer asks the `__import__` a module was
 given, which is how hz seals what a source-bound plugin may load (`kernel._source_loading`).
