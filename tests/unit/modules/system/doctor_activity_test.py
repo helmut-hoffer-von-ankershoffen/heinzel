@@ -1,6 +1,7 @@
 """The process activity surfaces of Doctor: the verdict sentence, the check and the Today widget (ADR 0184)."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,8 @@ import pytest
 from heinzel import GraphicWidget, ListWidget, Settings, Status, WidgetViews
 from heinzel.modules.system import doctor
 from heinzel.modules.system.doctor import _activity
-from heinzel.spec._activity import ActivityBucket, ActivityReport, ProcessActivity
+from heinzel.modules.system.doctor._compute import ComputeBreakdown, ComputeFamily
+from heinzel.spec._activity import ActivityBucket, ActivityReport, ProcessActivity, WindowSeconds
 from heinzel.spec._contributions import MAX_GRAPHIC_DETAIL, ShareSegment
 
 pytestmark = pytest.mark.unit
@@ -315,3 +317,65 @@ def test_a_summary_too_long_for_its_field_names_what_fits_and_counts_the_rest():
     assert len(summary) <= MAX_GRAPHIC_DETAIL
     assert summary.endswith("and 4 more")
     assert summary.startswith("Share of CPU time: " + "0" * 70 + " 10%")
+
+
+NOW = datetime(2026, 3, 5, 9, 30, tzinfo=UTC)
+TOOLS = ComputeFamily(name="Tools", processes=1, cpu_seconds=3.0, cpu_percent=1.0, share=1.0)
+
+
+def _explained(seconds: WindowSeconds = 300, report: ActivityReport | None = None) -> _activity.ActivityOverview:
+    result = _activity.overview(report or _report(), seconds, None)
+    compute = ComputeBreakdown(window=seconds, families=[TOOLS])
+    return _activity.explained(result.model_copy(update={"compute": compute}), NOW)
+
+
+def test_every_view_of_the_card_says_where_its_figures_come_from():
+    result = _explained()
+    widget = _activity.widget_for(result)
+    assert widget is not None
+    assert result.about is not None
+    share, process, compute = (view.widget.about for view in widget.views)
+    top = _web()
+    assert share == result.about.work.model_copy(update={"read_at": top.sampled_at})
+    assert process == result.about.process
+    assert compute == result.about.compute
+    assert compute.read_at == NOW
+
+
+@pytest.mark.parametrize(("seconds", "words"), [(60, "last minute"), (300, "last 5 minutes"), (3600, "last hour")])
+def test_the_lines_name_the_window_that_was_asked_for(seconds, words):
+    about = _explained(seconds).about
+    assert about is not None
+    assert words in str(about.work.what)
+    assert words in str(about.heads.how)
+    assert words in str(about.compute.what)
+
+
+def test_an_estimate_says_how_it_was_estimated():
+    about = _explained().about
+    assert about is not None
+    assert "the time just used goes to the work found running" in str(about.work.how)
+    assert "The difference between now and" in str(about.compute.how)
+    scaled = _activity.work_about(_explained(), _with(_web(), precision="estimated"))
+    assert scaled is not None
+    assert scaled.how == "This computer only tells the total, which is split evenly among the work found running."
+    averaged = _explained().model_copy(update={"compute": ComputeBreakdown(window=300, estimated=True)})
+    about = _activity.explained(averaged, NOW).about
+    assert about is not None
+    assert "average since it started" in str(about.compute.how)
+
+
+def test_a_card_without_figures_explains_none():
+    paused = _explained(report=ActivityReport(processes=[_with(_web(), state="paused")]))
+    graphic, _ = _views(_activity.widget_for(paused.model_copy(update={"compute": None})))
+    assert graphic.about is None
+
+
+def test_the_terminal_says_it_under_the_tables(capsys):
+    from rich.console import Console
+
+    console = Console(width=200, record=True)
+    console.print(_activity.render(_explained()))
+    lines = [line.strip() for line in console.export_text().splitlines()]
+    assert lines.count("Where from: Heinzel looks at its own work as it runs, up to ten times a second.") >= 1
+    assert "Where from: The computer's own record of the processor time each program has used." in lines

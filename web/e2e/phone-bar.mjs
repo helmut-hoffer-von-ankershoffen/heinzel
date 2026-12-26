@@ -237,6 +237,8 @@ try {
   await agenda(quiet);
   await addFooterProofItems(quiet);
   await openAppWithSetupClosed(quiet, new URL(url));
+  // The version is an answer of its own and stands nowhere before it: arriving late, it is one item more, no unrest.
+  await quiet.locator('[data-footer-content="@version"] button').waitFor({ state: "attached" });
   const more = quiet.getByRole("button", { name: "More status items" });
   for (const width of [240, 252, 264, 276, 288, 300, 312, 320, 334, 346, 360, 375, 390, 402, 412, 430, 440, 460, 479]) {
     await quiet.setViewportSize({ width, height: 844 });

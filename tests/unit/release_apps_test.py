@@ -1,4 +1,4 @@
-"""Publish promotes the candidate's macOS apps only when their bytes and tree are the tag's."""
+"""Publish promotes the candidate's notifier only when the candidate's Mac app and tree are the tag's."""
 
 import hashlib
 import importlib.util
@@ -25,13 +25,12 @@ TAG, TAG_COMMIT, TREE, BUILT = "v1.2.3", "a" * 40, "b" * 40, "c" * 40
 
 def write_desktop(directory, *, version="1.2.3", commit=BUILT, corrupt=False):
     directory.mkdir(parents=True)
-    for suffix, manifest in (("", apps.MANIFESTS[0]), ("-swift", apps.MANIFESTS[1])):
-        name = f"heinzel-desktop{suffix}-{version}-darwin-arm64.tar.gz"
-        data = f"archive{suffix}".encode()
-        (directory / name).write_bytes(data + (b"x" if corrupt else b""))
-        record = {"name": name, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
-        body = {"schema": 1, "version": version, "commit": commit, "platform": "darwin", "arch": "arm64"}
-        (directory / manifest).write_text(json.dumps(body | {"archive": record}))
+    name = f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz"
+    data = b"archive"
+    (directory / name).write_bytes(data + (b"x" if corrupt else b""))
+    record = {"name": name, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    body = {"schema": 1, "version": version, "commit": commit, "platform": "darwin", "arch": "arm64"}
+    (directory / apps.MANIFEST).write_text(json.dumps(body | {"archive": record}))
 
 
 def write_notifier(directory, member=apps.NOTIFIER_EXECUTABLE):
@@ -57,21 +56,17 @@ def fake(tmp_path, *, tree=TREE, **desktop):
     return get, download
 
 
-def test_the_candidate_apps_are_promoted_and_rebound_to_the_tag(tmp_path):
+def test_the_candidates_notifier_is_promoted_and_its_mac_app_stays_evidence(tmp_path):
     get, download = fake(tmp_path)
     facts = apps.promote(
         TAG, tmp_path / "out", TAG_COMMIT, TREE, approved_run=7, approved_checkout=BUILT, get=get, download=download
     )
     assert facts == {"run": 7, "built_commit": BUILT, "tree": TREE}
-    for name in apps.MANIFESTS:
-        manifest = json.loads((tmp_path / "out/desktop" / name).read_text())
-        assert manifest["commit"] == TAG_COMMIT  # what `make desktop-bind-release-assets` requires
-        archive = tmp_path / "out/desktop" / manifest["archive"]["name"]
-        assert hashlib.sha256(archive.read_bytes()).hexdigest() == manifest["archive"]["sha256"]
     assert (tmp_path / "out/notifier/notifier.tar.gz").is_file()
+    assert [item.name for item in (tmp_path / "out").iterdir()] == ["notifier"]  # the shipped app is the signed one
 
 
-def test_a_release_candidates_apps_are_promoted_by_its_exact_version(tmp_path):
+def test_a_release_candidates_notifier_is_promoted_by_its_exact_version(tmp_path):
     get, download = fake(tmp_path, version="1.2.3rc1")
     facts = apps.promote(
         "v1.2.3rc1",
@@ -84,7 +79,7 @@ def test_a_release_candidates_apps_are_promoted_by_its_exact_version(tmp_path):
         download=download,
     )
     assert facts["run"] == 7
-    assert (tmp_path / "out/desktop/heinzel-desktop-1.2.3rc1-darwin-arm64.tar.gz").is_file()
+    assert (tmp_path / "out/notifier/notifier.tar.gz").is_file()
 
 
 @pytest.mark.parametrize("tag", ["v1.2.3rc0", "v1.2.3RC1", "v1.2.3rc01", "v1.2.3rc", "v1.2rc1", "v1.2.3.dev1"])
@@ -110,7 +105,7 @@ def test_anything_unproven_is_not_promoted(tmp_path, change, reason):
         apps.promote(
             TAG, tmp_path / "out", TAG_COMMIT, TREE, approved_run=7, approved_checkout=BUILT, get=get, download=download
         )
-    assert not (tmp_path / "out/desktop").exists()
+    assert not (tmp_path / "out/notifier").exists()
 
 
 def test_a_notifier_without_its_executable_is_not_promoted(tmp_path):
@@ -130,12 +125,12 @@ def test_a_notifier_without_its_executable_is_not_promoted(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "archive_name", ["../heinzel-desktop-1.2.3-darwin-arm64.tar.gz", "heinzel-desktop-swift-1.2.3-darwin-arm64.tar.gz"]
+    "archive_name", ["../heinzel-desktop-swift-1.2.3-darwin-arm64.tar.gz", "heinzel-desktop-1.2.3-darwin-arm64.tar.gz"]
 )
 def test_a_desktop_manifest_must_select_its_own_exact_archive(tmp_path, archive_name):
     dest = tmp_path / "desktop"
     write_desktop(dest)
-    manifest = dest / "desktop-artifact-manifest.json"
+    manifest = dest / apps.MANIFEST
     record = json.loads(manifest.read_text())
     record["archive"]["name"] = archive_name
     manifest.write_text(json.dumps(record))
@@ -223,20 +218,11 @@ def test_publish_builds_on_macos_only_when_promotion_did_not_prove_the_bytes():
         "pull-requests": "read",
         "statuses": "read",
     }
-    for name in ("notifier", "desktop"):
-        assert jobs[name]["needs"] == "promote"
-        assert "needs.promote.outputs.promoted != 'true'" in jobs[name]["if"]
+    assert jobs["notifier"]["needs"] == "promote"
+    assert "needs.promote.outputs.promoted != 'true'" in jobs["notifier"]["if"]
     publish = jobs["publish"]
-    # ADR 0172: both Mac apps are signed and notarized (resumably) before the release is published.
-    assert publish["needs"] == [
-        "promote",
-        "notifier",
-        "desktop",
-        "swift-developer-id",
-        "swift-notary-resume",
-        "electron-developer-id",
-        "electron-notary-resume",
-    ]
+    # ADR 0172: the Mac app is signed and notarized (resumably) before the release is published.
+    assert publish["needs"] == ["promote", "notifier", "swift-developer-id", "swift-notary-resume"]
     assert "needs.promote.outputs.promoted == 'true'" in publish["if"]
     names = [step.get("with", {}).get("name", "") for step in publish["steps"]]
     assert "${{ needs.promote.outputs.promoted == 'true' && 'promoted-notifier' || 'notifier' }}" in names
@@ -249,16 +235,16 @@ def test_publish_builds_on_macos_only_when_promotion_did_not_prove_the_bytes():
     assert writers == ["tail"]
 
 
-def test_candidate_ci_builds_the_release_apps_before_any_smoke_test_runs_them():
+def test_candidate_ci_archives_the_mac_app_it_compiled_and_tested():
     mac = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["macos-apps"]
     names = [step.get("name", step.get("uses", "")) for step in mac["steps"]]
-    archive = names.index("Archive the release candidate's desktop apps and bind their manifests")
-    assert names[archive - 1] == "Build and verify unsigned native package"
-    assert archive < names.index("macOS Electron native window smoke test")
+    archive = names.index("Archive the release candidate's Mac app and bind its manifest")
+    compiled = names.index("Compile the unsigned Swift Mac Release target")
+    assert names.index("Run Apple fixtures without skips") < compiled < archive
+    assert mac["steps"][compiled]["id"] == "swift"
     step = mac["steps"][archive]
     assert step["if"] == (
-        "${{ !cancelled() && steps.electron-package.outcome == 'success' && "
-        "needs.changes.outputs.full_matrix == 'true' }}"
+        "${{ !cancelled() && steps.swift.outcome == 'success' && needs.changes.outputs.full_matrix == 'true' }}"
     )
     assert "make desktop-swift-package" in step["run"]
     upload = mac["steps"][archive + 1]

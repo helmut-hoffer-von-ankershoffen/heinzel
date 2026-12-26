@@ -184,7 +184,7 @@ function Manager({ list }: Readonly<{ list: SchemaBookmarkList }>) {
                   onChange={(event) =>
                     move.mutate({ entry: entry.id, parent: event.target.value || null, before: null })
                   }
-                  className="h-9 max-w-32 rounded-lg border border-border bg-background px-1 text-xs"
+                  className="max-w-32 rounded-lg border border-border bg-background px-1 text-xs"
                 >
                   <option value="">{t("bookmarks.topLevel")}</option>
                   {folders(list)

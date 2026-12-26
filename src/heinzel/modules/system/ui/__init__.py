@@ -6,6 +6,8 @@ them with their values, so the CLI and agents see what the app shows; the app as
 refresh, so one slow or failing contribution never holds up the rest.
 """
 
+__lazy_modules__ = ["heinzel.modules.system.ui._about"]
+
 from collections.abc import Callable
 from typing import Annotated, Literal
 
@@ -35,6 +37,7 @@ from heinzel import (
 )
 from heinzel import Slot as Place
 from heinzel.kernel import Effect
+from heinzel.modules.system.ui._about import lines_of
 from heinzel.modules.system.ui._models import (
     ActionEntry,
     ClickSaving,
@@ -70,7 +73,10 @@ def _status_text(item: StatusItem) -> str:
 
 
 def _table[E: Entry](
-    entries: list[E], shows: Callable[[E], str], extra: tuple[str, Callable[[E], str]] | None = None
+    entries: list[E],
+    shows: Callable[[E], str],
+    extra: tuple[str, Callable[[E], str]] | None = None,
+    about: Callable[[E], list[str]] = lambda _entry: [],
 ) -> RenderableType:
     if not entries:
         return Text("Nothing is contributed; plugins add items with module.status, module.action and module.widget.")
@@ -79,13 +85,19 @@ def _table[E: Entry](
         table.add_column(column, overflow="fold")
     for entry in entries:
         shown = Text(shows(entry)) if entry.problem is None else Text(entry.problem, style="yellow")
+        for line in about(entry):
+            shown.append(f"\n{line}", style="dim")
         table.add_row(entry.id, shown, f"{entry.refresh}s", *((extra[1](entry),) if extra else ()))
     return table
 
 
 def render_status(entries: list[StatusEntry]) -> RenderableType:
-    """Each status item as it reads, or its problem."""
-    return _table(entries, lambda e: _status_text(e.item) if e.item else "(nothing now)")
+    """Each status item as it reads, where its numbers come from, or its problem."""
+    return _table(
+        entries,
+        lambda entry: _status_text(entry.item) if entry.item else "(nothing now)",
+        about=lambda entry: lines_of(entry.item),
+    )
 
 
 def _does(effect: Effect | None) -> str:
@@ -150,8 +162,13 @@ def _entry_line(entry: WidgetEntry) -> str:
 
 
 def render_widgets(entries: list[WidgetEntry]) -> RenderableType:
-    """Each widget's kind and title, or its problem, and the size it asks in the menu bar window."""
-    return _table(entries, _entry_line, ("Menu bar", lambda entry: entry.menu_bar or "-"))
+    """Each widget's kind and title, where its numbers come from, or its problem; and its size in the menu bar."""
+    return _table(
+        entries,
+        _entry_line,
+        ("Menu bar", lambda entry: entry.menu_bar or "-"),
+        lambda entry: lines_of(entry.widget, entry.views),
+    )
 
 
 @module.operation(render=render_status, heads=HEADS)

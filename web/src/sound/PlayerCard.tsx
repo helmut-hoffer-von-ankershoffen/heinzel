@@ -209,28 +209,32 @@ export function PlayerCard({
     setBandEnd(Math.max(0, bounds.top + bounds.height - band.top - band.height));
   }, []);
   const initialPosition = pref.x === null || pref.y === null;
+  // Where a card that a person placed stands now: there, or as near as a bar or a small window lets it. It goes back
+  // when they do, so the place itself is never written over.
+  const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
+  const placed = pref.x === null || pref.y === null ? null : (place ?? { x: pref.x, y: pref.y });
   useLayoutEffect(() => {
-    // Minimized, the card has no box: measuring it would move the remembered place.
-    if (pref.minimized || pref.docked || (phone && pref.phone)) return;
+    // Minimized, the card has no box to measure. A phone has its own choice between the drawer and floating.
+    if (pref.minimized || (phone ? pref.phone : pref.docked)) return;
     const keepVisible = () => {
       const rect = workspaceRect(card.current);
       if (!rect) return;
       const band = playerBand();
       noteBand(band);
       // The initial anchor follows the viewport and player size until the person moves it.
-      if (initialPosition) return;
-      const next = clampToWindow(rect.left, rect.top, rect, band);
-      if (next.x !== rect.left || next.y !== rect.top) setFloating(next.x, next.y);
+      if (pref.x === null || pref.y === null) return;
+      const next = clampToWindow(pref.x, pref.y, rect, band);
+      setPlace((was) => (was?.x === next.x && was.y === next.y ? was : next));
     };
     keepVisible();
-    const unwatch = watchViewport(keepVisible);
+    const unwatch = watchBand(keepVisible);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(keepVisible);
     if (card.current) observer?.observe(card.current);
     return () => {
       unwatch();
       observer?.disconnect();
     };
-  }, [pref.minimized, pref.docked, pref.phone, phone, initialPosition, noteBand]);
+  }, [pref.minimized, pref.docked, pref.phone, pref.x, pref.y, phone, noteBand]);
 
   const size = () => {
     const rect = workspaceRect(card.current);
@@ -293,7 +297,7 @@ export function PlayerCard({
     if (!by) return;
     event.preventDefault();
     const rect = workspaceRect(card.current);
-    floatAt((pref.x ?? rect?.left ?? 0) + by[0], (pref.y ?? rect?.top ?? 0) + by[1]);
+    floatAt((placed?.x ?? rect?.left ?? 0) + by[0], (placed?.y ?? rect?.top ?? 0) + by[1]);
   };
 
   const resizing = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
@@ -402,7 +406,7 @@ export function PlayerCard({
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (card.current) observer?.observe(card.current);
     if (compactRail?.nextElementSibling) observer?.observe(compactRail.nextElementSibling);
-    const unwatch = watchViewport(measure);
+    const unwatch = watchBand(measure);
     return () => {
       observer?.disconnect();
       unwatch();
@@ -420,7 +424,7 @@ export function PlayerCard({
   // When the short window leaves too little room above the compact footer, float beside it.
   const space = viewport.width - geometry.width;
   const initialLeft = compactRail && bottom < footerInset ? Math.max(0, space - 12) : Math.min(12, space);
-  const floatingStyle = initialPosition ? { left: initialLeft, bottom } : { left: pref.x ?? 0, top: pref.y ?? 0 };
+  const floatingStyle = placed ? { left: placed.x, top: placed.y } : { left: initialLeft, bottom };
   const maxHeight = Math.max(1, viewport.height - (initialPosition ? bottom : bandEnd) - bandTop - 8);
   const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
   const narrow = geometry.width < 218;
@@ -437,7 +441,10 @@ export function PlayerCard({
         ...(phone ? { maxHeight: "calc(var(--hz-viewport-height, 100dvh) - 11rem)" } : {}),
       }
     : offset
-      ? { left: (pref.x ?? drag.current?.left ?? 0) + offset.dx, top: (pref.y ?? drag.current?.top ?? 0) + offset.dy }
+      ? {
+          left: (placed?.x ?? drag.current?.left ?? 0) + offset.dx,
+          top: (placed?.y ?? drag.current?.top ?? 0) + offset.dy,
+        }
       : floatingStyle;
 
   const body = (
@@ -653,6 +660,22 @@ export function playerBand(viewport: { left: number; top: number; width: number;
   const edge = below?.getBoundingClientRect();
   const bottom = edge && edge.height > 0 ? Math.max(top + 1, Math.min(edge.top, end)) : end;
   return { left: viewport.left, top, width: viewport.width, height: Math.max(1, bottom - top) };
+}
+
+/**
+ * Calls `update` whenever `playerBand` may have changed: with the window, and with the room between the bars. That room
+ * is what changes its size when a bar comes, goes, grows or is moved, as a phone's is by the visualiser's stage that
+ * opens below it. The bars themselves keep their size then, so watching them would not tell.
+ */
+function watchBand(update: () => void): () => void {
+  const unwatch = watchViewport(update);
+  const room = document.querySelector(".workspace-scroll");
+  const observer = typeof ResizeObserver === "undefined" || !room ? null : new ResizeObserver(update);
+  if (room) observer?.observe(room);
+  return () => {
+    unwatch();
+    observer?.disconnect();
+  };
 }
 
 /** The provider's smallest video height (YouTube's 200 px minimum). */

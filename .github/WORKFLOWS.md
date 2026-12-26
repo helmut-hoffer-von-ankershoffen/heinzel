@@ -6,7 +6,7 @@ A reference: read the entry of the workflow you change. The rules for every chan
 
 Only on Apple silicon. Never add Intel macOS labels or runners; keep the bootstrap architecture check and
 `make ci-macos-arm`, so an unexpected architecture fails closed. Preserve the full ARM coverage (Python versions, native,
-browser, Electron, release acceptance) and its limits.
+browser, the native Mac app, release acceptance) and its limits.
 
 - Trusted events (push, schedule, `workflow_run`, a pull request of this repository, a dispatch by the owner or this
   repository's workflows) run on the owner's Macs, one ephemeral VM per job, and wait for a VM: never a hosted
@@ -30,7 +30,7 @@ browser, Electron, release acceptance) and its limits.
 - A run uses at most five Mac jobs: `macOS tests` (integration sessions 1 and 3, `macos_specific`; a pull request's
   selected tests), `macOS unit and integration tests` (unit, integration sessions 2 and 4; only when the whole Mac suite
   runs), `macOS web end-to-end` (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`, `web-2`,
-  `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). A job's `if` is the union of
+  `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build). A job's `if` is the union of
   its parts, each step tests its own part, and a failed part does not stop the next. The matrices `setup`, `test`, `e2e`
   and `electron` are Linux only.
 - The `macos_specific` tests are unit and integration tests too, so when the whole Mac suite runs its sessions run them,
@@ -110,6 +110,9 @@ browser, Electron, release acceptance) and its limits.
   Never on a pull request: the merge queue waits for every check on a head, also one that nothing requires.
 - `update-prs.yml`: core keeps tested PR heads for the merge queue; plugin repositories update behind branches and
   approve the resulting CI runs. Closed code-scanning threads are resolved in both.
+- `pr-text.yml` ("Pull request text", core only, `scripts/changelog_news.py`): says in a notice when the text of a
+  `feat`, `fix` or `perf` has no line `What is new: ...` ([the rule](../docs/dev/WHAT_IS_NEW.md)). It stays green, so the
+  merge queue never waits for a text. A run of its own, so that editing the text runs it again and nothing else.
 - `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. Its
   macOS shards lend the harness (never hz) the job's read-only token, because our Macs share one address and its 60
   anonymous GitHub requests an hour; the Linux shards must stay without one, the reducer checks it. A

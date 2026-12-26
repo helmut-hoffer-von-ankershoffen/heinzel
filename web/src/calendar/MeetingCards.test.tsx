@@ -500,4 +500,13 @@ describe("the week in one line", () => {
     await screen.findByRole("region", { name: /^Now/ });
     expect(screen.queryByText(/This week/)).not.toBeInTheDocument();
   });
+
+  it("says beside it where its counts come from", async () => {
+    const about = { missing: "How a meeting ended when you pressed nothing; it counts as unknown." };
+    show("now-on-time-then", "sidebar", { week: { ...week, about } });
+    const line = await screen.findByText(/^This week/);
+    await userEvent.setup().click(screen.getByRole("button", { name: "About these numbers" }));
+    expect(screen.getByRole("dialog", { name: "About these numbers" })).toHaveTextContent(about.missing);
+    expect(line.parentElement).toContainElement(screen.getByRole("button", { name: "About these numbers" }));
+  });
 });

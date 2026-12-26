@@ -157,7 +157,7 @@ def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
         MailLine(
             sender=_who(message),
             subject=_one_line(message.subject),
-            received_at=message.received_at,
+            received_at=message.received_at.astimezone(),
             unread=_is_unread(message),
             others=max(0, len(message.recipients) - 1),
             mailing_list=(content := opened.get(message.id)) is not None and "list-id" in content.headers,
@@ -169,7 +169,11 @@ def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
     lines = _that_fit(lines)
     return NewMail(
         warnings=warnings,
-        since=since,
+        since=since.astimezone(),
+        covers=(
+            f"Your inbox from {since.astimezone():%A, %d %B, %H:%M} to now, {now.astimezone():%A, %H:%M}. "
+            "Whether mail came before is not known."
+        ),
         left_out=len(found) - len(lines),
         unread=sum(_is_unread(message) for message in found),
         mails=lines,

@@ -10,6 +10,7 @@ import re
 import runpy
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -165,6 +166,14 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "if [ -f reports/second-host/quota.json ]": (
             "asks whether the first host handed the update shard to the second host in this attempt"
         ),
+        'if [ -f "$RUNNER_TEMP/refused/result.json" ]': (
+            "asks whether only the GitHub quota of its machine refused the update shard in this attempt"
+        ),
+    },
+    "pr-text.yml": {
+        "uv run --quiet --no-project --no-build --python 3.15 python -I scripts/changelog_news.py --warn": (
+            "says when a pull request has no sentence for What's new, standard library only"
+        ),
     },
     "docs.yml": {
         "sudo sed -i ": "selects the primary signed Ubuntu archive before browser dependency installation",
@@ -205,7 +214,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
         'stage="$(python3 -I scripts/release_stage.py github': (
-            "asks the one stage function: what the tail does with a candidate, and iOS TestFlight for a release only"
+            "asks the one stage function: what the tail does with a candidate"
         ),
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
@@ -239,12 +248,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
     },
     "publish.yml": {
-        'node desktop/ci/release-macos.mjs "$TAG"': "archives the built app and emits its release identity",
         "python3 -I scripts/release_signing_policy.py": "admits the signing environment by policy before any secret",
         "python3 -I scripts/release_control.py": "the release hold gate and the release/<stage> status ledger",
         "code=0\nmake desktop-": "signs and notarizes; exit 75 keeps a pending submission for the resume job",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_apps.py": (
-            "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
+            "promotes the release candidate's notifier by sha256 and tree instead of building it again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
         '[[ "$GITHUB_REF" == "refs/tags/$TAG" && "$STAGE" == candidate ]]': (
@@ -939,7 +947,7 @@ def test_electron_sandbox_ci_restores_and_verifies_setuid_helper():
     assert "desktop/dist/Heinzelmaennchen-linux-$$(node -p 'process.arch')/chrome-sandbox" in makefile
     native_target = makefile.split("desktop-electron-native:", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
     assert 'HEINZEL_ELECTRON_EXECUTABLE="$$executable"' in native_target
-    assert "desktop/dist/Heinzelmaennchen-$$target" in native_target
+    assert "desktop/dist/Heinzelmaennchen-linux-$$(node -p 'process.arch')/Heinzelmaennchen" in native_target
     sandbox_script = (REPO / "desktop/ci/restore_linux_sandbox.py").read_text()
     assert "os.fchown(descriptor, 0, 0)" in sandbox_script
     assert "os.fchmod(descriptor, 0o4755)" in sandbox_script
@@ -2487,7 +2495,7 @@ def test_macos_workload_is_reviewed_focused_or_the_unchanged_candidate_matrix():
 
 @pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
 @pytest.mark.parametrize("release", [False, True])
-def test_macos_e2e_and_electron_run_on_main_schedule_dispatch_and_release_prs_only(event, release):
+def test_macos_e2e_runs_on_main_schedule_dispatch_and_release_prs_only(event, release):
     """A push runs them in its dispatched macOS lane, which is a workflow_dispatch."""
     jobs = _ci_jobs()
     native = event != "pull_request" or release
@@ -2495,7 +2503,6 @@ def test_macos_e2e_and_electron_run_on_main_schedule_dispatch_and_release_prs_on
     assert _mac_runs("macos-web", event, outputs) is native
     assert _mac_runs("macos-supervised", event, outputs) is native
     assert _mac_flag("macos-apps", "MAC_E2E", event, outputs) is native
-    assert _mac_flag("macos-apps", "MAC_ELECTRON", event, outputs) is native
     for name in ("setup", "e2e", "electron"):
         assert all(os.startswith("ubuntu") for os in jobs[name]["strategy"]["matrix"]["os"])
 
@@ -2614,7 +2621,7 @@ def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_
     assert "--bridge-quota-wait-seconds" not in run
     reduce = jobs["acceptance"]
     assert reduce["name"] == "Acceptance (${{ matrix.os }})"
-    assert reduce["needs"] == ["pins", "shard", "second-host"]
+    assert reduce["needs"] == ["pins", "shard", "second-host", "fresh-machine"]
     assert {(entry["os"], entry["runner_os"]) for entry in reduce["strategy"]["matrix"]["include"]} == {
         ("macos-latest", "macOS"),
         ("ubuntu-24.04", "Linux"),
@@ -2624,6 +2631,46 @@ def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_
     assert steps["Upload the receipt"]["with"]["name"] == "acceptance-result-${{ matrix.runner_os }}"
     download = next(step for step in reduce["steps"] if "download-artifact@" in step.get("uses", ""))
     assert download["with"]["pattern"] == "acceptance-shard-${{ matrix.runner_os }}-*"
+
+
+STALLED = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "30"}
+
+
+@pytest.mark.parametrize("name", ["ci.yml", "acceptance.yml", "publish.yml", "promote.yml"])
+def test_a_dead_fetch_ends_long_before_the_job(name):
+    """Run 51827589922: git fetch got no byte for eight minutes, the job's whole time, and nothing was scanned."""
+    environment = _workflow(name)["env"]
+    assert STALLED.items() <= environment.items()
+
+
+def test_a_workflow_that_pushes_keeps_git_without_the_stall_limit():
+    """GitHub may be silent while it takes a push in: a push that is cut off there may have arrived."""
+    folder = REPO / ".github" / "workflows"
+    push = re.compile(r"^[^#\n]*\bgit push\b", re.MULTILINE)
+    pushing = {path.name for path in folder.glob("*.yml") if push.search(path.read_text(encoding="utf-8"))}
+    assert {"candidate.yml", "dev-build.yml", "release-chain.yml", "release-tag.yml"} <= pushing
+    for name in pushing:
+        assert "GIT_HTTP_LOW_SPEED" not in (folder / name).read_text(encoding="utf-8"), name
+
+
+def test_git_ends_a_connection_that_went_silent(tmp_path):
+    """What the two variables do, tried on a server that takes the connection and never answers."""
+    env = {**git_environment(), "GIT_TERMINAL_PROMPT": "0", "no_proxy": "*", **STALLED, "GIT_HTTP_LOW_SPEED_TIME": "1"}
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], env=env, check=True, timeout=process_hang())
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        silent = f"http://127.0.0.1:{server.getsockname()[1]}/silent.git"
+        done = subprocess.run(
+            ["git", "-C", str(tmp_path), "fetch", silent],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=process_hang(),
+        )
+    assert done.returncode == 128
+    assert "Operation too slow" in done.stderr
 
 
 def test_release_candidate_source_and_selector_never_reach_plugin_templates():
@@ -4034,13 +4081,13 @@ def test_ci_ok_never_requires_a_mac_job_of_a_site_only_change(selection):
 
 @pytest.mark.parametrize("version", ["0.9.99", "0.9.99rc1", "0.9.99rc12"])
 def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate(tmp_path, version):
-    """CI's archive step derives the tag from pyproject.toml; release-macos.mjs must take that tag (rc release PRs)."""
+    """CI's archive step derives the tag from pyproject.toml; package-macos must take that version (rc release PRs)."""
     steps = _ci_jobs()
     (script,) = (
         step["run"]
         for job in steps.values()
         for step in job.get("steps", [])
-        if 'node desktop/ci/release-macos.mjs "$TAG"' in step.get("run", "")
+        if "make desktop-swift-package" in step.get("run", "")
     )
     derive = script.split("\n", 1)[0]
     assert derive.startswith('version="$(sed ')
@@ -4054,11 +4101,11 @@ def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate
         timeout=process_hang(),
     ).stdout
     assert derived == f"v{version}"
-    source = (REPO / "desktop/ci/release-macos.mjs").read_text()
-    (tag_pattern,) = re.findall(r"!/(\^v[^/]+\$)/\.test\(tag\)", source)
-    assert re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), derived)
-    for malformed in (f"v{version}rc0", "v0.9.99rc01", "v0.9.99.dev1", "0.9.99"):
-        assert not re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), malformed)
+    source = (REPO / "apple/scripts/package-macos").read_text()
+    (pattern,) = re.findall(r"\$version =~ \^(\S+)\$ \]\]", source)
+    assert re.fullmatch(pattern, derived.removeprefix("v"))
+    for malformed in (f"{version}rc0", "0.9.99rc01", "0.9.99.dev1", "v0.9.99"):
+        assert not re.fullmatch(pattern, malformed)
 
 
 FOCUSED_RELEASE_RUNS = {
@@ -4107,8 +4154,8 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
     assert named | candidate.UNIT_CELLS == success
     exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
     assert 'needs.changes.outputs.release_only == \'true\' && \'[{"levels":"integration-1"},' in exclude
-    # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish promotes.
-    for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE", "MAC_ELECTRON"):
+    # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish checks.
+    for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE"):
         assert _mac_flag("macos-apps", flag, "pull_request", outputs["changes"]), flag
 
 
