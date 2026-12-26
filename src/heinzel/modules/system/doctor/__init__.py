@@ -30,6 +30,7 @@ from heinzel import (
     WidgetViews,
     __version__,
 )
+from heinzel._light_imports import loaded_whole
 from heinzel.kernel import Installation, Prompter, ReleaseCache, user_config_dir
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
@@ -359,6 +360,8 @@ def core(kernel: Kernel) -> list[Check]:
     checks.append(release_check(settings))
     if (until := _github_limit.waits_until()) is not None:  # not a fault: hz waits, and says until when
         checks.append(Check(name="github limit", status=Status.UP, detail=_github_limit.sentence(until)))
+    if whole := loaded_whole():  # not a fault: the first answer after a start takes a second longer
+        checks.append(Check(name="ai packages", status=Status.UP, detail="; ".join(whole)))
     checks.append(activity_check(settings))
     checks.extend(saved_state_checks([settings.state_dir, settings.data_dir, user_config_dir()]))
     folders = (("data_dir", settings.data_dir, "your data"), ("cache_dir", settings.cache_dir, "temporary files"))

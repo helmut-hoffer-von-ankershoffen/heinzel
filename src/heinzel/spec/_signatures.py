@@ -18,6 +18,17 @@ import annotationlib
 
 _READ: "weakref.WeakKeyDictionary[types.FunctionType, inspect.Signature]" = weakref.WeakKeyDictionary()
 """Plain functions already read: Python keeps a function's evaluated annotations too, once read."""
+_WHOLE: "weakref.WeakKeyDictionary[types.FunctionType, inspect.Signature]" = weakref.WeakKeyDictionary()
+"""The same with their return annotation, for whom it was asked."""
+
+
+def whole_signature(func: Callable[..., Any]) -> inspect.Signature:
+    """The signature of `func` with every annotation evaluated, the return annotation too."""
+    if not isinstance(func, types.FunctionType) or hasattr(func, "__signature__") or hasattr(func, "__wrapped__"):
+        return inspect.signature(func, eval_str=True)
+    if (known := _WHOLE.get(func)) is None:
+        known = _WHOLE[func] = inspect.signature(func, eval_str=True)
+    return known
 
 
 def parameter_signature(func: Callable[..., Any]) -> inspect.Signature:

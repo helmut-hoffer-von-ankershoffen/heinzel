@@ -280,3 +280,23 @@ def test_probe_r7_a_raising_plugin_model_leaves_a_usable_chat(tmp_path):
 
 def test_probe_usage_entry_has_no_header_fields():
     assert not {f for f in UsageEntry.model_fields if "token" in f and not f.endswith("_tokens")}
+
+
+# --- the packages behind an answer load on use: one that fails only then ----------------------------------------------
+def test_an_import_that_fails_inside_a_turn_ends_it_with_the_usual_words(tmp_path):
+    def broken(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        msg = "cannot import name 'BetaMessage' from 'anthropic.types.beta'"
+        raise ImportError(msg)
+
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        plugin = Plugin(model_factory=lambda mid: FunctionModel(broken, model_name=mid))
+        chat = service(crud, current, plugin, Settings(), [])
+        said = asyncio.run(asyncio.wait_for(chat.answer(session, "hello"), timeout=3)).message
+        assert (said.status, said.ending) == ("failed", "provider")
+        assert "The plugin's model failed (ImportError)." in said.text
+        assert 'Say "Go on" to carry on from here.' in said.text
+        assert "BetaMessage" not in said.text
+        state = chat.turn_state(session, "hello")
+        assert (state.status, state.running) == ("completed", False)

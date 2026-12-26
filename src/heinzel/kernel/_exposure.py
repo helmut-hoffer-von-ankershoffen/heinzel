@@ -71,7 +71,8 @@ def exposed(kernel: "_head_view.HeadKernel", head: str) -> list[Exposed]:
     for record, operation in kernel.lets(OperationLet):
         if operation.private and head in {"api", MCP_HTTP}:
             continue
-        if not kernel.available(operation.func) or restricts(operation.heads, head):
+        # Whom it is for is known at once; whether all it needs is there takes a look at every parameter.
+        if restricts(operation.heads, head) or not kernel.available(operation.func):
             continue
         signature = operation.signature()
         result.append(

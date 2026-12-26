@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -1005,3 +1006,22 @@ def test_listing_projects_counts_and_activity_from_the_journal_alone(services):
     assert (summaries[proud.session_id].activity, summaries[proud.session_id].last_approved_at) == ("proud", AT)
     assert summaries[stuck.session_id].activity == "stuck"
     assert summaries[stuck.session_id].last_run_failed
+
+
+def test_a_list_looks_into_each_heinzels_folders_a_few_times_however_many_there_are(services, monkeypatch):
+    service, _repository, _current = services
+    looked, real = [], os.open
+
+    def opened(path, flags, *args, **kwargs):
+        if flags & os.O_DIRECTORY and str(path).startswith("hz-"):
+            looked.append(path)
+        return real(path, flags, *args, **kwargs)
+
+    for number in range(12):
+        service.new_chat(f"create-{number}", f"Helper {number}")
+    monkeypatch.setattr(os, "open", opened)
+    listed = [each.session_id for each in service.listing().sessions]
+    assert len(listed) == 12
+    # Its place among all once, then its journal and its name: what the others are is no question of this one.
+    assert {looked.count(session) for session in listed} == {len(looked) // 12}
+    assert len(looked) <= 12 * 5
