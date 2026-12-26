@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
+import { keys } from "@/api/keys";
 import { ChatSearch } from "@/chat/ChatSearch";
 import type { DurableChat } from "@/chat/DurableSession";
 import { LeftMessage } from "@/chat/LeftMessage";
@@ -353,7 +354,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                     sessionId={sessionId}
                     requestId={message.id}
                     onResolved={() => {
-                      void client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+                      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
                     }}
                   />
                 )}

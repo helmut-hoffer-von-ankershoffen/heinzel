@@ -1,5 +1,6 @@
 import { Settings, X } from "lucide-react";
 import { api, authorityMiddleware } from "@/api/client";
+import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { DataQuestions } from "@/chat/DataQuestions";
 import type { DurableChat } from "@/chat/DurableSession";
@@ -272,11 +273,11 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
                         ) {
                           throw new Error("The response did not match the reviewed draft share.");
                         }
-                        await client.invalidateQueries({ queryKey: ["heinzel", "release-draft-activity"] });
+                        await client.invalidateQueries({ queryKey: keys.heinzel.releaseDraftActivity.all });
                       }
                       if (!decisionCurrent()) return;
                       rememberChat(updated, agentChat.id);
-                      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+                      await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
                     } catch (reason) {
                       if (!decisionCurrent()) return;
                       setScheduleError(true);
@@ -285,7 +286,7 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
                         const current = await readScopedChat(agentChat.id, controller?.signal);
                         if (!decisionCurrent()) return;
                         rememberChat(current, agentChat.id);
-                        await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+                        await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
                       } catch {
                         // Keep the recovery link; a later reload reads the same action without replaying it.
                       }
