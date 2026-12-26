@@ -374,7 +374,7 @@ describe("a message that hz was cut off in", () => {
     renderAt("/doctor");
     const panel = await chat();
     await waitFor(() => expect(composer(panel)).toBeEnabled());
-    act(() => void queueDurableSend(helmi, "Will it rain?"));
+    act(() => void queueDurableSend(helmi, "Will it rain?", "typed"));
     await waitFor(() => expect(composer(panel)).toHaveValue("Will it rain?"));
     await userEvent.setup().click(panel.getByRole("button", { name: "Send" }));
     expect(await panel.findByText("Answer to Will it rain?")).toBeInTheDocument();
@@ -391,6 +391,55 @@ describe("a message that hz was cut off in", () => {
     const panel = await chat();
     expect(await panel.findByText(said)).toBeInTheDocument();
     expect(composer(panel)).toBeDisabled();
+  });
+});
+
+describe("a chat while hz is slow", () => {
+  /** From `stop.reads` on no read is answered any more; what is sent still is, unless `stop.all`. */
+  function slow() {
+    const stop = { reads: false, all: false };
+    const real = fetch;
+    vi.stubGlobal("fetch", (request: Request) =>
+      stop.all || (stop.reads && request.method === "GET") ? new Promise(() => {}) : real(request),
+    );
+    return stop;
+  }
+
+  it("shows the words, and that it is at it, with the press, and takes the next ones", async () => {
+    journal([]);
+    const stop = slow();
+    renderAt("/doctor");
+    const panel = await chat();
+    await waitFor(() => expect(composer(panel)).toBeEnabled());
+    const user = userEvent.setup();
+    await user.type(composer(panel), "Are you there?");
+    stop.all = true;
+    act(() => panel.getByRole("button", { name: "Send" }).click());
+    // Nothing is waited for here: hz has not even heard of it.
+    expect(panel.getByText("Are you there?")).toBeInTheDocument();
+    expect(document.querySelector("[data-working-line]")).toHaveTextContent("Sending…");
+    expect(composer(panel)).toHaveValue("");
+    await user.type(composer(panel), "One more thing");
+    expect(composer(panel)).toHaveValue("One more thing");
+  });
+
+  it("is ready with the answer, though the list is never read again", async () => {
+    let stop = { reads: false, all: false };
+    journal([], (turn) => {
+      stop.reads = true;
+      return `Answer to ${turn.text}`;
+    });
+    stop = slow();
+    renderAt("/doctor");
+    const { panel } = await send("Are you there?");
+    expect(await panel.findByText("Answer to Are you there?")).toBeInTheDocument();
+    expect(stop.reads).toBe(true);
+    // In the very state that shows the answer.
+    expect(panel.getByText("Are you there?")).toBeInTheDocument();
+    expect(document.querySelector("[data-working-line]")).toBeNull();
+    expect(composer(panel)).toBeEnabled();
+    expect(panel.getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ })).not.toHaveAccessibleName(/Working/);
   });
 });
 

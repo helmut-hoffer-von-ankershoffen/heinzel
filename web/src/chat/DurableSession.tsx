@@ -36,15 +36,17 @@ import { DataQuestions } from "@/chat/DataQuestions";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
 import {
   anewId,
-  behindWords,
+  besideMessage,
   COMPOSER_LENGTH,
   type DurableRequest,
+  queuedDurableSend,
   SEND_REQUESTED,
   takeDurableSend,
   useDurableDraft,
   withoutWords,
   withWords,
 } from "@/chat/durableDraft";
+import { withTurn } from "@/chat/endedTurn";
 import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { HeinzelActions } from "@/chat/HeinzelActions";
@@ -55,6 +57,7 @@ import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
+import { readSession } from "@/chat/sessionQuery";
 import { CONVERSATION, showInChat } from "@/chat/showInChat";
 import { useStopTurn } from "@/chat/stopTurn";
 import { ToolEvents } from "@/chat/ToolEvents";
@@ -202,6 +205,23 @@ function MessageText({
       </Prose>
     );
   return <p className="whitespace-pre-wrap">{text}</p>;
+}
+
+/** The person's words before the record shows them, at the very place and size they keep then. */
+function OnWayBubble({ id, text, at, zone }: { id?: string; text: string; at?: string; zone: string | undefined }) {
+  const words = { role: "user", id, text };
+  const bubble = (
+    <div className="min-w-0 break-words rounded-lg bg-accent px-3 py-2 text-accent-foreground">
+      <p className="sr-only">{t("chat.you")}</p>
+      <MessageText {...words} />
+    </div>
+  );
+  if (!at) return bubble;
+  return (
+    <MessageTime at={at} own tabbable={false} zone={zone}>
+      {bubble}
+    </MessageTime>
+  );
 }
 
 /** The person's own messages stand on the right, each bubble as wide as its words, whatever the line under it says. */
@@ -425,15 +445,7 @@ function DurableSessionView({
   const running = useRef(false);
   const query = useQuery({
     queryKey: ["heinzel", "session", sessionId, ...(historyCursor ? [historyCursor] : [])],
-    queryFn: async () => {
-      const snapshot = await result(
-        api.GET("/heinzel/session", {
-          params: { query: { session_id: sessionId, cursor: historyCursor ?? undefined } },
-        }),
-      );
-      if (snapshot.session_id !== sessionId) throw new Error("Unexpected personal session");
-      return snapshot;
-    },
+    queryFn: () => readSession(sessionId, historyCursor ?? undefined),
     retry: false,
     placeholderData: (previous) => previous,
     // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
@@ -458,10 +470,8 @@ function DurableSessionView({
   }, [searchJump, jumpRequest, query.data, query.isFetching, query.isPlaceholderData, query.isError]);
   // Days and times in the calendar's zone, so a conversation and the calendar agree on what "Today" is.
   const zone = useCalendarZone();
-  const dayStartAt = dayStarts(
-    (query.data?.messages ?? []).map((message) => message.at),
-    zone,
-  );
+  const days = (query.data?.messages ?? []).map((message) => message.at);
+  const dayStartAt = dayStarts(days, zone);
   // The one tab stop is the newest message that has a time row; a newest message without a time has none.
   const newestTimed = (query.data?.messages ?? []).findLastIndex((message) => Boolean(message.at));
   const lastMessage = query.data?.messages?.at(-1);
@@ -598,8 +608,26 @@ function DurableSessionView({
   // records that when it answers the next one, so the composer is free, and the old message keeps its line.
   const ownCutOff = !busy && !!pending?.accepted && queued?.id === pending.request_id && cutOff(turnState);
   const headCutOff = !busy && foreignHead !== null && cutOff(headState);
-  // What stands in the composer. A message on its way is shown in the conversation, not twice; it returns if it fails.
-  const draft = !pending ? text : ownCutOff ? withoutWords(text, pending.message) : "";
+  const composerDisabled =
+    busy ||
+    (pending !== null && !ownCutOff) ||
+    agentPending !== null ||
+    !query.data ||
+    recoveryBlocked ||
+    (foreignHead !== null && !headCutOff);
+  // What was asked in another box of the app stands here before this conversation was read, and is sent once it was.
+  const handedOver =
+    pending || agentPending || recoveryBlocked || (query.data ? composerDisabled : query.isError)
+      ? null
+      : queuedDurableSend(sessionId, text);
+  /** The person's words that the record doesn't show yet. */
+  const onWay = query.data?.messages?.some((message) => message.id === pending?.request_id)
+    ? null
+    : (pending ?? handedOver);
+  const onWayBegins = Boolean(onWay?.at && dayStarts([...days, onWay.at], zone).has(days.length));
+  // One writes the next message while an answer comes, and what was begun is never taken away.
+  const draft = handedOver ? "" : besideMessage(composer);
+  const fieldDisabled = composerDisabled && !sending && (busy || !pending || !draft);
   const headShown = !!foreignHead && !!query.data?.messages?.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
@@ -857,13 +885,17 @@ function DurableSessionView({
       return;
     }
     running.current = true;
-    const {
-      request_id,
-      message,
-      accepted: alreadyAccepted,
-    } = retry ?? pending ?? { request_id: `${from}${crypto.randomUUID()}`, message: text };
-    const request: DurableRequest = { request_id, message, ...(alreadyAccepted ? { accepted: true } : {}) };
-    if ((retry || !pending) && !updateComposer({ pending: request })) {
+    const words = besideMessage(composer);
+    const again = retry ?? (ownCutOff ? null : pending);
+    const { request_id, message } = again ?? { request_id: `${from}${crypto.randomUUID()}`, message: words };
+    const at = again?.at ?? new Date().toISOString();
+    const request = { request_id, message, at, ...(again?.accepted ? { accepted: true } : {}) };
+    // The words go from the composer into the conversation, and the composer takes the next ones.
+    const goes = (kept: { text: string; pending: DurableRequest | null }) => ({
+      pending: request,
+      text: again ? besideMessage(kept) : withoutWords(besideMessage(kept), message),
+    });
+    if (!updateComposer(goes)) {
       setError(true);
       running.current = false;
       return;
@@ -871,7 +903,11 @@ function DurableSessionView({
     setBusy(true);
     setError(false);
     setNotice(null);
+    // The Heinzel's line stands there with the press; until hz has the message it says just that.
+    const title = request.accepted ? "" : t("durable.status.sending");
+    setLive({ requestId: request.request_id, turn: null, step: 0, title, began: Date.now() });
     let acceptedConfirmed = request.accepted === true;
+    let seq: number | undefined;
     try {
       if (!request.accepted) {
         const accepted = await result(
@@ -887,10 +923,11 @@ function DurableSessionView({
         if (accepted.session_id !== sessionId || accepted.request_id !== request.request_id)
           throw new Error("Invalid acknowledgement");
         acceptedConfirmed = true;
+        seq = accepted.inbox_position;
         if (!updateComposer({ pending: { ...request, accepted: true } }))
           throw new Error("The accepted request could not be preserved in this tab.");
+        setLive((work) => work && { ...work, title: "" });
       }
-      setLive({ requestId: request.request_id, turn: null, step: 0, title: "", began: Date.now() });
       // Streamed: the reply shows as the model writes it. The result is the same answer the plain call returns.
       const answered = await stream<SchemaUserChatAnswer>(
         "/heinzel/answer-chat",
@@ -921,11 +958,15 @@ function DurableSessionView({
         answered.message.role !== "assistant"
       )
         throw new Error("Invalid answer acknowledgement");
-      dropPending(message);
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
-      setPartial(null); // the final message is in the list now
-      setLive(null);
-      await refreshConversation();
+      // The end is one step, drawn in one frame: the answer hz recorded, no line, the composer free. No later read is
+      // waited for; what else the turn changed is read behind it.
+      const asked = { id: request.request_id, text: message, at, seq };
+      client.setQueryData<SchemaSessionSnapshot>(
+        keys.heinzel.session(sessionId),
+        (now) => now && withTurn(now, asked, answered.message),
+      );
+      dropPending();
+      void refreshConversation();
     } catch (reason) {
       const limit = acceptedConfirmed && reason instanceof ApiError && reason.code === "subscription_usage_limit";
       const why = reasonOf(reason);
@@ -952,12 +993,11 @@ function DurableSessionView({
     if (!pending || !ownCutOff) return void send(undefined, from);
     if (running.current || !draft.trim()) return;
     keepLeftReason(sessionId, pending.request_id, pending.reason);
-    updateComposer({ text: draft });
-    void send(anew(draft, from));
+    void send(undefined, from);
   };
   /** The message is settled: its words leave the composer's memory, and everything else in there stays. */
-  function dropPending(message: string) {
-    updateComposer((now) => ({ pending: null, text: withoutWords(now.text, message) }));
+  function dropPending() {
+    updateComposer((now) => ({ pending: null, text: besideMessage(now) }));
   }
   /**
    * Ends a turn that got no answer, then does what `done` says: a request it returns is sent. Nothing goes out while
@@ -997,7 +1037,7 @@ function DurableSessionView({
     if (!pending.accepted || turnState.data?.status === "pending") return void send(pending);
     void settle(pending.request_id, true, beginOwn, (ended) => {
       if (ended === "left") return anew(pending.message, pending.request_id);
-      dropPending(pending.message);
+      dropPending();
       return null;
     });
   };
@@ -1008,7 +1048,7 @@ function DurableSessionView({
       if (ended === "left") keepLeftReason(sessionId, pending.request_id, pending.reason);
       // Words that hz never got are not lost: they are in the composer again.
       if (ended === "unsent") updateComposer((now) => ({ pending: null, text: withWords(now.text, pending.message) }));
-      else dropPending(pending.message);
+      else dropPending();
       return null;
     });
   };
@@ -1027,7 +1067,7 @@ function DurableSessionView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per finished turn, not at every draw
   useEffect(() => {
     if (!answered && !headAnswered) return;
-    if (answered && pending) dropPending(pending.message);
+    if (answered) dropPending();
     setError(false);
     void refreshConversation();
   }, [answered, headAnswered]);
@@ -1049,7 +1089,13 @@ function DurableSessionView({
   });
   // The one line about a running answer, under the newest message. On an older page the message says so itself.
   const told = ownWaits === "answering" ? turnState : headWaits === "answering" ? headState : null;
-  const work = sending ? live : told?.data ? workOf(told.data, told.dataUpdatedAt) : null;
+  const work = sending
+    ? live
+    : handedOver
+      ? { requestId: "", turn: null, step: 0, title: t("durable.status.sending"), began: Date.parse(handedOver.at) }
+      : told?.data
+        ? workOf(told.data, told.dataUpdatedAt)
+        : null;
   const working = historyCursors.length === 1 ? work : null;
 
   // Below an answer stands its one line. A check-in that runs, or waits for the person, stays below it; a new one is
@@ -1323,14 +1369,7 @@ function DurableSessionView({
     return () => setConversationBusy(sessionId, false);
   }, [sessionId, conversationBusy]);
   const look = appearanceLook(query.data?.appearance);
-  const composerDisabled =
-    busy ||
-    (pending !== null && !ownCutOff) ||
-    agentPending !== null ||
-    !query.data ||
-    recoveryBlocked ||
-    (foreignHead !== null && !headCutOff);
-  useComposerFocus(composerInput, !composerDisabled);
+  useComposerFocus(composerInput, !fieldDisabled);
   // "Ask <Name>" or a Shortcut put words into the box that is shown: one writes on after them.
   useLayoutEffect(() => {
     if (added > 0 && composerInput.current) cursorToEnd(composerInput.current);
@@ -1357,7 +1396,7 @@ function DurableSessionView({
         sessionId={sessionId}
         name={heinzelName}
         look={look}
-        busy={busy}
+        busy={busy || handedOver !== null}
         asks={ownWaits === "failed" || headWaits === "failed"}
         locked={busy}
         searchOpen={searchOpen}
@@ -1382,7 +1421,7 @@ function DurableSessionView({
       )}
       <StopSaid stopping={stopping} last={lastMessage} />
       <div ref={list} {...{ [CONVERSATION]: "" }} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-        {query.isPending && <p role="status">{t("state.loading")}</p>}
+        {query.isPending && !handedOver && <p role="status">{t("state.loading")}</p>}
         {query.isError &&
           (reading.since === null ? (
             <p role="alert">{t("durable.unavailable")}</p>
@@ -1445,7 +1484,7 @@ function DurableSessionView({
             </div>
           </nav>
         )}
-        {query.data && !query.data.messages?.length && !busy && historyCursors.length === 1 && (
+        {query.data && !query.data.messages?.length && !busy && !onWay && historyCursors.length === 1 && (
           <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
             <HeinzelAvatar {...look} className="h-24 w-16" />
             <p>{t("durable.empty", { name: heinzelName })}</p>
@@ -1628,18 +1667,18 @@ function DurableSessionView({
             </Fragment>
           );
         })}
-        {pending && !query.data?.messages?.some((message) => message.id === pending.request_id) ? (
-          <div data-message-speaker="you" className="flex min-w-0 text-sm">
-            <div className={cn("min-w-0 space-y-1", OWN_COLUMN)}>
-              <div className="break-words rounded-lg bg-accent px-3 py-2 text-accent-foreground">
-                <p className="sr-only">{t("chat.you")}</p>
-                <p className="whitespace-pre-wrap">{pending.message}</p>
+        {onWay && (
+          <>
+            {onWay.at && onWayBegins && <DayHeading at={onWay.at} zone={zone} />}
+            <div data-message-speaker="you" className="flex min-w-0 gap-2 text-sm">
+              <div className={cn("min-w-0 space-y-1", OWN_COLUMN)}>
+                <OnWayBubble id={pending?.request_id} text={onWay.message} at={onWay.at} zone={zone} />
+                {/* The Heinzel's line says that it is being sent; one that did not go through says so here. */}
+                {pending && !sending ? waitingLine("own") : null}
               </div>
-              {/* "Sending…" ends as soon as hz has the message; from then on the line below says what it does. */}
-              {!sending ? waitingLine("own") : pending.accepted ? null : <MessageState kind="sending" />}
             </div>
-          </div>
-        ) : null}
+          </>
+        )}
         {(partial !== null || working) && (
           // Shown until the journal's final message is read back, so the reply never blinks out. Not a live region: a screen reader hears the final message once, not every word.
           <div className="flex min-w-0 gap-2 text-sm">
@@ -2087,14 +2126,14 @@ function DurableSessionView({
                 rows={2}
                 grows
                 className="min-h-9 min-w-0 flex-1 resize-none rounded-lg border border-border bg-input px-2 py-1 text-sm"
-                // A message that did not go through waits in its bubble, not here as well.
+                // A message on its way, or one that did not go through, stands in the conversation and not here as well.
                 value={draft}
                 // Two texts put together may be longer than one that is typed; they can still be edited.
                 maxLength={Math.max(COMPOSER_LENGTH, draft.length)}
                 placeholder={t("durable.placeholder", { name: heinzelName })}
-                disabled={composerDisabled}
+                disabled={fieldDisabled}
                 onValue={(typedText) => {
-                  updateComposer({ text: pending ? behindWords(pending.message, typedText) : typedText });
+                  updateComposer({ text: typedText });
                   typed(); // a soundscape plays softer while you type (ADR 0058)
                 }}
                 onKeyDown={(event) => {

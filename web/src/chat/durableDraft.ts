@@ -24,6 +24,8 @@ const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 export type DurableRequest = {
   request_id: string;
   message: string;
+  /** When it was sent, by this window's clock. Its words left the composer then; an older version kept them there too. */
+  at?: string;
   accepted?: boolean;
   outcome?: "subscription_usage_limit";
   /** Why it got no answer, in one sentence, so that the line under it still says so after a reload. */
@@ -54,6 +56,7 @@ function isRequest(value: unknown): value is DurableRequest {
     request.message.length > 0 &&
     request.message.length <= MAX_KEPT &&
     (request.reason === undefined || typeof request.reason === "string") &&
+    (request.at === undefined || (typeof request.at === "string" && !Number.isNaN(Date.parse(request.at)))) &&
     (request.accepted === undefined || typeof request.accepted === "boolean") &&
     (request.outcome === undefined || (request.outcome === "subscription_usage_limit" && request.accepted === true))
   );
@@ -134,8 +137,9 @@ export function withoutWords(draft: string, message: string): string {
   return draft === message ? "" : draft.startsWith(sent) ? draft.slice(sent.length) : draft;
 }
 
-/** The draft while `message` still waits under its bubble: `typed` stands behind it, so neither takes the other's place. */
-export const behindWords = (message: string, typed: string): string => (typed ? joined(message, typed) : message);
+/** What the person is writing beside a message that is on its way, or that did not go through. */
+export const besideMessage = ({ text, pending }: Pick<DurableComposerState, "text" | "pending">): string =>
+  pending && !pending.at ? withoutWords(text, pending.message) : text;
 
 /**
  * Put `text` in a Heinzel's composer without sending it ("Ask <Name>" on a card): after a draft already typed there,
@@ -162,7 +166,7 @@ export type SendFrom = "typed" | "link";
 export const anewId = (id: string | undefined) =>
   `${/^(?:link|share)-/.test(id ?? "") ? "link-" : ""}${crypto.randomUUID()}`;
 /** Text to send at once (ADR 0170), per Heinzel, until its chat takes it. */
-const sends = new Map<string, { text: string; from: SendFrom; until: number }>();
+const sends = new Map<string, { text: string; from: SendFrom; at: string; until: number }>();
 export const SEND_REQUESTED = "hz:durable-send-requested";
 
 /**
@@ -181,9 +185,19 @@ export function queueDurableSend(
   if (error) return "failed";
   if (hasWork(state)) return prefillDurableDraft(sessionId, text) ? "busy" : "failed";
   if (!prefillDurableDraft(sessionId, text)) return "failed";
-  sends.set(sessionId, { text, from, until: now() + SEND_WINDOW_MS });
+  sends.set(sessionId, { text, from, at: new Date(now()).toISOString(), until: now() + SEND_WINDOW_MS });
   window.dispatchEvent(new CustomEvent(SEND_REQUESTED, { detail: sessionId }));
   return "queued";
+}
+
+/** The message its chat is about to send, so that it stands there before the chat itself was read; it stays queued. */
+export function queuedDurableSend(
+  sessionId: string,
+  shown: string,
+  now: () => number = Date.now,
+): { message: string; at: string } | null {
+  const queued = sends.get(sessionId);
+  return queued && queued.text === shown && now() <= queued.until ? { message: queued.text, at: queued.at } : null;
 }
 
 /** Whose text the chat should send now, or null: one queued for this Heinzel that the composer shows; taken once. */
@@ -276,8 +290,7 @@ export function useDurableDraft(sessionId: string) {
       const { state: saved, error } = read(key, sessionId);
       if (error) return;
       // Only the text: a message the other window is sending is its own to answer, not a failure of this one.
-      const text = saved.pending ? withoutWords(saved.text, saved.pending.message) : saved.text;
-      const next = { ...stateRef.current, text };
+      const next = { ...stateRef.current, text: besideMessage(saved) };
       stateRef.current = next;
       setState(next);
     };
