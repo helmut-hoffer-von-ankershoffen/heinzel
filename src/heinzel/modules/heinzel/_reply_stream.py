@@ -13,6 +13,8 @@ Nothing here is persisted: the journal keeps only the final, validated message (
 gets no capability and answers whole; Claude Code's own words are read from its events (`_claude_pieces`).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._answer_said"]
+
 import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, cast

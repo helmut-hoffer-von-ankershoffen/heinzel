@@ -6,6 +6,8 @@ stand on Today as the brief of the day. It is asked once more; a second stray wo
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._answer_said"]
+
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 

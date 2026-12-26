@@ -13,6 +13,8 @@ A file of its own, which no published hz has loaded: one that has replaced its f
 older `_claude_code`.
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._answer_said"]
+
 import json
 import re
 import threading
