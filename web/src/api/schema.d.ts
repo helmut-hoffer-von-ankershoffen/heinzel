@@ -19009,6 +19009,17 @@ export interface components {
              */
             limit?: string | null;
             /**
+             * Looked At
+             * @description What it was handed of your data, in its order; null when that is not known, and in lists of runs.
+             */
+            looked_at?: components["schemas"]["LookedAt"][] | null;
+            /**
+             * Looked At More
+             * @description How many more things than `looked_at` names.
+             * @default 0
+             */
+            looked_at_more: number;
+            /**
              * Meant For
              * @description The time it was due; null for the first one after a yes and for Try it now.
              */
@@ -19940,6 +19951,40 @@ export interface components {
              * @description The meeting in the middle, which could end 5 minutes early.
              */
             title: string;
+        };
+        /**
+         * LookedAt
+         * @description One thing a run was handed: enough to find it again, and none of its text.
+         */
+        LookedAt: {
+            /**
+             * At
+             * @description When it begins, came or was changed last.
+             */
+            at?: string | null;
+            /**
+             * Id
+             * @description Its own id there; empty when not known.
+             * @default
+             */
+            id: string;
+            /**
+             * Kind
+             * @description What it is.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Place
+             * @description The calendar, project or connector it stands in; empty for the one.
+             * @default
+             */
+            place: string;
+            /**
+             * Subject
+             * @description Its subject or title, somebody else's words: show it as plain text.
+             */
+            subject: string;
         };
         /**
          * MadeFile
@@ -35873,6 +35918,7 @@ export type SchemaLocalModelNow = components['schemas']['LocalModelNow'];
 export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaLongRun = components['schemas']['LongRun'];
+export type SchemaLookedAt = components['schemas']['LookedAt'];
 export type SchemaMadeFile = components['schemas']['MadeFile'];
 export type SchemaMadeVersion = components['schemas']['MadeVersion'];
 export type SchemaMailLine = components['schemas']['MailLine'];

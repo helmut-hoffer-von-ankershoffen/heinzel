@@ -18359,6 +18359,28 @@
             "description": "The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.",
             "title": "Limit"
           },
+          "looked_at": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LookedAt"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it was handed of your data, in its order; null when that is not known, and in lists of runs.",
+            "title": "Looked At"
+          },
+          "looked_at_more": {
+            "default": 0,
+            "description": "How many more things than `looked_at` names.",
+            "minimum": 0.0,
+            "title": "Looked At More",
+            "type": "integer"
+          },
           "meant_for": {
             "anyOf": [
               {
@@ -19992,6 +20014,58 @@
           "title"
         ],
         "title": "LongRun",
+        "type": "object"
+      },
+      "LookedAt": {
+        "description": "One thing a run was handed: enough to find it again, and none of its text.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it begins, came or was changed last.",
+            "title": "At"
+          },
+          "id": {
+            "default": "",
+            "description": "Its own id there; empty when not known.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What it is.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "place": {
+            "default": "",
+            "description": "The calendar, project or connector it stands in; empty for the one.",
+            "title": "Place",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Its subject or title, somebody else's words: show it as plain text.",
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "subject"
+        ],
+        "title": "LookedAt",
         "type": "object"
       },
       "MadeFile": {

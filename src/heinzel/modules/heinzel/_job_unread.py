@@ -11,7 +11,7 @@ comment in what an AI wrote would hide everything behind it.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
+__lazy_modules__ = ["heinzel.modules.heinzel._data_journal", "heinzel.modules.heinzel._job_looked"]
 
 import re
 from collections import Counter
@@ -22,6 +22,7 @@ from typing import Final
 
 from heinzel import clean_text
 from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_looked import Looked
 from heinzel.spec._private_data import DATA_KINDS, DataKind
 from heinzel.spec._text import redact_emails
 
@@ -81,6 +82,7 @@ class Unread:
         self._named_left = False
         self.knows = set[str]()
         """What of the person's it has read by now, in hz's words, for the card of a change it prepares."""
+        self.looked = Looked()
         self.back_to: dict[DataKind, datetime] = {}
         """Since when the person knows nothing of a kind yet: an answer that goes back less far left something out."""
 
