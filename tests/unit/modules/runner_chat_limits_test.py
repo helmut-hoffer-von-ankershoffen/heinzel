@@ -35,6 +35,8 @@ HARMLESS = {
     ("heinzel", "schedule-control"),
     ("heinzel", "sent"),
     ("heinzel", "wake"),
+    # Asks the updater for a look now; it installs nothing, and channel, waiting time and pins decide as always.
+    ("system.plugin", "look"),
     # Records, bookmarks and the browser: no settings, no code.
     ("report", "approved"),
     ("report", "drafted"),

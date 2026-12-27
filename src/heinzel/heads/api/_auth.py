@@ -21,9 +21,9 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from heinzel.heads._exposure import API_PRIVATE
-from heinzel.heads._kit import SessionKey
+from heinzel.heads._kit import PictureKey, SessionKey, picture_refusal
 from heinzel.kernel import CurrentUser, HeinzelError
-from heinzel.kernel._identity import LOCAL_PERMISSIONS, CallIdentity, Principal
+from heinzel.kernel._identity import LOCAL_PERMISSIONS, LOCAL_READ_PERMISSIONS, CallIdentity, Principal
 from heinzel.services.core._afresh import HEADER as AFRESH
 from heinzel.services.core._afresh import asking_afresh
 from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError
@@ -153,6 +153,10 @@ def bind_auth(  # noqa: PLR0913 - the build options governing request authorizat
             return JSONResponse(
                 status_code=api.UNAUTHORIZED, content={"error": problem}, headers={"WWW-Authenticate": "Bearer"}
             )
+        if getattr(request.state, "auth", None) == "picture" and (
+            problem := picture_refusal(request.method, request.url.path)
+        ):
+            return JSONResponse(status_code=api.FORBIDDEN, content={"error": problem})
         # Explicitly clear inherited identity for public REST, even if its server was started from a local call.
         with user.using(identity), asking_afresh(AFRESH in headers):
             response = await call_next(request)
@@ -169,6 +173,8 @@ def _web_identity(
 
     if not api.authorization_allowed(request, request.headers.get("authorization", ""), bearer, accept):
         return None
+    if request.state.auth == "picture":
+        return CallIdentity(user.owner(), "web-session", "picture", "hz-web", LOCAL_READ_PERMISSIONS)
     method: Literal["web-device", "web-session"] = "web-device" if request.state.auth == "device" else "web-session"
     return CallIdentity(user.owner(), method, getattr(request.state, "device", "session"), "hz-web", LOCAL_PERMISSIONS)
 
@@ -211,7 +217,9 @@ def authorized(request: Request, header: str, bearer: bytes, accept: Callable[[s
         return True
     scheme, _, presented = header.partition(" ")
     owner = accept(presented) if accept is not None and scheme == "Bearer" and presented else None
-    if isinstance(owner, SessionKey):  # one of the web head's sign-in links
+    if isinstance(owner, PictureKey):
+        request.state.auth = "picture"
+    elif isinstance(owner, SessionKey):  # one of the web head's sign-in links
         request.state.auth, request.state.session = "session", str(owner)
     elif owner is not None:
         request.state.auth, request.state.device = "device", owner

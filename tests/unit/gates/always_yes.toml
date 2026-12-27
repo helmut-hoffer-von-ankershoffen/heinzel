@@ -132,13 +132,13 @@ fails = "AssertionError: Regex pattern did not match."
 test = "integration/ui_service_test.py::test_interrupted_historical_transition_refuses_changed_authority_before_new_effects"
 fails = "AssertionError: assert [['/fixture/m...l.web.plist']] == [['/fixture/m...heinzel.web']]"
 
-["src/heinzel/modules/system/lifecycle/_service.py:WebService._verified_status"]
-test = "integration/ui_service_test.py::test_next_update_check_never_asks_an_unverified_manager"
-fails = "Failed: an unverified manager never reaches control"
-
 ["src/heinzel/modules/system/lifecycle/_service.py:WebService._verify_stopped"]
 test = "integration/ui_service_test.py::test_stop_wait_retains_integration_on_timeout_or_lost_ownership"
 fails = "Failed: DID NOT RAISE HeinzelError"
+
+["src/heinzel/modules/system/lifecycle/_service.py:WebService.verified_answer"]
+test = "integration/ui_service_test.py::test_next_update_check_never_asks_an_unverified_manager"
+fails = "Failed: an unverified manager never reaches control"
 
 ["src/heinzel/modules/system/lifecycle/_store.py:_verified_environments"]
 test = "integration/lifecycle_store_test.py::test_cleanup_refuses_unowned_or_changed_inventory_before_erasing_any_tree"

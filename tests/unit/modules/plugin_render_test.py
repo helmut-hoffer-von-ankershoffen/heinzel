@@ -30,6 +30,7 @@ from heinzel.modules.system.plugin._setup_models import (
     SetupResult,
     SetupStep,
 )
+from heinzel.spec._updater_looks import UpdaterLooks
 
 pytestmark = pytest.mark.unit
 
@@ -413,12 +414,12 @@ class Recorder:
 
 def test_list_reads_the_loaded_inventory_without_identity_and_fresh_needs_an_authenticated_head(tmp_path):
     service = Recorder([])
-    user = CurrentUser(tmp_path)
-    assert plugin_module.list_(service, user) == []
+    user, looks = CurrentUser(tmp_path), UpdaterLooks(lambda _command: None)
+    assert plugin_module.list_(service, user, looks) == []
     with pytest.raises(HeinzelError, match="requires an authenticated head"):
-        plugin_module.list_(service, user, fresh=True)
+        plugin_module.list_(service, user, looks, fresh=True)
     with user.local("cli"):
-        assert plugin_module.list_(service, user, fresh=True) == []
+        assert plugin_module.list_(service, user, looks, fresh=True) == []
     assert service.calls == [("installed", (), {"fresh": False}), ("installed", (), {"fresh": True})]
 
 

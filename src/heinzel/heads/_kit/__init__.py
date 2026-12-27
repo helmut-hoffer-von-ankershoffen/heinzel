@@ -28,6 +28,26 @@ class SessionKey(str):
     __slots__ = ()
 
 
+class PictureKey(SessionKey):
+    """The session that takes a picture of a page (`hz shot`): it looks as the person does, and may only look."""
+
+    __slots__ = ()
+
+
+NOTICE_STREAM = "/system/notify/stream"
+"""The web head's notice stream (`web._stream`)."""
+ONLY_LOOKS = "Refused: this session takes a picture of a page, so it may only look."
+
+
+def picture_refusal(method: str, path: str) -> str | None:
+    """Why a picture's session may not make this request; None for a read.
+
+    The notice stream is refused too: a page that hears from it may claim a notice, and the person never sees it then.
+    """
+    looks = method in {"GET", "HEAD"} and not path.rstrip("/").endswith(NOTICE_STREAM)
+    return None if looks else ONLY_LOOKS
+
+
 def request_refusal(
     headers: Headers,
     hosts: frozenset[str],

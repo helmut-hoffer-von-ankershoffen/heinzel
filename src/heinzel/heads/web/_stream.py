@@ -26,6 +26,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from heinzel.heads._kit import NOTICE_STREAM
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import Notifications
 
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 
-PATH = "/system/notify/stream"
+PATH = NOTICE_STREAM
 """Under the notify module's own path, so no operation's endpoint can take it."""
 POLL_SECONDS = 2.0
 FACTS_SECONDS = 1.0

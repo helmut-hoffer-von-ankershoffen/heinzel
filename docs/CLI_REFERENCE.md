@@ -29,6 +29,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `org`: Your profile, and the team, org and...
 * `report`: Telemetry: log what a Heinzelmännchen did,...
 * `setup`: Set up what is still missing, wizard...
+* `shot`: (expert) Take a picture of one of hz&#x27;s own...
 * `suggest`: (expert) Suggest a change to Heinzel: it...
 * `system`: Inspect, configure, diagnose and update...
 * `team`: Your team&#x27;s repository: create one (`hz...
@@ -4513,6 +4514,33 @@ $ hz setup [OPTIONS] [MODULE]
 * `--json`: Print the outcome of every step as JSON on stdout; questions, if any, go to stderr.
 * `--help`: Show this message and exit.
 
+## `hz shot`
+
+(expert) Take a picture of one of hz&#x27;s own pages, as you see it; nothing on the page is pressed or changed.
+
+**Usage**:
+
+```console
+$ hz shot [OPTIONS] {page}
+```
+
+**Arguments**:
+
+* `page <str>`: The page&#x27;s path inside hz, such as `heinzel`; for a plugin&#x27;s page `acme/board` is enough.  [required]
+
+**Options**:
+
+* `--width <int>`: The page&#x27;s width; 440 is a phone.  [default: 1280]
+* `--height <int>`: The height of the picture; without it, the whole page.
+* `--dark / --no-dark`: The dark page.  [default: no-dark]
+* `--light / --no-light`: The light page; that is also what you get without a choice.  [default: no-light]
+* `--lang <str>`: The browser&#x27;s language, such as `en` or `de`; a page follows it as far as it is translated.  [default: en]
+* `--open <str>`: A plugin&#x27;s footer pane to show open, such as `acme:library`; `library` when that is clear.
+* `--out <path>`: The PNG file to write; without it, a name after the page, in this folder. Nothing is written over: the next free name is taken.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ## `hz suggest`
 
 (expert) Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it.
@@ -6257,6 +6285,7 @@ $ hz system plugin [OPTIONS] COMMAND [ARGS]...
 * `enable`: (expert) Switch a disabled plugin on again.
 * `history`: (expert) List plugin changes made on this...
 * `list`: (expert) List installed plugins, enabled...
+* `look`: (expert) Ask the updater to look for new...
 * `new`: (expert) Scaffold a plugin repository from...
 * `operation`: (expert) Read the status and result of a...
 * `pending`: (expert) List plugins changed on this...
@@ -6506,6 +6535,22 @@ $ hz system plugin list [OPTIONS]
 **Options**:
 
 * `--fresh / --no-fresh`: Read the installed environment in a fresh interpreter, without reloading this server.  [default: no-fresh]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system plugin look`
+
+(expert) Ask the updater to look for new plugin releases now, and say what it found; this installs nothing.
+
+**Usage**:
+
+```console
+$ hz system plugin look [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

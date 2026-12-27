@@ -18,6 +18,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`org`](#org) | Your profile, and the team, org and company you work with. |
 | [`org.countdown`](#orgcountdown) | What extending a meeting in the countdown also does: a Slack message, calendar moves. |
 | [`report`](#report) | Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`). |
+| [`shot`](#shot) | A picture of one of hz's own pages, as you see it. |
 | [`suggest`](#suggest) | Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it. |
 | [`system`](#system) | Inspect, configure, diagnose and update Heinzelmännchen itself. |
 | [`system.agent`](#systemagent) | Install the Heinzelmännchen skills for coding agents. |
@@ -403,6 +404,14 @@ Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report pu
 
 Settings: [`[report]`](CONFIGURATION.md#report).
 
+## `shot`
+
+A picture of one of hz's own pages, as you see it.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Take a picture of one of hz's own pages, as you see it; nothing on the page is pressed or changed. | `hz shot` | — | — | — | yes | expert |
+
 ## `suggest`
 
 Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it.
@@ -635,6 +644,7 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
 | List installed plugins, enabled or not, with their source and the modules and adapters they bring. | `hz system plugin list` | `system_plugin_list` | `GET /system/plugin/list` | `GET /api/system/plugin/list` |  | expert |
+| Ask the updater to look for new plugin releases now, and say what it found; this installs nothing. | `hz system plugin look` | `system_plugin_look` | — | `POST /api/system/plugin/look` | yes | expert |
 | Preview an owning public plugin's UI and CLI screenshots without installing it. | `hz system plugin showcase` | `system_plugin_showcase` | — | `GET /api/system/plugin/showcase` |  | expert |
 | Show what a plugin would install, then add it with `--confirm`; adding it again replaces it. | `hz system plugin add` | `system_plugin_add` | — | `POST /api/system/plugin/add` | yes | expert |
 | Add an optional client of hz itself, such as OpenAI's for the ChatGPT plan; a restart loads it. | `hz system plugin add-extra` | `system_plugin_add_extra` | — | `POST /api/system/plugin/add-extra` | yes | expert |

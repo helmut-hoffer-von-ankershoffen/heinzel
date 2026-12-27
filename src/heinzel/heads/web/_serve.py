@@ -26,9 +26,15 @@ from heinzel.services.core._activity import sampling
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _replaced_files, _start_check
 from heinzel.services.session._first_answer import FirstAnswer
+from heinzel.spec._picture_sessions import END, OPEN
+from heinzel.spec._updater_looks import ASK, READ
 
 if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from pydantic import JsonValue
+
     from heinzel.heads.web._auto_update import AutoUpdater
+    from heinzel.heads.web._pictures import Pictures
     from heinzel.heads.web._supervision import WebPublication
     from heinzel.kernel._head_view import HeadKernel
 else:
@@ -310,6 +316,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         lambda: setattr(server, "should_exit", True),
         register_bridge=bridge.register,
         check_schedule=lambda: app.state.auto_update.check_schedule(),  # noqa: PLW0108 - read when asked, not here
+        verbs=_verbs(app),
         new_url=lambda: web.session_url(bound, sign_ins.new(), base),
         web_origins=lambda: sorted(kernel.resolve(web.LocalWebRuntime).loaded_origins),
     )
@@ -338,6 +345,25 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         sock.close()
     if handover.fd is not None and not stopping.interrupted:  # Ctrl-C while restarting stops it
         handover.take_over()
+
+
+def _verbs(app: "FastAPI") -> "dict[str, Callable[[str], dict[str, JsonValue]]]":
+    """The control socket's further commands: plugin releases (`UpdaterLooks`) and pictures (`PictureSessions`)."""
+
+    def looks(command: str) -> "dict[str, JsonValue]":
+        updates: AutoUpdater = app.state.auto_update  # read when asked, not here
+        return {"looks": updates.plugin_looks(command)}
+
+    def ends(token: str) -> "dict[str, JsonValue]":
+        pictures: Pictures = app.state.pictures
+        pictures.end(token)
+        return {}
+
+    def opens(_nothing: str) -> "dict[str, JsonValue]":
+        pictures: Pictures = app.state.pictures
+        return {OPEN: pictures.open()}
+
+    return {READ: lambda _nothing: looks(READ), ASK: lambda _nothing: looks(ASK), OPEN: opens, END: ends}
 
 
 def listening_on_loopback(sock: socket.socket) -> bool:

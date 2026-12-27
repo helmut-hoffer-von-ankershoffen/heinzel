@@ -13,7 +13,9 @@ from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
 from heinzel import Check, CurrentUser, HeinzelError, Kernel, Module, Prompter
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import DaemonInstallationLifecycle, Installation, WebHeadRefresh
+from heinzel.modules.system.plugin._looks import PluginLook, look, with_looks
 from heinzel.modules.system.plugin._models import (
     AvailablePlugin,
     CoreExtra,
@@ -38,6 +40,7 @@ from heinzel.modules.system.plugin._setup import SetupService
 from heinzel.modules.system.plugin._setup_models import Checklist, SetupBind, SetupResult
 from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
+from heinzel.spec._updater_looks import UpdaterLooks
 
 
 def render_change(change: PluginChange) -> RenderableType:
@@ -73,6 +76,13 @@ def render_list(plugins: list[PluginInfo]) -> RenderableType:
     from heinzel.modules.system.plugin._render import render_list  # noqa: PLC0415 - CLI presentation is loaded only when rendered
 
     return render_list(plugins)
+
+
+def render_look(result: PluginLook) -> RenderableType:
+    """What a look for plugin releases came to: each newer version, why it waits, and when hz looks next."""
+    from heinzel.modules.system.plugin._render import render_look  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+    return render_look(result)
 
 
 def render_search(result: PluginSearch) -> RenderableType:
@@ -146,6 +156,7 @@ def _then_restart(
 def list_(
     service: PluginService,
     user: CurrentUser,
+    looks: UpdaterLooks,
     fresh: Annotated[
         bool,
         Field(description="Read the installed environment in a fresh interpreter, without reloading this server."),
@@ -153,7 +164,9 @@ def list_(
 ) -> list[PluginInfo]:
     """List installed plugins, enabled or not, with their source and the modules and adapters they bring.
 
-    `fresh` reads the installed environment in a separate interpreter; the default keeps this process's loaded
+    Each also says which newer version the updater offers on this channel, why that waits, when the running web server
+    looks for releases next, and the error of its last look. `fresh` reads the installed environment in a separate
+    interpreter; the default keeps this process's loaded
     inventory. Reading fresh metadata does not load new plugin code into this server or remove a required restart.
 
     Raises:
@@ -165,7 +178,21 @@ def list_(
         except HeinzelError as error:
             message = "Refreshing the installed plugin inventory requires an authenticated head"
             raise HeinzelError(message) from error
-    return service.installed(fresh=fresh)
+    return with_looks(service.installed(fresh=fresh), looks)
+
+
+@module.operation(name="look", read_only=False, heads=CHANGES, render=render_look, agents="direct")
+def look_(looks: UpdaterLooks) -> PluginLook:
+    """Ask the updater to look for new plugin releases now, and say what it found; this installs nothing.
+
+    The running web server looks, as it does by itself every half hour (every minute on Dev), and at most once a
+    minute. What it finds installs or waits by its own rules as always: the channel, the waiting time, pins and the
+    calm moment.
+
+    Raises:
+        HeinzelError: If no running web server answers, or automatic updates are off here.
+    """
+    return look(looks, SYSTEM_CLOCK.sleep)
 
 
 @module.operation(heads=CHANGES)

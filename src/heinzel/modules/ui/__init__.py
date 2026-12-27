@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from heinzel import Check, Config, Kernel, Module, Progress, Settings, Status, __version__
 from heinzel import HeinzelError as HeinzelError
@@ -18,6 +18,7 @@ from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
 from heinzel.modules.ui._overview import WebOverviewService
 from heinzel.services.install._updates_itself import updates_itself
+from heinzel.spec._picture_sessions import PictureSessions
 
 module = Module("ui", "Open the web workspace or manage its optional persistent service.")
 module.service(WebService, WebService.for_user)
@@ -40,6 +41,19 @@ def _persistent_web(kernel: Kernel) -> PersistentWeb:
 
 
 module.service(PersistentWeb, _persistent_web)
+
+
+def _picture_sessions(kernel: Kernel) -> PictureSessions:
+    def ask(command: str) -> dict[str, JsonValue] | None:
+        try:
+            return kernel.resolve(WebService).verified_answer(command)
+        except (OSError, HeinzelError):
+            return None
+
+    return PictureSessions(ask)
+
+
+module.service(PictureSessions, _picture_sessions)
 
 
 def _owned_web_facts(kernel: Kernel) -> OwnedWebFacts:

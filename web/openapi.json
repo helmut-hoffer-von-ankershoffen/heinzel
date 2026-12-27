@@ -25772,6 +25772,19 @@
             "title": "Kinds",
             "type": "array"
           },
+          "last_look": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the running web server last looked for plugin releases; none before the first.",
+            "title": "Last Look"
+          },
           "layers": {
             "description": "Layers its modules declare.",
             "items": {
@@ -25779,6 +25792,18 @@
             },
             "title": "Layers",
             "type": "array"
+          },
+          "look_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why its last look for plugin releases failed; none when it went well.",
+            "title": "Look Error"
           },
           "modules": {
             "description": "Qualified names of the modules the plugin provides, enabled or not.",
@@ -25792,6 +25817,43 @@
             "description": "The name without `heinzel-`: its command group (`hz <name>`).",
             "title": "Name",
             "type": "string"
+          },
+          "next_look": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it looks next; `hz system plugin look` asks for a look now.",
+            "title": "Next Look"
+          },
+          "no_look": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no next look is known: automatic updates are off, or no running web server answered.",
+            "title": "No Look"
+          },
+          "offered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest version the updater found for it on this channel (`hz system channel`), when that is newer than `version`; none when it found nothing newer.",
+            "title": "Offered"
           },
           "playbooks": {
             "description": "Modules that bring a playbook; empty while it is disabled.",
@@ -25884,6 +25946,18 @@
             "description": "Installed version, from the distribution's metadata as installed now; `0.0.0` only when the plugin says so itself (one not released yet).",
             "title": "Version",
             "type": "string"
+          },
+          "waits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the offered version is not installed yet, or why hz does not look for one; none when it installs in a moment.",
+            "title": "Waits"
           }
         },
         "required": [
@@ -25952,6 +26026,81 @@
           "site"
         ],
         "title": "PluginLayer",
+        "type": "object"
+      },
+      "PluginLook": {
+        "description": "What came of asking the updater to look for plugin releases now.",
+        "properties": {
+          "last_look": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the updater last looked for plugin releases.",
+            "title": "Last Look"
+          },
+          "look_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last look failed; none when it went well.",
+            "title": "Look Error"
+          },
+          "looked": {
+            "description": "Whether the look asked for is over; if not, it goes on in the web server.",
+            "title": "Looked",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "What happened, in one plain message.",
+            "title": "Message",
+            "type": "string"
+          },
+          "next_look": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it looks next by itself.",
+            "title": "Next Look"
+          },
+          "offered": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each plugin with a newer version on this channel, mapped to it.",
+            "title": "Offered",
+            "type": "object"
+          },
+          "waits": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Why a plugin's newer version is not installed yet, in plain words.",
+            "title": "Waits",
+            "type": "object"
+          }
+        },
+        "required": [
+          "looked",
+          "message"
+        ],
+        "title": "PluginLook",
         "type": "object"
       },
       "PluginNeed": {
@@ -62100,7 +62249,7 @@
     },
     "/system/plugin/list": {
       "get": {
-        "description": "List installed plugins, enabled or not, with their source and the modules and adapters they bring.\n\n`fresh` reads the installed environment in a separate interpreter; the default keeps this process's loaded\ninventory. Reading fresh metadata does not load new plugin code into this server or remove a required restart.\n\nRaises:\n    HeinzelError: If the requested fresh interpreter cannot read the installed environment.",
+        "description": "List installed plugins, enabled or not, with their source and the modules and adapters they bring.\n\nEach also says which newer version the updater offers on this channel, why that waits, when the running web server\nlooks for releases next, and the error of its last look. `fresh` reads the installed environment in a separate\ninterpreter; the default keeps this process's loaded\ninventory. Reading fresh metadata does not load new plugin code into this server or remove a required restart.\n\nRaises:\n    HeinzelError: If the requested fresh interpreter cannot read the installed environment.",
         "operationId": "system_plugin_list",
         "parameters": [
           {
@@ -62143,6 +62292,28 @@
           }
         },
         "summary": "List installed plugins, enabled or not, with their source and the modules and adapters they bring.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/plugin/look": {
+      "post": {
+        "description": "Ask the updater to look for new plugin releases now, and say what it found; this installs nothing.\n\nThe running web server looks, as it does by itself every half hour (every minute on Dev), and at most once a\nminute. What it finds installs or waits by its own rules as always: the channel, the waiting time, pins and the\ncalm moment.\n\nRaises:\n    HeinzelError: If no running web server answers, or automatic updates are off here.",
+        "operationId": "system_plugin_look",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginLook"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ask the updater to look for new plugin releases now, and say what it found; this installs nothing.",
         "tags": [
           "system"
         ]

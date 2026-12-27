@@ -25,11 +25,13 @@ from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._from_elsewhere import checked_headers, goes_on, opens_a_heinzel
 from heinzel.heads.web._packed import PackedFiles
+from heinzel.heads.web._pictures import Pictures
 from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.heads.web._sign_ins import KEY_LENGTH, SignIns
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
+from heinzel.spec._updater_looks import UpdaterLooks
 
 if TYPE_CHECKING:
     from heinzel.heads import web
@@ -302,12 +304,15 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     paired = devices or web.devices_for_user()
 
     sessions = sign_ins or SignIns(token, paired)
+    app.state.pictures = pictures = Pictures()
 
     def accept(presented: str) -> str | None:
         return device.id if (device := paired.check(presented)) else sessions.accept(presented)
 
     def still(owner: str) -> bool:
-        return sessions.still(owner) if len(owner) == KEY_LENGTH else paired.still_paired(owner)
+        if len(owner) != KEY_LENGTH:
+            return paired.still_paired(owner)
+        return pictures.still(owner) or sessions.still(owner)
 
     app.add_middleware(DeviceStreams, still=still)  # what a removed device has open ends, its sign-in link's too
     app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
@@ -337,7 +342,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
         port=port,
         token=secrets.token_urlsafe(32),  # matches nothing: `accept` knows every bearer, also when one stops counting
         restart=restart,
-        accept=accept,
+        accept=lambda presented: pictures.accept(presented) or accept(presented),  # nothing else takes a picture's
     )
     app.state.lifecycle = endpoints.state.lifecycle
     web.add_recent_clients(endpoints)
@@ -352,6 +357,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
     add_between(app, kernel)  # what another workspace of the person may ask, each request signed (ADR 0219)
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
+    kernel.bind(UpdaterLooks, UpdaterLooks(app.state.auto_update.plugin_looks))  # this server's own, asked directly
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
     web.add_stream(
         endpoints, kernel, stopping, facts=app.state.auto_update.facts
