@@ -161,7 +161,11 @@ class Read(_Shows):
         default=None, ge=SLOWEST_READ, le=86_400, description="hz repeats it every so many seconds; null: never."
     )
     asks: bool = Field(default=False, description="Whether repeating it still waits for the person's press.")
-    there: bool = Field(default=False, description="Whether it goes on only while the page is on a device.")
+    there: bool = Field(
+        default=False,
+        exclude_if=lambda there: not there,  # an older hz refuses a page with a field it doesn't know
+        description="Whether it goes on only while the page is on a device.",
+    )
     stamp: str = Field(default="", description="Which tool of which plugin that was, by hz.")
     frozen: str = Field(default="", description="The digest of the call the person's word is for.")
 
