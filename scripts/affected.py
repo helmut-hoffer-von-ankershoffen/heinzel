@@ -58,6 +58,7 @@ JOBS_FULL = [
     "e2e-web-3",
     "e2e-web-4",
     "e2e-web-5",
+    "e2e-web-6",
     "macos-smoke",
     "macos-e2e",
     "electron",
@@ -224,7 +225,9 @@ class Repo:
         web_4 = [f for f in web if f in web_4_files and f not in web_1 and f not in web_3]
         web_5_files = (make_variable(text, "E2E_WEB_5_FILES") or "").split()
         web_5 = [f for f in web if f in web_5_files]
-        web_2 = [f for f in web if f not in {*web_1, *web_3, *web_4, *web_5}]
+        web_6_files = (make_variable(text, "E2E_WEB_6_FILES") or "").split()
+        web_6 = [f for f in web if f in web_6_files]
+        web_2 = [f for f in web if f not in {*web_1, *web_3, *web_4, *web_5, *web_6}]
         cli = [f for f in all_e2e if f not in web and f not in supervised_files]
         return {
             "cli": cli,
@@ -234,6 +237,7 @@ class Repo:
             "web-3": web_3,
             "web-4": web_4,
             "web-5": web_5,
+            "web-6": web_6,
         }
 
     @functools.cached_property
@@ -314,7 +318,7 @@ class Repo:
 
 
 CLIP = 12  # paths shown per list in the text summary
-WEB_LANES = ["web-1", "web-2", "web-3", "web-4", "web-5"]
+WEB_LANES = ["web-1", "web-2", "web-3", "web-4", "web-5", "web-6"]
 ALL_LANES = ["cli", "supervised", *WEB_LANES]
 
 

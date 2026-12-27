@@ -74,6 +74,7 @@
     "End-to-end web-3 (ubuntu-24.04)": "e2e",
     "End-to-end web-4 (ubuntu-24.04)": "e2e",
     "End-to-end web-5 (ubuntu-24.04)": "e2e",
+    "End-to-end web-6 (ubuntu-24.04)": "e2e",
     "Focused tests (${{ matrix.lane }})": "focused-tests",
     "Lint, contracts and types": "lint",
     "Main batch admission": "admission",
@@ -296,6 +297,17 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-5"
     ],
+    "End-to-end web-6 (ubuntu-24.04)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Use Ubuntu's primary archive for browser dependencies",
+      "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-6"
+    ],
     "Lint, contracts and types": [
       "Require the confidential terms",
       "Run make lint",
@@ -411,7 +423,8 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-1",
       "Run make test-e2e SUITE=web-3",
-      "Run make test-e2e SUITE=web-5"
+      "Run make test-e2e SUITE=web-5",
+      "Run make test-e2e SUITE=web-6"
     ],
     "make setup (ubuntu-24.04)": [
       "Run make setup",
@@ -446,5 +459,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "aa4301f040e8f01bf144b114bcad258cbeb72097e19b0bb08985dfa0443bf1ac"
+  "workflow_sha256": "d32fbb351d1dbc0de4e5753459e492569954bbd582d2347e45db01bd512186db"
 }

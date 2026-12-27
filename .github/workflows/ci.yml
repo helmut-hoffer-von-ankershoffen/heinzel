@@ -862,8 +862,8 @@ jobs:
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
         os: [ubuntu-24.04]
-        # Core E2E lanes: supervised cold starts, tool-install/CLI, and five browser shards; every lane blocks CI OK.
-        suite: [cli, supervised, web-1, web-2, web-3, web-4, web-5]
+        # Core E2E lanes: supervised cold starts, tool-install/CLI, and six browser shards; every lane blocks CI OK.
+        suite: [cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6]
     steps:
       # focused PR: begin
       - name: Not affected by this pull request
@@ -1190,7 +1190,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON(format('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || ''))) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 50 # setup, browsers and three web sessions (web-1, web-3, web-5), each with its own prepare, one after another
+    timeout-minutes: 50 # setup, browsers and four web sessions (web-1, web-3, web-5, web-6), each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
       MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
@@ -1244,6 +1244,13 @@ jobs:
           VERBOSE: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
           HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Run make test-e2e SUITE=web-6
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=web-6
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
       - name: Keep the browser screenshots of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1253,9 +1260,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The Mac end-to-end sessions run as three jobs side by side, each on its own VM: web-1, web-3 and web-5 above, the
-  # supervised session with web-2 and web-4 here, and cli with the app builds in macos-apps. One after another on two VMs they were
-  # the tail of every release candidate. CI OK and the release chain require each session in the job that runs it.
+  # The Mac end-to-end sessions run as three jobs side by side, each on its own VM: web-1, web-3, web-5 and web-6
+  # above, the supervised session with web-2 and web-4 here, and cli with the app builds in macos-apps. One after another
+  # on two VMs they were the tail of every release candidate. CI OK and the release chain require each session in the job that runs it.
   macos-supervised:
     permissions:
       actions: read # whether a Linux test of this run already failed

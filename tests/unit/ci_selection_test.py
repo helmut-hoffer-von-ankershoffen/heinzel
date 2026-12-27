@@ -316,7 +316,7 @@ def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(ci_se
     for name, job in ((name, jobs[name]) for name in MAC_JOBS):
         for flag in (key for key in job["env"] if key.startswith("MAC_")):
             assert _mac_flag(name, flag, "pull_request", release_run), flag
-    suites = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5"]
+    suites = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6"]
     assert jobs["e2e"]["strategy"]["matrix"]["suite"] == suites
     for name in MAC_JOBS:
         assert "needs.changes.outputs.full_ci == 'true'" in jobs[name]["if"]

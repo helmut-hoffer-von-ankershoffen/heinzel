@@ -45,8 +45,8 @@ sessions = [
     { name = "unit-2", target = "test-parallel", levels = "unit-2", p95 = 448 },
 ]
 
-# The browser files are in five lanes instead of four since 27 December 2026: web-1 to web-4 keep the p95 of before and
-# now run less than that, web-5 has the estimate of ci_e2e_lanes_test.py.
+# The browser files are in six lanes instead of four since 27 December 2026: web-1 to web-4 keep the p95 of before and
+# now run less than that, web-5 and web-6 have the estimate of ci_e2e_lanes_test.py.
 # The e2e sessions keep the p95 of their former one-suite jobs; `before` is the slowest of them.
 [job."macOS web end-to-end"]
 workflow_job = "macos-web"
@@ -54,7 +54,8 @@ before = 163
 sessions = [
     { name = "web-1", target = "test-e2e", p95 = 572 },
     { name = "web-3", target = "test-e2e", p95 = 597 },
-    { name = "web-5", target = "test-e2e", p95 = 508 },
+    { name = "web-5", target = "test-e2e", p95 = 429 },
+    { name = "web-6", target = "test-e2e", p95 = 451 },
 ]
 
 # Split from the two jobs around it so the three end-to-end jobs end together; `before` is the web job's.

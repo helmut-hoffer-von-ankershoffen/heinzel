@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
 import { helmi, madeUpHz, NO_AI, STATES } from "./heinzel-page-hz.mjs";
+import { pageRests } from "./page-rests.mjs";
 import { scaled } from "./timing.mjs";
 import { journeyServer } from "./vite-server.mjs";
 
@@ -35,6 +36,7 @@ async function opened({ browser, engine, width, mode }, state, at = PAGE) {
   page.on("pageerror", (error) => errors.push(String(error)));
   await hz.serve(page);
   await page.goto(`${base}/e2e/heinzel-page.html?mode=${mode}&at=${encodeURIComponent(at)}`);
+  await pageRests(page);
   const press = (target) => (width < 1000 ? target.tap() : target.click());
   /** It reads right, fits, and every button is large enough. */
   const sound = async (name) => {

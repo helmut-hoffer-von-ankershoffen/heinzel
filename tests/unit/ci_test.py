@@ -53,21 +53,22 @@ def _workflow(filename: str) -> dict:
 
 
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
-    lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)' '$(E2E_WEB_5)'"
+    lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)' '$(E2E_WEB_5)' '$(E2E_WEB_6)'"
     recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
     allocation = printed("-f", "Makefile", "-f", "-", "show-browser-allocation", stdin=recipe + "\n")
-    browser, first, second, third, fourth, fifth = [set(line.split()) for line in allocation.splitlines()]
+    browser, first, second, third, fourth, fifth, sixth = [set(line.split()) for line in allocation.splitlines()]
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
-    assert journey not in first | second | third | fourth | fifth
+    assert journey not in first | second | third | fourth | fifth | sixth
     assert "tests/e2e/ui_service_test.py" not in browser
-    assert first.isdisjoint(second | third | fourth | fifth)
-    assert second.isdisjoint(third | fourth | fifth)
-    assert third.isdisjoint(fourth | fifth)
-    assert fourth.isdisjoint(fifth)
-    assert first | second | third | fourth | fifth == browser
+    assert first.isdisjoint(second | third | fourth | fifth | sixth)
+    assert second.isdisjoint(third | fourth | fifth | sixth)
+    assert third.isdisjoint(fourth | fifth | sixth)
+    assert fourth.isdisjoint(fifth | sixth)
+    assert fifth.isdisjoint(sixth)
+    assert first | second | third | fourth | fifth | sixth == browser
     assert "tests/e2e/web_ui_test.py" in first  # cut by measured time: tests/unit/ci_e2e_lanes_test.py
-    assert all((first, second, third, fourth, fifth))
+    assert all((first, second, third, fourth, fifth, sixth))
 
 
 _SANDBOX_SCRIPT = REPO / "desktop" / "ci" / "restore_linux_sandbox.py"
@@ -1870,7 +1871,7 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], TEST_CELLS, False)
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
     suites = e2e["strategy"]["matrix"]["suite"]
-    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5"]
+    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6"]
     runs = [step.get("run", "") for name in MAC_JOBS for step in jobs[name]["steps"]]
     assert sorted(run for run in runs if run.startswith("make test-e2e")) == sorted(
         f"make test-e2e SUITE={suite}" for suite in suites

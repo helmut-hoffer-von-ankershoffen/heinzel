@@ -72,14 +72,14 @@ SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 MAC_APPS = "macOS apps and CLI end-to-end"
 APP_ARTIFACTS = {"notifier": MAC_APPS, "release-desktop-macos-arm64": MAC_APPS}
-E2E_SUITES = ("supervised", "cli", "web-1", "web-2", "web-3", "web-4", "web-5")
+E2E_SUITES = ("supervised", "cli", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
 MAC_SUPERVISED = "macOS supervised and web end-to-end"
 MAC_UNITS = "macOS unit and integration tests"
 MAC_UNITS_SECOND = "macOS unit tests"
 MAC_JOBS = ("macOS tests", MAC_UNITS, MAC_UNITS_SECOND, "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
 """The six self-hosted Mac jobs: integration sessions 1 and 3 and the macOS-only tests; half of the unit tests and
-integration sessions 2 and 4; the other half of the unit tests; web E2E 1, 3 and 5; supervised and web E2E 2 and 4; CLI
-E2E and the app builds. They run side by side, one VM each."""
+integration sessions 2 and 4; the other half of the unit tests; web E2E 1, 3, 5 and 6; supervised and web E2E 2 and 4;
+CLI E2E and the app builds. They run side by side, one VM each."""
 CONSUMERS_PLUGINS_REF = "9d2436b93799cf5faca33f7aec9061b4865f87d3"
 """The heinzel-plugins commit whose `make plan` gives the Consumer matrix below: ci.yml's consumer-check checkout ref.
 Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan. The
@@ -543,7 +543,7 @@ COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: six test cells, seven E2E cells and six Mac jobs."""
+    """Name the complete reviewed full-candidate workload: six test cells, eight E2E cells and six Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",

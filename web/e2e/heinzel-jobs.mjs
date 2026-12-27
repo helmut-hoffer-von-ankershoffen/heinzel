@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
+import { pageRests } from "./page-rests.mjs";
 import { scaled } from "./timing.mjs";
 import { journeyServer } from "./vite-server.mjs";
 
@@ -498,6 +499,7 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
     },
   );
   await page.goto(`${base}/e2e/heinzel-jobs.html?mode=${mode}&view=${view}&heinzel=${pip}`);
+  await pageRests(page);
   const press = (target) => (phone ? target.tap() : target.click());
   let shot = 0;
   /** Every state is checked as it stands: names, contrast, nothing wider than the screen, targets for a finger. */

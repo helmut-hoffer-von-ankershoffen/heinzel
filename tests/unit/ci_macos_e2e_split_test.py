@@ -31,7 +31,7 @@ def test_every_e2e_suite_runs_exactly_once_on_the_mac():
 
 def test_no_mac_job_collects_the_sessions_again():
     assert {job: _suites(job) for job in E2E_JOBS} == {
-        "macos-web": ["web-1", "web-3", "web-5"],
+        "macos-web": ["web-1", "web-3", "web-5", "web-6"],
         "macos-supervised": ["supervised", "web-2", "web-4"],
         "macos-apps": ["cli"],  # first, in the untouched environment, then the app builds
     }

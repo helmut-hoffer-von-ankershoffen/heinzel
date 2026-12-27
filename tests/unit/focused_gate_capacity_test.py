@@ -22,7 +22,7 @@ def fg(monkeypatch):
     ("job", "suite"),
     [
         ("apps and CLI", "cli"),
-        *[("web", f"web-{n}") for n in (1, 3, 5)],
+        *[("web", f"web-{n}") for n in (1, 3, 5, 6)],
         *[("supervised and web", suite) for suite in ("supervised", "web-2", "web-4")],
     ],
 )

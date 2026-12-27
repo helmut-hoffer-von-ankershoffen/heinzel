@@ -52,7 +52,7 @@ def test_deletions_renames_empty_and_large_changes_run_everything(monkeypatch, c
 def test_a_web_change_runs_the_browser_lanes_and_the_repository_guards(monkeypatch):
     tests, lanes, _ = select(monkeypatch, ["web/src/layout/SearchPalette.tsx"])
     assert set(ci_focus.GUARDS) <= set(tests)
-    assert {"web-1", "web-2", "web-3", "web-4", "web-5"} <= set(lanes)
+    assert {"web-1", "web-2", "web-3", "web-4", "web-5", "web-6"} <= set(lanes)
     assert "cli" not in lanes
 
 

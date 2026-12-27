@@ -942,7 +942,7 @@ _RECOVERY_STEPS = {
         "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
     "macOS web end-to-end": {"Install browser runtimes and host dependencies"}
-    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5)},
+    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6)},
     "macOS supervised and web end-to-end": {
         "Install browser runtimes and host dependencies",
         "Run make test-e2e SUITE=supervised",

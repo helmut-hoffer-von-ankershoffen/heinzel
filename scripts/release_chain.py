@@ -576,7 +576,7 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
             "Build Heinzel Notifier for the real-launch tests",
             "Tests that only exercise macOS behaviour (marker macos_specific)",
         )
-        required["macOS web end-to-end"] = tuple(f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5))
+        required["macOS web end-to-end"] = tuple(f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6))
         required[candidate.MAC_SUPERVISED] = (
             "Run make test-e2e SUITE=supervised",
             "Run make test-e2e SUITE=web-2",
