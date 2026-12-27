@@ -2713,7 +2713,7 @@ def test_make_test_web_runs_everything_unless_a_part_is_asked_for(given, ends):
     printed = subprocess.run(
         ["make", "-n", "test-web", *given], cwd=REPO, capture_output=True, text=True, check=True, timeout=process_hang()
     ).stdout
-    assert printed.rstrip().endswith(f'{ends}"')
+    assert f'{ends}"\n' in printed  # under another make, as in CI, it also says which folder it enters and leaves
 
 
 @pytest.mark.parametrize("lane", ["all", "linux", "macos"])
