@@ -285,6 +285,7 @@ class JobTools:
             read=self._read,
             hears_all=hears_all,
             repeats=self.hears_a_stranger,
+            words=message,
         )
         """Its own schedule (ADR 0206)."""
         self._artifacts = ArtifactTools(

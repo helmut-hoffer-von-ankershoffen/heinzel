@@ -309,3 +309,31 @@ def test_the_chat_changes_one_day_of_itself_and_of_another_one(crew):
     [job] = crew.of(crew.anton)("jobs").jobs
     assert (job.state, [each.at for each in job.job.when.but]) == ("on", [[]])
     assert "one_day" in crew.tools()("heinzel_change", name="Anton", pause_until="Monday")
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["Just tomorrow at 8 pm instead of 6.", "Only today, please.", "Nur morgen um 20 Uhr.", "Um 20 statt um 18 Uhr."],
+)
+def test_a_wish_about_one_day_is_never_a_pause_that_eats_today(crew, words):
+    """The critic's Heinzel paused until the day after, and today's six o'clock was gone."""
+    tools = crew.tools(words)
+    with pytest.raises(HeinzelError, match="one_day"):
+        tools("heinzel_change", name="Anton", state="pause", pause_until="tomorrow 23:00")
+    [job] = crew.of(crew.anton)("jobs").jobs
+    assert job.state == "on"
+
+
+@pytest.mark.parametrize("words", ["Pause until tomorrow.", "Only until tomorrow, take a break.", "Only today: quiet."])
+def test_a_pause_that_was_asked_for_stays_a_pause(crew, words):
+    assert crew.tools(words)("heinzel_change", name="Anton", state="pause", pause_until="tomorrow 23:00")
+
+
+def test_its_own_entry_is_not_paused_for_one_day_either(pip):
+    pip.says(GRATEFUL)
+    daily = pip.lines()
+    with pytest.raises(HeinzelError, match="one_day"):
+        pip.tool(message="Just tomorrow at 8 instead of 7.").dispatch(
+            "wake_me", {"do": "pause", "entry": pip.entry().entry_id, "paused_until": "2026-12-29T23:00"}
+        )
+    assert pip.lines() == daily
