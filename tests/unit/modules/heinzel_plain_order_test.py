@@ -250,3 +250,27 @@ def test_the_next_turn_hears_what_was_done_for_an_earlier_answer(crew: Crew):  #
     crew.says("And now?")
     assert '"text": "I told her.", "done_for_it": ["Wrote to another Heinzel"]' in told[0].replace("\\", "")
     assert '"It is noon.", "done_for_it"' not in told[1].replace("\\", "")
+
+
+@pytest.mark.parametrize("asked", ["Ask everybody how they are.", "Frag alle, wie es ihnen geht."])
+def test_told_to_ask_and_only_the_list_was_read_the_asking_is_asked_for(crew: Crew, asked):  # noqa: F811
+    """The critic's Heinzel read the list and told that as what everybody had answered."""
+    heard = minds(
+        crew,
+        ("heinzel_list", {}),
+        "Nele is calm.",
+        ("message_send", {"to": "all", "text": "How are you?"}),
+        "Nele said she is well.",
+    )
+    said = crew.says(asked)
+    crew.settle()
+    assert "nobody was asked yet" in heard[2]
+    assert [each.text for each in crew.all() if each.by.name == "Helmi"] == ["How are you?"]
+    assert "Nele said she is well." in said
+
+
+@pytest.mark.parametrize("asked", ["How is everybody?", "Who is there? Tell me how they are."])
+def test_asked_how_they_are_the_list_is_the_answer(crew: Crew, asked):  # noqa: F811
+    heard = minds(crew, ("heinzel_list", {}), "Nele is calm.")
+    crew.says(asked)
+    assert len(heard) == 2
