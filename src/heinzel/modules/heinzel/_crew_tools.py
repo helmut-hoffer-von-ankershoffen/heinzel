@@ -22,7 +22,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._new_look",
     "heinzel.modules.heinzel._new_self",
-    "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
@@ -71,7 +70,6 @@ from heinzel.modules.heinzel._new_look import HATS, SHIRTS
 from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
-from heinzel.modules.heinzel._one_day import refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._plain_order import PlainOrder
 from heinzel.modules.heinzel._said_changes import SAID, one_press, without_repeating, would
 from heinzel.modules.heinzel._said_language import Called, language_of
@@ -327,9 +325,7 @@ class CrewTools(NoteTools):
             alone = set(rest) <= {"name", "job", "why"}
             heard = "" if alone else self._change_one(rest)
             return once_said([*filter(None, [heard]), self._tag(wish.name, wish.tags)])
-        wish = fitting(wish, about_job)
-        if wish.pause_until:
-            refuse_a_pause_for_one_day(self._message)
+        wish = fitting(wish, about_job, self._message)
         if self._is_itself(wish.name):
             return with_a_doubt(self._change_itself(wish, about_job), wish.state)
         if (away := self._away(wish.name)) is not None:
