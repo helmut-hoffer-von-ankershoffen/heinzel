@@ -2,7 +2,8 @@
 export type Language = "de" | "en";
 
 const WORDS = {
-  search: { en: "Search", de: "Suchen" },
+  search: { en: "Search this table", de: "In dieser Tabelle suchen" },
+  searchHere: { en: "What you type stays in this page.", de: "Was du tippst, bleibt auf dieser Seite." },
   all: { en: "All", de: "Alle" },
   none: { en: "Nothing here yet.", de: "Noch nichts da." },
   noMatch: { en: "Nothing matches.", de: "Nichts passt dazu." },
@@ -12,7 +13,6 @@ const WORDS = {
   moreColumn: { en: "1 more column", de: "1 weitere Spalte" },
   moreColumns: { en: "{count} more columns", de: "{count} weitere Spalten" },
   firstColumns: { en: "Back to the first columns", de: "Zurück zu den ersten Spalten" },
-  table: { en: "Table", de: "Tabelle" },
   chart: { en: "Chart", de: "Diagramm" },
   sum: { en: "Total", de: "Summe" },
   others: { en: "Others", de: "Übrige" },
@@ -29,6 +29,7 @@ const WORDS = {
     en: "Could not be read again. This is from {when}.",
     de: "Konnte nicht neu gelesen werden. Stand: {when}.",
   },
+  much: { en: "This is too much for one page.", de: "Das ist zu viel für eine Seite." },
   noData: { en: "There is no data called “{name}”.", de: "Daten mit dem Namen „{name}“ gibt es nicht." },
   noColumn: { en: "There is no column “{name}”.", de: "Eine Spalte „{name}“ gibt es nicht." },
   tabs: { en: "Views", de: "Ansichten" },
@@ -47,11 +48,13 @@ export function say(key: keyof typeof WORDS, values: Record<string, string | num
 }
 
 const GERMAN =
-  /[äöüß]|\b(?:und|oder|der|die|das|ein|eine|nicht|mit|für|von|ist|sind|im|am|pro|je|nach|heute|woche|tag|wert|summe)\b/giu;
-const ENGLISH = /\b(?:the|and|or|a|an|not|with|for|of|is|are|in|on|per|by|to|today|week|day|value|total)\b/giu;
+  /[äöüß]|sch|cht|(?:ung|keit|heit|tag|zeit)(?:en)?\b|\b(?:und|oder|der|die|das|den|ein|eine|nicht|mit|für|von|ist|sind|im|am|pro|je|nach|noch|bis|heute|woche|wochen|jahr|jahre|monat|wert|summe|datum|termine?|ort|preis|betrag|menge|dauer|kategorie|punkte|wer|wie|wo)\b/giu;
+const ENGLISH =
+  /th|wh|(?:ing|tion|day|ght)s?\b|\b(?:and|or|a|an|of|is|are|on|per|by|to|for|your|my|week|weeks|year|years|month|value|total|date|price|amount|place|item|items|score|who|how|now|left)\b/giu;
 
 /** The language these words are in; when they don't tell, that of the browser. */
-export function languageOf(text: string, otherwise: string): Language {
+export function languageOf(said: string, otherwise: string): Language {
+  const text = said.slice(0, 20_000);
   const [german, english] = [text.match(GERMAN)?.length ?? 0, text.match(ENGLISH)?.length ?? 0];
   if (german !== english) return german > english ? "de" : "en";
   return otherwise.toLowerCase().startsWith("de") ? "de" : "en";
@@ -77,7 +80,12 @@ export function numeral(value: number, unit = "", digits?: number): string {
 export function numberOf(value: unknown): number {
   if (typeof value === "number") return value;
   if (typeof value !== "string") return Number.NaN;
-  const found = /^\s*[^\d\s+\-−.,]{0,4}\s*([+\-−]?\s*\d[\d.,\s\u00a0\u202f']*)\s*[^\d]{0,14}$/u.exec(value);
+  const said = value.trim();
+  if (said.length > 40) return Number.NaN;
+  const found =
+    /^(?:[^\d\s\p{L}+\-−.,]{1,3}|EUR|USD|GBP|CHF)?\s*([+\-−]?\s*\d[\d.,\s\u00a0\u202f']*)\s*([^\d]{0,14})$/u.exec(said);
+  // “27 Dec” is a day and no 27.
+  if (/^(?:jan|feb|m[aä]r|apr|ma[iy]\b|jun|jul|aug|sep|o[ck]t|nov|de[cz])/i.test(found?.[2] ?? "")) return Number.NaN;
   const plain = found?.[1]
     ?.replace(/[\s\u00a0\u202f']/g, "")
     .replace("−", "-")

@@ -21,6 +21,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_sources",
     "heinzel.modules.heinzel._artifact_word",
     "heinzel.modules.heinzel._change_models",
+    "heinzel.modules.heinzel._native_memory",
+    "heinzel.modules.heinzel._native_repeat",
     "heinzel.modules.heinzel._notice_identity",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._typed_words",
@@ -32,7 +34,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from pydantic import ValidationError
 
@@ -48,6 +50,8 @@ from heinzel.modules.heinzel._artifact_sentence import GERMAN, blind, happened, 
 from heinzel.modules.heinzel._artifact_sources import held_of
 from heinzel.modules.heinzel._artifact_word import counted_by
 from heinzel.modules.heinzel._change_models import THE_PERSON, Author
+from heinzel.modules.heinzel._native_memory import forget_cards
+from heinzel.modules.heinzel._native_repeat import as_it_goes_on
 from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._typed_words import typed_here
@@ -135,7 +139,8 @@ class Refresher:
     def _page(self, session: str, artifact_id: str) -> tuple[Kept, Page] | None:
         for each in self._journal.kept(session):
             if each.artifact.artifact_id == artifact_id and isinstance(each.artifact.shows, Page):
-                return each, each.artifact.shows
+                goes = as_it_goes_on(self._state, session, each.artifact)
+                return each, cast("Page", goes.shows)
         return None
 
     def due(self, session: str, artifact_id: str, slot: datetime) -> "JsonValue | JobInactive":
@@ -543,13 +548,14 @@ def page_lets(kernel: "Kernel", crud: SessionCrud) -> list[JobLet]:
         with contextlib.suppress(HeinzelError, OSError):
             for kept in ArtifactJournal(crud).kept(head.session):
                 there.add(kept.artifact.artifact_id)
-                page = kept.artifact.shows
+                page = as_it_goes_on(kernel.settings.state_dir, head.session, kept.artifact).shows
                 if isinstance(page, Page) and (every := interval_of(page)) is not None:
                     found.append(_let(refresher, head.session, kept.artifact.artifact_id, every))
             continue
         all_read = False
     if all_read:
         forget(kernel.settings.state_dir, there, datetime.now(UTC) - _STALE)
+        forget_cards(kernel.settings.state_dir, there, datetime.now(UTC) - _STALE)
     return found
 
 

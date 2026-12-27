@@ -303,7 +303,7 @@ _HAS: Final["dict[str, tuple[What, ...]]"] = {
     "job": ("title", "when", "task", "tell", "thinking", "skill", "today", "state"),
     "entry": ("title", "when", "task", "tell", "skill", "state"),
     "talk": ("model", "effort"),
-    "artifact": ("called", "shows", "place", "size", "order", "every"),
+    "artifact": ("called", "shows", "place", "size", "order", "every", "native"),
 }
 """What there is of each thing, for a record whose words can't be read any more."""
 _LOST: Final = ""
@@ -382,6 +382,7 @@ def _bit(what: What, now: tuple[Any, str]) -> str:
         "size": f"{words} in size",
         "order": "another place on Today",
         "every": "how often it is new",
+        "native": "another look on your devices",
     }
     return said[what]
 

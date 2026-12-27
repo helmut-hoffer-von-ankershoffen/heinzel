@@ -88,6 +88,51 @@ Kaffee | 3,50 €</hz-table>`);
     expect(texts("tfoot td")).toEqual(["Summe", "1.204,00\u00a0€"]);
   });
 
+  it("knows days and mixed amounts from numbers, and money by the title of its column", () => {
+    page(`<hz-table columns="Day, Amount, Price (€)">Day | Amount | Price (€)
+Sun 27 Dec | 250 g | 412.5
+Sat 2 Jan | 2 heads | 96</hz-table>`);
+    expect([...document.querySelectorAll("td")].map((one) => one.className)).toEqual([
+      "hz-short",
+      "hz-short",
+      "hz-number-cell",
+      "hz-short",
+      "hz-short",
+      "hz-number-cell",
+    ]);
+    expect(texts("td.hz-number-cell")).toEqual(["412.50", "96.00"]);
+  });
+
+  it("writes a year as a year", () => {
+    page("<hz-table>Year | Visitors\n2025 | 12000\n2026 | 13500</hz-table>");
+    expect(texts("tbody td")).toEqual(["2025", "12,000", "2026", "13,500"]);
+  });
+
+  it("speaks as its data do, and calls a filter as its column is called", () => {
+    data({
+      t: reading([
+        { date: "2027-01-05", event: "Zahnarzt", place: "Berlin" },
+        { date: "2027-01-07", event: "Chorprobe", place: "Erkner" },
+      ]),
+    });
+    page(
+      `<hz-table data="t" title="Termine" columns="date: Datum, event: Termin, place: Ort" filter="place"></hz-table>`,
+    );
+    expect(document.querySelector("option")?.textContent).toBe("Ort: Alle");
+  });
+
+  it("stays English over German rows, and follows the rows only when it has no words of its own", () => {
+    const rows = reading([{ what: "Miete für die Wohnung", sum: 1200.5 }]);
+    data({ t: rows });
+    page(
+      `<p>What the flat costs per month</p><hz-number label="The total" data="t" column="sum" unit="€"></hz-number>`,
+    );
+    expect(document.querySelector("b")?.textContent).toMatch(/^1,200\.50/);
+    data({ t: rows });
+    page(`<hz-number data="t" column="sum" unit="€"></hz-number>`);
+    expect(document.querySelector("b")?.textContent).toMatch(/^1\.200,50/);
+  });
+
   it("takes a table written as one", () => {
     page("<hz-table><table><tr><th>Name</th><th>Age</th></tr><tr><td>Mia</td><td>7</td></tr></table></hz-table>");
     expect(texts("tbody td")).toEqual(["Mia", "7"]);
@@ -212,6 +257,12 @@ describe("the small parts", () => {
     expect(document.querySelector("small.hz-good")?.textContent).toMatch(/^▼ −0\.7\sh \(before: 3\.1\sh\)$/);
   });
 
+  it("a number says how far it is from a goal", () => {
+    data({ kg: reading([{ kg: 82.1 }, { kg: 80.9 }]) });
+    page(`<hz-number label="To go" data="kg" column="kg" minus="80" unit="kg"></hz-number>`);
+    expect(document.querySelector("b")?.textContent).toMatch(/^0\.9\skg$/);
+  });
+
   it("views change by arrow key, and the open one stays open when the page is drawn anew", () => {
     const html = `<hz-tabs><section title="One"><p>first</p></section><section title="Two"><p>second</p></section></hz-tabs>`;
     page(html);
@@ -244,6 +295,37 @@ describe("the small parts", () => {
   });
 });
 
+describe("a page as long as it can be holds nothing up", () => {
+  const spaces = " ".repeat(99_000);
+  it.each([
+    ["a style of spaces", () => attribute("style", `color:red${spaces}x`, false)],
+    ["a style that ends important", () => attribute("style", `color:red${" ".repeat(1_900)}important`, false)],
+    ["a sheet without brackets", () => sheet("a".repeat(99_000))],
+    ["the longest sheet without brackets", () => sheet("a".repeat(20_000))],
+    ["the longest sheet of open comments", () => sheet("/*".repeat(10_000))],
+    ["the longest sheet of numbers", () => sheet(`a{font:${"1".repeat(19_900)}}`)],
+    ["a number of spaces", () => page(`<hz-number value="1${spaces}abcdefghijklmnopqrstuvwxyz"></hz-number>`)],
+    ["a cell of spaces", () => page(`<hz-table>A | B\n1 | 2${spaces}abcdefghijklmnopqrstuvwxyz</hz-table>`)],
+    ["a cell of letters", () => page(`<hz-table>A | B\n1 | ${"a".repeat(99_000)}1</hz-table>`)],
+    ["names of spaces", () => page(`<hz-table columns="A${spaces}b">A | B\n1 | 2</hz-table>`)],
+    ["very many columns", () => page(`<hz-chart y="${"B,".repeat(49_000)}">A | B\n1 | 2</hz-chart>`)],
+    ["parts that never close", () => page(`${'<hz-chart "'.repeat(9_000)}`)],
+  ])("%s", (_, act) => {
+    // The best of three: what counts is the way it takes, not what else the computer does just now.
+    const took = [1, 2, 3].map(() => {
+      const start = performance.now();
+      act();
+      return performance.now() - start;
+    });
+    expect(Math.min(...took)).toBeLessThan(100);
+  });
+  it("says so when there are more parts than time", () => {
+    data({ big: reading(Array.from({ length: 5000 }, (_, at) => ({ a: `word ${at}`, b: at }))) });
+    page('<hz-table data="big"></hz-table>'.repeat(400));
+    expect(document.body.lastElementChild?.textContent).toBe("This is too much for one page.");
+  });
+});
+
 describe("the paint of a page is the theme's", () => {
   it.each([
     ["color: #1a1a2e", /var\(--ink\)/],
@@ -265,6 +347,12 @@ describe("the paint of a page is the theme's", () => {
   it("the page as a whole is hz's, and never as tall as its window", () => {
     expect(sheet("body, html{background:red;--mine:#fff}")).toBe("body, html{--mine:var(--card)}");
     expect(sheet(".a{min-height:100vh;padding:4px}")).toBe(".a{padding:4px}");
+  });
+  it("reads brackets in brackets, and leaves out what would load", () => {
+    expect(sheet('@import "x.css"; @media (min-width:1px){.a{font-size:11px}.b{gap:4px}} .c{gap:2px}')).toBe(
+      "@media (min-width:1px){.a{font-size:var(--text-small)}.b{gap:4px}}.c{gap:2px}",
+    );
+    expect(attribute("style", "color:red ! IMPORTANT", false)).toMatch(/ !important$/);
   });
   it("and hz's own names can't be set by a page", () => {
     expect(sheet(":root{--ink:red;--mine:4px}")).not.toMatch(/--ink\s*:/);

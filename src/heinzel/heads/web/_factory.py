@@ -353,6 +353,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
         kernel.resolve(Notifications).trust_paired(paired.still_paired)
     web.add_attention(app, paired, kernel)
     web.add_share(kernel)
+    web.add_widget_cards(app, endpoints, paired, kernel)
     web.add_device_actions(app, lambda: kernel.resolve(Notifications) if kernel.provides(Notifications) else None)
     web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
     add_between(app, kernel)  # what another workspace of the person may ask, each request signed (ADR 0219)

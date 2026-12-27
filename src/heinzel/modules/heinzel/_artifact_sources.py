@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_memory",
     "heinzel.modules.heinzel._artifact_reading",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._native_waiting",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_shown",
     "heinzel.modules.heinzel._session_crud",
@@ -53,9 +54,11 @@ from heinzel.modules.heinzel._artifact_models import (
     PageValue,
     Report,
     Row,
+    Waiting,
 )
 from heinzel.modules.heinzel._artifact_reading import digest
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._native_waiting import what_waits
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_shown import listed
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -173,6 +176,8 @@ class _Reader:
                 return self._report(job)
             case File(path=path):
                 return self._file(path)
+            case Waiting():
+                return self._figure(str(what_waits(self._kernel, self._crud).count))
             case _:
                 return None
 

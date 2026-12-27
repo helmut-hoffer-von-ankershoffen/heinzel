@@ -33,6 +33,7 @@ What = Literal[
     "size",
     "order",
     "every",
+    "native",
 ]
 
 

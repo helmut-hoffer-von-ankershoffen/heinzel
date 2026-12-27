@@ -32,7 +32,7 @@ type Registration = {
   public_key: string;
   /** The app's Ed25519 key for this workspace and what it may do (ADR 0181); passed on as the app gives them. */
   action_key?: string;
-  action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
+  action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention" | "widget.press")[];
 };
 /** A key-only registration (ADR 0181): the action key for the countdown, no push token, nothing for the relay. */
 export type KeyRegistration = Pick<Registration, "device" | "name" | "platform" | "action_key" | "action_scopes">;

@@ -6,6 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_models",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._native_repeat",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -32,6 +33,7 @@ from heinzel.modules.heinzel._artifact_models import (
 )
 from heinzel.modules.heinzel._change_models import THE_PERSON, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._native_repeat import stopped
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.spec._unseen import without_unseen
@@ -50,6 +52,7 @@ _REPEATS: Final = "may_repeat"
 """On a version somebody else made of one whose words were written after reading: they are still those words."""
 _LOOK: Final = "look"
 """What a page looks like, as a digest: the answer that changed it last is the one it stands below."""
+_DRAWN: Final = {"faces", "memory", "paint"}
 NO_ARTIFACT: Final = "There is no such widget"
 
 
@@ -117,10 +120,16 @@ def write_artifact(  # noqa: PLR0913 - a version, and what of the one before sti
 
 
 def look_of(artifact: Artifact) -> str:
-    """The digest of what a page looks like; empty for anything else. How often it is read is no part of it."""
-    if not isinstance(page := artifact.shows, Page):
+    """The digest of how a page or a native widget looks; empty for anything else.
+
+    How often it is read is no part of it.
+    """
+    page, native = artifact.shows, artifact.native
+    if not isinstance(page, Page) and native is None:
         return ""
-    said = json.dumps([artifact.title, page.html, page.script], ensure_ascii=False)
+    of_page = [page.html, page.script] if isinstance(page, Page) else []
+    drawn = [native.model_dump(mode="json", include=_DRAWN)] if native is not None else []
+    said = json.dumps([artifact.title, *of_page, *drawn], ensure_ascii=False)
     return hashlib.sha256(said.encode()).hexdigest()
 
 
@@ -213,6 +222,10 @@ class ArtifactJournal:
             if kept is None:
                 raise HeinzelError(NO_ARTIFACT)
             after, since = _seen(change(kept.artifact)), None
+            if "device" in kept.artifact.places and "device" not in after.places:
+                after = stopped(after)
+            if kept.repeats and kept.event.kind == ARTIFACT_VALUE and after.shows != kept.artifact.shows:
+                after = _unnoted(after, kept.artifact)
             if after != kept.artifact:
                 version = after
                 if after.shows == kept.artifact.shows:  # the values said since are no part of this change
@@ -235,6 +248,13 @@ class ArtifactJournal:
             msg = "This Heinzel is retired; restore it first"
             raise HeinzelError(msg)
         return events
+
+
+def _unnoted(after: Artifact, before: Artifact) -> Artifact:
+    """A note from before a run said something says nothing of what it said; a new note stands (ADR 0249)."""
+    if after.native is None or after.native != before.native:
+        return after
+    return after.model_copy(update={"native": after.native.model_copy(update={"clean": False})})
 
 
 def _joined(before: Shows, new: Given) -> Given:

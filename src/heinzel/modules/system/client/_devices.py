@@ -520,6 +520,15 @@ class Devices:
             )
             return updated_fence, saved
 
+    def widget_workspace(self) -> str:
+        """The id of this workspace as every widget knows it.
+
+        Raises:
+            HeinzelError: The workspace identity is damaged.
+        """
+        with self._locked() as folder:
+            return self._widget_workspace(folder)
+
     def _widget_workspace(self, folder: int, *, create: bool = True) -> str:
         try:
             descriptor = CurrentUser.open_private(folder, "widget-workspace", os.O_RDONLY)

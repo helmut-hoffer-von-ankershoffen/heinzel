@@ -2540,6 +2540,19 @@
             "title": "Artifact Id",
             "type": "string"
           },
+          "device_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last came onto the person's devices; the newest one is shown first there.",
+            "title": "Device At"
+          },
           "every": {
             "anyOf": [
               {
@@ -2567,6 +2580,17 @@
             "title": "Made At",
             "type": "string"
           },
+          "native": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Native"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its look on the person's devices; null: hz makes it (ADR 0249)."
+          },
           "order": {
             "default": 0,
             "description": "Its place among the cards of Today: the smallest number is first.",
@@ -2579,7 +2603,8 @@
               "enum": [
                 "today",
                 "top",
-                "chat"
+                "chat",
+                "device"
               ],
               "type": "string"
             },
@@ -2599,7 +2624,8 @@
                 "page": "#/components/schemas/Page",
                 "random": "#/components/schemas/RandomNumber",
                 "report": "#/components/schemas/Report",
-                "value": "#/components/schemas/GivenValue"
+                "value": "#/components/schemas/GivenValue",
+                "waiting": "#/components/schemas/heinzel__modules__heinzel___artifact_models__Waiting"
               },
               "propertyName": "kind"
             },
@@ -2621,6 +2647,9 @@
               },
               {
                 "$ref": "#/components/schemas/File"
+              },
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___artifact_models__Waiting"
               },
               {
                 "$ref": "#/components/schemas/GivenValue"
@@ -4750,6 +4779,132 @@
         "title": "CapabilityUse",
         "type": "object"
       },
+      "CardLine": {
+        "description": "One card in the list that a device offers.",
+        "properties": {
+          "chosen": {
+            "description": "Whether it stands where the person lets their Heinzels choose.",
+            "title": "Chosen",
+            "type": "boolean"
+          },
+          "faces": {
+            "description": "The sizes it has.",
+            "items": {
+              "enum": [
+                "small",
+                "medium",
+                "large",
+                "extraLarge",
+                "circular",
+                "rectangular",
+                "inline"
+              ],
+              "type": "string"
+            },
+            "title": "Faces",
+            "type": "array"
+          },
+          "id": {
+            "description": "Which card it is.",
+            "title": "Id",
+            "type": "string"
+          },
+          "maker": {
+            "description": "The Heinzel that made it.",
+            "title": "Maker",
+            "type": "string"
+          },
+          "private": {
+            "description": "Whether something in it is hidden on a locked device.",
+            "title": "Private",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Another one whenever anything of it is another.",
+            "title": "Revision",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is called.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "maker",
+          "faces",
+          "revision",
+          "private",
+          "chosen"
+        ],
+        "title": "CardLine",
+        "type": "object"
+      },
+      "CardPicture": {
+        "description": "One picture of a card.",
+        "properties": {
+          "jpeg": {
+            "description": "The picture, in base64.",
+            "title": "Jpeg",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jpeg"
+        ],
+        "title": "CardPicture",
+        "type": "object"
+      },
+      "CardPreview": {
+        "description": "A widget as the devices draw it, for the page to draw.",
+        "properties": {
+          "addresses": {
+            "description": "Every address a press on it opens.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Addresses",
+            "type": "array"
+          },
+          "card": {
+            "$ref": "#/components/schemas/DeviceCard",
+            "description": "What a device gets."
+          },
+          "design": {
+            "description": "The design you see; your press counts for this one alone.",
+            "title": "Design",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "What to know of a widget with something private on it.",
+            "title": "Note",
+            "type": "string"
+          },
+          "on_devices": {
+            "description": "Whether it is on your devices now.",
+            "title": "On Devices",
+            "type": "boolean"
+          },
+          "pictures": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its pictures, in base64.",
+            "title": "Pictures",
+            "type": "object"
+          }
+        },
+        "required": [
+          "card",
+          "design",
+          "on_devices"
+        ],
+        "title": "CardPreview",
+        "type": "object"
+      },
       "CardWidget": {
         "additionalProperties": false,
         "description": "A card: a title, a short body and up to three buttons.",
@@ -4971,7 +5126,8 @@
               "place",
               "size",
               "order",
-              "every"
+              "every",
+              "native"
             ],
             "title": "What",
             "type": "string"
@@ -10995,6 +11151,174 @@
           "text"
         ],
         "title": "DetailLine",
+        "type": "object"
+      },
+      "DeviceCard": {
+        "description": "A card with everything a device needs to draw it, also when it can't reach hz for a while.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From when its oldest value is.",
+            "title": "As Of"
+          },
+          "chat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chat that `chat` opens.",
+            "title": "Chat"
+          },
+          "faces": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "The finished tree of each size it has.",
+            "propertyNames": {
+              "enum": [
+                "small",
+                "medium",
+                "large",
+                "extraLarge",
+                "circular",
+                "rectangular",
+                "inline"
+              ]
+            },
+            "title": "Faces",
+            "type": "object"
+          },
+          "fresh_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After it the card is shown with its age.",
+            "title": "Fresh Until"
+          },
+          "generated_at": {
+            "description": "When it was put together.",
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "id": {
+            "description": "Which card it is.",
+            "title": "Id",
+            "type": "string"
+          },
+          "language": {
+            "default": "en",
+            "description": "The language of its words, also for the app's own.",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "later": {
+            "description": "How it looks at later times, without asking hz again.",
+            "items": {
+              "$ref": "#/components/schemas/Later"
+            },
+            "title": "Later",
+            "type": "array"
+          },
+          "look_again": {
+            "description": "When it is worth asking again.",
+            "format": "date-time",
+            "title": "Look Again",
+            "type": "string"
+          },
+          "maker": {
+            "description": "The Heinzel that made it.",
+            "title": "Maker",
+            "type": "string"
+          },
+          "opens": {
+            "default": "card",
+            "description": "What a press on it opens.",
+            "title": "Opens",
+            "type": "string"
+          },
+          "private": {
+            "default": false,
+            "description": "Whether something in it is hidden on a locked device.",
+            "title": "Private",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Another one whenever anything of it is another.",
+            "title": "Revision",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is called.",
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "default": 1,
+            "description": "The version of the form of a card.",
+            "title": "Version",
+            "type": "integer"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chat that `waiting` opens: where a card has waited longest; null: nothing waits.",
+            "title": "Waiting"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "maker",
+          "revision",
+          "generated_at",
+          "look_again",
+          "faces"
+        ],
+        "title": "DeviceCard",
+        "type": "object"
+      },
+      "DeviceCards": {
+        "description": "The cards on the person's devices, the one that came last first.",
+        "properties": {
+          "cards": {
+            "description": "One line for each.",
+            "items": {
+              "$ref": "#/components/schemas/CardLine"
+            },
+            "title": "Cards",
+            "type": "array"
+          }
+        },
+        "title": "DeviceCards",
         "type": "object"
       },
       "Diagnostic": {
@@ -18860,6 +19184,42 @@
         "title": "LastTest",
         "type": "object"
       },
+      "Later": {
+        "description": "How the card looks from a moment on that hz already knows of.",
+        "properties": {
+          "at": {
+            "description": "From when on it looks like this.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "faces": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "What each size shows from then on.",
+            "propertyNames": {
+              "enum": [
+                "small",
+                "medium",
+                "large",
+                "extraLarge",
+                "circular",
+                "rectangular",
+                "inline"
+              ]
+            },
+            "title": "Faces",
+            "type": "object"
+          }
+        },
+        "required": [
+          "at",
+          "faces"
+        ],
+        "title": "Later",
+        "type": "object"
+      },
       "LayerDoc": {
         "description": "A layer a module declares (ADR 0040).",
         "properties": {
@@ -20912,6 +21272,78 @@
         "title": "MemberView",
         "type": "object"
       },
+      "Memory": {
+        "additionalProperties": false,
+        "description": "One number of a card that its buttons change, or the rows that are ticked off.",
+        "properties": {
+          "anew": {
+            "default": "never",
+            "description": "When it begins again at `start`.",
+            "enum": [
+              "never",
+              "day",
+              "week"
+            ],
+            "title": "Anew",
+            "type": "string"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is to reach; none: no goal.",
+            "title": "Goal"
+          },
+          "high": {
+            "default": 1000000,
+            "description": "The most it can be.",
+            "maximum": 1000000000.0,
+            "minimum": -1000000000.0,
+            "title": "High",
+            "type": "number"
+          },
+          "label": {
+            "default": "",
+            "description": "What it counts, for the face hz makes itself.",
+            "maxLength": 40,
+            "title": "Label",
+            "type": "string"
+          },
+          "low": {
+            "default": 0,
+            "description": "The least it can be.",
+            "maximum": 1000000000.0,
+            "minimum": -1000000000.0,
+            "title": "Low",
+            "type": "number"
+          },
+          "start": {
+            "default": 0,
+            "description": "Where it begins.",
+            "maximum": 1000000000.0,
+            "minimum": -1000000000.0,
+            "title": "Start",
+            "type": "number"
+          },
+          "step": {
+            "default": 1,
+            "description": "What one press adds.",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000.0,
+            "title": "Step",
+            "type": "number"
+          }
+        },
+        "title": "Memory",
+        "type": "object"
+      },
       "MessageAccepted": {
         "description": "The inbox acknowledgement; it reports durable acceptance, not completed model work.",
         "properties": {
@@ -21593,6 +22025,113 @@
           "end"
         ],
         "title": "MovedTo",
+        "type": "object"
+      },
+      "Native": {
+        "additionalProperties": false,
+        "description": "The look of one card on the devices. Without a design hz makes all faces itself.",
+        "properties": {
+          "clean": {
+            "default": false,
+            "description": "Whether nothing private had been read when its words were written.",
+            "title": "Clean",
+            "type": "boolean"
+          },
+          "faces": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "A template for each size.",
+            "propertyNames": {
+              "enum": [
+                "small",
+                "medium",
+                "large",
+                "extraLarge",
+                "circular",
+                "rectangular",
+                "inline"
+              ]
+            },
+            "title": "Faces",
+            "type": "object"
+          },
+          "german": {
+            "default": false,
+            "description": "Whether hz's own words in it are German.",
+            "title": "German",
+            "type": "boolean"
+          },
+          "goals": {
+            "description": "A ring that fills up to this, for a value by name.",
+            "maxProperties": 8,
+            "patternProperties": {
+              "^[A-Za-z][A-Za-z0-9_]{0,39}$": {
+                "type": "number"
+              }
+            },
+            "title": "Goals",
+            "type": "object"
+          },
+          "labels": {
+            "description": "What a value is called, where its name can't say it.",
+            "maxProperties": 40,
+            "patternProperties": {
+              "^[A-Za-z][A-Za-z0-9_]{0,39}$": {
+                "type": "string"
+              }
+            },
+            "title": "Labels",
+            "type": "object"
+          },
+          "memory": {
+            "description": "What its buttons change, by name.",
+            "maxProperties": 8,
+            "patternProperties": {
+              "^[A-Za-z][A-Za-z0-9_]{0,39}$": {
+                "$ref": "#/components/schemas/Memory"
+              }
+            },
+            "title": "Memory",
+            "type": "object"
+          },
+          "paint": {
+            "description": "Colours that depend on a number.",
+            "items": {
+              "$ref": "#/components/schemas/Paint"
+            },
+            "maxItems": 8,
+            "title": "Paint",
+            "type": "array"
+          },
+          "ticks": {
+            "default": false,
+            "description": "Whether each row of its list can be ticked off there.",
+            "title": "Ticks",
+            "type": "boolean"
+          },
+          "typed": {
+            "description": "The addresses in it that the person typed themselves.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Typed",
+            "type": "array"
+          },
+          "zero": {
+            "description": "What stands there instead of a 0, for a value by name.",
+            "maxProperties": 8,
+            "patternProperties": {
+              "^[A-Za-z][A-Za-z0-9_]{0,39}$": {
+                "type": "string"
+              }
+            },
+            "title": "Zero",
+            "type": "object"
+          }
+        },
+        "title": "Native",
         "type": "object"
       },
       "NavEntry": {
@@ -24785,7 +25324,8 @@
                     "dates": "#/components/schemas/Dates",
                     "file": "#/components/schemas/File",
                     "notes": "#/components/schemas/Notes",
-                    "report": "#/components/schemas/Report"
+                    "report": "#/components/schemas/Report",
+                    "waiting": "#/components/schemas/heinzel__modules__heinzel___artifact_models__Waiting"
                   },
                   "propertyName": "kind"
                 },
@@ -24801,6 +25341,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/File"
+                  },
+                  {
+                    "$ref": "#/components/schemas/heinzel__modules__heinzel___artifact_models__Waiting"
                   }
                 ]
               },
@@ -24862,6 +25405,74 @@
           "name"
         ],
         "title": "PageValue",
+        "type": "object"
+      },
+      "Paint": {
+        "additionalProperties": false,
+        "description": "Another colour for a value while its number stands so; in hz's own faces and in a design alike.",
+        "properties": {
+          "above": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it is above this.",
+            "title": "Above"
+          },
+          "below": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it is below this.",
+            "title": "Below"
+          },
+          "color": {
+            "description": "The colour it has then.",
+            "enum": [
+              "good",
+              "warn",
+              "bad",
+              "accent",
+              "quiet",
+              "ink"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "equals": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it is exactly this.",
+            "title": "Equals"
+          },
+          "value": {
+            "description": "Which value of the card gets the colour.",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "color"
+        ],
+        "title": "Paint",
         "type": "object"
       },
       "ParameterDoc": {
@@ -28183,7 +28794,8 @@
                 "notice.reply",
                 "notice.decide",
                 "share.send",
-                "attention"
+                "attention",
+                "widget.press"
               ],
               "type": "string"
             },
@@ -28644,6 +29256,12 @@
             "description": "Which tool of which plugin that was, by hz.",
             "title": "Stamp",
             "type": "string"
+          },
+          "there": {
+            "default": false,
+            "description": "Whether it goes on only while the page is on a device.",
+            "title": "There",
+            "type": "boolean"
           },
           "tool": {
             "description": "The tool, by the name the Heinzel calls it by.",
@@ -41518,6 +42136,21 @@
         "title": "Waiting",
         "type": "object"
       },
+      "heinzel__modules__heinzel___artifact_models__Waiting": {
+        "additionalProperties": false,
+        "description": "How many cards and questions of all Heinzels wait for the person's press.",
+        "properties": {
+          "kind": {
+            "const": "waiting",
+            "default": "waiting",
+            "description": "Which kind this is.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "Waiting",
+        "type": "object"
+      },
       "heinzel__modules__heinzel___coming__Coming": {
         "description": "One thing a Heinzel does by itself on one day.",
         "properties": {
@@ -43831,6 +44464,43 @@
         "title": "heinzel_prepare_suggested_source_Input",
         "type": "object"
       },
+      "heinzel_press_device_card_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "description": "The card, as the list names it.",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$",
+            "title": "Card Id",
+            "type": "string"
+          },
+          "key": {
+            "description": "The button.",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "press": {
+            "description": "An id of this press; the same one counts once.",
+            "pattern": "^[A-Za-z0-9_-]{8,80}$",
+            "title": "Press",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The card as you saw it.",
+            "maxLength": 80,
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_id",
+          "revision",
+          "key",
+          "press"
+        ],
+        "title": "heinzel_press_device_card_Input",
+        "type": "object"
+      },
       "heinzel_profile_Input": {
         "additionalProperties": false,
         "properties": {
@@ -44344,6 +45014,42 @@
           "approval_proof"
         ],
         "title": "heinzel_publish_draft_workflow_Input",
+        "type": "object"
+      },
+      "heinzel_put_on_devices_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "description": "The artifact, as `artifacts` names it.",
+            "pattern": "^art-[0-9a-f]{8}$",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "design": {
+            "description": "The design you saw in the preview.",
+            "maxLength": 80,
+            "title": "Design",
+            "type": "string"
+          },
+          "on": {
+            "description": "Yes, onto your devices; or off them.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "artifact_id",
+          "design",
+          "on"
+        ],
+        "title": "heinzel_put_on_devices_Input",
         "type": "object"
       },
       "heinzel_queue_agent_notification_Input": {
@@ -45813,6 +46519,29 @@
         "title": "heinzel_stop_chat_turn_Input",
         "type": "object"
       },
+      "heinzel_stop_device_readings_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "description": "The artifact, as `artifacts` names it.",
+            "pattern": "^art-[0-9a-f]{8}$",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "artifact_id"
+        ],
+        "title": "heinzel_stop_device_readings_Input",
+        "type": "object"
+      },
       "heinzel_stop_sum_up_Input": {
         "additionalProperties": false,
         "properties": {
@@ -46791,11 +47520,12 @@
                     "notice.reply",
                     "notice.decide",
                     "share.send",
-                    "attention"
+                    "attention",
+                    "widget.press"
                   ],
                   "type": "string"
                 },
-                "maxItems": 4,
+                "maxItems": 5,
                 "type": "array"
               },
               {
@@ -50361,6 +51091,191 @@
         ]
       }
     },
+    "/heinzel/device-card": {
+      "get": {
+        "description": "Show one of these widgets as a device draws it.\n\nRaises:\n    HeinzelError: If an agent asks, or there is no such widget.",
+        "operationId": "heinzel_device_card",
+        "parameters": [
+          {
+            "description": "The card, as the list names it.",
+            "in": "query",
+            "name": "card_id",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "description": "The card, as the list names it.",
+              "title": "Card Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "In place of the id: the newest is 1.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "In place of the id: the newest is 1.",
+              "title": "Place"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show one of these widgets as a device draws it.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/device-cards": {
+      "get": {
+        "description": "List the widgets your Heinzels made for your iPhone, iPad and the Mac's desktop.\n\nRaises:\n    HeinzelError: If an agent asks.",
+        "operationId": "heinzel_device_cards",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCards"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the widgets your Heinzels made for your iPhone, iPad and the Mac's desktop.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/device-picture": {
+      "get": {
+        "description": "Show a picture that one of these widgets has.\n\nRaises:\n    HeinzelError: If an agent asks, or no widget has it.",
+        "operationId": "heinzel_device_picture",
+        "parameters": [
+          {
+            "description": "The card, as the list names it.",
+            "in": "query",
+            "name": "picture_id",
+            "required": true,
+            "schema": {
+              "description": "The card, as the list names it.",
+              "title": "Picture Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardPicture"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show a picture that one of these widgets has.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/device-preview": {
+      "get": {
+        "description": "Show how a widget looks on your iPhone, iPad and the Mac's desktop.\n\nRaises:\n    HeinzelError: If an agent asks, or there is no such widget.",
+        "operationId": "heinzel_device_preview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The artifact, as `artifacts` names it.",
+            "in": "query",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "description": "The artifact, as `artifacts` names it.",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show how a widget looks on your iPhone, iPad and the Mac's desktop.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/discover": {
       "get": {
         "description": "Find candidates for each playbook's artifact types through your bound capabilities; reads only.",
@@ -53851,6 +54766,48 @@
         ]
       }
     },
+    "/heinzel/press-device-card": {
+      "post": {
+        "description": "Press a button of one of these widgets: it counts on the widget itself, and does nothing else.\n\nRaises:\n    HeinzelError: If it isn't you, or there is no such button any more.",
+        "operationId": "heinzel_press_device_card",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_press_device_card_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Press a button of one of these widgets: it counts on the widget itself, and does nothing else.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/profile": {
       "post": {
         "description": "Save this Heinzel's name or look against the exact profile revision you saw.",
@@ -54308,6 +55265,48 @@
           }
         },
         "summary": "Publish only the exact standing draft grant approved through the trusted human boundary.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/put-on-devices": {
+      "post": {
+        "description": "Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.\n\nRaises:\n    HeinzelError: If it isn't you in the app, or the widget was changed meanwhile.",
+        "operationId": "heinzel_put_on_devices",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_put_on_devices_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.",
         "tags": [
           "heinzel"
         ]
@@ -56736,6 +57735,48 @@
           }
         },
         "summary": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/stop-device-readings": {
+      "post": {
+        "description": "Stop what hz reads again by itself for a widget on your devices; it stays there as it is.\n\nRaises:\n    HeinzelError: If it isn't you in the app, or there is no such widget.",
+        "operationId": "heinzel_stop_device_readings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_stop_device_readings_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop what hz reads again by itself for a widget on your devices; it stays there as it is.",
         "tags": [
           "heinzel"
         ]

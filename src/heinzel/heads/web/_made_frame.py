@@ -15,8 +15,8 @@ if TYPE_CHECKING:
 
 PATH: Final = "/made-frame.html"
 SCRIPTS: Final = (
-    "'sha256-Csj7GjPOFR1mf5yvSHhsTOsnF95UBbVnRMkjQLDWKPs='",
-    "'sha256-Nwo7iMBwd4aMZ0b787fj+ID0IBLH0N/PfZ71nvH5eSk='",
+    "'sha256-ecDy9FrzJ7Pv8rHIV3VtITlaMDqzJETQwADUS8gGop0='",
+    "'sha256-4Hjz9s+nM6lftTXZygPJ1eVM/KzhCo7gB6mO9jgFlTw='",
 )
 """The scripts in it, the kit (ADR 0244) and the frame itself, by their hashes: written by `web/made-kit.build.mjs`."""
 POLICY: Final = (

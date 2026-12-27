@@ -104,6 +104,10 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_skill_text.py", "_fields"): (
         "no file: the text was read completely, and a head that makes no sense raises"
     ),
+    ("modules/heinzel/_native_memory.py", "remembered"): (
+        "a widget's own counter, no list of the person's: a damaged one begins anew at its start"
+    ),
+    ("heads/web/_widget_cards.py", "_enabled"): "no list: a feature whose setting can't be read is off",
     ("modules/heinzel/_space_record.py", "SpaceRecord._copied"): "no list: Undo says that no copy is kept",
     ("modules/heinzel/_space_record.py", "SpaceRecord._kept"): ONLY_READ,
     ("modules/heinzel/_space_record.py", "SpaceRecord._same"): "unreadable counts as different: one more is kept",

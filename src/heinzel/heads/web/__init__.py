@@ -96,6 +96,7 @@ from heinzel.heads.web._supervision import migrate_own_launcher as migrate_own_l
 from heinzel.heads.web._supervision import restart_when_settled as restart_when_settled
 from heinzel.heads.web._updates import add_updates
 from heinzel.heads.web._widget import add_widget as add_widget
+from heinzel.heads.web._widget_cards import add_widget_cards as add_widget_cards
 from heinzel.heads.web._workspace_version import PUBLIC_VERSION_ROUTE as PUBLIC_VERSION_ROUTE
 from heinzel.heads.web._workspace_version import add_public_workspace_version as add_public_workspace_version
 from heinzel.heads.web._workspace_version import add_workspace_version as add_workspace_version

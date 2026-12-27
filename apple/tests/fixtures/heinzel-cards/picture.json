@@ -1,0 +1,179 @@
+{
+ "version": 1,
+ "generated_at": "2027-01-20T09:30:00Z",
+ "id": "art-00000006",
+ "title": "Good morning",
+ "maker": "Berry",
+ "chat": "hz-00000000000000000000000001",
+ "waiting": null,
+ "revision": "afd66cb65d7af47db3aec8d7f297e87c",
+ "private": true,
+ "as_of": "2027-01-20T09:26:00Z",
+ "fresh_until": "2027-01-20T11:30:00Z",
+ "look_again": "2027-01-20T10:00:00Z",
+ "language": "en",
+ "opens": "card",
+ "faces": {
+  "small": {
+   "root": {
+    "is": "layers",
+    "align": "bottomStart",
+    "parts": [
+     {
+      "is": "picture",
+      "words": "A lake in the morning",
+      "fit": "fill",
+      "grow": true,
+      "private": true,
+      "id": "pic-f3744b1fa7638b84cb3f995a"
+     },
+     {
+      "is": "text",
+      "words": "Good morning",
+      "role": "body",
+      "weight": "bold",
+      "pad": 8,
+      "ground": "card",
+      "corner": 8
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "medium": {
+   "root": {
+    "is": "layers",
+    "align": "bottomStart",
+    "parts": [
+     {
+      "is": "picture",
+      "words": "A lake in the morning",
+      "fit": "fill",
+      "grow": true,
+      "private": true,
+      "id": "pic-f3744b1fa7638b84cb3f995a"
+     },
+     {
+      "is": "text",
+      "words": "Good morning",
+      "role": "title",
+      "pad": 10,
+      "ground": "card",
+      "corner": 10
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "large": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Good morning",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium"
+     },
+     {
+      "is": "text",
+      "words": "Nothing now",
+      "role": "body",
+      "color": "quiet",
+      "lines": 2
+     },
+     {
+      "is": "space"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "extraLarge": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Good morning",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium"
+     },
+     {
+      "is": "text",
+      "words": "Nothing now",
+      "role": "body",
+      "color": "quiet",
+      "lines": 2
+     },
+     {
+      "is": "space"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "circular": {
+   "root": {
+    "is": "icon",
+    "name": "tray",
+    "role": "title",
+    "say": "Good morning: Nothing now"
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "rectangular": {
+   "root": {
+    "is": "column",
+    "gap": 1,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Good morning",
+      "role": "small",
+      "color": "quiet",
+      "weight": "medium"
+     },
+     {
+      "is": "text",
+      "words": "Nothing now",
+      "role": "note",
+      "color": "quiet",
+      "lines": 2
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "inline": {
+   "root": {
+    "is": "text",
+    "words": "Nothing now",
+    "role": "body",
+    "color": "quiet",
+    "lines": 2
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  }
+ },
+ "later": [],
+ "workspace_id": "0000000000000000000000000000000000000000000000000000000000000000"
+}

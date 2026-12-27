@@ -13,21 +13,23 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_reading",
     "heinzel.modules.heinzel._artifact_refresh",
     "heinzel.modules.heinzel._artifact_rules",
+    "heinzel.modules.heinzel._artifact_said",
     "heinzel.modules.heinzel._artifact_sentence",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._native_tools",
     "heinzel.modules.heinzel._own_tools",
 ]
 
 import contextlib
 import json
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, Literal, cast, get_args
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
@@ -51,6 +53,7 @@ from heinzel.modules.heinzel._artifact_models import (
     RandomNumber,
     Report,
     Shows,
+    Waiting,
 )
 from heinzel.modules.heinzel._artifact_pages import (
     DataWish,
@@ -67,17 +70,17 @@ from heinzel.modules.heinzel._artifact_pages import (
 from heinzel.modules.heinzel._artifact_reading import Reading, plain_name
 from heinzel.modules.heinzel._artifact_refresh import MAX_REPEATED, keep_page
 from heinzel.modules.heinzel._artifact_rules import by_their_time
+from heinzel.modules.heinzel._artifact_said import line_of, places_in_words, stands_already
 from heinzel.modules.heinzel._artifact_sentence import ask_back, heard_of_rules
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._native_tools import PLACE, WAITS, NativeTools, schema_of_native, wish_of, with_waiting
 from heinzel.modules.heinzel._own_tools import moment
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._contributions import Size
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
-    from pydantic import JsonValue
-
     from heinzel.kernel import Kernel
     from heinzel.spec._private_data import DataRights
 
@@ -87,15 +90,18 @@ _DESCRIPTION: Final = (
     "window. People also call Today the About page, home or the start page: each of these is Today, so say that it is "
     "on Today and nothing of another page. Use it whenever they ask for a widget, or for something to stand on Today "
     "or in the top bar or menu, "
-    "like “create a widget that shows a random number”. It is there at once. Every wish about one that is there is "
-    "do=change with only what changes: “bigger” is size, “put it in the top menu” is place, “from 1 to 6” is from and "
-    "to, “every ten seconds” is every; “take it off” is do=remove. Don't ask back: choose what they did not say. "
+    "like “create a widget that shows a random number”. Use it too when they ask for a page about something, a "
+    "calculator, a quiz, or a table to sort or filter: that is a page, in the chat. It is there at once. Every wish "
+    "about one that is there is do=change with only what changes: “bigger” is size, “put it in the top menu” is place, "
+    "“from 1 to 6” is from and to, “every ten seconds” is every; “take it off” is do=remove. Don't ask back: choose "
+    "what they did not say. "
     "Notes, dates, job reports and files are read by hz itself: you need no right for them and hear nothing of them."
 )
 _KIT: Final = """
 Build it from hz's own parts, which follow the theme; plain HTML for the rest. Close each part. data=NAME gives one its
 rows, or write them inside, a line each: Name: 3, or A | B | C below a first line of names. Never invent a value.
-<hz-number label column unit was good=up|down of=last|sum|average|min|max|count></hz-number>
+<hz-number label value unit></hz-number> with data: column, of=last|sum|average|min|max|count;
+minus=80 takes 80 away first (how far from 80); was=81 good=up|down tells the change.
 <hz-chart kind=line|bar|area|share title x y="merged: Merged, opened: Opened" unit goal></hz-chart>
 <hz-table title columns="start: Day, n: Count" sort="start desc" filter="Kind" sum="n"></hz-table>
 <hz-tabs><section title="…">…</section></hz-tabs> <hz-note kind=info|good|warn|bad title>…</hz-note>
@@ -107,10 +113,12 @@ More, with an example: skill make-a-page.
 """What a small model has to know of the parts of a page (ADR 0244): ten lines, and the rest in a skill."""
 _PAGE: Final = (
     "page: anything else: a chart, a table, several things together, a board or a game, as HTML in html. Use it when "
-    "they want to see a chart, a table or HTML in the chat, and for every number a tool of yours can read: hz makes "
-    "the calls of data itself and draws what comes, so don't copy rows."
+    "they want to see a chart, a table or HTML in the chat, to sort, filter, tick off, choose or work something out, "
+    "and for every number a tool of yours can read: hz makes the calls of data itself and draws what comes, so don't "
+    "copy rows."
     f"{_KIT}"
-    "script is only for what the parts can't do: JavaScript without document, window or net; show(html) draws, "
+    "script is only for what the parts can't do: JavaScript without document, window or net; show(x, ID) "
+    "fills the element of your html with that id, show(x) draws the whole page anew, "
     "on(NAME, value => …) hears an element with data-do=NAME, data.NAME.rows are the rows, "
     "on('data', data => …) new ones."
 )
@@ -129,6 +137,7 @@ _CALLED: Final = {
     "dates": "Next dates",
     "report": "Latest report",
     "file": "File",
+    "waiting": "Waiting for you",
     "value": "Value",
     "list": "List",
     "line": "Line",
@@ -146,16 +155,6 @@ _BEGINS: Final[dict[str, Size]] = {
     "page": "medium",
 }
 """How large one begins; the others are small."""
-_IN_WORDS: Final[dict[tuple[str, ...], str]] = {
-    ("today",): "on Today",
-    ("top",): "in the top bar",
-    ("today", "top"): "on Today and in the top bar",
-    ("chat",): "below your answer in the chat",
-    ("today", "chat"): "on Today, and still in the chat",
-    ("top", "chat"): "in the top bar, and still in the chat",
-    ("today", "top", "chat"): "on Today and in the top bar, and still in the chat",
-    (): "nowhere now",
-}
 
 
 What = Literal[
@@ -167,6 +166,7 @@ What = Literal[
     "next-dates",
     "job-report",
     "file",
+    "waiting",
     "value",
     "list",
     "line",
@@ -180,6 +180,7 @@ _AS_SAID: Final[dict[str, What]] = {
     "dates": "next-dates",
     "report": "job-report",
     "file": "file",
+    "waiting": "waiting",
     "value": "value",
     "list": "list",
     "line": "line",
@@ -194,6 +195,7 @@ _SHAPES: Final[dict[str, tuple[type[Any], dict[str, Any], tuple[str, ...]]]] = {
     "next-dates": (Dates, {}, ()),
     "job-report": (Report, {}, ("job_id",)),
     "file": (File, {}, ("path",)),
+    "waiting": (Waiting, {}, ()),
     "value": (GivenValue, {}, ("value",)),
     "list": (GivenList, {}, ("lines",)),
     "line": (GivenLine, {}, ("points",)),
@@ -247,7 +249,8 @@ class Wish(BaseModel):
     data: list[DataWish] | None = None
     rules: list[RuleWish] | None = None
     every: int | None = None
-    place: Literal["chat", "today", "top", "both"] | None = None
+    place: Literal["chat", "today", "top", "both", "device", "off-device"] | None = None
+    native: JsonValue = None
     size: Size | Literal["bigger", "smaller"] | None = None
     move: Literal["first", "last"] | None = None
     why: str = Field(default="", max_length=MAX_WHY)
@@ -275,9 +278,11 @@ class Wish(BaseModel):
             raise HeinzelError(msg)
         return cast("Shows", shape.model_validate(old | always | named))
 
-    def of_a_page(self) -> PageWish:
-        """What it says of a page."""
-        return PageWish(self.html, self.script, self.data, self.rules, self.every)
+    def of_a_page(self, meant: Artifact | None) -> PageWish:
+        """What it says of a page; `meant`: the one it changes."""
+        page = isinstance(meant.shows, Page) if meant is not None else self.shows in {None, "page"} or self.data
+        data = with_waiting([self.native, f"{self.shows}.count"], self.data) if page else self.data
+        return PageWish(self.html, self.script, data, self.rules, self.every)
 
     def _named(self, kind: str, job: Callable[[str], str]) -> dict[str, Any]:
         """The parts of it these words name."""
@@ -295,6 +300,8 @@ class Wish(BaseModel):
                 said = {"job_id": job(self.job) if self.job else None}
             case "file":
                 said = {"path": self.file}
+            case "waiting":
+                pass
             case "value":
                 said = {"value": None if self.value is None else f"{self.value}", "unit": self.unit}
             case "list":
@@ -304,7 +311,7 @@ class Wish(BaseModel):
         return {name: value for name, value in said.items() if value is not None}
 
 
-def _schema() -> "dict[str, JsonValue]":
+def _schema(*, devices: bool) -> "dict[str, JsonValue]":
     def text(said: str, **more: "JsonValue") -> "JsonValue":
         return {"type": "string", **more, "description": said}
 
@@ -318,6 +325,7 @@ def _schema() -> "dict[str, JsonValue]":
             "With make. random-number: another one at each press, also for dice. countdown: the time left until a "
             "moment. note-count, latest-notes, notes-per-day (a line over the last days): the notes you all keep. "
             "next-dates: their calendar. job-report: the latest of one of your jobs. file: a text file in Files. "
+            "waiting: how many cards and questions wait for their answer. "
             f"value, list, line: what you say. {_PAGE}",
             enum=list(get_args(What)),
         ),
@@ -347,12 +355,14 @@ def _schema() -> "dict[str, JsonValue]":
         "place": text(
             "chat: below this answer, only for a page, for what they want to see now or here. today: the page Today, "
             "also called start, home, About page or screen. top: the top bar or menu. both: today and top. One that is "
-            "in the chat goes to Today with do=change and place=today; never make it twice.",
-            enum=["chat", "today", "top", "both"],
+            "in the chat goes to Today with do=change and place=today; never make it twice."
+            + (PLACE if devices else ""),
+            enum=["chat", "today", "top", "both", *(["device", "off-device"] if devices else [])],
         ),
         "size": text("How much room it takes on Today.", enum=[*get_args(Size), "bigger", "smaller"]),
         "move": text("With change: to the front or the end of Today.", enum=["first", "last"]),
         "why": text("With change and remove: why, in a few words your person reads."),
+        **({"native": schema_of_native()} if devices else {}),
     }
     schema: JsonValue = {"type": "object", "properties": fields, "additionalProperties": False, "required": ["do"]}
     return {"name": NAME, "description": _DESCRIPTION, "schema": schema}
@@ -396,6 +406,7 @@ class ArtifactTools:
         self._rights, self._used = rights, dict[tuple[str, float], tuple[str, str]]()
         self._jobs, self._crud, self._kernel, self._word = JobJournal(crud), crud, kernel, word
         self._turn, self._heard, self._hears_all, self._repeats = turn, heard, hears_all, repeats
+        self._devices = NativeTools(kernel, crud, session, rights)
 
     @cached_property
     def _offered(self) -> bool:
@@ -414,7 +425,9 @@ class ArtifactTools:
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees it."""
-        return [] if not self._offered else [_schema_in_a_run() if self._run else _schema()]
+        return (
+            [] if not self._offered else [_schema_in_a_run() if self._run else _schema(devices=self._devices.offered)]
+        )
 
     def knows(self, name: str) -> bool:
         """Whether it is this tool."""
@@ -427,6 +440,7 @@ class ArtifactTools:
             HeinzelError: If it can't be done; the text is for the model.
         """
         wish = Wish.model_validate(dict(arguments))
+        self._said = self._devices.begin(self._word(), wish.data)  # what it says was written before what it reads
         if self._run and wish.do != "list":
             return self._say(wish)
         match wish.do:
@@ -483,19 +497,28 @@ class ArtifactTools:
         return found[0].job_id
 
     def _script(self, kept: Kept) -> str:
-        if not isinstance(shows := kept.artifact.shows, Page):
-            return line_of(kept.artifact)
-        if self._left_out(kept):
+        shows = kept.artifact.shows
+        if self._left_out(kept) and (isinstance(shows, Page) or kept.artifact.native):
             return "What it holds is left out here: it may repeat your person's own data. Write it anew instead."
+        look, private = self._devices.read(kept)
+        if private:
+            self._repeats()
+        if not isinstance(shows, Page):
+            return "\n".join(filter(None, [line_of(kept.artifact), look]))
         parts = [line_of(kept.artifact), shows.drawn, f"<script>\n{shows.script}\n</script>" if shows.script else ""]
-        return "\n".join([*filter(None, parts), f"data: {_data_of(shows)}"])
+        return "\n".join([*filter(None, parts), f"data: {_data_of(shows)}", *filter(None, [look])])
 
     def _make(self, wish: Wish) -> str:
-        made = None
-        if wish.shows == "page" or wish.html is not None:
+        made, native = None, None
+        place = self._devices.place_of_new(wish.place, wish.native, wish.data, self._said, html=wish.html)
+        if self._devices.meant(place, wish.native):
+            wish = wish.model_copy(update={"place": place or "device"})
+            native = self._devices.look(wish_of(wish.native), None, wish.title or "", self._said, wish.html)
+        bare = native is not None and self._devices.is_bare(native, wish.shows, wish.data)
+        if wish.shows == "page" or wish.html is not None or (bare and wish.of_a_page(None).data):
             self._ask_back(wish)
             made = self._page(wish, None)
-        shows = made.page if made is not None else wish.shown(None, self._job)
+        shows = made.page if made is not None else Page() if bare else wish.shown(None, self._job)
         if shows is None:
             msg = f"A new widget needs shows: {', '.join(get_args(What))}"
             raise HeinzelError(msg)
@@ -507,11 +530,17 @@ class ArtifactTools:
             size=_sized(wish.size, _BEGINS.get(shows.kind, "small")) or _BEGINS.get(shows.kind, "small"),
             every=None if made is not None else wish.every,
             made_at=datetime.now(UTC),
+            native=native,
         )
+        if "device" in artifact.places:
+            artifact = artifact.model_copy(update={"device_at": artifact.made_at})
+        artifact, own = self._devices.checked(artifact, made, repeats=self._heard())
+        artifact = artifact.model_copy(update={"native": self._devices.noted(artifact.native, None, made, self._said)})
         kept = self._journal.make(self._session, artifact, self._author(wish))
+        there = [own, *self._devices.stands(kept, [], wish.place)]
         if made is not None:
-            return self._stands(kept, made=self._keeps(kept, made), wanted=wish.place)
-        said = self._stands(kept)
+            return self._stands(kept, made=self._keeps(kept, made), wanted=wish.place, there=there)
+        said = self._stands(kept, there=there)
         return f"{said} {_KEEPING}" if isinstance(shows, Given) else said
 
     def _ask_back(self, wish: Wish) -> None:
@@ -522,27 +551,10 @@ class ArtifactTools:
         """
         if self._asked_back:
             return
-        kept = [each for each in self._journal.kept(self._session) if isinstance(each.artifact.shows, Page)]
         tools = {plain_name(value.tool) for value in wish.data or [] if value.tool}
-        moves = wish.place not in {None, _CHAT}
-        there = next(
-            (
-                each
-                for each in reversed(kept)
-                if (moves and each.artifact.places == [_CHAT]) or tools & _read_by(each.artifact)
-            ),
-            None,
-        )
-        said = ""
-        if there is not None:
-            one = there.artifact.artifact_id
-            named = one if self._left_out(there) else f"{one}, “{there.artifact.title}”,"
-            said = (
-                f"{named} stands {'in the chat' if _CHAT in there.artifact.places else 'there'} "
-                f"already. To change that one or put it elsewhere, say do=change, widget={one} "
-                "and what is new: place, every, data. Only if your person wants another one besides, say make again"
-            )
-        elif any(len(each.rows or []) >= _COPIED for each in wish.data or []):
+        kept = self._journal.kept(self._session)
+        said = stands_already(kept, tools, moves=wish.place not in {None, _CHAT}, unsaid=self._left_out)
+        if not said and any(len(each.rows or []) >= _COPIED for each in wish.data or []):
             said = (
                 "If a tool of yours gave you these rows, name it in data with tool and args and leave rows out: hz "
                 "reads it itself. Only if no tool did, say it again as it is"
@@ -557,7 +569,7 @@ class ArtifactTools:
         Raises:
             HeinzelError: If something of it doesn't fit, or a value can't be read; the text is for the model.
         """
-        told = wish.of_a_page()
+        told = wish.of_a_page(meant)
         if not told:
             return None
         if self._kernel is None:
@@ -571,12 +583,14 @@ class ArtifactTools:
             if isinstance(page, Page) and page != before
             for value in page.data
         )
+        self._devices.asks_a_plugin(wish.data, self._repeats)
         made = told.page(
             before,
             Reading(self._kernel, self._crud, self._session, self._rights),
-            replace(self._word(), used=self._used),
+            replace(self._said, used=self._used),
             job=self._job,
             room=MAX_REPEATED - used,
+            device=wish.place == "device" or (meant is not None and "device" in meant.places),
         )
         if any(got.foreign for got in made.looks.values()):
             self._repeats()  # the model hears the names of its fields, also in what goes wrong from here on
@@ -584,7 +598,7 @@ class ArtifactTools:
         held = recall(self._kernel.settings.state_dir, meant.artifact_id).values if meant is not None else {}
         was = {name: each.rows for name, each in held.items()}
         rows = was | {name: got.rows for name, got in made.looks.items()}
-        said = self._word().message
+        said = self._said.message
         made.page = by_their_time(settled(made.page, rows), before, made.told, rows, was, said)
         if (why := ask_back(made.page, before, made.told, said)) and why not in self._asked:
             self._asked.add(why)
@@ -602,12 +616,14 @@ class ArtifactTools:
 
     def _places(self, wish: Wish, shows: Shows, now: list[Place]) -> list[Place]:
         """Where it stands then. A page stays in its chat, and goes elsewhere only by the person's word."""
+        if wish.place in {"device", "off-device"}:
+            return self._devices.places(wish.place, now, self._said)
         page = isinstance(shows, Page)
         place = wish.place or (_CHAT if page else "today")
         wanted: list[Place] = [_CHAT] if place == _CHAT else [*WHERE[place]]
         if not page:
-            return ["today"] if place == _CHAT else wanted
-        word, stays = self._word(), [each for each in now if each == _CHAT]
+            return [*(["today"] if place == _CHAT else wanted), *(each for each in now if each == "device")]
+        word, stays = self._said, [each for each in now if each in {_CHAT, "device"}]
         may = [each for each in wanted if each == _CHAT or each in now or word.may_stand(each)]
         if len(may) < len(wanted):  # it stands here with the button that puts it there
             return [*(each for each in get_args(Place) if each in {*now, *may, _CHAT})]
@@ -616,7 +632,13 @@ class ArtifactTools:
     def _change(self, wish: Wish) -> str:
         kept = self._meant(wish)
         meant = kept.artifact
+        if wish.place in {"today", "top", "both"}:
+            self._devices.ask_back(wish.place, wish.native, wish.data, self._said)
         page = meant.shows if isinstance(meant.shows, Page) else None
+        self._devices.may_change(meant, wish.model_fields_set, self._said, wish_of(wish.native))
+        native, own = None, ""
+        if self._devices.meant(wish.place, wish.native):
+            native = self._devices.look(wish_of(wish.native), meant, wish.title or meant.title, self._said)
         made = self._page(wish, meant) if page is not None or wish.shows == "page" else None
 
         def change(now: Artifact) -> Artifact:
@@ -631,14 +653,22 @@ class ArtifactTools:
                 "size": _sized(wish.size, now.size),
                 "every": None if page is not None or made is not None else wish.every,
                 "order": self._end(wish.move) if wish.move else None,
+                "native": native,
             }
             update = {name: value for name, value in named.items() if value is not None}
+            if "device" in update.get("places", []) and "device" not in now.places:
+                update["device_at"] = datetime.now(UTC)
             return Artifact.model_validate(now.model_dump() | update)
 
+        if native is not None:
+            fits, own = self._devices.checked(change(meant), made, repeats=kept.repeats or self._heard())
+            native = fits.native
+        native = self._devices.noted(native or meant.native, kept, made, self._said)
         after = self._journal.change(self._session, meant.artifact_id, change, self._author(wish))
         self._keeps(after, made)
         untold = self._left_out(kept) and after.title == meant.title
-        return self._stands(after, untold=untold, made=made, wanted=wish.place)
+        there = [own, *self._devices.stands(after, meant.places, wish.place)]
+        return self._stands(after, untold=untold, made=made, wanted=wish.place, there=there)
 
     def _end(self, move: str) -> float:
         """A place before, or after, all others of Today; the cards of hz itself have 0 to 1000."""
@@ -669,6 +699,8 @@ class ArtifactTools:
         """One whose words the turn is about to hear."""
         if kept.repeats and self._hears_all:
             self._repeats()
+            self._devices.heard(kept)
+            self._said = self._word()  # its old words may be a stranger's
         return kept
 
     def _left_out(self, kept: Kept) -> bool:
@@ -677,10 +709,16 @@ class ArtifactTools:
 
     @staticmethod
     def _stands(
-        artifact: Artifact, *, untold: bool = False, made: Made | None = None, wanted: str | None = None
+        artifact: Artifact,
+        *,
+        untold: bool = False,
+        made: Made | None = None,
+        wanted: str | None = None,
+        there: "Sequence[str]" = (),
     ) -> str:
+        """`there`: what is to say of the person's own devices."""
         said = f"{artifact.artifact_id}, {places_in_words(artifact.places)}" if untold else line_of(artifact)
-        parts = [f"Done: {said}. It stands there now, with an Undo below your answer."]
+        parts = [f"Done: {said}. It stands there now, with an Undo below your answer.", *filter(None, there)]
         if not isinstance(page := artifact.shows, Page):
             parts.append(
                 "Tell your person in one short sentence where it is and what it shows, like “It's on Today now, a "
@@ -706,7 +744,12 @@ class ArtifactTools:
             parts.append(f"hz does by itself from now on: {does} No job and no wake_me is needed for it.")
         parts += heard_of_rules(made.page, made.reworded) if made is not None else []
         if made is not None and made.asks:
-            parts.append(f"This waits for your person's press on the card below your answer: {'; '.join(made.asks)}.")
+            says = (
+                WAITS
+                if "device" in artifact.places
+                else "This waits for your person's press on the card below your answer"
+            )
+            parts.append(f"{says}: {'; '.join(made.asks)}.")
         if wanted in {"today", "top", "both"} and not {"today", "top"} & set(artifact.places):
             parts.append(
                 "It is not there yet: below it is a button “Put it on Today” for your person to press. Say so."
@@ -738,43 +781,6 @@ def _sized(said: str | None, now: Size) -> Size | None:
     return cast("Size | None", said)
 
 
-def shows_in_words(shows: Shows) -> str:  # noqa: C901, PLR0911 - one for each kind
-    """What a widget shows, in a few words."""
-    match shows:
-        case RandomNumber(low=low, high=high):
-            return f"a random number from {low} to {high}"
-        case Countdown():
-            at = shows.until.astimezone()
-            return f"the time left until {at.day} {at:%B %Y, %H:%M}"
-        case Notes(tag=tag):
-            which = f" with #{tag.lstrip('#')}" if tag else ""
-            of = {"count": "how many notes there are", "latest": f"the latest {min(shows.many, 8)} notes"}
-            return of.get(shows.view, f"how many notes were written on each of the last {shows.many} days") + which
-        case Dates(many=many):
-            return f"the next {many} dates of the calendar"
-        case Report():
-            return "the latest report of a job"
-        case File(path=path):
-            return f"the file {path}"
-        case GivenValue():
-            return f"“{shows.value} {shows.unit}".strip() + "”"
-        case GivenList(lines=lines):
-            return f"a list of {len(lines)}"
-        case Page():
-            goes = goes_on(shows)
-            return f"a page with {', '.join(each.name for each in shows.data) or 'no data'}" + (
-                f" ({goes})" if goes else ""
-            )
-        case GivenLine(points=points):
-            return f"a line of {len(points)} values, the last {points[-1].value:g}"
-
-
-def _read_by(artifact: Artifact) -> set[str]:
-    """The tools a page takes its values from."""
-    page = artifact.shows
-    return {value.read.tool for value in page.data if value.read is not None} if isinstance(page, Page) else set()
-
-
 def _data_of(page: Page) -> str:
     """The values and rules of a page as the tool takes them, for the model to change."""
     data = [
@@ -785,16 +791,3 @@ def _data_of(page: Page) -> str:
     ]
     rules = [{"value": each.value, each.way: each.limit, "do": each.do} for each in page.rules]
     return json.dumps({"data": data, "rules": rules}, ensure_ascii=False)
-
-
-def places_in_words(places: list[Place]) -> str:
-    """Where it stands, in a few words."""
-    return _IN_WORDS[tuple(place for place in get_args(Place) if place in places)]
-
-
-def line_of(artifact: Artifact) -> str:
-    """One artifact in one line, for the model."""
-    return (
-        f"{artifact.artifact_id}, “{artifact.title}”: {shows_in_words(artifact.shows)}, "
-        f"{places_in_words(artifact.places)}, size {artifact.size}"
-    )

@@ -59,6 +59,13 @@ const LOOK = {
   "--round-big": "--radius-xl",
 } as const;
 
+/** Whether the page has a field of its own to type in: hz says outside of it where the words stay, not the page. */
+export const asksForWords = ({ html, script }: { html: string; script: string }): boolean =>
+  `${html}${script}`
+    .split(/<input/i)
+    .slice(1)
+    .some((one) => !/^[^>]{0,300}type=["']?(?:checkbox|radio|range|button)/i.test(one));
+
 /** The theme the person has chosen, for the page to be of one piece with the app. */
 export function look(): Record<string, string> {
   const style = getComputedStyle(document.documentElement);
@@ -172,18 +179,21 @@ export function MadePage({ made, whole = false }: { made: Made; whole?: boolean 
   if (!near) return <div ref={place} style={{ height }} />;
   if (!values) return <p className="text-sm text-muted-foreground">{t("state.loading")}</p>;
   return (
-    // The edge is hz's and closed all around: what the page draws ends here, and what stands below is hz's own.
-    <div className="overflow-hidden rounded-md border border-border">
-      <iframe
-        key={saved_at}
-        ref={frame}
-        src={FRAME}
-        title={artifact.title}
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        style={{ height: whole ? height : Math.min(height, ON_TODAY) }}
-        className="block w-full border-0 bg-transparent"
-      />
-    </div>
+    <>
+      {/* The edge is hz's and closed all around: what the page draws ends here, and what stands below is hz's own. */}
+      <div className="overflow-hidden rounded-md border border-border">
+        <iframe
+          key={saved_at}
+          ref={frame}
+          src={FRAME}
+          title={artifact.title}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          style={{ height: whole ? height : Math.min(height, ON_TODAY) }}
+          className="block w-full border-0 bg-transparent"
+        />
+      </div>
+      {asksForWords(page.current) && <p className="mt-2 text-xs text-muted-foreground">{t("made.typedStays")}</p>}
+    </>
   );
 }

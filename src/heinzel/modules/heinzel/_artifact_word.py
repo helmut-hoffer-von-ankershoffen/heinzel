@@ -32,6 +32,13 @@ _BAR: Final = re.compile(
     r"\b(?:(?:top|menu|title)\s?bar|(?:top\s+|main\s+)?menu|(?:ober\w*\s+|menü|kopf|titel)leiste|leiste|menü)\b",
     re.IGNORECASE,
 )
+_CHANGES: Final = re.compile(
+    r"\b(?:make|change|add|put|turn|show|remove|give|set|colou?r|paint|draw|use|replace|rename|call|count|reset|enlarge"
+    r"|mach\w*|änder\w*|füg\w*|setz\w*|zeig\w*|nimm|nehm\w*|gib|färb\w*|mal\w*|benenn\w*|nenn\w*|stell\w*|leg\w*"
+    r"|ersetz\w*|tausch\w*|zähl\w*|bau\w*|want|need|like|will|möchte|hätte|brauch\w*"
+    r"|red|green|blue|yellow|orange|rot\w*|grün\w*|blau\w*|gelb\w*|bigger|smaller|larger|größer\w*|kleiner\w*)\b",
+    re.IGNORECASE,
+)
 _KEEPS: Final = re.compile(
     r"\b(?:(?:keep|keeps|hold)\b.{0,60}?\b(?:up[\s-]+to[\s-]+date|current|fresh|updated)"
     r"|(?:halt\w*|bleib\w*)\b.{0,60}?\b(?:aktuell|auf\s+dem\s+(?:laufenden|neue\w*\s+stand))"
@@ -107,10 +114,26 @@ def _clauses(message: str) -> Iterator[str]:
     return (piece for piece in split(_QUOTED.sub(" ", message)) if wished(piece))
 
 
+_PLACES: Final = {"today": _TODAY, "top": _BAR}
+
+
 def names_place(message: str, place: Literal["today", "top"]) -> bool:
     """Whether the person asks for it to stand there; “how many today?” names no place."""
-    form = _TODAY if place == "today" else _BAR
-    return any(form.search(each) for each in _clauses(message))
+    return any(_PLACES[place].search(each) for each in _clauses(message))
+
+
+def said_themselves(text: str, message: str) -> bool:
+    """Whether this text stands whole and as it is in what the person typed, outside quotes and code."""
+    wanted, typed = " ".join(text.split()), " ".join(_QUOTED.sub(" ", message).split())
+    return bool(wanted) and re.search(rf"(?<![\w/.-]){re.escape(wanted)}(?![\w/-]|\.\w)", typed) is not None
+
+
+_ADDRESS: Final = re.compile(r"(?<!\S)https://[^\s<>\"'()\[\]{}|\\^`]+(?=\s|$)")
+
+
+def typed_addresses(message: str) -> list[str]:
+    """The addresses that stand whole between spaces in what the person typed; nothing of a quote or of code."""
+    return [each.rstrip(".,;:!?") for each in _ADDRESS.findall(_QUOTED.sub(" ", message))][:8]
 
 
 def repeats(message: str) -> bool:
@@ -219,4 +242,12 @@ def counted_by(message: str, limit: float, *, beside: bool = False) -> Span | Li
     return cast("Span | Literal['unclear'] | None", next(iter(said), None))
 
 
-__all__ = ["Span", "counted_by", "limits", "names_place", "repeats"]
+__all__ = [
+    "Span",
+    "counted_by",
+    "limits",
+    "names_place",
+    "repeats",
+    "said_themselves",
+    "typed_addresses",
+]
