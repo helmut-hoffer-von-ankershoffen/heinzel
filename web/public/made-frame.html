@@ -928,8 +928,10 @@ var kit=(function(e){Object.defineProperty(e,Symbol.toStringTag,{value:`Module`}
     }, 500);
   }
 
-  addEventListener("message", ({ source, data: said }) => {
-    if (source !== parent || !said || said.made !== 1) return;
+  // hz answers on a line of this page alone, which goes out with its first word.
+  const line = new MessageChannel();
+  line.port1.onmessage = ({ data: said }) => {
+    if (!said || said.made !== 1) return;
     if (said.look) for (const [name, value] of Object.entries(said.look)) document.documentElement.style.setProperty(name, value);
     if (said.look?.scheme) document.documentElement.style.colorScheme = said.look.scheme;
     if (said.data) kit.data(said.data);
@@ -939,8 +941,8 @@ var kit=(function(e){Object.defineProperty(e,Symbol.toStringTag,{value:`Module`}
       if (said.script) start(String(said.script), said.data);
     }
     else if (said.kind === "data") worker?.postMessage({ kind: "data", data: said.data });
-  });
-  tell({ kind: "ready" });
+  };
+  parent.postMessage({ made: 1, kind: "ready" }, "*", [line.port2]);
 })();
 </script>
 </html>

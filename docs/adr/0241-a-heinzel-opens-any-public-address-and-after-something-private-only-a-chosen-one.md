@@ -93,8 +93,10 @@ person in front of every address that could tell something.
   such as in a forum, a stranger can lay out such links.
 - Bad, because a job the Heinzel wrote after it had read something opens no address it found itself.
 - Bad, because a page made by JavaScript stays closed; hz says so.
-- Bad, because hz believes who vouches for a site by this computer's list and by Mozilla's: a Mac's own list for programs
-  lacks many. Whom the person has distrusted on their Mac still counts then, so no key and no sign-in goes out this way.
+- Bad, because hz believes who vouches for a site by this computer's list for programs, which on a Mac lacks some. Those
+  that both Apple and Mozilla let vouch for sites are named in hz by fingerprint and read from macOS's own file; not all
+  of that file, for it also holds some who may vouch for mail or programs only. Whom the person has distrusted on their
+  Mac still counts then, so no key and no sign-in goes out this way.
 - Bad, because whoever owns a page among the results learns that hz opened it and when, also after a mail was read.
 - Bad, because hz can't tell that a public address belongs to the person's own router. What a home shows to the whole
   world, a Heinzel can read too.

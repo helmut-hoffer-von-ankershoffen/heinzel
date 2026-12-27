@@ -1655,7 +1655,7 @@ $ hz heinzel crew-net [OPTIONS]
 **Options**:
 
 * `--days <int>`: How many days, today included; empty: all that was ever written.
-* `--session-id <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^hz-[0-9A-HJKMNP-TV-Z]{26}$')])]>`: Only the lines of this Heinzel.
+* `--session-id <str>`: Only the lines of this Heinzel.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1677,11 +1677,11 @@ $ hz heinzel crew-talk [OPTIONS] {one}
 **Options**:
 
 * `--one-in <str>`: The workspace that one lives in; empty: this one.
-* `--other <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^hz-[0-9A-HJKMNP-TV-Z]{26}$')])]>`: The Heinzel it talks with.
+* `--other <str>`: The Heinzel it talks with.
 * `--other-in <str>`: The workspace that one lives in; empty: this one.
 * `--topic <str>`: Or the topic it writes to.
 * `--days <int>`: How many days, today included; empty: all that was ever written.
-* `--before <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$')])]>`: Only messages older than this one.
+* `--before <str>`: Only messages older than this one.
 * `--limit <int>`: At most so many, the newest.  [default: 200]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -2186,7 +2186,7 @@ $ hz heinzel messages [OPTIONS]
 **Options**:
 
 * `--days <int>`: How many days; 1 is today.  [default: 1]
-* `--session-id <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^hz-[0-9A-HJKMNP-TV-Z]{26}$')])]>`: Only what this Heinzel wrote or got; empty: all of them.
+* `--session-id <str>`: Only what this Heinzel wrote or got; empty: all of them.
 * `--limit <int>`: At most so many, the newest.  [default: 200]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -2991,7 +2991,7 @@ $ hz heinzel save-own-entry [OPTIONS] {session_id} {what} {prompt}
 * `--starts ISO-8601`: The first day; empty: at once.
 * `--every-weeks <int>`: With days: every so many weeks.
 * `--of-month <list[str]>`: Or days of each month: 1, last, last fri, first workday.
-* `--not-on <list[date]>`: Days it leaves out, like 2027-02-02.
+* `--not-on ISO-8601`: Days it leaves out, like 2027-02-02.
 * `--tell <needs-you|every-time|never>`: When it sends you a notification.  [default: needs-you]
 * `--where <phone|here|both>`: Where it comes: phone, here or both; empty: as before, else hz decides.
 * `--entry-id <str>`: The entry this replaces; empty: a new one.
@@ -3798,7 +3798,7 @@ $ hz heinzel topic [OPTIONS] {topic}
 **Options**:
 
 * `--words <str>`: Only messages with all of these words.
-* `--before <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$')])]>`: Only messages older than this one.
+* `--before <str>`: Only messages older than this one.
 * `--limit <int>`: At most so many, the newest.  [default: 200]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -3820,7 +3820,7 @@ $ hz heinzel topic-follow [OPTIONS] {topic}
 
 **Options**:
 
-* `--session-id <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^hz-[0-9A-HJKMNP-TV-Z]{26}$')])]>`: Which Heinzel; empty: you yourself.
+* `--session-id <str>`: Which Heinzel; empty: you yourself.
 * `--stop / --no-stop`: Whether to stop following it, and the alerts for it.  [default: no-stop]
 * `--at-once / --no-at-once`: Whether each message wakes the Heinzel at once; otherwise it hears within ten minutes. Empty leaves it as it is.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
@@ -3844,7 +3844,7 @@ $ hz heinzel topic-write [OPTIONS] {topic} {text}
 
 **Options**:
 
-* `--request-id <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$')])]>`: An id of your own; the same again writes nothing new.
+* `--request-id <str>`: An id of your own; the same again writes nothing new.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -148,7 +148,7 @@ class Term:
     @classmethod
     def of(cls, said: str) -> "Term | None":
         """None when there is no letter and no number in it."""
-        bare = [re.sub(r"^\W+|\W+$", "", word) for word in folded(said).split()]
+        bare = [re.sub(r"(?:^\W+)|(?:\W+$)", "", word) for word in folded(said).split()]
         words = [word for word in bare if word]
         if not words:
             return None

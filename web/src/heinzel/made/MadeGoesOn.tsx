@@ -13,7 +13,9 @@ export function MadeGoesOn({ made }: { made: Made }) {
   // What hz read once and never again: the page itself may leave out that it is from then.
   const once =
     artifact.shows.kind === "page" ? (artifact.shows.data ?? []).filter((each) => each.read && !each.read.every) : [];
-  const [from] = once.flatMap((each) => data?.data?.[each.name]?.as_of ?? []).sort();
+  const [from] = once
+    .flatMap((each) => data?.data?.[each.name]?.as_of ?? [])
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
   return (
     <>
       {from && <p className="text-xs text-muted-foreground">{t("made.asOf", { when: when(from) ?? "" })}</p>}

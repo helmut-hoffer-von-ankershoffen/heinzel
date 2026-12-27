@@ -9,6 +9,7 @@ import json
 import math
 import re
 import sys
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Annotated, Literal, Self, cast, get_args
 from urllib.parse import urlsplit
@@ -455,7 +456,7 @@ class ChartWidget(_Data):
 class Avatar(_Data):
     """A Heinzelmännchen drawn in a widget, dressed by data only."""
 
-    accessories: list[Accessory] = Field(
+    accessories: Sequence[Accessory] = Field(
         default_factory=list[Accessory],
         max_length=3,
         description="What it wears or carries: umbrella, sunglasses, scarf.",

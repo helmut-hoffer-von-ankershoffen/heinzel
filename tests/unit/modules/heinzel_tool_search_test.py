@@ -280,7 +280,8 @@ def test_the_list_is_the_same_from_turn_to_turn_while_nothing_is_connected(kerne
         said = [(tool.name, tool.description, tool.defer_loading) for tool in offered.values()]
         return [*said, *(each.tool_description for each in box.capabilities)]
 
-    assert told() == told()
+    first, next_turn = told(), told()
+    assert next_turn == first
 
 
 def test_what_works_comes_before_what_nobody_connected_and_is_not_hidden_by_it():

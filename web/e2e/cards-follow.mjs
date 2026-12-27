@@ -375,14 +375,18 @@ async function walk(browser, engine, width, touch, still = false) {
         const [panel, scroll] = [".workspace-panel", ".workspace-scroll"].map((name) => document.querySelector(name));
         return Math.round(panel.getBoundingClientRect().top - scroll.getBoundingClientRect().top);
       });
+    // Until the glide has ended too: just before its end is told, WebKit gives an old place for a moment.
+    const glides = () => page.evaluate(() => document.querySelector(".workspace-panel").style.transition !== "");
     const comes = async (goal, why) => {
       const until = Date.now() + scaled(5000);
-      while (Math.abs((await place()) - goal) > 2 && Date.now() < until) await page.waitForTimeout(20);
+      while ((Math.abs((await place()) - goal) > 2 || (await glides())) && Date.now() < until)
+        await page.waitForTimeout(20);
       const stands = await page.evaluate(() => {
         const { style, dataset } = document.querySelector(".workspace-panel");
         return JSON.stringify({ style: style.cssText, ...dataset });
       });
       assert.ok(Math.abs((await place()) - goal) <= 2, `${name}: ${why}: ${await place()}, not ${goal} ${stands}`);
+      assert.equal(await glides(), false, `${name}: ${why}: the glide ends ${stands}`);
       await page.waitForTimeout(200);
     };
     const room = await scroller.evaluate((element) => element.clientHeight);
@@ -452,9 +456,11 @@ async function walks([engine, type]) {
   }
 }
 
-// Both browsers side by side; one that fails does not take the server from the other.
+// One browser after the other: side by side, a page once did not load in its time on a machine with four processors;
+// the crowd there is a guess. One that fails does not keep the other from its walk.
 const engines = Object.entries({ chromium, webkit }).filter(([engine]) => !only || only.startsWith(engine));
-const ends = await Promise.allSettled(engines.map(walks));
+const ends = [];
+for (const each of engines) ends.push(...(await Promise.allSettled([walks(each)])));
 await server.close();
 const failed = ends.flatMap((end) => (end.status === "rejected" ? [end.reason] : []));
 if (failed.length) throw new AggregateError(failed);

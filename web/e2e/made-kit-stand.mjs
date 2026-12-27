@@ -42,8 +42,10 @@ main{max-width:46rem;margin:auto;border:1px solid var(--line);border-radius:12px
 <script>
   const frame = document.querySelector("iframe");
   window.said = [];
-  addEventListener("message", ({ source, data }) => {
+  let line = null;
+  addEventListener("message", ({ source, data, ports }) => {
     if (source !== frame.contentWindow) return;
+    if (data.kind === "ready") line = ports[0];
     said.push(data);
     if (data.kind === "height") frame.style.height = Math.min(2000, data.value) + "px";
   });
@@ -51,7 +53,7 @@ main{max-width:46rem;margin:auto;border:1px solid var(--line);border-radius:12px
     for (const [name, value] of Object.entries(message.look ?? {})) document.documentElement.style.setProperty(name, value);
     if (message.look) frame.style.colorScheme = message.look.scheme;
     if (message.look) document.body.style.background = message.look.ground ?? "";
-    frame.contentWindow.postMessage({ made: 1, ...message }, "*");
+    line.postMessage({ made: 1, ...message });
   };
 </script>`;
 

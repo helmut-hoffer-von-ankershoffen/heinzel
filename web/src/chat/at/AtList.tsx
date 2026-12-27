@@ -5,6 +5,7 @@ import { type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef
 import { api, type SchemaPointRow, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PointSign } from "./SignText";
@@ -108,17 +109,19 @@ export default function AtList({
     >
       <div id={id} role="listbox" aria-label={t("at.list")}>
         {rows.map((row, number) => (
-          // biome-ignore lint/a11y/useKeyWithClickEvents: the keys are those of the field, which keeps the focus
-          // biome-ignore lint/a11y/useFocusableInteractive: the field names the row it is on (aria-activedescendant)
-          <div
+          // The field keeps the focus and names the row it is on (aria-activedescendant).
+          <Button
+            type="button"
+            variant="ghost"
+            tabIndex={-1}
             key={row.ref}
             id={`${id}-${number}`}
             role="option"
             aria-selected={number === at}
             title={row.where ? `${row.where} / ${row.name}` : row.name}
             className={cn(
-              "flex min-h-9 cursor-default items-center gap-3 rounded-lg px-3 py-1 text-sm pointer-coarse:min-h-11",
-              number === at && "bg-accent text-accent-foreground",
+              "flex h-auto min-h-9 w-full cursor-default justify-start gap-3 py-1 text-left font-normal transition-none hover:bg-transparent [&_svg]:size-4.5 pointer-coarse:min-h-11",
+              number === at && "bg-accent text-accent-foreground hover:bg-accent",
             )}
             onPointerMove={() => number !== at && setActive({ words, at: number })}
             onClick={() => onChoose(row)}
@@ -128,7 +131,7 @@ export default function AtList({
             <span className="max-w-[45%] shrink-0 truncate text-muted-foreground text-xs">
               {row.where || t(`at.kind.${row.kind}`)}
             </span>
-          </div>
+          </Button>
         ))}
       </div>
       <p role="status" className="sr-only">

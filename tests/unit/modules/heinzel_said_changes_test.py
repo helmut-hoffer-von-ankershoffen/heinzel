@@ -32,7 +32,8 @@ def test_the_heinzel_is_on_again_and_one_line_says_it(helga, monkeypatch):  # no
     assert heard.endswith(SAID)
 
 
-def test_what_the_model_has_to_say_besides_stays(helga):  # noqa: F811
+def test_what_the_model_has_to_say_besides_stays(helga, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(_said_changes, "left_today", lambda *_: [])  # what is left of a day has its own tests
     tools = helga.tools("turn-1")
     tools.dispatch("job_change", {"at": ["06:30"]})
     first, answer = tools.with_changes("And your train is late today.").split("\n\n")

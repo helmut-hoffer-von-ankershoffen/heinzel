@@ -437,7 +437,7 @@ def _proxy_for(url: SplitResult) -> SplitResult | None:
     found = urllib.request.getproxies().get(url.scheme)
     if not found or is_here(host) or urllib.request.proxy_bypass(host):
         return None
-    return urlsplit(found if "://" in found else f"http://{found}")
+    return urlsplit(found if "://" in found else f"//{found}", "http")
 
 
 def line_to(address: str, seconds: float) -> _Line:

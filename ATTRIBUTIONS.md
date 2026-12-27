@@ -6,7 +6,7 @@ Heinzelmännchen stands on the shoulders of giants. Every package below is open 
 people who chose to share their work with all of us, and `hz` would not exist without them. **Thank you.**
 
 This is every package `hz` ships to its users, with its license and the license text it comes with:
-63 Python packages that install with `hz` and its first-party plugins on macOS and Linux, and 147
+62 Python packages that install with `hz` and its first-party plugins on macOS and Linux, and 147
 JavaScript packages bundled into its web app. Tools that only build or test `hz` are not distributed, so they are not
 listed, though we are just as grateful for them. Licenses are checked against
 [.license-allowlist](.license-allowlist) by `make audit`.
@@ -21,7 +21,6 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [annotated-types](#annotated-types-080) | 0.8.0 | MIT |
 | [anyio](#anyio-4151) | 4.15.1 | MIT |
 | [attrs](#attrs-2610) | 26.1.0 | MIT |
-| [certifi](#certifi-20261023) | 2026.10.23 | MPL-2.0 |
 | [cffi](#cffi-211) | 2.1.1 | MIT-0 |
 | [click](#click-850) | 8.5.0 | BSD-3-Clause |
 | [croniter](#croniter-700) | 7.0.0 | MIT |
@@ -212,39 +211,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-</details>
-
-### certifi 2026.10.23
-
-- License: MPL-2.0
-- Homepage: <https://github.com/certifi/python-certifi>
-
-<details>
-<summary>License text</summary>
-
-```text
-This package contains a modified version of ca-bundle.crt:
-
-ca-bundle.crt -- Bundle of CA Root Certificates
-
-This is a bundle of X.509 certificates of public Certificate Authorities
-(CA). These were automatically extracted from Mozilla's root certificates
-file (certdata.txt).  This file can be found in the mozilla source tree:
-https://hg.mozilla.org/mozilla-central/file/tip/security/nss/lib/ckfw/builtins/certdata.txt
-It contains the certificates in PEM format and therefore
-can be directly used with curl / libcurl / php_curl, or with
-an Apache+mod_ssl webserver for SSL client authentication.
-Just configure this file as the SSLCACertificateFile.#
-
-***** BEGIN LICENSE BLOCK *****
-This Source Code Form is subject to the terms of the Mozilla Public License,
-v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain
-one at http://mozilla.org/MPL/2.0/.
-
-***** END LICENSE BLOCK *****
-@(#) $RCSfile: certdata.txt,v $ $Revision: 1.80 $ $Date: 2011/11/03 15:11:58 $
 ```
 
 </details>

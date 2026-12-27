@@ -1692,7 +1692,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 10be894c3f0d43901c2d8017afdc7dd363f1c20c # heinzel-plugins main: say who has a report (#237)
+          ref: 9d2436b93799cf5faca33f7aec9061b4865f87d3 # heinzel-plugins main: the phone walk takes a first chat that asks (#246)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1729,7 +1729,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 10be894c3f0d43901c2d8017afdc7dd363f1c20c # heinzel-plugins main: say who has a report (#237)
+          ref: 9d2436b93799cf5faca33f7aec9061b4865f87d3 # heinzel-plugins main: the phone walk takes a first chat that asks (#246)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1765,7 +1765,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 10be894c3f0d43901c2d8017afdc7dd363f1c20c # heinzel-plugins main: say who has a report (#237)
+          ref: 9d2436b93799cf5faca33f7aec9061b4865f87d3 # heinzel-plugins main: the phone walk takes a first chat that asks (#246)
           path: .plugins
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

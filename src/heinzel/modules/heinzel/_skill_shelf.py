@@ -184,7 +184,8 @@ class SkillShelf:
             files = self.folder.read(name).texts
         except HeinzelError:
             return False
-        last = self._version(row["id"], row["version"])
+        held = dict(row)
+        last = self._version(held["id"], held["version"])
         rest = {path: text for path, text in files.items() if path != SKILL_FILE}
         return (
             last is not None
@@ -194,36 +195,37 @@ class SkillShelf:
 
     def _look_again(self, db: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> None:
         """Take up what a person wrote in the folder of a skill."""
+        held = dict(row)
         try:
-            seen = json.dumps(self.folder.print(row["name"]))
-            if seen == row["seen"]:
+            seen = json.dumps(self.folder.print(held["name"]))
+            if seen == held["seen"]:
                 return
-            found = self.folder.read(row["name"])
+            found = self.folder.read(held["name"])
             text = taken_apart(found.texts[SKILL_FILE])
         except (HeinzelError, OSError):
             return  # it stays as it was until it can be read again; `problems` names it
-        about = about_of(text, found, marked=json.loads(row["about"])["after_reading"])
-        if print_of(found.texts) == row["print"]:
-            db.execute("UPDATE skills SET seen = ?, about = ? WHERE id = ?", (seen, about, row["id"]))
+        about = about_of(text, found, marked=json.loads(held["about"])["after_reading"])
+        if print_of(found.texts) == held["print"]:
+            db.execute("UPDATE skills SET seen = ?, about = ? WHERE id = ?", (seen, about, held["id"]))
             return
-        number = row["version"] + 1
-        before = self._version(row["id"], row["version"])
+        number = held["version"] + 1
+        before = self._version(held["id"], held["version"])
         kept = Kept(
             number=number,
-            name=row["name"],
+            name=held["name"],
             files=found.texts,
             by=NoteBy(),
             at=now,
             what="by-hand",
             after_reading=before is None or before.after_reading,
         )
-        self._keep(row["id"], kept)
+        self._keep(held["id"], kept)
         db.execute(
             "UPDATE skills SET seen = ?, about = ?, print = ?, version = ?, writer = ?, at = ?, state = ? WHERE id = ?",
             (
                 *(seen, about, print_of(found.texts), number, NoteBy().model_dump_json(), now.isoformat()),
-                "waits" if found.outside else row["state"],
-                row["id"],
+                "waits" if found.outside else held["state"],
+                held["id"],
             ),
         )
 

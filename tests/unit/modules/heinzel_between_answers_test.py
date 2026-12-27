@@ -1,14 +1,18 @@
 """What another workspace answers: its reasons, answers that break the reader, and fields nobody knows (ADR 0219)."""
 
 import json
+import threading
+import time
 
 import pytest
 
 from heinzel.modules.heinzel._between_call import Answered
 from heinzel.modules.heinzel._between_keys import sign_answer
 from heinzel.modules.heinzel._between_models import Record, Taken
+from heinzel.modules.heinzel._between_rounds import UnreadableError, _why
 from heinzel.modules.heinzel._message_models import Address
 from heinzel.modules.heinzel._message_tools import TalkTools
+from heinzel.testing import scaled
 from tests.unit.modules.heinzel_between_doors_test import asks
 from tests.unit.modules.heinzel_between_messages_test import Pair
 from tests.unit.modules.heinzel_between_support import START, two  # noqa: F401
@@ -109,6 +113,28 @@ def test_no_answer_of_one_workspace_ends_the_visits_to_all(two, body, status):  
 
     two.larch.between.rounds.run(stopped)
     assert len(looks) > 3
+
+
+@pytest.mark.parametrize("key", ["hz", "error"])
+def test_what_should_be_a_word_and_is_a_deep_list_costs_nothing(key):
+    """Where Python has room for so deep a list, writing it out took longer the deeper it was: seconds, each visit."""
+    body, took = f'{{"{key}":'.encode() + b"[" * 60_000 + b"]" * 60_000 + b"}", []
+
+    def look():
+        began = time.thread_time()
+        said = str(UnreadableError("Birch", body)) if key == "hz" else _why(body)
+        took.append((said, time.thread_time() - began))
+
+    before = threading.stack_size(256 * 1024 * 1024)
+    try:
+        thread = threading.Thread(target=look)
+        thread.start()
+        thread.join()
+    finally:
+        threading.stack_size(before)
+    [(said, seconds)] = took
+    assert "[" not in said
+    assert seconds < scaled(0.5)
 
 
 def test_the_version_goes_over_only_once_both_have_pressed(two):  # noqa: F811

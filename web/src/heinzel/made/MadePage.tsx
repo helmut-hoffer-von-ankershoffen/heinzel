@@ -97,7 +97,8 @@ export function MadePage({ made, whole = false }: { made: Made; whole?: boolean 
   const values = useMemo(() => plain(data?.data), [data?.data]);
   const page = useRef({ html: "", script: "" });
   page.current = { html: data?.html ?? "", script: data?.script ?? "" };
-  const ready = useRef(false);
+  // The frame's own line to hz, which came with its first word: what hz says on it, only that very page can hear.
+  const line = useRef<MessagePort | null>(null);
   const latest = useRef(values);
   latest.current = values;
   const openChat = useOpenChat();
@@ -118,36 +119,37 @@ export function MadePage({ made, whole = false }: { made: Made; whole?: boolean 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new version is a new frame (its key), so this begins anew too
   useEffect(() => {
     if (!values || !near) return;
-    const tell = (message: object) => frame.current?.contentWindow?.postMessage({ made: 1, ...message }, "*");
+    const tell = (message: object) => line.current?.postMessage({ made: 1, ...message });
     // The frame's ground is see-through only while both sides are light, or both dark.
     const worn = () => {
       const said = look();
       if (frame.current) frame.current.style.colorScheme = said.scheme ?? "";
       return said;
     };
-    const listen = ({ source, data: raw }: MessageEvent) => {
+    const listen = ({ source, data: raw, ports }: MessageEvent) => {
       if (!frame.current || source !== frame.current.contentWindow) return;
       const said = heard(raw);
       if (said?.kind === "ready") {
-        ready.current = true;
+        line.current?.close();
+        line.current = ports[0] ?? null;
         tell({ kind: "start", ...page.current, data: latest.current, look: worn() });
       } else if (said?.kind === "height") setHeight(said.value);
       else if (said?.kind === "broken") setBroken(said.why);
     };
     window.addEventListener("message", listen);
-    const late = window.setTimeout(() => ready.current || setBroken("slow"), SILENT_MS);
+    const late = window.setTimeout(() => line.current || setBroken("slow"), SILENT_MS);
     const themed = new MutationObserver(() => tell({ kind: "look", look: worn() }));
     themed.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
     return () => {
-      ready.current = false;
+      line.current?.close();
+      line.current = null;
       window.removeEventListener("message", listen);
       window.clearTimeout(late);
       themed.disconnect();
     };
   }, [saved_at, !values, near]);
   useEffect(() => {
-    if (ready.current && values)
-      frame.current?.contentWindow?.postMessage({ made: 1, kind: "data", data: values }, "*");
+    if (values) line.current?.postMessage({ made: 1, kind: "data", data: values });
   }, [values]);
 
   if (broken)

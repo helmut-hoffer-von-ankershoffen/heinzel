@@ -18,7 +18,7 @@ import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
-import { fitFooter, footerWidths } from "./footerFit";
+import { fitFooter, footerWidths, wordWidths } from "./footerFit";
 
 export const FOOTER_MORE = "@more";
 export const FOOTER_RELOCATED = "hz:footer-relocated";
@@ -142,9 +142,11 @@ export function FooterLayout({
       const word = registered.current.get(id)?.element.querySelector<HTMLElement>("[data-footer-word]");
       if (!word) return [];
       const own = word.getBoundingClientRect().width;
-      const compact = width - (word.parentElement?.style.width === "0px" ? 0 : own);
+      const button = word.closest("button");
+      const least = button ? Number.parseFloat(getComputedStyle(button).minWidth) || 0 : 0;
       const first = word.dataset.footerWord === "first";
-      return [{ id, compact, expanded: compact + own, rank: first ? Number.MAX_SAFE_INTEGER : rank }];
+      const widths = wordWidths(width, own, word.parentElement?.style.width !== "0px", least);
+      return [{ id, ...widths, rank: first ? Number.MAX_SAFE_INTEGER : rank }];
     });
     // A phone's bar is all icons, like the navigation beside it: no room for words, and none counted that still stand.
     const variants = footerWidths(thumb ? 0 : available, measured, gap, words);

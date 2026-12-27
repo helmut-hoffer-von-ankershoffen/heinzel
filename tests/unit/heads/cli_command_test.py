@@ -1,5 +1,6 @@
 import inspect
 import io
+from datetime import date
 from typing import Annotated, Any, get_args
 
 import pytest
@@ -90,6 +91,59 @@ def test_a_file_that_is_missing_too_large_or_no_json_is_refused_without_its_word
     with pytest.raises(typer.BadParameter, match="Expected JSON matching") as failure:
         _look()(f"@{file}")
     assert "private-input" not in str(failure.value)
+
+
+Named = Annotated[str, Field(pattern="^hz-[a-z]+$")]
+Day = Annotated[date, Field(description="A day.")]
+
+
+@pytest.mark.parametrize(
+    ("annotation", "bare"),
+    [
+        (Named | None, str | None),
+        (list[Named], list[str]),
+        (list[Named] | None, list[str] | None),
+        (Named, str),
+        (Day | None, str | None),
+        (list[Day] | None, list[str] | None),
+    ],
+    ids=["or none", "list", "list or none", "alone", "a day", "days"],
+)
+def test_what_pydantic_knows_beside_a_type_stays_out_of_the_command(annotation, bare):
+    """Typer 0.27, which plugins may still have locked, ends at such a type inside `X | None`."""
+    given = inspect.Parameter("name", inspect.Parameter.KEYWORD_ONLY, default=None, annotation=annotation)
+    assert get_args(_cli_parameter(given).annotation)[0] == bare
+
+
+def test_a_pattern_beside_a_type_still_counts(make_kernel):
+    def find(name: Named | None = None) -> str:
+        """Find one."""
+        return f"found {name}"
+
+    kernel = make_kernel(x=Module("x", "x"))
+    found = OperationLet(name="find", func=find, summary="Find.")
+    app = typer.Typer()
+    app.command()(command(kernel, found, Console(), Console(), ConsoleProgress(Console())))
+    assert CliRunner().invoke(app, ["--name", "hz-larch"]).exit_code == 0
+    assert CliRunner().invoke(app, ["--name", "larch"]).exit_code != 0
+
+
+def test_days_given_as_words_reach_the_operation_as_days(make_kernel):
+    seen = []
+
+    def leave_out(days: Annotated[list[date] | None, Field(description="Days.")] = None) -> str:
+        """Leave out."""
+        seen.append(days)
+        return "ok"
+
+    kernel = make_kernel(x=Module("x", "x"))
+    let = OperationLet(name="leave", func=leave_out, summary="Leave out.")
+    app = typer.Typer()
+    app.command()(command(kernel, let, Console(), Console(), ConsoleProgress(Console())))
+    result = CliRunner().invoke(app, ["--days", "2027-02-02", "--days", "2027-02-03"])
+    assert (result.exit_code, seen) == (0, [[date(2027, 2, 2), date(2027, 2, 3)]])
+    assert CliRunner().invoke(app, ["--days", "soon"]).exit_code != 0
+    assert len(seen) == 1
 
 
 def test_repeated_primitive_lists_keep_their_native_cli_shape():

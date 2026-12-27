@@ -52,7 +52,7 @@ export function wordAt(text: string, cursor: number, signs: Sign[]): { at: numbe
   const at = text.lastIndexOf("@", cursor - 1);
   if (at < 0 || cursor - at > LONGEST || (at > 0 && !BEFORE.test(text[at - 1] ?? ""))) return null;
   const words = text.slice(at + 1, cursor);
-  if (/^\s|\n/.test(words) || signs.some((sign) => sign.start === at)) return null;
+  if (/(?:^\s)|\n/.test(words) || signs.some((sign) => sign.start === at)) return null;
   return { at, words };
 }
 

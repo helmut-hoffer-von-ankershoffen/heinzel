@@ -321,6 +321,7 @@ WHOLE_PROCESS = {
     "modules/system/notify/_push_seal.py:_suite": "builds a cipher; a failed import raises and is not kept",
     "modules/system/client/_workspace_version.py:_fixed_machine": "what this computer is, shown only",
     "modules/heinzel/_senses.py:_model": "what this Mac is; a failed read raises and is not kept",
+    "modules/heinzel/_page_fetch.py:_read_roots": "a list that comes with macOS; a failed read raises and is not kept",
     "modules/ai/access/_discovery.py:_opener": "builds what sends a request; asks nobody",
     "modules/system/daemon/_ledger.py:_parsed": "a file, kept until it changes; a failed read raises and is not kept",
     "modules/system/daemon/_receipt_packs.py:_looked_at": "a file, kept until it changes; a failed read is not kept",

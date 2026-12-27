@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockApi } from "@/test/render";
 import { heard, MadePage } from "./MadePage";
 import type { Made } from "./queries";
@@ -47,8 +47,8 @@ beforeEach(() => {
   );
 });
 
-const says = (data: unknown, source: Window | null) =>
-  act(() => void window.dispatchEvent(new MessageEvent("message", { data, source })));
+const says = (data: unknown, source: Window | null, ports: MessagePort[] = []) =>
+  act(() => void window.dispatchEvent(new MessageEvent("message", { data, source, ports })));
 
 describe("a widget with a script", () => {
   it("stands in a frame without this origin", async () => {
@@ -64,6 +64,19 @@ describe("a widget with a script", () => {
     expect(frame.style.height).toBe("48px");
     says({ made: 1, kind: "height", value: 1e9 }, frame.contentWindow);
     await waitFor(() => expect(frame.style.height).toBe("600px"));
+  });
+
+  it("tells the page its script and data on the page's own line, and never to whoever is in the frame", async () => {
+    const frame = (await screen.findByTitle("Clock")) as HTMLIFrameElement;
+    const aloud = vi.spyOn(frame.contentWindow as Window, "postMessage");
+    const { port1, port2 } = new MessageChannel();
+    const told = new Promise((done) => {
+      port1.onmessage = ({ data }) => done(data);
+    });
+    says({ made: 1, kind: "ready" }, frame.contentWindow, [port2]);
+    expect(await told).toMatchObject({ made: 1, kind: "start", script: "show(1)", data: {} });
+    expect(aloud).not.toHaveBeenCalled();
+    port1.close();
   });
 
   it("is one quiet line and a way to repair it when it broke", async () => {

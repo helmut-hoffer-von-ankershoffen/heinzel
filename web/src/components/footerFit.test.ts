@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitFooter, footerWidths } from "./footerFit";
+import { fitFooter, footerWidths, wordWidths } from "./footerFit";
 
 const items = [
   { id: "version", width: 48, priority: 0, pinned: true },
@@ -65,6 +65,30 @@ describe("footer fit from measured content", () => {
     const result = footerWidths(120, measured, 8, [{ id: "worded", expanded: 72, compact: 0, rank: 0 }]);
     expect(result.worded).toEqual(["worded"]);
     expect(fitFooter(120, result.items, 8, 24)).toEqual({ visible: ["version", "worded"], hidden: [] });
+  });
+  it("comes to rest: what one look decides, the next look leaves", () => {
+    // Measured on a phone held sideways, where two words changed places at every frame.
+    const parts = [
+      { id: "changed", icon: 24, word: 106.188, rank: 100 },
+      { id: "updates", icon: 24, word: 130.703, rank: 30 },
+      { id: "heinzels", icon: 33.234, word: 113.859, rank: 20 },
+      { id: "health", icon: 24, word: 91.844, rank: 100 },
+      { id: "meeting", icon: 32, word: 60.281, rank: 200 },
+      { id: "sharing", icon: 24, word: 57.875, rank: 0 },
+      { id: "daemon", icon: 24, word: 203.406, rank: 0 },
+    ];
+    for (let available = 300; available < 1200; available += 1) {
+      const look = (worded: string[]) => {
+        const seen = parts.map(({ id, icon, word, rank }) => {
+          const width = Math.max(32, icon + (worded.includes(id) ? word : 0));
+          return { id, rank, width, priority: 0, ...wordWidths(width, word, worded.includes(id), 32) };
+        });
+        return footerWidths(available, [{ id: "version", width: 80.953, priority: 0 }, ...seen], 8, seen).worded;
+      };
+      let worded: string[] = [];
+      for (let turn = 0; turn < parts.length; turn++) worded = look(worded);
+      expect(look(worded)).toEqual(worded);
+    }
   });
   it("gives the words out by rank, each only while every control keeps its place", () => {
     const icons = ["health", "updates", "waiting"].map((id) => ({ id, width: 32, priority: 0 }));

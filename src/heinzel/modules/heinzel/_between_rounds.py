@@ -146,7 +146,8 @@ class UnreadableError(SaidNoError):
         """`body`: the answer, which may still say which hz wrote it."""
         theirs = ""
         with contextlib.suppress(ValueError, TypeError, AttributeError, RecursionError):
-            theirs = str(json.loads(body).get("hz", ""))[:40]
+            said = json.loads(body).get("hz")
+            theirs = said[:40] if isinstance(said, str) else ""  # a deep list takes seconds to write out
         super().__init__(HTTPStatus.UNPROCESSABLE_ENTITY, which_to_update(name, theirs))
 
 
@@ -163,7 +164,9 @@ def which_to_update(name: str, theirs: str, ours: str = __version__) -> str:
 
 def _why(body: bytes) -> str:
     with contextlib.suppress(ValueError, KeyError, TypeError, RecursionError):
-        return str(json.loads(body)["error"])[:200]
+        said = json.loads(body)["error"]
+        if isinstance(said, str):
+            return said[:200]
     return "It said no"
 
 

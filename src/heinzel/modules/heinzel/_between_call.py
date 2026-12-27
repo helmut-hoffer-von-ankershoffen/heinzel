@@ -167,7 +167,9 @@ class _Secure(_Plain):
     @override
     def connect(self) -> None:
         super().connect()
-        self.sock = ssl.create_default_context().wrap_socket(self.sock, server_hostname=self.host)
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.sock = context.wrap_socket(self.sock, server_hostname=self.host)
 
 
 def _all_of(answer: http.client.HTTPResponse) -> bytes:

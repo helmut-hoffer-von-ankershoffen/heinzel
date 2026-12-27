@@ -15,8 +15,10 @@ __lazy_modules__ = [
 
 import base64
 import errno
+import hashlib
 import http.client
 import json
+import re
 import socket
 import ssl
 import sys
@@ -28,12 +30,11 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from functools import cache
 from itertools import zip_longest
 from pathlib import Path
 from typing import Final, Literal, NoReturn, Self, cast
 from urllib.parse import quote, urljoin, urlsplit
-
-import certifi
 
 from heinzel import clean_text
 from heinzel.modules.heinzel import _page_text
@@ -100,6 +101,40 @@ _BAD_CERTIFICATE: Final = {
     62: "it is for another name",
 }
 """By the numbers OpenSSL gives; its own words may hold a name the page chose."""
+_ROOTS: Final = "/System/Library/Keychains/SystemRootCertificates.keychain"
+_WEB_ROOTS: Final = frozenset(
+    {
+        "b2fae53e14ccd7ab9212064701ae279c1d8988facb775fa8a008914e663988a8",  # Atos TrustedRoot Root CA ECC TLS 2021
+        "81a9088ea59fb364c548a6f85559099b6f0405efbf18e5324ec9f457ba00112f",  # Atos TrustedRoot Root CA RSA TLS 2021
+        "b4585f22e4ac756a4e8612a1361c5d9d031a93fd84febb778fa3068b0fc42dc2",  # Certainly Root E1
+        "77b82cd8644c4305f7acc5cb156b45675004033d51c60c6202a8e0c33467d3a0",  # Certainly Root R1
+        "6b328085625318aa50d173c98d8bda09d57e27413d114cf787a0f5d06c030cf6",  # Certum EC-384 CA
+        "b676f2eddae8775cd36cb0f63cd1d4603961f49e6265ba013a2f0307b6d0b804",  # Certum Trusted Network CA 2
+        "fe7696573855773e37a95e7ad4d9cc96c30157c15d31765ba9b15704e1ae78fd",  # Certum Trusted Root CA
+        "018e13f0772532cf809bd1b17281867283fc48c6e13be9c69812854a490c1b05",  # DigiCert TLS ECC P384 Root G5
+        "371a00dc0533b3721a7eeb40e8419e70799d2b0a0f2c1d80693165f7cec4ad75",  # DigiCert TLS RSA4096 Root G5
+        "d947432abde7b7fa90fc2e6b59101b1280e0e1c7e4e40fa3c6887fff57a7f4cf",  # GTS Root R1
+        "34d8a73ee208d9bcdb0d956520934b4e40e69482596e8b6f73c8426b010a6f48",  # GTS Root R3
+        "349dfa4058c5e263123b398ae795573c4e1313c83fe68f93556cd5e8031b3c7d",  # GTS Root R4
+        "cbb9c44d84b8043e1050ea31a69f514955d7bfd2e2c6b49301019ad61d9f5058",  # GlobalSign Root E46
+        "4fa3126d8d3a11d1c4855a4f807cbad6cf919d3a5a88b03bea2c6372d93c40c9",  # GlobalSign Root R46
+        "b085d70b964f191a73e4af0d54ae7a0e07aafdaf9b71dd0862138ab7325a24a2",  # GlobalSign
+        "3f99cc474acfce4dfed58794665e478d1547739f2e780f1bb4ca9b133097d401",  # HARICA TLS ECC Root CA 2021
+        "d95d0e8eda79525bf9beb11b14d2100d3294985f0c62d9fabd9cd999eccb7b1d",  # HARICA TLS RSA Root CA 2021
+        "f015ce3cc239bfef064be9f1d2c417e1a0264a0a94be1f0c8d121864eb6949cc",  # HiPKI Root CA - G1
+        "69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470",  # ISRG Root X2
+        "6ab2ab75f51cb4f4f0156203fbf6f646232f514be059f62833308b82b4d72db1",  # SECOM TLS ECC Root CA 2024
+        "1435f225c5d252d7a21948cc3ce62aecfa88001e3dd72d1cc3555100eb372f93",  # SECOM TLS RSA Root CA 2024
+        "c32ffd9f46f936d16c3673990959434b9ad60aafbb9e7cf33654f144cc1ba143",  # SSL.com TLS ECC Root CA 2022
+        "8faf7d2e2cb4709bb8e0b33666bf75a5dd45b5de480f8ea8d4bfe6bebc17f2ed",  # SSL.com TLS RSA Root CA 2022
+        "c90f26f0fb1b4018b22227519b5ca2b53e2ca5b3be5cf18efe1bef47380c5383",  # Sectigo Server Root E46
+        "7bb647a62aeeac88bf257aa522d01ffea395e0ab45c73f93f65654ec38f25a06",  # Sectigo Server Root R46
+        "e74fbda55bd564c473a36b441aa799c8a68e077440e8288b9fa1e50e4bbaca11",  # Security Communication ECC RootCA1
+        "242b69742fcb1e5b2abf98898b94572187544e5b4d9911786573621f6a74b82c",  # Telia Root CA v2
+        "40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367",  # emSign Root CA - G1
+    }
+)
+"""Who may vouch for sites by Apple's list and by Mozilla's (October 2026), and is missing in a Mac's for programs."""
 _CHAIN_CUT: Final = frozenset({20, 21})
 """The server forgot to send who vouches for it. Browsers fetch that themselves, so the page is there for its person."""
 
@@ -131,13 +166,47 @@ class Page:
     """Whether something else did, and only its name is in doubt: one that never was known may be mistyped."""
 
 
+def _more_roots() -> str:
+    """The certificates of `_WEB_ROOTS` that macOS holds, as text; empty anywhere else, or when they can't be read."""
+    if str(sys.platform) != "darwin":
+        return ""
+    try:
+        return _read_roots()
+    except OSError:
+        return ""  # the next look tries again
+
+
+@cache
+def _read_roots() -> str:
+    """What `_more_roots` says, read once.
+
+    The file is the system's, the same on every Mac and open to all: not the person's keychain, which hz leaves alone.
+    Never all of it: there are also some who may vouch for mail or for programs only, and a file doesn't say which.
+
+    Raises:
+        OSError: If it could not be read in full.
+    """
+    command = ["/usr/bin/security", "find-certificate", "-a", "-p", _ROOTS]
+    read = run_bounded_process(command, input=None, cwd=Path("/"), env={}, timeout=5.0)
+    if read.returncode != 0 or read.truncated:  # None when it took too long
+        msg = "macOS did not say who may vouch for sites"
+        raise OSError(msg)
+    found = re.findall(r"-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----", read.stdout)
+    return "\n".join(each for each in found if hashlib.sha256(ssl.PEM_cert_to_DER_cert(each)).hexdigest() in _WEB_ROOTS)
+
+
 def well_known() -> ssl.SSLContext:
-    """Whom hz believes about a site: who vouches for it on this computer, and whom Mozilla's list names.
+    """Whom hz believes about a site: who vouches for it on this computer, and `_WEB_ROOTS`.
 
     A Mac's own list for programs lacks some that its browser knows, and with them a good part of the web (ADR 0241).
+    Only who is believed gets more: what is checked, and that a site must prove its name, stays as Python sets it. macOS
+    is not asked to check by itself, for it would fetch what a site forgot to send from wherever the site says.
     """
     context = ssl.create_default_context()
-    context.load_verify_locations(certifi.where())
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if more := _more_roots():
+        with suppress(ssl.SSLError):  # then the computer's own list alone counts
+            context.load_verify_locations(cadata=more)
     return context
 
 

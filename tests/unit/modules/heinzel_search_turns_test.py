@@ -226,7 +226,9 @@ def test_one_press_answers_one_question_once_and_only_while_it_is_the_newest(hou
     with pytest.raises(HeinzelError, match="closed by now"):
         press(house.crud, house.session, question, "yes")
     question = open_question(house.crud, house.session).id
-    assert press(house.crud, house.session, question, "yes") == press(house.crud, house.session, question, "yes")
+    first = press(house.crud, house.session, question, "yes")
+    again = press(house.crud, house.session, question, "yes")
+    assert again == first
     with pytest.raises(HeinzelError, match="another answer already"):
         press(house.crud, house.session, question, "no")
 

@@ -3,7 +3,7 @@
 import base64
 import gzip
 import hashlib
-import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -17,6 +17,26 @@ pytestmark = pytest.mark.unit
 PAGE = Path(__file__).parents[3] / "web/public/made-frame.html"
 
 
+class Scripts(HTMLParser):
+    """The text of each script of a page, read as a browser reads it."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.found, self._inside = [], False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self._inside = True
+            self.found.append("")
+
+    def handle_endtag(self, tag):
+        self._inside = self._inside and tag != "script"
+
+    def handle_data(self, data):
+        if self._inside:
+            self.found[-1] += data
+
+
 def shut(status=200):
     response = Response("x", status_code=status, media_type="text/html")
     web.secure(response, _made_frame.PATH)
@@ -24,8 +44,10 @@ def shut(status=200):
 
 
 def test_the_only_scripts_that_may_run_are_the_ones_in_the_file():
-    scripts = re.findall(r"<script[^>]*>(.*?)</script>", PAGE.read_text(encoding="utf-8"), re.DOTALL)
-    digests = [base64.b64encode(hashlib.sha256(each.encode()).digest()).decode() for each in scripts]
+    page = Scripts()
+    page.feed(PAGE.read_text(encoding="utf-8"))
+    page.close()
+    digests = [base64.b64encode(hashlib.sha256(each.encode()).digest()).decode() for each in page.found]
     assert [f"'sha256-{each}'" for each in digests] == [*_made_frame.SCRIPTS]
 
 

@@ -65,6 +65,7 @@ class _Pinned(http.client.HTTPSConnection):
 
     def __init__(self, host: str, port: int, address: str, seconds: float) -> None:
         self._tls = ssl.create_default_context()
+        self._tls.minimum_version = ssl.TLSVersion.TLSv1_2
         super().__init__(host, port, timeout=seconds, context=self._tls)
         self._address = address
 

@@ -23,7 +23,9 @@ from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits"), on_a_mac]
 
 PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-GIT = shutil.which("git", path=PATH)
+GITS = [git for place in fence.toolchains() for git in (place / "git", place / "usr/bin/git") if git.is_file()]
+"""Each git in the places a command may use. Not `/usr/bin/git`: that only looks for one of these, and with Xcode it
+looks in folders the fence keeps closed."""
 RG = shutil.which("rg", path=PATH)
 
 
@@ -98,12 +100,13 @@ def test_ripgrep_finds_a_word_in_the_notes(space):
     assert space.run(f"rg -l tea {space.notes}") == (0, f"{space.notes}/tea.md\n")
 
 
-@pytest.mark.skipif(GIT is None, reason="git is not here")
-def test_git_keeps_a_repository_among_the_files(space):
+@pytest.mark.skipif(not GITS, reason="git is not here")
+@pytest.mark.parametrize("git", GITS, ids=str)
+def test_git_keeps_a_repository_among_the_files(space, git):
     name = "-c user.name=Ada -c user.email=ada@example.com"
     code, said = space.run(
-        f"mkdir r && cd r && git init -q -b main && echo a > a && git add a && "
-        f"git {name} commit -qm first && git log --format=%s"
+        f"mkdir r && cd r && {git} init -q -b main && echo a > a && {git} add a && "
+        f"{git} {name} commit -qm first && {git} log --format=%s"
     )
     assert (code, said) == (0, "first\n")
 

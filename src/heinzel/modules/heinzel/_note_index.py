@@ -412,20 +412,21 @@ class Look:
 
     def _row(self, row: sqlite3.Row) -> Indexed:
         """A note as it counts here: a copy from a workspace that is not trusted is a stranger's, whatever it says."""
-        mark = NoteMark.model_validate_json(row["mark"])
+        held = dict(row)
+        mark = NoteMark.model_validate_json(held["mark"])
         return Indexed(
-            id=row["id"],
-            path=row["path"],
-            note=row["note"],
-            workspace=row["workspace"],
-            title=row["title"],
-            at=datetime.fromtimestamp(row["at"], UTC),
-            by=NoteBy.model_validate_json(row["by"]),
-            mark=mark if self.trusts(row["workspace"]) else mark.with_(NoteMark(strangers=True)),
-            tags=cast("list[str]", json.loads(row["tags"])),
-            begins=row["begins"],
-            kind=row["kind"],
-            about=row["about"],
+            id=held["id"],
+            path=held["path"],
+            note=held["note"],
+            workspace=held["workspace"],
+            title=held["title"],
+            at=datetime.fromtimestamp(held["at"], UTC),
+            by=NoteBy.model_validate_json(held["by"]),
+            mark=mark if self.trusts(held["workspace"]) else mark.with_(NoteMark(strangers=True)),
+            tags=cast("list[str]", json.loads(held["tags"])),
+            begins=held["begins"],
+            kind=held["kind"],
+            about=held["about"],
         )
 
     # One note ---------------------------------------------------------------------------------------------------------
