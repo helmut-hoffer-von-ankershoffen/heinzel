@@ -102,6 +102,7 @@
     "Test (ubuntu-24.04, Python 3.15, integration-2)": "test",
     "Test (ubuntu-24.04, Python 3.15, integration-3)": "test",
     "Test (ubuntu-24.04, Python 3.15, integration-4)": "test",
+    "Test (ubuntu-24.04, Python 3.15, integration-5)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit-1)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit-2)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit-3)": "test",
@@ -362,6 +363,10 @@
       "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
       "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
     ],
+    "Test (ubuntu-24.04, Python 3.15, integration-5)": [
+      "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+      "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
+    ],
     "Test (ubuntu-24.04, Python 3.15, unit-1)": [
       "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
       "Select the locked wheel Node without executing it",
@@ -466,5 +471,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "487a5a2e6a53824311d6ec924162fbbf2516bafa7e7db938f4eee541b629bc42"
+  "workflow_sha256": "379e757aa1c8ed449d301e01985acda65bdcda95b1c8b4a01fe55523147af3cf"
 }

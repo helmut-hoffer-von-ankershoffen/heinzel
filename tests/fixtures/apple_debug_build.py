@@ -156,7 +156,8 @@ def debug_build(fallback: Path, root: Path = ROOT) -> Path:
 def session_of(name: str) -> int:
     """The integration session in which a Mac runs this test file."""
     costs = integration_lanes.read_costs()["macos"]
-    return integration_lanes.lanes(integration_lanes.integration_files(), costs)[name]
+    files = integration_lanes.integration_files()
+    return integration_lanes.sessions(files, costs, integration_lanes.MAC_INTEGRATION_LANES)[name]
 
 
 def main(arguments: list[str]) -> None:

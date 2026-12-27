@@ -487,7 +487,7 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == [
         *(f"unit-{lane}" for lane in (1, 2, 3)),
-        *(f"integration-{lane}" for lane in (1, 2, 3, 4)),
+        *(f"integration-{lane}" for lane in (1, 2, 3, 4, 5)),
     ]
 
 

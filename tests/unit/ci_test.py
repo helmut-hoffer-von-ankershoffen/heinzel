@@ -37,7 +37,7 @@ _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.c
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
-INTEGRATION_CELLS = ["integration-1", "integration-2", "integration-3", "integration-4"]
+INTEGRATION_CELLS = ["integration-1", "integration-2", "integration-3", "integration-4", "integration-5"]
 UNIT_CELLS = ["unit-1", "unit-2", "unit-3"]
 TEST_CELLS = [*UNIT_CELLS, *INTEGRATION_CELLS]
 
@@ -2094,7 +2094,7 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
         ("Darwin", "unit", ["660"], "720"),
         ("Darwin", "integration", ["420"] * 4, None),
         ("Linux", "unit", ["420"], "420"),
-        ("Linux", "integration", ["420"] * 4, "420"),
+        ("Linux", "integration", ["420"] * 5, "420"),
         *(("Linux", cell, ["420"], "420") for cell in UNIT_CELLS),
         *(("Linux", cell, ["420"], "420") for cell in INTEGRATION_CELLS),
     ],
@@ -2103,10 +2103,15 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     plan = printed("-n", "test-parallel", f"PARALLEL_HOST_OS={host}", f"TEST_LEVELS={level}")
     assert re.findall(r"--session-timeout=(\d+)", plan) == sessions
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
-    # Integration: the four lanes cut by measured cost (tests/integration_lanes.py), one session each (bead 4okm1).
+    # Integration: lanes cut by measured cost (tests/integration_lanes.py), one session each: five on Linux, four on the
+    # Mac (bead 4okm1).
     lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
-    whole = {"unit": [], "integration": ["1", "2", "3", "4"], **{cell: [] for cell in UNIT_CELLS}}
-    assert lanes == [(lane, "4") for lane in whole.get(level, [level[-1]])]
+    whole = {
+        "unit": [],
+        "integration": list("12345" if host == "Linux" else "1234"),
+        **{cell: [] for cell in UNIT_CELLS},
+    }
+    assert lanes == [(lane, "5" if host == "Linux" else "4") for lane in whole.get(level, [level[-1]])]
     units = re.findall(r"-m '\(unit\) and not perf' --unit-lane=(\d)", plan)
     assert units == ([level[-1]] if level in UNIT_CELLS else [])
     assert plan.count("(integration) and not perf") == len(lanes)

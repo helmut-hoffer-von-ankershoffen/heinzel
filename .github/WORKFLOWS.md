@@ -82,8 +82,8 @@ browser, the native Mac app, release acceptance) and its limits.
 - Required to merge: `CI OK` from GitHub Actions and `SonarCloud Code Analysis` from the Sonar integration.
 - An ordinary full pull request run counts by its latest attempt, up to the third: every job passed in it or is kept from
   the attempt it passed in, `CI OK` ran last, and the coverage comes from the executions that count.
-- `ci.yml` tests on Linux in seven `Test` jobs side by side: three unit lanes (`unit-1` to `unit-3`) and four integration
-  lanes (`integration-1` to `integration-4`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured
+- `ci.yml` tests on Linux in eight `Test` jobs side by side: three unit lanes (`unit-1` to `unit-3`) and five integration
+  lanes (`integration-1` to `integration-5`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured
   cost (`lane_costs.toml` of the level), each one session of at most 7 minutes. A lane that fails, is cancelled or hits
   its limit makes `CI OK` red. A lane near 7 minutes needs cheaper tests or new costs, not a higher limit.
 - `ci.yml`: two `Web component tests` jobs (`make test-web WEB_PART=1/2`) run the web app's Vitest suite, each file in

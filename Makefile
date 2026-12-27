@@ -282,7 +282,7 @@ test: ## Run unit and integration tests with coverage on adaptive workers (PARAL
 	@uv run --quiet coverage report --format=total | xargs printf '  coverage %s%%\n'
 
 # CI measures the same suite in three jobs (COVERAGE_PART unit, integration-1, integration-2) and combines their data;
-# integration-1 runs lanes 1 and 2 of test-parallel's four, integration-2 lanes 3 and 4.
+# integration-1 runs lanes 1 and 2 of the Mac's four, integration-2 lanes 3 and 4.
 COVERAGE_PART ?= unit
 COVERAGE_HALF = $(filter 1 2,$(subst integration-,,$(COVERAGE_PART)))
 test-cover: ## One part (COVERAGE_PART) of make test's measured suite, its data left as .coverage.<part> (CI's coverage-tests)
@@ -310,16 +310,16 @@ endif
 ifeq ($(PARALLEL_HOST_OS),Linux)
 PARALLEL_STEPS := @STEP_TIMEOUT=420 $(patsubst @%,%,$(STEPS))
 endif
-# The integration level is four pytest sessions (--integration-half 1 to 4 of four lanes cut by each file's measured cost,
-# tests/integration/lane_costs.toml), each under its own cap: one per Linux job (TEST_LEVELS=integration-1 to
-# integration-4), all four in turn in the one Mac job. INTEGRATION_SESSIONS picks some of them.
+# The integration level is some pytest sessions (--integration-half) of lanes cut by each file's measured cost
+# (tests/integration/lane_costs.toml), each under its own cap: five on Linux, one per job (TEST_LEVELS=integration-1 to
+# integration-5), four on the Mac, two in each of two jobs. INTEGRATION_SESSIONS picks some of them.
 # The unit level is one session, or lanes cut the same way (tests/unit/lane_costs.toml): three on Linux
 # (TEST_LEVELS=unit-1 to unit-3), two on the Mac (unit-1 and unit-2 with UNIT_SHARDS=2), a job each.
 UNIT_LANE := $(filter 1 2 3,$(patsubst unit-%,%,$(TEST_LEVELS)))
 UNIT_SHARDS ?= 3
-INTEGRATION_LANE := $(filter 1 2 3 4,$(patsubst integration-%,%,$(TEST_LEVELS)))
-INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),1 2 3 4)
-INTEGRATION_SHARDS ?= 4
+INTEGRATION_LANE := $(filter 1 2 3 4 5,$(patsubst integration-%,%,$(TEST_LEVELS)))
+INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),5,4)
+INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5))
 # At most this many tests at a time go to a worker. Left alone, pytest-xdist hands out up to an eighth of a lane at once:
 # the 44 slow tests of one file ran on one worker for two minutes while the other three had nothing left to do.
 INTEGRATION_BATCH := 8

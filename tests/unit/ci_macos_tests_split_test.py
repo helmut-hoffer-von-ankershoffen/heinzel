@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 JOBS = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
 OLD, NEW, SECOND = "macos-tests", "macos-units", "macos-units-second"
 SELECTED = "Selected unit and integration tests (focused pull request run)"
-ALL_LANES = list(range(1, integration_lanes.INTEGRATION_LANES + 1))
+ALL_LANES = list(range(1, integration_lanes.MAC_INTEGRATION_LANES + 1))
 COMPLETE = "Require the complete direct CI workload"
 ANY_FAILED = "Fail if any required job failed, naming each with its verdict"
 

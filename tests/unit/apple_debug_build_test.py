@@ -51,7 +51,7 @@ def test_the_session_is_the_one_the_mac_collects_the_file_in():
     placed = {name: apple_debug_build.session_of(name) for name in apple_debug_build.USERS}
     from tests import integration_lanes as lanes
 
-    expected = lanes.sessions(lanes.integration_files(), lanes.read_costs()["macos"], lanes.INTEGRATION_LANES)
+    expected = lanes.sessions(lanes.integration_files(), lanes.read_costs()["macos"], lanes.MAC_INTEGRATION_LANES)
     assert placed == {name: expected[name] for name in placed}
 
 
