@@ -433,9 +433,10 @@ def test_a_file_is_told_from_its_making_to_its_end_and_comes_back(pip):
 
 
 @on_a_mac
+@pytest.mark.timeout(20)
 def test_when_two_commands_ran_at_once_nobody_is_named_as_the_one(pip):
-    # Long enough that both still run when a slow machine starts the second one late.
-    pip.run("Both", ("First", "sleep 5; echo a > a.txt"), ("Second", "sleep 5; echo b > b.txt"))
+    # The second still runs when the first ends: two that end at the same moment can be told as one.
+    pip.run("Both", ("First", "sleep 3; echo a > a.txt"), ("Second", "echo b > b.txt; sleep 8"))
     files = pip.changes().page().files
     assert {each.path for each in files} == {"a.txt", "b.txt"}
     assert max(len(each.who) for each in files) == 2
