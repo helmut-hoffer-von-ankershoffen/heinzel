@@ -41,3 +41,22 @@ def test_every_button_in_an_answer_and_on_a_card_does_what_it_says(engine, part)
     seen = json.loads(result.stdout.strip().splitlines()[-1])
     assert seen["states"] > 20
     assert (seen["pressed"] > 80) is (part == "presses")
+
+
+@pytest.mark.skipif(sys.platform == "darwin" and "CI" in os.environ, reason="runs in the Linux browser lanes")
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_a_second_card_never_takes_a_press_meant_for_the_first(engine):
+    run = [sys.executable, str(REPO / "scripts" / "web_build.py"), "exec"]
+    subprocess.run(
+        [*run, "playwright-core", "install", engine], cwd=REPO, capture_output=True, check=True, timeout=scaled(600)
+    )
+    result = subprocess.run(
+        [*run, "node", "e2e/cards-second.mjs", engine],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(300),
+    )
+    assert result.returncode == 0, result.stderr
