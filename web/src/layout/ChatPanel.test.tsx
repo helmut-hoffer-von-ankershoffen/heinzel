@@ -86,6 +86,43 @@ describe("ChatPanel", () => {
     expect(panel.getByLabelText("Message Helmi")).toBe(composer);
   });
 
+  it("keeps the new Heinzel's chat in the address of somebody who goes on the moment it shows", async () => {
+    const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let created = false;
+    mockApi({
+      ...base,
+      "/api/heinzel/new-chat": () => {
+        created = true;
+        return { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] };
+      },
+      "/api/heinzel/sessions": () => ({
+        sessions: created ? [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 0 }] : [],
+      }),
+      "/api/heinzel/session": { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] },
+    });
+    const user = userEvent.setup();
+    const { router } = renderAt("/doctor");
+    const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
+    await user.click(await panel.findByRole("button", { name: "Choose a name and a look first" }));
+    // The first paint with these buttons is pressed at once, as quickly as the busiest browser lets anybody.
+    const pressed = new Set<string>();
+    const press = new MutationObserver(() => {
+      for (const button of document.querySelectorAll<HTMLButtonElement>("button")) {
+        const name = button.getAttribute("aria-label") ?? button.textContent ?? "";
+        const next = pressed.size ? /^All about / : /^Look inside$/;
+        if (pressed.size < 2 && next.test(name)) {
+          pressed.add(name);
+          button.click();
+        }
+      }
+    });
+    press.observe(document.body, { childList: true, subtree: true });
+    await user.click(panel.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/heinzel/${helmi}`));
+    press.disconnect();
+    expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(helmi);
+  });
+
   it("opens the Heinzel whose page is open, not the one talked to before", async () => {
     const karl = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
     const lotte = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";

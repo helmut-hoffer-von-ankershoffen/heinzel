@@ -484,8 +484,30 @@ jobs:
         if: needs.changes.outputs.full_ci == 'true'
       - run: make typecheck
         if: needs.changes.outputs.homepage_only != 'true'
-      - if: needs.changes.outputs.full_ci == 'true'
-        run: make test-web # full candidate component suite
+
+  web-tests:
+    permissions:
+      contents: read
+    name: Web component tests (${{ matrix.part }})
+    needs: changes
+    # Whenever `lint` runs in a full run: both check the web app.
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true' || needs.changes.outputs.scheduled_maintenance == 'true') && needs.changes.outputs.lane != 'macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"] # Vitest cuts its files into these parts; every file is in exactly one
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: false
+      - run: make test-web WEB_PART=${{ matrix.part }}
 
   secrets:
     permissions:
@@ -2252,7 +2274,7 @@ jobs:
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
-    needs: [admission, batch-full, dependency-review, commits, changes, browser-image, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-units, macos-units-second, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, plugins-browser, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-scan, sonar-ratings, macos-main]
+    needs: [admission, batch-full, dependency-review, commits, changes, browser-image, lint, web-tests, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-units, macos-units-second, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, plugins-browser, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-scan, sonar-ratings, macos-main]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -2337,9 +2359,9 @@ jobs:
           MACOS_TESTED: ${{ needs.changes.outputs.macos_tested }} # main lanes
           RELEASE_ONLY: ${{ needs.changes.outputs.release_only }} # Core focused release
         run: |
-          required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template macos-tests macos-units macos-units-second macos-web macos-supervised macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check plugins-browser quarantine-registry)
+          required=(admission changes lint web-tests secrets setup audit test coverage-tests coverage perf e2e template macos-tests macos-units macos-units-second macos-web macos-supervised macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check plugins-browser quarantine-registry)
           case "${LANE:-all}" in # main lanes
-            linux) required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check plugins-browser quarantine-registry macos-main) ;; # main lanes
+            linux) required=(admission changes lint web-tests secrets setup audit test coverage-tests coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check plugins-browser quarantine-registry macos-main) ;; # main lanes
             macos) required=(admission changes secrets macos-tests macos-units macos-units-second macos-web macos-supervised macos-apps build quarantine-registry) ;; # main lanes
           esac # main lanes
           if [ "${LANE:-all}" = macos ] && [ "${MACOS_TESTED:-false}" = true ]; then required=(admission changes secrets quarantine-registry); fi # main lanes
@@ -2351,7 +2373,7 @@ jobs:
           if [ "${SURFACE_ONLY:-false}" = true ]; then
             # An Apple-only or prose-only pull request (contexts.toml, level L0) skips the Python jobs; macos-specific
             # does not run next to site_only.
-            required=(admission changes lint secrets commits dependency-review quarantine-registry)
+            required=(admission changes lint web-tests secrets commits dependency-review quarantine-registry)
             if [ "${SITE_ONLY:-false}" = true ]; then required+=(site-tests); else required+=(macos-tests macos-apps); fi
           elif [ "${CORE:-true}" != true ]; then
             # No core workload: keep policy, selected plugin jobs, and the macOS dispatch on main.
@@ -2384,7 +2406,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then required+=(sonar-ratings); fi # Core coverage floor
           # Core focused release: a release candidate of the release bump alone on a fully tested base (focused_jobs).
           if [ "${RELEASE_ONLY:-false}" = true ] && [ "${FULL_RELEASE:-false}" = true ] && [ "${LANE:-all}" = all ]; then # Core focused release
-            required=(admission changes lint secrets audit test macos-apps build core-wheel upgrade release-candidate-source quarantine-registry) # Core focused release
+            required=(admission changes lint web-tests secrets audit test macos-apps build core-wheel upgrade release-candidate-source quarantine-registry) # Core focused release
             if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review sonar-ratings); fi # Core focused release
           fi # Core focused release
           if [ "${HOMEPAGE_ONLY:-false}" = true ]; then

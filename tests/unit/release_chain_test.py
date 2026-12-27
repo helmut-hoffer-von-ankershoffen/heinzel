@@ -357,6 +357,7 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
         (7, "make setup (ubuntu-24.04-arm)", "Run make doctor"),
         (7, "Dependency audit", "Run make audit"),
         (7, "Lint, contracts and types", "Run make managed-backend-check"),
+        *[(7, f"Web component tests ({part})", f"Run make test-web WEB_PART={part}") for part in ("1/2", "2/2")],
         (7, "Build", "Run make build"),
         (7, "Plugin SDK candidate", "Build core artifacts for isolated consumer checks"),
         (

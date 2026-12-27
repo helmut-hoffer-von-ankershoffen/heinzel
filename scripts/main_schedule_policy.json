@@ -106,6 +106,8 @@
     "Test (ubuntu-24.04, Python 3.15, unit-2)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit-3)": "test",
     "Upgrade in place (published to candidate, Linux)": "upgrade",
+    "Web component tests (1/2)": "web-tests",
+    "Web component tests (2/2)": "web-tests",
     "macOS apps and CLI end-to-end": "macos-apps",
     "macOS smoke": "macos-smoke",
     "macOS supervised and web end-to-end": "macos-supervised",
@@ -313,8 +315,7 @@
       "Run make lint",
       "Run make managed-backend-setup",
       "Run make managed-backend-check",
-      "Run make typecheck",
-      "Run make test-web"
+      "Run make typecheck"
     ],
     "Main batch admission": [
       "Resolve the aggregate base and any explicit batch delegation"
@@ -380,6 +381,12 @@
     "Upgrade in place (published to candidate, Linux)": [
       "The published release updates in place to this wheel",
       "Upload the receipt, logs and the updater plan"
+    ],
+    "Web component tests (1/2)": [
+      "Run make test-web WEB_PART=1/2"
+    ],
+    "Web component tests (2/2)": [
+      "Run make test-web WEB_PART=2/2"
     ],
     "macOS apps and CLI end-to-end": [
       "Run make test-e2e SUITE=cli",
@@ -459,5 +466,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "d32fbb351d1dbc0de4e5753459e492569954bbd582d2347e45db01bd512186db"
+  "workflow_sha256": "487a5a2e6a53824311d6ec924162fbbf2516bafa7e7db938f4eee541b629bc42"
 }

@@ -539,12 +539,7 @@ def ci_workflow() -> str:
     )
     text = text.replace("- name: Check the wheel ships the changelog", "- name: Check the wheel ships the package")
     # The web head's app (ADR 0039) and ATTRIBUTIONS.md, the notices of what it bundles: plugins have neither.
-    text = re.sub(
-        r"\n(?:      - if: needs\.changes\.outputs\.full_ci == 'true'\n        run:|      - run:) "
-        r"make test-web[^\n]*",
-        "",
-        text,
-    )
+    text = re.sub(r"\n  web-tests:\n.*?(?=\n  [a-z-]+:)", "", text, flags=re.DOTALL)
     text = _without_core_node_selection(_without_core_browser_setup(text))
     text = re.sub(r"\n      - run: make managed-backend-[^\n]*(?:\n        if: [^\n]*)?", "", text)
     # Only the core daemon uses the host's user service manager; plugins ship no such probe.
@@ -612,6 +607,7 @@ def ci_workflow() -> str:
         "batch-full",
         "changes",
         "site-tests",
+        "web-tests",
         "template",
         "macos-tests",
         "macos-units",

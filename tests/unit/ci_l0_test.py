@@ -139,7 +139,7 @@ def test_every_job_the_reduced_workload_requires_runs_when_surface_only_is_set()
     listed = next(
         line
         for line in complete["run"].splitlines()
-        if line.strip().startswith("required=(admission changes lint secrets commits")
+        if line.strip().startswith("required=(admission changes lint web-tests secrets commits")
     )
     required = listed.split("required=(")[1].split(")")[0].split()
     outputs = {

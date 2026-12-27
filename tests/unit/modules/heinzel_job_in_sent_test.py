@@ -7,6 +7,7 @@ import pytest
 
 from heinzel import CurrentUser, HeinzelError, Participant
 from heinzel.modules.system.runner.chat import ChatService
+from heinzel.spec._in_sent import card_mark
 from heinzel.spec._mail_signs import mail_sign
 from tests.unit.modules.heinzel_job_answers_test import MAILS, YES_WE_ARE, Post, Writer, answer
 from tests.unit.modules.heinzel_job_answers_twice_test import CANT_TELL, LOST, bound, stands
@@ -76,8 +77,18 @@ def test_the_marks_say_nothing_of_the_card_and_each_card_has_its_own(ada, post):
     ada.press(1)
     marks = [each.headers["x-request-id"] for each in post.out]
     assert len(set(marks)) == 2
-    chat, _ = ada.cards()[0]
-    assert not [each for each in marks if chat in each or each.endswith(("a1", "a2"))]
+    cards = ada.cards()
+    assert marks == [card_mark(chat, action.id) for chat, action in cards]
+    assert not [each for each in marks for chat, _ in cards if chat in each]
+
+
+@pytest.mark.parametrize("card", ["a1", "a2"])
+def test_a_mark_shows_neither_its_chat_nor_its_card_at_any_place(card):
+    """A card's id is two letters that any digest may have by chance: only one that always stands there tells of it."""
+    chats = [f"{number:016x}" for number in range(64)]
+    marks = [card_mark(chat, card) for chat in chats]
+    assert not [mark for chat, mark in zip(chats, marks, strict=True) if chat in mark]
+    assert all(len(set(place)) > 1 for place in zip(*marks, strict=True))
 
 
 def _by_hand(mail):

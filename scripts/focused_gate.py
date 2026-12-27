@@ -652,6 +652,7 @@ SKIPPED_TEMPLATES = {
     ),
     "e2e": "End-to-end ${{ matrix.suite }} (${{ matrix.os }})",
     "coverage": "Coverage tests (${{ matrix.part }})",
+    "web": "Web component tests (${{ matrix.part }})",
     "electron": "Electron (${{ matrix.os }})",
     "consumer": "Consumer (${{ matrix.name }})",
 }
@@ -740,6 +741,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         else:
             inventory.update(dict.fromkeys(names, "skipped"))
 
+    rule("Web component tests (", full and (core or surface), SKIPPED_TEMPLATES["web"])
     rule("make setup", full and core, SKIPPED_TEMPLATES["setup"])
     rule("Test (", tested, SKIPPED_TEMPLATES["test"])
     rule("Coverage tests (", tested, SKIPPED_TEMPLATES["coverage"])

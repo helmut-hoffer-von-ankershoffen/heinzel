@@ -29,7 +29,7 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
         ["web/src/pages/Home.tsx", "web/src/pages/Home.test.tsx"],
         {
             "full": False,
-            "jobs_has": ["lint", "e2e-web-1"],
+            "jobs_has": ["lint", "web-tests", "e2e-web-1"],
             "jobs_not": ["test-linux", "coverage", "e2e-cli"],
             "vitest_has": ["web/src/pages/Home.test.tsx"],
             "pytest": [],
@@ -51,7 +51,7 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
         {
             "full": False,
             "jobs_has": ["site-tests"],
-            "jobs_not": ["lint", "test-linux", "e2e-web-1"],
+            "jobs_not": ["lint", "web-tests", "test-linux", "e2e-web-1"],
             "pytest_has": ["tests/unit/documentation_test.py"],
         },
     ),

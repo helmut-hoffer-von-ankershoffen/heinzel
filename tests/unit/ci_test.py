@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -2695,11 +2696,34 @@ def test_macos_cli_e2e_provisions_managed_python_in_ci_and_the_focused_diagnosti
     assert "UV_PYTHON_PREFERENCE" not in _template_sync_module().ci_workflow()
 
 
-def test_lint_job_leaves_room_for_the_candidate_web_component_suite():
-    lint = _ci_jobs()["lint"]
-    assert lint["steps"][-1] == {"if": "needs.changes.outputs.full_ci == 'true'", "run": "make test-web"}
-    # Cancelled at 5:17 under five minutes in the 0.9.40 candidates; ten is about twice the observed duration.
-    assert lint["timeout-minutes"] == 10
+def test_the_web_component_suite_runs_whole_in_two_halves_beside_the_lint_job():
+    """It took over seven of the Lint job's ten minutes on a slow runner of 27 December 2026, which was cancelled."""
+    jobs = _ci_jobs()
+    lint, web = jobs["lint"], jobs["web-tests"]
+    assert not [step for step in lint["steps"] if "test-web" in step.get("run", "")]
+    assert lint["timeout-minutes"] == web["timeout-minutes"] == 10
+    assert web["steps"][-1] == {"run": "make test-web WEB_PART=${{ matrix.part }}"}
+    assert not [step for step in web["steps"] if "if" in step or "continue-on-error" in step]
+    parts = web["strategy"]["matrix"]["part"]
+    assert parts == [f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)]  # each part once, and all of them
+
+
+@pytest.mark.parametrize(("given", "ends"), [([], "vitest run"), (["WEB_PART=2/2"], "vitest run --shard=2/2")])
+def test_make_test_web_runs_everything_unless_a_part_is_asked_for(given, ends):
+    printed = subprocess.run(
+        ["make", "-n", "test-web", *given], cwd=REPO, capture_output=True, text=True, check=True, timeout=process_hang()
+    ).stdout
+    assert printed.rstrip().endswith(f'{ends}"')
+
+
+@pytest.mark.parametrize("lane", ["all", "linux", "macos"])
+@pytest.mark.parametrize("on", list(itertools.product(("true", "false"), repeat=5)), ids="-".join)
+def test_the_web_component_suite_runs_in_every_full_run_the_lint_job_runs_in(on, lane):
+    selectors = ("core", "surface_only", "site_only", "release_only", "scheduled_maintenance")
+    selected = {**dict(zip(selectors, on, strict=True)), "homepage_only": "false", "focused_mode": "", "lane": lane}
+    jobs, outputs = _ci_jobs(), {"changes": {**selected, "full_ci": "true"}}
+    lint, web = (_evaluate_job_if(jobs[name]["if"], "pull_request", outputs, _passed) for name in ("lint", "web-tests"))
+    assert web == lint
 
 
 def test_every_job_that_sets_up_uv_gets_the_reviewed_pyyaml_before_any_sync():
@@ -3133,6 +3157,7 @@ DIRECT_REQUIRED = [
     "admission",
     "changes",
     "lint",
+    "web-tests",
     "secrets",
     "setup",
     "audit",
@@ -3220,8 +3245,8 @@ def test_pull_requests_do_not_wait_for_lint_before_the_template_job_and_never_st
 
 MACOS_JOBS = MAC_JOBS
 LINUX_ONLY_JOBS = (
-    "setup", "test", "e2e", "electron", "lint", "audit", "coverage", "perf", "site-tests", "template", "core-wheel",
-    "local-plugin-plan", "consumer-plan", "plugins-browser",
+    "setup", "test", "e2e", "electron", "lint", "web-tests", "audit", "coverage", "perf", "site-tests", "template",
+    "core-wheel", "local-plugin-plan", "consumer-plan", "plugins-browser",
     "release-candidate-source",
 )  # fmt: skip
 MAIN_MACOS_GROUP = "ci-main-macos"
@@ -3397,6 +3422,7 @@ _PROSE_JOBS = [
     "admission",
     "changes",
     "lint",
+    "web-tests",
     "secrets",
     "setup",
     "audit",
@@ -4114,7 +4140,8 @@ def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate
 
 
 FOCUSED_RELEASE_RUNS = {
-    "admission", "changes", "dependency-review", "commits", "lint", "secrets", "audit", "test", "macos-apps", "build",
+    "admission", "changes", "dependency-review", "commits", "lint", "web-tests", "secrets", "audit", "test",
+    "macos-apps", "build",
     "core-wheel", "upgrade", "release-candidate-source", "quarantine-registry", "sonar-scan", "sonar-ratings",
 }  # fmt: skip
 
@@ -4155,8 +4182,10 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
     assert runs == FOCUSED_RELEASE_RUNS | {"ci-ok"}
     success = {name for name, state in candidate.focused_jobs("pull_request").items() if state == "success"}
     # The quarantine registry is judged with its lane (release_candidate.quarantine_lane), the test cells by name.
+    template = jobs["web-tests"]["name"]
     named = {jobs[name].get("name", name) for name in runs} - {jobs["test"]["name"], candidate.QUARANTINE_REGISTRY}
-    assert named | candidate.UNIT_CELLS == success
+    halves = {template.replace("${{ matrix.part }}", part) for part in jobs["web-tests"]["strategy"]["matrix"]["part"]}
+    assert (named - {template}) | halves | candidate.UNIT_CELLS == success
     exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
     assert 'needs.changes.outputs.release_only == \'true\' && \'[{"levels":"integration-1"},' in exclude
     # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish checks.
@@ -4170,7 +4199,7 @@ def test_ci_ok_holds_a_focused_release_candidate_to_its_own_inventory():
     assert _ci_ok_run(focused, **env, RELEASE_ONLY="true")[0] == 0
     assert _ci_ok_run(focused, **env, RELEASE_ONLY="false")[0] != 0  # a full candidate needs everything
     assert _ci_ok_run(focused, **env | {"FULL_RELEASE": "false"}, RELEASE_ONLY="true")[0] != 0  # not a candidate
-    for job in ("upgrade", "macos-apps", "build", "test", "release-candidate-source"):
-        code, out = _ci_ok_run(focused.replace(job, ""), **env, RELEASE_ONLY="true")
+    for job in ("upgrade", "macos-apps", "build", "test", "web-tests", "release-candidate-source"):
+        code, out = _ci_ok_run(" ".join(FOCUSED_RELEASE_RUNS - {job}), **env, RELEASE_ONLY="true")
         assert code != 0, job
         assert f"Required full CI job did not pass: {job}" in out

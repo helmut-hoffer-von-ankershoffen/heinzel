@@ -1,6 +1,7 @@
 // Render a screen inside the app's routes and providers, with the API answered by `mockApi`.
 import { render } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom"; // the app's own: only this one shows a page at once when asked to
 import { afterEach, vi } from "vitest";
 import { routes } from "@/App";
 import { Providers, queryClient } from "@/app/providers";

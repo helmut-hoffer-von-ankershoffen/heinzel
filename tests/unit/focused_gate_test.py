@@ -1076,6 +1076,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
         }
     )
     assert surface["Lint, contracts and types"] == surface["macOS tests"] == "success"
+    assert surface["Web component tests (1/2)"] == surface["Web component tests (2/2)"] == "success"
     assert {surface[n] for n in ("Build", "Coverage", "Dependency audit")} == {"skipped"}
     assert surface["Plugin SDK candidate"] == "success"
     assert surface["Upgrade in place (published to candidate, Linux)"] == "skipped"

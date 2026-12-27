@@ -69,12 +69,16 @@ export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => vo
       onClose={onCollapse}
       boxBeside={beside && pathname === "/heinzel"}
       onCreated={(sessionId) =>
-        setParams((current) => {
-          const next = new URLSearchParams(current);
-          clearChatLink(next);
-          next.set("chat", sessionId);
-          return next;
-        })
+        setParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            clearChatLink(next);
+            next.set("chat", sessionId);
+            return next;
+          },
+          // At once: the list may show the chat first, and a press there would go on from an address without it.
+          { flushSync: true },
+        )
       }
     />
   );

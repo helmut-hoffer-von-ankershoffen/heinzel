@@ -86,6 +86,8 @@ browser, the native Mac app, release acceptance) and its limits.
   lanes (`integration-1` to `integration-4`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured
   cost (`lane_costs.toml` of the level), each one session of at most 7 minutes. A lane that fails, is cancelled or hits
   its limit makes `CI OK` red. A lane near 7 minutes needs cheaper tests or new costs, not a higher limit.
+- `ci.yml`: two `Web component tests` jobs (`make test-web WEB_PART=1/2`) run the web app's Vitest suite, each file in
+  one of them, in every full run in which `Lint, contracts and types` runs.
 - `ci.yml`: three `Coverage tests` jobs (`make test-cover`) measure a full run; the `Coverage` job combines them
   (`make coverage-combine`), fails unless all three passed and alone judges 90 percent. `Coverage floor`
   (`scripts/coverage_floor.py`) judges the total this run measured at its own merge commit; `TOOL ERROR` means the

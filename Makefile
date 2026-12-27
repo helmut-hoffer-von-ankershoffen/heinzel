@@ -578,8 +578,8 @@ web-dev: ## The web head with hot reload: its API on a free port, Vite in front 
 test-site: ## Run the tests that read documents and the site (CI's job for a pull request of the site alone)
 	$(STEPS) "site-tests=uv run pytest -n $(PARALLEL_WORKERS) -q --session-timeout=300 tests/unit/documentation_test.py tests/unit/standards_test.py tests/unit/repository_test.py tests/unit/pypi_description_test.py tests/unit/readme_diagnostics_test.py tests/unit/docs_style_test.py tests/unit/site_catalog_test.py tests/unit/site_domain_test.py tests/integration/guides_test.py"
 
-test-web: ## Run the web app's component tests (Vitest, with axe for accessibility)
-	$(STEPS) "web-tests=$(WEB) exec vitest run"
+test-web: ## Run the web app's component tests (Vitest, with axe for accessibility); WEB_PART=1/2 runs one half (CI)
+	$(STEPS) "web-tests=$(WEB) exec vitest run$(if $(WEB_PART), --shard=$(WEB_PART))"
 
 notifier: ## Build Heinzel Notifier, the macOS notifier app the wheel ships (macOS 14+ with the Command Line Tools)
 	@uv run --quiet --script scripts/notifier.py

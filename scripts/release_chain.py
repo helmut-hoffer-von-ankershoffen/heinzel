@@ -618,7 +618,9 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
             "Run make managed-backend-setup",
             "Run make managed-backend-check",
             "Run make typecheck",
-            "Run make test-web",
+        )
+        required.update(
+            (name, (f"Run make test-web WEB_PART={name.split('(')[1][:-1]}",)) for name in candidate.WEB_TESTS
         )
         required["Plugin SDK candidate"] = ("Build core artifacts for isolated consumer checks",)
         required["Upgrade in place (published to candidate, Linux)"] = (

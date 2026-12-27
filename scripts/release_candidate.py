@@ -128,6 +128,8 @@ ACCEPTANCE_ENTRY = re.compile(r'(\s*)"([^"]+)": (.+)')
 RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
 """The version and the lock: every release diff changes both."""
 RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
+WEB_TESTS = tuple(f"Web component tests ({part})" for part in ("1/2", "2/2"))
+"""The two halves of the web app's Vitest suite (ci.yml `web-tests`)."""
 UNIT_LEVELS = ("unit-1", "unit-2", "unit-3")
 TEST_LEVELS = (*UNIT_LEVELS, "integration-1", "integration-2", "integration-3", "integration-4")
 """The Linux test cells (ci.yml `test`): the unit level's three lanes and the integration level's four."""
@@ -139,6 +141,7 @@ FOCUSED_SUCCESS = frozenset(
         "Secret scan",
         "Dependency audit",
         "Lint, contracts and types",
+        *WEB_TESTS,
         *UNIT_CELLS,
         MAC_APPS,
         "Build",
@@ -162,6 +165,7 @@ SKIPPED_MATRICES = {
 FULL_MAIN_PUSH = frozenset(
     {
         "Lint, contracts and types",
+        *WEB_TESTS,
         "Dependency audit",
         *(f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")),
         *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in TEST_LEVELS),
@@ -556,6 +560,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Optional source plugins",
         "Plugin SDK candidate",
         "Lint, contracts and types",
+        *WEB_TESTS,
         "Performance tests",
         *MAC_JOBS,
         "Public contract consumers",

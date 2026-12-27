@@ -33,6 +33,8 @@ ADDED = {
     "macOS unit tests": "macOS tests",
     "End-to-end web-5 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
     "End-to-end web-6 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "Web component tests (1/2)": "Lint, contracts and types",
+    "Web component tests (2/2)": "Lint, contracts and types",
 }
 """No jobs of the recorded run, and the recorded one beside which each runs today."""
 

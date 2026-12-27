@@ -286,7 +286,7 @@ def test_nightly_uses_the_normal_full_workload_with_separate_maintenance(ci_sele
     assert selected["core"] == selected["upgrade"] == "true"
     outputs = {"changes": {**selected, "scheduled_maintenance": "true", "full_ci": "true", "lane": "all"}}
     jobs = _ci_jobs()
-    for name in ("lint", "audit", "template", "build", "core-wheel"):
+    for name in ("lint", "web-tests", "audit", "template", "build", "core-wheel"):
         assert _evaluate_job_if(jobs[name]["if"], "schedule", outputs, lambda _: "success"), name
     for name in ("macos-main", "site-tests"):
         assert not _evaluate_job_if(jobs[name]["if"], "schedule", outputs, lambda _: "success"), name
