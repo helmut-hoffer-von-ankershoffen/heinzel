@@ -1167,7 +1167,18 @@ function useDurableChat({
     meanwhile.forget(next.request_id);
     void send(next);
   }, [next?.request_id]);
-  const working = atEnd ? work : null; // the one line about it, under the newest message
+  // The record can have the answer before its own request says so (a phone that slept, a stream gone silent): that is
+  // its end, and no line says beside it that the Heinzel is still at it.
+  const recorded = work?.turn
+    ? query.data?.messages?.find(
+        (message) => message.role === "assistant" && message.turn_id === work.turn && !message.took_in,
+      )
+    : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the record first has it
+  useEffect(() => {
+    if (sending && recorded && onItsWay.current) arrived(onItsWay.current, recorded);
+  }, [recorded?.id]);
+  const working = atEnd && !recorded ? work : null; // the one line about it, under the newest message
 
   // Below an answer stands its one line. A check-in that runs, or waits for the person, stays below it; a new one is
   // begun from the side panel.
