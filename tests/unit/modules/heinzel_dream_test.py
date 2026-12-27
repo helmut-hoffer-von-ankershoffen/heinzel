@@ -1045,7 +1045,9 @@ def test_from_a_month_down_to_one_word_said_on_one_day(sleeper):
     asked = f"{then:%Y-%m}-{monday + 2:02}"
     texts = {3: "The choir sang.", monday: "The hall was cold.", monday + 2: "We need a hurdy-gurdy.", 27: "Hm."}
     for day, text in texts.items():
-        sleeper.talk.said(text, "Noted.", days=(then.replace(day=day).date() - today.date()).days)
+        # Its own noon: whole days from now land on the next day after 23:00, for a month of summer time.
+        noon = datetime(then.year, then.month, day, 12).astimezone()
+        sleeper.talk.said(text, "Noted.", days=(noon - today) / timedelta(days=1))
     sleeper.talk.said("Good morning.", "Good morning.")
     look = sleeper.talk
     months = look("transcript_timeline")
