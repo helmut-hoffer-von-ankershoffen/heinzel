@@ -3,6 +3,8 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._one_day"]
+
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
