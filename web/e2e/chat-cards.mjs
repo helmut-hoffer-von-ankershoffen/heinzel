@@ -928,13 +928,25 @@ const namesOf = (page) =>
     })),
   );
 
+/** The buttons once no more arrive: a slow machine draws a card after the others, and it would not be pressed. */
+async function settledNamesOf(page) {
+  let last = await namesOf(page);
+  for (let calm = 0, tries = 0; calm < 4 && tries < 40; tries++) {
+    await page.waitForTimeout(250);
+    const now = await namesOf(page);
+    calm = JSON.stringify(now) === JSON.stringify(last) ? calm + 1 : 0;
+    last = now;
+  }
+  return last;
+}
+
 /** Every button of a state is pressed in a chat of its own, and what it says has happened. */
 async function pressAll({ browser, width, mode }, name, state, pressed) {
   const known = () => pressed.map((one) => one.slice(one.indexOf(": ") + 2));
   const first = await opened(browser, { width, mode, state });
   await arrives(first.page, state);
   await state.does?.(first.page, first.press);
-  const names = await namesOf(first.page);
+  const names = await settledNamesOf(first.page);
   await first.context.close();
   for (const [at, { tag, seen, words, href }] of names.entries()) {
     if (!seen) continue;
