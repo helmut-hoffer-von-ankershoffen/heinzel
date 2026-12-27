@@ -19,7 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
-dependencies = ["croniter>=6.2.4", "cryptography>=50.0", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim>=2.61.0,<=2.84.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
+dependencies = ["certifi>=2026.10", "croniter>=6.2.4", "cryptography>=50.0", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim>=2.61.0,<=2.84.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
 
 [project.optional-dependencies]
 # A vendor's client for the `pydantic-ai` AI access option (ADR 0050, 0057); the core imports only pydantic_ai.
@@ -340,6 +340,7 @@ venvPath = "."
 venv = ".venv"
 
 [tool.typos.default.extend-words] # in pyproject.toml, so plugins get them with the shared files
+Canva = "Canva" # the name of a design service
 CPY = "CPY" # ruff rule prefix (flake8-copyright)
 Prompty = "Prompty" # a prompt file format, cited in docs/adr/0021-workflow-contracts.md
 Univeral = "Univeral" # Chrome DevTools Protocol parameter, misspelled by Chrome itself
@@ -355,7 +356,106 @@ extend-ignore-re = [
 ]
 
 [tool.typos.files]
-extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json", "apple/tests/fixtures/cookie-handoff-sealed.json", "tests/fixtures/apple-music-chat-goldens.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push and cookie hand-off fixtures are sealed bytes (base64url ciphertext, not words); the widget goldens are base64 fingerprints
+extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/heinzel/_said_language.py", "tests/unit/modules/heinzel_persons_test.py", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json", "apple/tests/fixtures/cookie-handoff-sealed.json", "tests/fixtures/apple-music-chat-goldens.json", "web/public/made-frame.html"] # plugins own their sources and docs; the two German legal pages are not English; what hz says in German stands in _said_language.py alone, and its test quotes it; the Public Suffix List is domain names, not words; the push and cookie hand-off fixtures are sealed bytes (base64url ciphertext, not words); the widget goldens are base64 fingerprints; the made frame is a minified build
+
+[tool.typos.type.german] # files that read or say a few German words: these words count as written right there, and nowhere else
+extend-glob = [
+  "SettingsFound.test.tsx",
+  "_answer_language.py",
+  "_artifact_sentence.py",
+  "_artifact_word.py",
+  "_crew_words.py",
+  "_deed_check.py",
+  "_done_hidden.py",
+  "_dream_check.py",
+  "_dream_day.py",
+  "_local_mind_rules.py",
+  "_note_kit.py",
+  "_note_text.py",
+  "_own_end.py",
+  "_own_months.py",
+  "_plain_order.py",
+  "_says_it_changes.py",
+  "_search_words.py",
+  "_skill_kit.py",
+  "_skill_text.py",
+  "_task_times.py",
+  "_tool_search.py",
+  "_topic_alert.py",
+  "_who_it_is.py",
+  "connectorSearch.ts",
+  "dream_bench.py",
+  "heinzel_answer_language_test.py",
+  "heinzel_artifact_page_test.py",
+  "heinzel_artifact_sentence_test.py",
+  "heinzel_artifact_word_test.py",
+  "heinzel_deed_check_test.py",
+  "heinzel_dream_test.py",
+  "heinzel_message_test.py",
+  "heinzel_mood_journal_test.py",
+  "heinzel_mood_topic_test.py",
+  "heinzel_note_text_test.py",
+  "heinzel_note_tools_test.py",
+  "heinzel_nothing_to_do_test.py",
+  "heinzel_own_end_test.py",
+  "heinzel_plain_order_test.py",
+  "heinzel_search_words_test.py",
+  "heinzel_skill_tools_test.py",
+  "heinzel_tool_search_test.py",
+  "heinzel_web_fetch_test.py",
+  "heinzel_web_fetch_turns_test.py",
+  "heinzel_world_test.py",
+  "kit.test.ts",
+  "local_mind_test.py",
+  "made-kit-pages.mjs",
+  "made-kit.mjs",
+  "pyproject.toml.jinja",
+  "says_it_changes_test.py",
+  "words.ts",
+]
+
+[tool.typos.type.german.extend-words]
+adresse = "adresse"
+alle = "alle"
+allergisch = "allergisch"
+als = "als"
+beginn = "beginn"
+brocken = "brocken"
+deine = "deine"
+dezember = "dezember"
+diagramm = "diagramm"
+dokument = "dokument"
+ein = "ein"
+ende = "ende"
+februar = "februar"
+finde = "finde"
+foto = "foto"
+habe = "habe"
+ist = "ist"
+januar = "januar"
+juli = "juli"
+juni = "juni"
+marmelade = "marmelade"
+marz = "marz"
+nd = "nd"
+oder = "oder"
+oktober = "oktober"
+ordner = "ordner"
+paket = "paket"
+passt = "passt"
+sie = "sie"
+stopp = "stopp"
+suche = "suche"
+tage = "tage"
+tages = "tages"
+temperatur = "temperatur"
+termine = "termine"
+titel = "titel"
+ue = "ue"
+unser = "unser"
+unter = "unter"
+vor = "vor"
+wege = "wege"
 
 [tool.importlinter]
 root_packages = ["heinzel"]

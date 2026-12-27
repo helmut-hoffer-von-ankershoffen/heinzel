@@ -1,7 +1,6 @@
 """Private descriptor-relative session files and their hash chains (ADR 0049)."""
 
 import contextlib
-import hashlib
 import json
 import os
 import re
@@ -10,16 +9,15 @@ import stat
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import BinaryIO
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from heinzel.services.session._session_lines import MAX_LINE, follow
 from heinzel.spec._errors import HeinzelError
-from heinzel.spec._session import SessionEvent, SessionRead
+from heinzel.spec._session import SessionRead
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
-MAX_LINE = 64 * 1024
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
 JSON_VALUE = TypeAdapter(JsonValue)
 
@@ -251,34 +249,6 @@ def scan(parent: int) -> SessionRead:
         for _line in follow(handle, result):
             pass
     return result
-
-
-def follow(handle: BinaryIO, result: SessionRead) -> Generator[bytes]:
-    """Verify the lines from where `handle` stands as those that come after `result`, and add their events to it.
-
-    Yields:
-        Each line that is good, once its event stands in `result`.
-    """
-    previous = result.hashes[-1] if result.hashes else None
-    while line := handle.readline(MAX_LINE + 1):
-        number = len(result.events) + 1
-        if len(line) > MAX_LINE:
-            result.problem = f"Session line {number} is oversized"
-            break
-        if not line.endswith(b"\n"):
-            break
-        try:
-            event = SessionEvent.model_validate_json(line)
-        except ValidationError:
-            result.problem = f"Session line {number} is not a supported event envelope"
-            break
-        if event.seq != number or event.prev != previous:
-            result.problem = f"Session chain is broken at line {number}"
-            break
-        previous = hashlib.sha256(line).hexdigest()
-        result.events.append(event)
-        result.hashes.append(previous)
-        yield line
 
 
 def temporary_name() -> str:

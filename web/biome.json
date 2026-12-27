@@ -19,6 +19,17 @@
       "suspicious": { "noExplicitAny": "error" }
     }
   },
+  "overrides": [
+    {
+      "includes": ["public/made-frame.html"],
+      "linter": {
+        "rules": {
+          "correctness": { "noComponentHookFactories": "off" },
+          "suspicious": { "noAssignInExpressions": "off", "noDoubleEquals": "off" }
+        }
+      }
+    }
+  ],
   "css": { "parser": { "tailwindDirectives": true } },
   "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } }
 }

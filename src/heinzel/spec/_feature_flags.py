@@ -31,6 +31,14 @@ FEATURES: dict[str, str] = {
     "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
     "issue with a picture in the tracker you choose for it in `suggest.tracker` (ADR 0141); a project's hz.toml can't "
     "switch it.",
+    "heinzel_hands": "A Heinzel runs commands on this Mac, several at once and in the background, inside a fence that "
+    "opens only the shared folder and the folders you gave it (ADR 0224). Off, it has no such tool; a project's "
+    "hz.toml can't switch it.",
+    "heinzel_hands_network": "A command of a Heinzel may reach web servers when the Heinzel asks for that, and then "
+    "sees no notes and no given folder (ADR 0224). Off, no command has a network. It counts only beside "
+    "`heinzel_hands`, and a project's hz.toml can't switch it.",
+    "heinzel_things": "Files, photos and folders in the chat with a Heinzel (ADR 0214): add them beside your message "
+    "and it answers about what is in them. Photos and PDFs need a Mac; a project's hz.toml can't switch it.",
     "work_sessions": "A Heinzel works in a folder you give it, inside a boundary hz proves first (ADR 0192); so far "
     "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }

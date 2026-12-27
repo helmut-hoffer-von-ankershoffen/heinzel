@@ -42,6 +42,24 @@ import WebKit
         check(manual.map(\.local) == [true, false], "without iCloud, this Mac and the added workspaces")
         check(!own.map { $0.page.description }.joined().contains("https"), "no address or token reaches the page")
 
+        let desk = "https://desk.example.test", helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV"
+        var named = ThisMacIdentity()
+        named.ownOrigin = desk
+        func other(_ address: String, _ shown: Endpoint = local) -> String? {
+            MachineGallery.other(address, among: list(shown, named), thisMac: named)?.name
+        }
+        let studio = Endpoint("https://studio.example.test")!
+        check(other("https://studio.example.test") == "studio.example.test", "a chat opens in a known workspace")
+        check(other(desk, studio) == "Desk", "this Mac is found by the address the others know")
+        check(other(desk) == nil && other("https://studio.example.test", studio) == nil, "nobody goes where they are")
+        check(other("https://unknown.example.test") == nil && other("") == nil, "nobody goes to an unknown address")
+        check(other("https://studio.example.test", Endpoint("https://shared.example.test")!) == nil,
+              "an added workspace's page sends nobody anywhere")
+        check(local.start(chat: helmi).absoluteString == server.absoluteString + "/heinzel?chat=\(helmi)#token=\(token)",
+              "the page begins in the chat, signed in")
+        check(local.start(chat: "../x") == local.url && local.start(chat: nil) == local.url,
+              "anything that is no Heinzel begins at the start")
+
         var seen = ThisMacIdentity()
         seen.reachedHere = ["https://shared.example.test"]
         check(list(Endpoint("https://shared.example.test")!, seen).isEmpty,

@@ -1,20 +1,24 @@
 // One quiet line under the person's own message (ADR 0157, canvas board 7): "Sending…", "Queued · after the one above",
-// or "Still answering…" for a turn another window or an earlier visit started. A message that waits for a decision has
+// or "Still answering…" for a turn another window or an earlier visit started. What was sent while an answer was on its
+// way says that the Heinzel reads it at its next step, and then that it did, or that a Stop came first (ADR 0157). A message that waits for a decision has
 // `FailureLine` instead, and one that was left has `LeftMessage`.
 import { type MessageKey, t } from "@/i18n";
 
-export type MessageStateKind = "sending" | "queued" | "answering";
+export type MessageStateKind = "sending" | "queued" | "answering" | "meanwhile" | "held" | "takenIn";
 
 const WORDS: Record<MessageStateKind, MessageKey> = {
   sending: "durable.status.sending",
   queued: "oneChat.queued",
   answering: "oneChat.answering",
+  meanwhile: "oneChat.meanwhile",
+  held: "oneChat.held",
+  takenIn: "oneChat.takenIn",
 };
 
 export function MessageState({ kind }: { kind: MessageStateKind }) {
   return (
     <div
-      role={kind === "queued" || kind === "answering" ? "status" : undefined}
+      role={kind === "sending" ? undefined : "status"}
       data-message-state={kind}
       className="flex text-xs text-muted-foreground"
     >

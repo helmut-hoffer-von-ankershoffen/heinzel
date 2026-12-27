@@ -7,7 +7,7 @@ __lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import SessionEvent
@@ -35,6 +35,8 @@ could not read the question as `heinzel.asked`, and would then show none of this
 ANSWERED: Final = "heinzel.answered"
 TAKEN: Final = "heinzel.access-taken"
 """The person took back all this Heinzel may use."""
+CREW: Final = "crew.did"
+"""An answer in this chat made, changed or retired another Heinzel, because its person asked for it here (ADR 0220)."""
 RETIRED: Final = "heinzel.retired"
 RESTORED: Final = "heinzel.restored"
 
@@ -53,6 +55,8 @@ class Facts:
     jobs: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
     """The newest saved record of each job, by job id, oldest job first."""
     paused: set[str] = field(default_factory=set[str])
+    until: dict[str, datetime] = field(default_factory=dict[str, datetime])
+    """When a paused job starts again by itself; one that somebody has to start is not in here (ADR 0220)."""
     since: dict[str, datetime] = field(default_factory=dict[str, datetime])
     """Since when the times of each job count: its first record, new times, or the end of its latest pause."""
     access: SessionEvent | None = None
@@ -62,11 +66,32 @@ class Facts:
 
 
 def facts_of(events: Iterable[SessionEvent]) -> Facts:
-    """Go through the records once; the newest word counts."""
+    """Go through the records once; the newest word counts, and a pause whose time is over is none."""
     facts = Facts()
     for event in events:
         apply(facts, event)
+    now = datetime.now(UTC)
+    for job, until in [each for each in facts.until.items() if each[1] <= now]:
+        del facts.until[job]
+        facts.paused.discard(job)
+        facts.since[job] = max(until, facts.since[job])
     return facts
+
+
+def accesses(events: Iterable[SessionEvent]) -> list[tuple[int, SessionEvent | None]]:
+    """What the Heinzel could use since which record: the question the person said yes to, or None for nothing at all.
+
+    A retired Heinzel can use nothing until it is restored.
+    """
+    facts, retired, found = Facts(), False, list[tuple[int, SessionEvent | None]]()
+    for event in events:
+        apply(facts, event)
+        if event.kind in {RETIRED, RESTORED}:
+            retired = event.kind == RETIRED
+        stands = None if retired else facts.access
+        if stands is not (found[-1][1] if found else None):
+            found.append((event.seq, stands))
+    return found
 
 
 def apply(facts: Facts, event: SessionEvent) -> None:
@@ -75,6 +100,7 @@ def apply(facts: Facts, event: SessionEvent) -> None:
         facts.role = event
     elif event.kind == RETIRED:
         facts.paused |= set(facts.jobs)  # after a restore the person starts them again
+        facts.until.clear()
     elif event.kind == TAKEN:
         facts.access = None
     elif event.kind in QUESTIONS and event.key:
@@ -106,7 +132,7 @@ def _close(facts: Facts, about: str, job: object, new: SessionEvent | None = Non
         return (
             new is None
             or True in (old.data.get("ends"), new.data.get("ends"))
-            or all(old.data.get(what) == new.data.get(what) for what in ("their_job", "state_only"))
+            or all(old.data.get(what) == new.data.get(what) for what in ("their_job", "state_only", "what"))
         )
 
     for old in [
@@ -143,12 +169,16 @@ def _of_a_job(facts: Facts, job: str, event: SessionEvent) -> None:
     elif event.kind == REMOVED:
         del facts.jobs[job], facts.since[job]
         facts.paused.discard(job)
+        facts.until.pop(job, None)
         _close(facts, "job", job)
 
 
 def _pause(facts: Facts, job: str, event: SessionEvent, *, paused: bool) -> None:
+    facts.until.pop(job, None)
     if paused:
         facts.paused.add(job)
+        if isinstance(until := event.data.get("until"), str):
+            facts.until[job] = datetime.fromisoformat(until)
     else:
         facts.paused.discard(job)
         facts.since[job] = event.ts
@@ -157,12 +187,16 @@ def _pause(facts: Facts, job: str, event: SessionEvent, *, paused: bool) -> None
 def open_asks(events: Iterable[SessionEvent]) -> int:
     """How many questions wait for the person; none of a retired Heinzel."""
     from heinzel.modules.heinzel._job_limit import day_asked  # noqa: PLC0415 - it reads the kinds of this file
+    from heinzel.modules.heinzel._own_ask import own_asked  # noqa: PLC0415 - as above
+    from heinzel.modules.heinzel._search_journal import waiting  # noqa: PLC0415 - it reads the chat, which reads this
+    from heinzel.modules.heinzel._talk_ask import talk_asked  # noqa: PLC0415 - as above
 
     retired, found = False, list(events)
     for event in found:
         if event.kind in {RETIRED, RESTORED}:
             retired = event.kind == RETIRED
-    return 0 if retired else len(facts_of(found).open) + (day_asked(found) is not None)
+    beside = sum(each(found) is not None for each in (day_asked, talk_asked, waiting))
+    return 0 if retired else len(facts_of(found).open) + len(own_asked(found)) + beside
 
 
 def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime) -> str:
@@ -180,7 +214,7 @@ def with_runs(
     An answer also says whether the Heinzel changed itself or a job in its turn, so that Undo can stand below it.
     """
     found = list(events)
-    runs, changed = _message_runs(found, now), {e.turn for e in found if e.data.get("by") == "heinzel"} - {None}
+    runs, changed = _message_runs(found, now), {e.turn for e in found if _by_the_heinzel(e)} - {None}
     return [
         message.model_copy(
             update={
@@ -190,6 +224,10 @@ def with_runs(
         )
         for message in messages
     ]
+
+
+def _by_the_heinzel(event: SessionEvent) -> bool:
+    return event.kind == CREW or event.data.get("by") == "heinzel"
 
 
 def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:

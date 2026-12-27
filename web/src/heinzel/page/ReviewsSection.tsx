@@ -41,10 +41,10 @@ export function ReviewsSection({ snapshot, busy }: { snapshot: Snapshot; busy: b
 
 function Records({ snapshot }: { snapshot: Snapshot }) {
   const files = useRecords(snapshot.session_id, ["files"]).length > 0;
+  if (!files && !snapshot.contracts?.length) return null;
   return (
     <section aria-label={t("page.records")} className="flex flex-col gap-3">
       <h2 className="text-base font-semibold">{t("page.records")}</h2>
-      <p className="text-sm text-muted-foreground">{t("page.retiredRecords")}</p>
       {files && (
         <PersonalArtifactLinks key={`artifacts:${snapshot.session_id}`} sessionId={snapshot.session_id} compact />
       )}

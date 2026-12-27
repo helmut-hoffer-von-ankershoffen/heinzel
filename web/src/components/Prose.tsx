@@ -4,10 +4,11 @@
 // images are not loaded (the CSP and your privacy), they show as a link with their alt text, as a terminal would. The
 // one exception: a change-log screenshot this app ships itself under /changelog-media/ (same origin, `img-src 'self'`),
 // with alt text, shown as a thumbnail that enlarges in a dialog.
-import { Check, Copy, SquareTerminal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, SquareTerminal, X } from "lucide-react";
 import {
   type ComponentProps,
   isValidElement,
+  memo,
   type ReactNode,
   type RefObject,
   useLayoutEffect,
@@ -19,7 +20,9 @@ import Markdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { runSuggested, suggestedAction } from "@/components/CommandActions";
+import { growingText, pieces } from "@/components/growingText";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
+import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -53,7 +56,7 @@ const CHANGELOG_MEDIA = /^\/changelog-media\/\d+\.\d+\.\d+\/[a-z0-9][a-z0-9.-]{0
 const SHELLS = new Set(["sh", "bash", "shell", "zsh", "console", "terminal"]);
 
 /** The text of a rendered node tree, e.g. a code block's children. */
-function textOf(node: ReactNode): string {
+export function textOf(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(textOf).join("");
   if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children);
@@ -67,7 +70,107 @@ const RUN_LABELS = {
 } as const;
 
 /** Whether a text has come to its end, is still being written, or was cut off before it was whole. */
-type ProseState = "whole" | "writing" | "cut";
+export type ProseState = "whole" | "writing" | "cut";
+
+/** Whether what `box` holds is wider than it, and whether its first column is narrow enough to stay while it scrolls. */
+function useWide(box: RefObject<HTMLElement | null>): { wide: boolean; stays: boolean } {
+  const [seen, setSeen] = useState({ wide: false, stays: false });
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const wide = element.scrollWidth > element.clientWidth + 1;
+      const first = element.querySelector<HTMLElement>("th, td")?.offsetWidth ?? 0;
+      const stays = wide && first > 0 && first < element.clientWidth * 0.4;
+      setSeen((before) => (before.wide === wide && before.stays === stays ? before : { wide, stays }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [box]);
+  return seen;
+}
+
+/** How many columns of a table stand wholly or partly behind its right edge, asked anew as it scrolls. */
+function useColumnsBehind(box: RefObject<HTMLElement | null>, wide: boolean): number {
+  const [behind, setBehind] = useState(0);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || !wide) return;
+    const count = () => {
+      const edge = element.getBoundingClientRect().left + element.clientWidth + 1;
+      const cells = element.querySelectorAll("tr:first-child > :is(th, td)");
+      const row = [...cells].filter((cell) => cell.parentElement === cells[0]?.parentElement);
+      setBehind(row.filter((cell) => cell.getBoundingClientRect().right > edge).length);
+    };
+    count();
+    const observer = new ResizeObserver(count);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    element.addEventListener("scroll", count, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", count);
+    };
+  }, [box, wide]);
+  return behind;
+}
+
+/** A table that scrolls in itself: a narrow first column stays in view, and a button says how many more columns there
+ * are and goes there. It stands at the table's end, and at the screen's where the table goes on below it. */
+function Table({ children }: { children?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { wide, stays } = useWide(box);
+  const behind = useColumnsBehind(box, wide);
+  const go = () => {
+    const element = box.current;
+    if (!element) return;
+    const first = stays ? (element.querySelector<HTMLElement>("th, td")?.offsetWidth ?? 0) : 0;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const left = behind > 0 ? element.scrollLeft + element.clientWidth - first : 0;
+    element.scrollTo({ left, behavior: calm ? "auto" : "smooth" });
+  };
+  return (
+    <div className="my-2 min-w-0">
+      <div
+        ref={box}
+        {...(wide ? { role: "region", "aria-label": t("prose.table"), tabIndex: 0 } : {})}
+        data-wide={wide || undefined}
+        className="max-w-full overflow-x-auto rounded"
+      >
+        <table
+          className={cn(
+            "min-w-full border-collapse text-ui-sm",
+            stays &&
+              "[&_:is(th,td):first-child]:sticky [&_:is(th,td):first-child]:left-0 [&_:is(th,td):first-child]:bg-background",
+          )}
+        >
+          {children}
+        </table>
+      </div>
+      {wide && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-pane-action
+          className="sticky bottom-1 mt-1 ml-auto flex w-fit bg-background"
+          onClick={go}
+        >
+          {behind === 0 && <ArrowLeft aria-hidden />}
+          {behind === 0
+            ? t("prose.firstColumns")
+            : behind === 1
+              ? t("prose.moreColumn")
+              : t("prose.moreColumns", { count: String(behind) })}
+          {behind > 0 && <ArrowRight aria-hidden />}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 /**
  * A fenced code block: monospace, scrolling sideways, with Copy and, for a one-line shell command, a button. A model or
@@ -77,6 +180,8 @@ type ProseState = "whole" | "writing" | "cut";
  */
 export function CodeBlock({ code, language, state = "whole" }: { code: string; language: string; state?: ProseState }) {
   const [copied, setCopied] = useState(false);
+  const box = useRef<HTMLPreElement>(null);
+  const { wide } = useWide(box);
   const command = code.trim().replace(/^\$ /, "");
   const line = SHELLS.has(language) && command !== "" && !command.includes("\n");
   const runnable = line && state === "whole";
@@ -89,15 +194,25 @@ export function CodeBlock({ code, language, state = "whole" }: { code: string; l
   };
   return (
     <div className="group/code relative my-2 rounded-lg border border-border bg-muted">
-      <pre className="overflow-x-auto p-3 pr-20 font-mono text-ui-sm leading-relaxed">
+      <pre
+        ref={box}
+        // Reached by the keyboard, too, when there is more of it to the right.
+        {...(wide ? { role: "region", "aria-label": t("prose.code"), tabIndex: 0 } : {})}
+        className="overflow-x-auto p-3 pr-14 font-mono text-ui-sm leading-relaxed"
+      >
         <code>{code.replace(/\n$/, "")}</code>
       </pre>
-      {line && !label && state === "writing" && <div aria-hidden className="mb-1 h-8" /> /* the button's place */}
+      {
+        line && !label && state === "writing" && (
+          <div aria-hidden className="mb-1 h-8 pointer-coarse:h-11" />
+        ) /* the button's place */
+      }
       {runnable && !label && (
         // In words, not only an icon: it doesn't run anything, the person does.
         <Button
           variant="ghost"
           size="sm"
+          data-pane-action
           className="mb-1 ml-1.5"
           onClick={() => runSuggested(command)}
           aria-label={t("run.putAria", { command })}
@@ -207,6 +322,18 @@ const Outside = ({ href, children }: { href: string; children?: ReactNode }) => 
   </a>
 );
 
+const SETTINGS = /^\/\?settings=([\w-]+)$/;
+/** A page of the app; Settings opens over the page the link is on, so that a chat stays where it is. */
+const Inside = ({ href, children }: { href: string; children?: ReactNode }) => {
+  const section = SETTINGS.exec(href)?.[1];
+  const over = useSettingsTarget(section ?? "");
+  return (
+    <Link to={section ? over : href} className="text-primary underline">
+      {children}
+    </Link>
+  );
+};
+
 /** The language a fenced code block names. */
 function languageOf(children: ReactNode): string {
   const child = Array.isArray(children) ? children[0] : children;
@@ -214,19 +341,16 @@ function languageOf(children: ReactNode): string {
   return /language-([\w-]+)/.exec(className)?.[1]?.toLowerCase() ?? "";
 }
 
+/** A link as every text of the app has it: into the app, outside it, or only its words. */
+function PlainLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+  if (speaks(href)) return <span>{children}</span>;
+  if (OUTSIDE.test(href)) return <Outside href={href}>{children}</Outside>;
+  if (!href.startsWith("/") || href.startsWith("//")) return <span>{children}</span>;
+  return <Inside href={href}>{children}</Inside>;
+}
+
 const components: Components = {
-  a: ({ href = "", children }) =>
-    speaks(href) ? (
-      <span>{children}</span>
-    ) : OUTSIDE.test(href) ? (
-      <Outside href={href}>{children}</Outside>
-    ) : href.startsWith("/") && !href.startsWith("//") ? (
-      <Link to={href} className="text-primary underline">
-        {children}
-      </Link>
-    ) : (
-      <span>{children}</span>
-    ),
+  a: PlainLink,
   img: ({ src, alt }) => {
     if (typeof src === "string" && alt?.trim() && CHANGELOG_MEDIA.test(src))
       return <ChangelogShot src={src} alt={alt} />;
@@ -234,12 +358,16 @@ const components: Components = {
     return typeof src === "string" && OUTSIDE.test(src) ? <Outside href={src}>{label}</Outside> : <span>{label}</span>;
   },
   pre: ({ children }) => <CodeBlock code={textOf(children)} language={languageOf(children)} />,
-  table: ({ children }) => (
-    <div className="my-2 max-w-full overflow-x-auto">
-      <table className="border-collapse text-ui-sm">{children}</table>
-    </div>
+  table: Table,
+  input: ({ checked }: ComponentProps<"input">) => (
+    <input
+      type="checkbox"
+      checked={Boolean(checked)}
+      disabled
+      aria-label={t(checked ? "prose.ticked" : "prose.unticked")}
+      className="mr-1.5 align-middle"
+    />
   ),
-  input: (props: ComponentProps<"input">) => <input {...props} disabled className="mr-1.5 align-middle" />,
 };
 
 /** An answer that is still being written: a link or a command that is only half there looks as it will, and does nothing. */
@@ -260,7 +388,7 @@ const cut: Components = {
 const IN_STATE: Record<ProseState, Components> = { whole: components, writing: growing, cut };
 
 const STYLE =
-  "min-w-0 break-words leading-relaxed [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_del]:text-muted-foreground [&_h1]:mt-3 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:font-medium [&_h4]:font-medium [&_hr]:my-3 [&_hr]:border-border [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_strong]:font-semibold [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-5 [&_li>ul]:my-0 [&_li>ol]:my-0 [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-1 [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.9em]";
+  "min-w-0 break-words leading-relaxed [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_del]:text-muted-foreground [&_h1]:mt-3 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:font-medium [&_h4]:font-medium [&_hr]:my-3 [&_hr]:border-border [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_strong]:font-semibold [&_tr]:border-b [&_tr]:border-border [&_tbody_tr:last-child]:border-b-0 [&_td]:min-w-20 [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:min-w-20 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_li>ul]:my-0 [&_li>ol]:my-0 [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-1 [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.9em]";
 
 const Subheading = ({ children }: { children?: ReactNode }) => <p className="mt-3 font-semibold">{children}</p>;
 
@@ -290,6 +418,63 @@ const small: Components = {
 const SMALL =
   "a blockquote br code del em h1 h2 h3 h4 h5 h6 hr input li ol p strong table tbody td th thead tr ul".split(" ");
 
+/** An outside link in an answer: its words, the sign that it leaves hz, and the place, unless its words say it. */
+function AnswerLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+  if (!OUTSIDE.test(href) || speaks(href)) return <PlainLink href={href}>{children}</PlainLink>;
+  return (
+    <WithPlace href={href} words={textOf(children)}>
+      <Outside href={href}>
+        {children}
+        <Leaves />
+      </Outside>
+    </WithPlace>
+  );
+}
+const Leaves = () => <ExternalLink aria-hidden className="ml-0.5 inline size-3 align-baseline" />;
+function WithPlace({ href, words, children }: { href: string; words: string; children: ReactNode }) {
+  const place = placeOf(href, words);
+  return (
+    <>
+      {children}
+      {place && <span className="text-xs text-muted-foreground"> {place}</span>}
+    </>
+  );
+}
+
+/** The same while the answer is still being written: as wide, so that nothing moves at its end, and it leads nowhere. */
+function AnswerLinkToBe({ href = "", children }: { href?: string; children?: ReactNode }) {
+  if (speaks(href)) return <span>{children}</span>;
+  if (!OUTSIDE.test(href)) return <span className="text-primary underline">{children}</span>;
+  return (
+    <WithPlace href={href} words={textOf(children)}>
+      <span className="text-primary underline">
+        {children}
+        <Leaves />
+      </span>
+    </WithPlace>
+  );
+}
+
+/** What an answer draws in place of a fenced block that names it, such as `chart`; `null`: it is only text after all. */
+export type Fences = Readonly<Record<string, (props: { text: string; state: ProseState }) => ReactNode>>;
+
+/** How an answer of a Heinzel is drawn in each state: as Markdown, with its links' places, its lists and its `fences`. */
+export function answerComponents(fences: Fences, item: Components["li"]): Record<ProseState, Components> {
+  const block =
+    (state: ProseState): Components["pre"] =>
+    ({ children }) => {
+      const language = languageOf(children);
+      const Drawn = fences[language];
+      const text = textOf(children);
+      return Drawn ? <Drawn text={text} state={state} /> : <CodeBlock state={state} code={text} language={language} />;
+    };
+  return {
+    whole: { ...components, a: AnswerLink, li: item, pre: block("whole") },
+    writing: { ...growing, a: AnswerLinkToBe, li: item, pre: block("writing") },
+    cut: { ...cut, a: AnswerLink, li: item, pre: block("cut") },
+  };
+}
+
 type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[] };
 /** A report is a letter: a new line in it is a new line, where Markdown alone would run "18:00 ..." and "20:00 ..."
  * together into one paragraph. */
@@ -308,34 +493,49 @@ const keepLines = () => (tree: MarkdownNode) => {
 const PLUGINS = [remarkGfm];
 const REPORT_PLUGINS = [remarkGfm, keepLines];
 
+type PieceProps = { children: string; onCard: boolean; drawn: Components };
+/** One stretch of the text, read once: what was written before the newest words is not read again with them. */
+const Piece = memo(({ children, onCard, drawn }: PieceProps) => (
+  <Markdown
+    remarkPlugins={onCard ? REPORT_PLUGINS : PLUGINS}
+    components={drawn}
+    allowedElements={onCard ? SMALL : undefined}
+    unwrapDisallowed={onCard}
+    skipHtml
+  >
+    {children}
+  </Markdown>
+));
+
 /**
  * `text` as Markdown. One that is still being written renders as far as it goes, and nothing in it can be pressed; no
- * command of one that was cut off can be run.
+ * command of one that was cut off can be run. The same text is not read again when what stands around it changes.
  * `small` is for a Heinzel's report, on a card or in its chat: no pictures, not even their links, no code block with
  * buttons, no link into hz, beside every other link the place it leads to, and its lines stay lines.
+ * `drawn`: how an answer in the chat is drawn (`answerComponents`).
  */
-export function Prose({
+export const Prose = memo(function Prose({
   children,
   className,
   small: onCard = false,
   state = "whole",
+  drawn = IN_STATE,
 }: {
   children: string;
   className?: string;
   small?: boolean;
   state?: ProseState;
+  drawn?: Record<ProseState, Components>;
 }) {
+  const texts = state === "writing" ? pieces(growingText(children)) : [children];
   return (
     <div className={cn(STYLE, onCard && "[&>:first-child]:mt-0 [&>:last-child]:mb-0", className)}>
-      <Markdown
-        remarkPlugins={onCard ? REPORT_PLUGINS : PLUGINS}
-        components={onCard ? small : IN_STATE[state]}
-        allowedElements={onCard ? SMALL : undefined}
-        unwrapDisallowed={onCard}
-        skipHtml
-      >
-        {children}
-      </Markdown>
+      {texts.map((text, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a stretch is its place in the text, and only the last one grows
+        <Piece key={at} onCard={onCard} drawn={onCard ? small : drawn[state]}>
+          {text}
+        </Piece>
+      ))}
     </div>
   );
-}
+});

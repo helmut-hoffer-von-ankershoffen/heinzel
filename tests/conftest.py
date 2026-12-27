@@ -3,6 +3,7 @@ test from the developer's HZ_* variables, config and state (`hz_isolation`) are 
 
 import functools
 import importlib.util
+import logging
 import math
 import os
 import re
@@ -185,6 +186,14 @@ def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test finds the developer's GitHub or Google login, time zone or Claude Code (or asks gh and gws)."""
     monkeypatch.setattr(discovery, "discover", discovery.Discovered)
     monkeypatch.setattr(discovery, "_run", lambda args: None)  # and no later caller reaches the real CLIs
+
+
+@pytest.fixture(autouse=True)
+def _no_surroundings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No Heinzel of a test senses the load, the model or the name of the machine the tests run on (ADR 0229)."""
+    from heinzel.modules.heinzel import _senses
+
+    monkeypatch.setattr(_senses, "_in_the_background", lambda _read: None)
 
 
 @pytest.fixture(autouse=True)
@@ -629,6 +638,24 @@ def pytest_configure(config: pytest.Config) -> None:
             config.pluginmanager.register(_Diagnostics(), "heinzel-e2e-immediate-diagnostics")
         elif os.environ.get("CI"):
             config.pluginmanager.register(_FailureNames(), "heinzel-immediate-failure-names")
+
+
+class _WithReason(logging.Formatter):
+    """A failed test says why something broke: hz logs that in a field, and pytest shows only the words."""
+
+    def __init__(self, as_before: logging.Formatter) -> None:
+        super().__init__()
+        self._as_before = as_before
+
+    def format(self, record: logging.LogRecord) -> str:
+        reason = getattr(record, "error", None)
+        return self._as_before.format(record) + (f" ({reason})" if reason else "")
+
+
+@pytest.hookimpl(specname="pytest_configure", trylast=True)
+def pytest_configure_reasons(config: pytest.Config) -> None:
+    if (shown := getattr(config.pluginmanager.get_plugin("logging-plugin"), "report_handler", None)) is not None:
+        shown.setFormatter(_WithReason(shown.formatter))
 
 
 class _MonotonicSessionCap:

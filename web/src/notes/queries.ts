@@ -1,0 +1,91 @@
+// The notes the Heinzels and the person share (ADR 0218), and the files of their folder (ADR 0224).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import type { components } from "@/api/schema";
+
+type Schemas = components["schemas"];
+export type Note = Schemas["Note"];
+export type NoteRow = Schemas["NoteRow"];
+export type NoteList = Schemas["NoteList"];
+export type NoteLink = Schemas["NoteLink"];
+export type NoteGraph = Schemas["NoteGraph"];
+export type FileChange = Schemas["SpaceChange"];
+
+export type Question = { words: string; tag: string; away: boolean; limit: number };
+
+export const useNotes = ({ words, tag, away, limit }: Question) =>
+  useQuery({
+    queryKey: keys.heinzel.notes.list(words, tag, away, limit),
+    queryFn: () =>
+      unwrap(
+        api.GET("/heinzel/notes", {
+          // The page of a Heinzel is a note as well, but it is shown with that Heinzel.
+          params: { query: { limit, away, kind: "Note", ...(words && { words }), ...(tag && { tag }) } },
+        }),
+      ),
+    // While one searches, the last list stays. The trash and the notes never stand in for each other: what is pressed
+    // there would delete a note that nobody threw away.
+    placeholderData: (previous, query) => (query?.queryKey[5] === away ? previous : undefined),
+  });
+
+/** The notes and their links, for the picture: those with the most links when there are more than it holds. */
+export const useNoteGraph = () =>
+  useQuery({
+    queryKey: keys.heinzel.notes.graph,
+    queryFn: () => unwrap(api.GET("/heinzel/note-graph", { params: { query: { limit: 300 } } })),
+  });
+
+export const useNote = (note: string) =>
+  useQuery({
+    queryKey: keys.heinzel.notes.one(note),
+    queryFn: () => unwrap(api.GET("/heinzel/note", { params: { query: { note } } })),
+    retry: false,
+  });
+
+/** One change of a note or of the tags; whatever it was, every list may be different then. */
+function useChange<Asked, Answer>(ask: (asked: Asked) => Promise<Answer>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ask,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.notes.all }),
+  });
+}
+
+export const useSaveNote = () =>
+  useChange(
+    (body: { text: string; title?: string; tags?: string[]; note?: string; version?: string; checked?: boolean }) =>
+      unwrap(api.POST("/heinzel/note-save", { body: { note: "", title: "", version: "", checked: false, ...body } })),
+  );
+export const useDeleteNote = () =>
+  useChange((note: string) => unwrap(api.POST("/heinzel/note-delete", { body: { note } })));
+export const useBringBack = () =>
+  useChange((note: string) => unwrap(api.POST("/heinzel/note-bring-back", { body: { note } })));
+export const useUndoNote = () =>
+  useChange((note: string) => unwrap(api.POST("/heinzel/note-undo", { body: { note } })));
+export const useDropNote = () =>
+  useChange((note: string) => unwrap(api.POST("/heinzel/note-drop", { body: { note } })));
+export const useUndoJoin = () =>
+  useChange((join: string) => unwrap(api.POST("/heinzel/note-tag-undo", { body: { join } })));
+
+/** Whether Heinzels work with files here at all; else there is nothing to show of them. */
+export const useFilesAble = () =>
+  useQuery({
+    queryKey: keys.heinzel.commandsOfAll,
+    queryFn: () => unwrap(api.GET("/heinzel/commands", { params: { query: {} } })),
+    retry: false,
+  }).data?.able === true;
+
+export const useFileChanges = () =>
+  useQuery({
+    queryKey: keys.heinzel.noteFiles,
+    queryFn: () => unwrap(api.GET("/heinzel/space-changes", { params: { query: {} } })),
+  });
+
+export function useBringBackFile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (number: number) => unwrap(api.POST("/heinzel/space-restore", { body: { number } })),
+    onSuccess: (now) => client.setQueryData(keys.heinzel.noteFiles, now),
+  });
+}

@@ -13,6 +13,7 @@ from heinzel.kernel.recent_clients import (
     parse_client_labels,
     recent_clients,
 )
+from heinzel.services.core._writes_from import screen_of, writing_from
 
 
 def add_recent_clients(app: FastAPI) -> None:
@@ -21,7 +22,8 @@ def add_recent_clients(app: FastAPI) -> None:
 
     @app.middleware("http")
     async def observe(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        response = await call_next(request)
+        with writing_from(screen_of(request.headers)):
+            response = await call_next(request)
         # Authentication is established by the inner API middleware. Polling this
         # readout must never refresh the evidence it displays.
         if (

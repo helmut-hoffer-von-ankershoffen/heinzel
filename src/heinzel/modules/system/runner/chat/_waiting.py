@@ -1,0 +1,246 @@
+"""Changes a Heinzel prepared while nobody watched don't pile up in its chat (ADR 0197).
+
+A job that runs every hour could leave a card every hour. So a newer one of the same kind takes the place of the older
+one, and one that nobody pressed for a week goes by itself. When the person takes back what the Heinzel may change
+there, everything it had prepared there goes with it, for good: a new yes is none to an older card. Nothing is written
+for it: it follows from the proposals, and the yes, each time they are read, so a press on a card that is gone is
+refused in every process. The same kind is the same job with the same operation; what one run prepares stands together.
+For a week the chat says which one nobody pressed.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.system.runner.chat._answered",
+    "heinzel.modules.system.runner.chat._letter",
+    "heinzel.modules.system.runner.chat._unsure",
+]
+
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
+from typing import Final, TypedDict
+
+from heinzel import HeinzelError, Kernel, clean_text
+from heinzel.modules.system.runner.chat._answered import is_an_answer
+from heinzel.modules.system.runner.chat._letter import but_for_its_text, with_text
+from heinzel.modules.system.runner.chat._models import ChatAction, ChatSession
+from heinzel.modules.system.runner.chat._second_look import ActionLook, look_of
+from heinzel.modules.system.runner.chat._unsure import open_end
+from heinzel.services.session._says_it_changes import act_of
+from heinzel.spec._helper_note import ASKED_BY
+from heinzel.spec._mail_signs import mail_sign
+from heinzel.spec._run_changes import Card, CardState, FromRun, Look, RunYes, WaitingText
+from heinzel.spec._session_contracts import ProposedCall
+from heinzel.spec._unseen import show_unseen, without_unseen
+
+WAITS: Final = timedelta(days=7)
+LONGEST: Final = 20_000
+"""Characters of a text a person is asked to read on a card."""
+REPLACED: Final = "A newer one took its place."
+TOO_OLD: Final = "Nobody pressed it for a week, so it is gone."
+TAKEN_BACK: Final = "The yes it was prepared under does not stand any more, so it is gone. Nothing was done."
+PREPARED: Final = "One of its jobs prepared this while nobody watched."
+READ: Final = "It had read your {read} before, so words of yours may be in it."
+REPLACES: Final = "It takes the place of an older one."
+WRITTEN_ANEW: Final = "Its text was written anew."
+SENT_BEFORE: Final = "The text before this one was already pressed, so this one is gone."
+LOOKS_AGAIN: Final = "Afterwards hz looks there once more, with “{tool}”."
+_BY_ITSELF: Final = frozenset({REPLACED, TOO_OLD, TAKEN_BACK, WRITTEN_ANEW, SENT_BEFORE})
+_STATES: Final[dict[str, CardState]] = {
+    "pending": "waits",
+    "running": "pressed",
+    "done": "done",
+    "failed": "failed",
+    "declined": "refused",
+    "uncertain": "unknown",
+}
+
+
+class Origin(TypedDict, total=False):
+    """What a card keeps of the run that prepared it."""
+
+    run: str
+    place: str
+    stamp: str
+    yes: int
+    read: str
+    look: ActionLook | None
+    note: str
+    instead: str
+
+
+def origin(call: object) -> Origin:
+    """Which run a proposal comes from, as its card keeps it, and which one it was written anew from."""
+    made: FromRun | None = getattr(call, "run", None)
+    before: str = getattr(call, "instead", "")
+    anew: Origin = {"instead": before} if before else {}
+    asked_by = ASKED_BY.get()
+    if made is None:
+        return anew | {"note": show_unseen(asked_by)} if asked_by else anew
+    return anew | {
+        "run": made.run,
+        "place": made.place,
+        "stamp": made.stamp,
+        "yes": made.yes,
+        "read": made.read,
+        "look": look_of(made),
+        "note": show_unseen(" ".join(filter(None, [asked_by, getattr(made, "note", "")]))),
+    }
+
+
+def _yes(chat: ChatSession, kernel: Kernel | None) -> Mapping[tuple[str, str], int] | None:
+    """The number of the yes under which this chat's Heinzel prepares changes, for each place; None: nobody to ask."""
+    waits = any(action.run and action.status == "pending" for action in chat.actions)
+    if not waits or kernel is None or chat.personal_session_id is None or not kernel.provides(RunYes):
+        return None
+    try:
+        return kernel.resolve(RunYes).standing(chat.personal_session_id)
+    except HeinzelError:  # a yes that can't be read is none
+        return {}
+
+
+def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None:
+    """Let go of what a newer one replaced, of what waited too long and of what the person lets nobody do any more."""
+    actions, yes = chat.actions, _yes(chat, kernel)
+
+    def let(action: ChatAction) -> bool:
+        return yes is None or yes.get((action.place, action.stamp)) == action.yes
+
+    def kind(action: ChatAction) -> tuple[str, ...]:
+        # Two answers to two mails are two things; the same letter written again by a later run is one.
+        return action.run.partition("/")[0], action.module, action.operation, but_for_its_text(action)
+
+    _written_anew(actions)
+    of_runs = [action for action in actions if action.run]
+    newest = {kind(action): action for action in of_runs}
+    replaced = {kind(action) for action in of_runs if action.run != newest[kind(action)].run}
+    for action in of_runs:
+        newer, ends = newest[kind(action)], action.proposed + WAITS
+        if action.status == "pending" and action.run != newer.run:
+            action.status, action.result, action.decided = "declined", REPLACED, newer.proposed
+        elif action.status == "pending" and at >= ends:
+            action.status, action.result, action.decided = "declined", TOO_OLD, ends
+        elif action.status == "pending" and not let(action):
+            action.status, action.result, action.decided = "declined", TAKEN_BACK, at
+        action.lapsed = action.result == TOO_OLD and at < ends + WAITS
+        after = [READ.format(read=action.read)] if action.read else []
+        said = [
+            action.more,
+            PREPARED,
+            *after,
+            *([REPLACES] if action.status == "pending" and kind(action) in replaced else []),
+            *(
+                [LOOKS_AGAIN.format(tool=_as_words(action.look.tool))]
+                if action.look and action.status == "pending"
+                else []
+            ),
+        ]
+        action.more = " ".join(filter(None, said))
+
+
+def _written_anew(actions: Sequence[ChatAction]) -> None:
+    """Let each text that was written anew take the place of the one before, unless that was pressed meanwhile."""
+    known, pressed = {action.id: action for action in actions}, dict[str, datetime]()
+    for action in actions:  # the oldest first: what holds for one text holds for all that were written anew from it
+        if action.status in {"running", "done", "uncertain"}:
+            pressed[action.id] = action.decided or action.proposed
+        if (before := known.get(action.instead)) is None or before is action:
+            continue
+        if before.status == "pending":
+            before.status, before.result, before.decided = "declined", WRITTEN_ANEW, action.proposed
+        if (at := pressed.get(before.id)) is not None:
+            pressed.setdefault(action.id, at)
+            if action.status == "pending":
+                action.status, action.result, action.decided = "declined", SENT_BEFORE, at
+
+
+def not_any_more(kernel: Kernel, heinzel: str | None, found: ChatAction) -> str | None:
+    """Why a change that a run prepared is not made now: the yes to its place may be from before (ADR 0197)."""
+    if heinzel is None or not kernel.provides(RunYes):
+        return "hz can't tell whether this Heinzel may still do it. Nothing was done."
+    return kernel.resolve(RunYes).refusal(heinzel, found.place, found.stamp, found.yes)
+
+
+def gone(found: ChatAction) -> str:
+    """Why a card does not wait any more, in hz's words; empty when a press ended it and hz knows how."""
+    return found.result if open_end(found) or (found.run and found.status == "declined") else ""
+
+
+def card_of(chat: ChatSession, action: ChatAction) -> Card:
+    """What became of one card, as other parts of hz may know it."""
+    by_itself = action.status == "declined" and action.result in _BY_ITSELF
+    return Card(
+        card=f"{chat.id}/{action.id}",
+        run=action.run,
+        place=action.place,
+        what=action.does or action.operation,
+        act=act_of(action.operation),
+        state="gone" if by_itself else _STATES[action.status],
+        why=action.result if by_itself else "",
+        proposed=action.proposed,
+        decided=action.decided,
+        about=_about(action),
+        seen=action.look.seen if action.look is not None else None,
+        differs=action.look.differs if action.look is not None else None,
+        looked_with=action.look.tool if action.look is not None and action.look.seen is not None else "",
+    )
+
+
+def _as_words(tool: str) -> str:
+    return " ".join(clean_text(tool).replace("_", " ").replace("-", " ").split())
+
+
+def _about(action: ChatAction) -> str:
+    """The sign of the mail it answers; empty when it answers none."""
+    return mail_sign(str(action.arguments.get("message"))) if is_an_answer(action) else ""
+
+
+def texts_of(chat: ChatSession) -> list[WaitingText]:
+    """The texts in this chat that wait for a press."""
+    return [
+        WaitingText(
+            card=f"{chat.id}/{action.id}",
+            what=action.does,
+            whom=tuple(letter.whom),
+            subject=letter.subject,
+            text=letter.text,
+            about=_about(action),
+            mailbox=letter.mailbox,
+            note=action.note,
+            shown=action.shown,
+        )
+        for action in chat.actions
+        if (letter := action.letter) is not None and action.status == "pending"
+    ]
+
+
+def anew(chat: ChatSession, card: str, text: str) -> ProposedCall:
+    """The same letter with another text, as a proposal of its own: what was pressed or seen stays as it was.
+
+    Raises:
+        HeinzelError: If that card does not wait any more, or holds no text.
+    """
+    text = str(without_unseen(text)).strip()
+    found = next((each for each in chat.actions if f"{chat.id}/{each.id}" == card and each.status == "pending"), None)
+    arguments = with_text(found, text) if found is not None else None
+    if found is None or arguments is None:
+        msg = "This text does not wait any more, so nothing was changed"
+        raise HeinzelError(msg)
+    if not 0 < len(text) <= LONGEST:
+        msg = f"A text has 1 to {LONGEST} characters; this one has {len(text)}"
+        raise HeinzelError(msg)
+    look = Look(found.look.tool, found.look.arguments, found.look.sign) if found.look is not None else None
+    made = FromRun(found.run, found.place, found.stamp, found.yes, found.read, look, found.note) if found.run else None
+    return ProposedCall(
+        session=chat.id,
+        module=found.module,
+        operation=found.operation,
+        tool=found.tool,
+        arguments=arguments,
+        command=found.command,
+        run=made,
+        instead=found.id,
+    )
+
+
+__all__ = ["anew", "card_of", "gone", "not_any_more", "origin", "put_in_order", "texts_of"]

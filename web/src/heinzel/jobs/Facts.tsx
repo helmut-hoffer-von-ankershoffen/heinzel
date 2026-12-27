@@ -1,6 +1,7 @@
 // The plain lines of a card about a Heinzel: a small sign and a sentence each. They are text, not buttons, so the sign
 // has the text's own tone and nothing answers to the pointer.
 import {
+  Blocks,
   CalendarDays,
   FileText,
   Folder,
@@ -18,7 +19,8 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { CONNECTORS, displayName } from "@/layout/settingsSections";
 import { cn } from "@/lib/utils";
-import { accessWords, nameOf, onlyReads } from "./access";
+import { accessWords, nameOf, onlyReads, placeIn } from "./access";
+import { PlaceWords } from "./PlaceWords";
 import { useCalendars } from "./queries";
 import { useReader } from "./thisHz";
 import type { Access, DataKind, May, Source } from "./types";
@@ -31,7 +33,8 @@ const DATA_ICON: Record<DataKind, LucideIcon> = {
   "work-items": ListTodo,
   documents: FileText,
 };
-export const accessIcon = (may: May): LucideIcon => (may.kind === "read" ? DATA_ICON[may.data] : Folder);
+export const accessIcon = (may: May): LucideIcon =>
+  may.kind === "read" ? DATA_ICON[may.data] : may.kind === "folder" ? Folder : Blocks;
 
 export function Fact({ icon: Icon, tone, children }: { icon: LucideIcon; tone?: string; children: ReactNode }) {
   return (
@@ -111,9 +114,20 @@ export function SourceNote(props: SourceProps) {
   );
 }
 
-/** One line for each thing it may use, with whatever keeps it from being read today. */
-export const MayFacts = ({ may, home, sources }: { may: Access["may"]; home?: string; sources: readonly Source[] }) =>
-  may.map((one) => <SourceFact key={nameOf(one)} may={one} home={home} source={sourceOf(one, sources)} />);
+type MayFactsProps = { may: Access["may"]; home?: string; sources: readonly Source[]; has?: Access };
+
+/** One line for each thing it may use, with whatever keeps it from being read today; `has` is what it had until now,
+ * where a new yes is asked for. */
+export const MayFacts = ({ may, home, sources, has }: MayFactsProps) =>
+  may.map((one) =>
+    one.kind === "tools" ? (
+      <Fact key={nameOf(one)} icon={accessIcon(one)}>
+        <PlaceWords may={one} before={placeIn(has, one)} />
+      </Fact>
+    ) : (
+      <SourceFact key={nameOf(one)} may={one} home={home} source={sourceOf(one, sources)} />
+    ),
+  );
 
 /** The way to where a mailbox or a calendar is connected, only while something there keeps it from being read. */
 export function ConnectButton({ may, sources }: { may: Access["may"]; sources: readonly Source[] }) {

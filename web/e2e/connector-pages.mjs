@@ -70,7 +70,9 @@ try {
   connectors.search = "?settings=connectors";
   await page.goto(connectors.href);
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  const looking = page.getByRole("status").filter({ hasText: "Looking for installed connectors…" });
+  // The list of servers of its own above it says the same words while it looks: here the plugins' list is meant.
+  const byPlugins = (of) => of.getByRole("region", { name: "Connected through plugins" });
+  const looking = byPlugins(page).getByRole("status").filter({ hasText: "Looking for installed connectors…" });
   await looking.waitFor({ timeout: 15000 });
   assert.equal(await page.getByText("No connector installed yet").count(), 0);
   const early = await sidebar();
@@ -97,9 +99,10 @@ try {
     route.fulfill({ status: 500, json: { detail: "boom" } }),
   );
   await failing.goto(connectors.href);
-  await failing.getByText("No connector installed yet").waitFor({ timeout: 60000 });
-  assert.equal(await failing.getByText("Looking for installed connectors…").count(), 0);
+  await byPlugins(failing).getByText("No connector installed yet").waitFor({ timeout: 60000 });
+  assert.equal(await byPlugins(failing).getByText("Looking for installed connectors…").count(), 0);
   await failing.close();
+  await page.unrouteAll({ behavior: "wait" }); // no answer is still on its way when the page closes
 
   console.log(
     JSON.stringify({

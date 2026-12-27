@@ -2,8 +2,10 @@
 
 import re
 import time
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import pytest
@@ -11,17 +13,31 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.heads.web import _share
 from heinzel.kernel import ChatToolError, untrusted
+from heinzel.modules.heinzel import _command_words, _job_place_tools, _job_uses, _message_told
+from heinzel.modules.heinzel._job_models import Access
+from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._service import _prompt
+from heinzel.modules.heinzel._waiting_texts import WaitingTexts
 from heinzel.services.session._data_guard import read_data
+from heinzel.spec._chat_tool_contracts import RESULT_LIMIT
+from heinzel.spec._run_changes import WaitingText
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "heinzel"
 PLACES = {
+    "modules/heinzel/_artifact_reading.py": 1,  # frames nothing: it takes the rows out of what stands in hz's frame
+    "modules/heinzel/_command_tools.py": 2,  # more lines of what a command printed, and what a helper says it is on
+    "modules/heinzel/_command_words.py": 1,  # what a command printed, when it ended
+    "modules/heinzel/_done_copies.py": 1,  # frames nothing: it knows hz's own line again in what a call brought
+    "modules/heinzel/_message_told.py": 1,  # what Heinzels wrote to each other
     "heads/web/_share.py": 1,  # Send to Heinzel: a link or text a device shared
+    "modules/heinzel/_job_place_tools.py": 2,  # what a place answers a run, and how a tool there is called
+    "modules/heinzel/_job_uses.py": 2,  # the tools of a place, for a card that names one it does not have
     "modules/heinzel/_lazy_mcp.py": 1,  # the schema of a found MCP server's tool
+    "modules/heinzel/_waiting_texts.py": 1,  # a text it wrote that waits, which may quote a stranger
     "modules/heinzel/_service.py": 1,  # the inputs of a contract's run
     "services/session/_chat_policy.py": 1,  # what a found MCP server answers, in every chat and turn
     "services/session/_data_guard.py": 2,  # what a Heinzel reads of its owner's data, and what a failed read says
@@ -66,8 +82,56 @@ def failed(text: str) -> str:
     return str(said.value)
 
 
+BOOKS = MayTools.model_construct(place="mcp:books", name="Books", changes=False, looks=["find book"], prepares=[])
+
+
+def told(text: str) -> str:
+    return _job_place_tools._said(BOOKS, text)
+
+
+def not_that_way(text: str) -> str:
+    tool = SimpleNamespace(description=text, read_only=True, schema=lambda: {"properties": {"title": {}}})
+    with pytest.raises(ChatToolError) as said:
+        _job_place_tools._checked("find", tool, {"author": "Ada"})  # type: ignore[arg-type]
+    return str(said.value)
+
+
+def on_the_card(text: str) -> str:
+    return _job_uses.found(Access.model_construct(may=[BOOKS.model_copy(update={"looks": [text]})]))
+
+
+def no_card(text: str) -> str:
+    there = Access.model_construct(may=[BOOKS.model_copy(update={"looks": [text]})])
+    with pytest.raises(HeinzelError) as said:
+        _job_uses.only_what_is_there(there, {"mcp:books": ["pay fines"]})
+    return str(said.value)
+
+
+def waits(text: str) -> str:
+    texts = [WaitingText("c/1", "send this answer to a mail", ("ada@example.com",), "Re: Tea", text)]
+    everything = SimpleNamespace(local_read=lambda _why: nullcontext(), texts=lambda _session: texts)
+    kernel = SimpleNamespace(resolve=lambda _kind: everything)
+    return WaitingTexts(kernel, "hz-1", SimpleNamespace(note_read=lambda _kind: None)).read()  # type: ignore[arg-type]
+
+
+def of_another_heinzel(text: str) -> str:
+    return _message_told.told([{"from": "Nele", "text": text}])
+
+
+def printed(text: str) -> str:
+    about, end = SimpleNamespace(name="count", id="c-1"), SimpleNamespace(words=lambda: "it ended well")
+    with TemporaryDirectory() as folder:
+        place = Path(folder) / "c-1.txt"
+        place.write_text(text, encoding="utf-8")
+        return _command_words.ended(about, end, place, 1_000_000)  # type: ignore[arg-type]
+
+
 FRAMES = {"shared": (shared, "untrusted-data"), "answered": (answered, "untrusted-data")}
 FRAMES |= {"schema": (schema, "untrusted-data"), "fetched": (fetched, "input")}
+FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("told", told), ("not that way", not_that_way)]}
+FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("on the card", on_the_card), ("no card", no_card)]}
+FRAMES |= {"waits": (waits, "untrusted-data")}
+FRAMES |= {"printed": (printed, "command-output"), "of another": (of_another_heinzel, "messages-of-heinzels")}
 FRAMES |= {"private": (private, "untrusted-data"), "failed": (failed, "untrusted-data")}
 
 
@@ -142,7 +206,18 @@ def test_the_places_that_frame_text_are_known_and_use_the_one_function():
         code, name = path.read_text(encoding="utf-8"), path.relative_to(SRC).as_posix()
         if calls := len(re.findall(r"(?<![\w.])framed(?:_json)?\(", code)):
             found[name] = calls
+        if name == "modules/heinzel/_make_drawing.py":
+            code = code.replace('f"</{_CASED.get(tag, tag)}>"', "", 1)  # closes a tag of a drawing it writes itself
         if re.search(r"</?untrusted-data|</input>|</\{", code):
             written.append(name)
     assert found == PLACES
     assert written == []
+
+
+@pytest.mark.parametrize(("size", "said"), [(RESULT_LIMIT, False), (RESULT_LIMIT + 38_000, True)])
+def test_hz_says_outside_the_frame_how_much_of_an_answer_is_missing(size, said):
+    """Else a Heinzel asks for each thing again that stood in the missing part, one by one."""
+    ours, theirs = answered("x" * size).split("\n", 1)
+    assert ("Only its first 20000 of 58000 characters are here: ask for less at once" in ours) is said
+    assert "x" * RESULT_LIMIT in theirs
+    assert "x" * (RESULT_LIMIT + 1) not in theirs

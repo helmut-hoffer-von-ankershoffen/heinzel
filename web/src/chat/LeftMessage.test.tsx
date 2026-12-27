@@ -19,6 +19,8 @@ type Turn = {
   tools?: number;
   origin?: string;
   attachment_ids?: string[];
+  /** An older hz accepted it and never could answer it; nobody has left it. */
+  refused?: boolean;
   /** Its state can't be read at the moment. */
   unread?: boolean;
 };
@@ -42,7 +44,9 @@ function hz(turns: Turn[], errors: string[] = []) {
     ...dataRights(sessionId),
     "/api/system/runner/chat/heinzel-actions": () => [],
     "/api/heinzel/session": () => {
-      const open = turns.findIndex((turn) => turn.status === "pending" || turn.status === "unresolved");
+      const open = turns.findIndex(
+        ({ status, refused }) => !refused && (status === "pending" || status === "unresolved"),
+      );
       return {
         session_id: sessionId,
         heinzel_id: sessionId,
@@ -54,7 +58,7 @@ function hz(turns: Turn[], errors: string[] = []) {
             : []),
         ]),
         queue_head: open < 0 ? null : shown(turns[open] as Turn, open),
-        set_aside: turns.filter((turn) => turn.status === "abandoned").map((turn) => turn.id),
+        set_aside: turns.filter((turn) => turn.refused || turn.status === "abandoned").map((turn) => turn.id),
       };
     },
     "/api/heinzel/chat": async (request: Request) => {
@@ -265,4 +269,17 @@ describe("the reasons this tab keeps", () => {
       expect(leftReason("s", "a")).toBeUndefined();
     }
   });
+});
+
+it("goes on by itself where an older hz took a message it could never answer", async () => {
+  const kept = { version: 1, session_id: sessionId, text: "", agentPending: null, checkInRequest: null };
+  const pending = { request_id: "list", message: "A long list", accepted: true, reason: "This message is too large" };
+  localStorage.setItem(`hz.durable.composer.${sessionId}`, JSON.stringify({ ...kept, pending }));
+  hz([{ id: "list", text: "A long list", status: "pending", refused: true }]);
+  const { box, user } = await open();
+  await waitFor(() => expect(box).toBeEnabled());
+  expect(lines()).toHaveLength(1);
+  await user.type(box, "Are you there?");
+  await user.click(send(box));
+  expect(await screen.findByText("Answer to Are you there?")).toBeInTheDocument();
 });

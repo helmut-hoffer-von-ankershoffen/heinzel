@@ -616,12 +616,10 @@ def test_page_csp_only_admits_the_fixed_known_stream_provider(provider):
     kernel.resolve.return_value.stream_provider.return_value = provider
     policy = web.page_csp(kernel)
     if provider == "youtube":
-        assert (
-            policy
-            == f"{web.STRICT}; frame-src https://www.youtube-nocookie.com https://www.youtube.com; {web.MEDIA_SELF}"
-        )
+        frames = "'self' https://www.youtube-nocookie.com https://www.youtube.com"
+        assert policy == f"{web.STRICT}; frame-src {frames}; {web.MEDIA_SELF}"
     else:
-        assert policy == web.CSP
+        assert policy == f"{web.STRICT}; frame-src 'self'; {web.MEDIA_SELF}"
 
 
 def test_page_csp_remains_strict_when_the_sound_provider_fails():
@@ -630,7 +628,7 @@ def test_page_csp_remains_strict_when_the_sound_provider_fails():
     kernel = Mock()
     kernel.provides.return_value = True
     kernel.resolve.return_value.stream_provider.side_effect = RuntimeError("fixture provider failure")
-    assert web.page_csp(kernel) == web.CSP
+    assert web.page_csp(kernel) == f"{web.STRICT}; frame-src 'self'; {web.MEDIA_SELF}"
 
 
 def test_public_gallery_is_lazy_authenticated_metadata_without_running_plugin_code(kernel, client):

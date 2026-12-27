@@ -37,7 +37,6 @@ const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "features/runtime/updates/PluginUnpin.tsx": { sites: 1, reason: "slice 3: features" },
   "features/runtime/updates/autoUpdateApi.ts": { sites: 2, reason: "slice 3: features" },
   "heinzel/HeinzelPage.tsx": { sites: 1, reason: "slice 3: heinzel" },
-  "heinzel/page/LookSection.tsx": { sites: 4, reason: "slice 3: heinzel" },
   "heinzel/page/MissionSection.tsx": { sites: 1, reason: "slice 3: heinzel" },
   "heinzel/useNoticeLook.ts": { sites: 1, reason: "slice 3: heinzel" },
   "layout/AiAccessSetting.tsx": { sites: 2, reason: "slice 3: layout" },

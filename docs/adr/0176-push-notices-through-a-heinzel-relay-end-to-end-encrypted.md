@@ -178,6 +178,15 @@ What the computer itself popped up less than five minutes ago is still pushed to
 it became due: a notice held for the night is popped up first, and so is one whose time passed while the computer slept.
 A push the relay did not take is tried again every five minutes, for an hour, unless the notice was read in an app.
 
+A notice comes where its person wants it, on the phone, here, or both (`where`); without a word hz decides, as before.
+"On my phone" is pushed also while hz is open on the computer, and is not shown there too. It is left to the phone only
+when a push has gone or can go now; when no phone is registered, its kind is not pushed, or the relay did not take the
+push, it comes here, so that none is lost.
+
+What was ordered for the phone goes there up to twelve hours late, as late as
+it would come here. "Both" means both: an open page that showed it neither stops the push nor takes it off the phone.
+When hz ends before the relay answered, an ordered notice counts as not taken after two minutes: twice is better than never.
+
 **Actions.** A notice in a Heinzel chat offers Reply (inline text); a notice that offers a decision offers Approve and
 Reject. Each action requires unlock (`authenticationRequired`) and opens the app (`foreground`), which hands it to the
 page: Reply sends the text into that chat at once, as `compose` does

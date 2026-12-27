@@ -19,8 +19,8 @@ from heinzel.modules.heinzel._direct_tools import turn_toolbox, what_it_did
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
-from heinzel.modules.heinzel._turn_bounds import SAME_CALL, SHORTEN_ABOVE, weight
-from heinzel.modules.heinzel._turn_pace import TurnPace, chat_pace
+from heinzel.modules.heinzel._turn_bounds import BEGINNING, SAME_CALL, weight
+from heinzel.modules.heinzel._turn_pace import WORK_ANYWHERE, TurnPace, chat_pace
 from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._process import Outcome
@@ -83,7 +83,15 @@ def desk(make_kernel, size):
         """Look at one page on the desk."""
         return f"page {page} ".ljust(size, "x")
 
-    kernel = make_kernel(builtins=True, desk=module)
+    yield from desk_on(make_kernel(builtins=True, desk=module))
+
+
+def desk_on(kernel):
+    """A desk on `kernel`: one Heinzel and a model that does what `respond` says.
+
+    Yields:
+        The desk, for as long as its person is signed in.
+    """
     current = kernel.resolve(CurrentUser)
 
     def factory(model_id: str) -> FunctionModel:
@@ -471,19 +479,20 @@ def test_older_results_are_shortened_in_rare_steps_and_the_beginning_stays_the_s
     desk.respond = lambda _messages, info: look(len(desk.asked)) if len(desk.asked) <= 30 else say(info, "Read.")
     desk.ask("long")
     sent = [results(messages) for messages in desk.sent]
-    assert all(weight(messages) <= SHORTEN_ABOVE for messages in desk.sent)
+    assert all(weight(messages) <= WORK_ANYWHERE for messages in desk.sent)
     changed = [later[: len(earlier)] != earlier for earlier, later in pairwise(sent)]
     assert 2 <= sum(changed) <= 5  # a few large steps, never a little with every request
     last = sent[-1]
     assert last[0].startswith(
-        f'[Left out here to save room: {LOOK} {{"page":1}} worked, its answer had 15002 characters.'
+        f'[Shortened here to save room: {LOOK} {{"page":1}} worked, its answer had 15002 characters. '
+        'You have read it already. It began:]\n"page 1 xxx'
     )
     assert last[-1].startswith('"page 30 ')
     kept = [event.data for event in desk.events("interactive.checkpoint")]
     body = desk.crud.repository.body(
         desk.session, kept[-1]["body_id"], expected_hash=kept[-1]["body_hash"], control=True
     )
-    assert "Left out here" not in json.dumps(body)  # the turn's own record keeps every result whole
+    assert "Shortened here" not in json.dumps(body)  # the turn's own record keeps every result whole
 
 
 def many_looks(desk) -> str:
@@ -494,7 +503,7 @@ def many_looks(desk) -> str:
 
 
 @pytest.mark.parametrize("size", [9000])
-def test_a_shortened_look_up_may_be_made_again(desk, monkeypatch):
+def test_a_shortened_look_up_was_read_and_is_not_offered_again(desk, monkeypatch):
     from heinzel.services.session import _chat_policy
 
     real = _chat_policy.ChatTool.call
@@ -505,16 +514,18 @@ def test_a_shortened_look_up_may_be_made_again(desk, monkeypatch):
         lambda tool, arguments: letter if arguments["page"] == 1 else real(tool, arguments),
     )
     first = many_looks(desk)
-    assert first.startswith("[Left out here to save room: ")
-    assert first.endswith("worked, its answer had 9000 characters. Call it again if you need it.]")
+    line, beginning = first.split("\n")
+    assert line.startswith("[Shortened here to save room: ")
+    assert line.endswith("worked, its answer had 9000 characters. You have read it already. It began:]")
+    assert beginning == f"{letter[:BEGINNING]}…"
 
 
 @pytest.mark.usefixtures("changes")
 @pytest.mark.parametrize("size", [9000])
 def test_a_shortened_change_is_never_offered_again(desk):
     first = many_looks(desk)
-    assert first.startswith("[Left out here to save room: ")
-    assert first.endswith("worked, its answer had 9002 characters. It is done; do not call it again.]")
+    assert first.startswith("[Shortened here to save room: ")
+    assert "worked, its answer had 9002 characters. It is done; do not call it again. It began:]\n" in first
 
 
 @pytest.mark.usefixtures("changes")
@@ -524,7 +535,7 @@ def test_a_change_that_failed_is_shortened_without_an_invitation(desk, monkeypat
 
     monkeypatch.setattr(_chat_policy.ChatTool, "call", lambda _tool, _arguments: "Error: " + "x" * 9000)
     first = many_looks(desk)
-    assert first.endswith("failed, its answer had 9007 characters.]")
+    assert "failed, its answer had 9007 characters. It began:]\nError: xxx" in first
 
 
 @pytest.mark.usefixtures("changes")

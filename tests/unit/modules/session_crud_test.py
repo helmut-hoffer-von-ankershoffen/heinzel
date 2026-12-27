@@ -1011,6 +1011,8 @@ def test_listing_projects_counts_and_activity_from_the_journal_alone(services):
 
 
 def test_a_list_looks_into_each_heinzels_folders_a_few_times_however_many_there_are(services, monkeypatch):
+    # What was written long enough ago is remembered: here nothing is, however slow this computer is.
+    monkeypatch.setattr("heinzel.services.session._spine_memory.SETTLED", 3600 * 10**9)
     service, _repository, _current = services
     looked, real = [], os.open
 

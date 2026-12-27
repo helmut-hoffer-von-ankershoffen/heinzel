@@ -104,12 +104,17 @@ describe("IntelligenceSection", () => {
     serve(view("medium"));
     const { container } = show();
     const group = within(await screen.findByRole("radiogroup", { name: "How hard it thinks" }));
-    expect(group.getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Auto", "Low", "Medium", "High"]);
-    expect(group.getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
-    expect(group.getByRole("radio", { name: "Medium" })).toHaveAttribute("tabindex", "0");
-    expect(group.getByRole("radio", { name: "Low" })).toHaveAttribute("tabindex", "-1");
-    expect(group.getByRole("radio", { name: "Low" }).className).toContain("min-h-11");
-    expect(screen.getByText("Balanced, a good fit for most work.")).toBeInTheDocument();
+    expect(group.getAllByRole("radio").map((radio) => radio.textContent)).toEqual([
+      "Auto",
+      "Quickly",
+      "Normally",
+      "Thoroughly",
+    ]);
+    expect(group.getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true");
+    expect(group.getByRole("radio", { name: "Normally" })).toHaveAttribute("tabindex", "0");
+    expect(group.getByRole("radio", { name: "Quickly" })).toHaveAttribute("tabindex", "-1");
+    expect(group.getByRole("radio", { name: "Quickly" }).className).toContain("min-h-11");
+    expect(screen.getByText("For most things.")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -117,8 +122,8 @@ describe("IntelligenceSection", () => {
     const server = serve(view("medium"));
     show();
     await screen.findByRole("radiogroup", { name: "How hard it thinks" });
-    fireEvent.click(within(levels()).getByRole("radio", { name: "High" }));
-    expect(await screen.findByText("Level set to High.")).toBeInTheDocument();
+    fireEvent.click(within(levels()).getByRole("radio", { name: "Thoroughly" }));
+    expect(await screen.findByText("From now on: Thoroughly.")).toBeInTheDocument();
     expect(server.saved[0]).toMatchObject({ session_id: id, level: "high", expected_revision: 3 });
     expect(typeof server.saved[0]?.request_id).toBe("string");
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -126,7 +131,7 @@ describe("IntelligenceSection", () => {
     expect(server.saved[1]).toMatchObject({ level: "medium", expected_revision: 4 });
     expect(server.saved[1]?.request_id).not.toBe(server.saved[0]?.request_id);
     await waitFor(() =>
-      expect(within(levels()).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true"),
+      expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true"),
     );
     expect(screen.getByText("Back as it was.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -136,44 +141,42 @@ describe("IntelligenceSection", () => {
     const server = serve(view("medium"));
     show();
     const medium = within(await screen.findByRole("radiogroup", { name: "How hard it thinks" })).getByRole("radio", {
-      name: "Medium",
+      name: "Normally",
     });
     medium.focus();
     fireEvent.keyDown(medium, { key: "ArrowRight" });
-    expect(within(levels()).getByRole("radio", { name: "High" })).toHaveFocus();
+    expect(within(levels()).getByRole("radio", { name: "Thoroughly" })).toHaveFocus();
     await waitFor(() => expect(server.saved[0]).toMatchObject({ level: "high" }));
-    const high = within(levels()).getByRole("radio", { name: "High" });
+    const high = within(levels()).getByRole("radio", { name: "Thoroughly" });
     fireEvent.keyDown(high, { key: "ArrowRight" });
     expect(within(levels()).getByRole("radio", { name: "Auto" })).toHaveFocus();
   });
 
-  it("says Auto is computed by code and what it uses", async () => {
+  it("says what Auto means and how hard it thinks now", async () => {
     serve(view("auto"));
     show();
-    expect(await screen.findByText(/Auto uses Medium for now\. Your provider has a Medium model/)).toBeInTheDocument();
-    expect(screen.getByText("Heinzel decides how hard to think, by a fixed rule.")).toBeInTheDocument();
+    expect(await screen.findByText(/For now it thinks normally\. This AI can think normally\./)).toBeInTheDocument();
+    expect(screen.getByText("What fits most things. Right for nearly everybody.")).toBeInTheDocument();
   });
 
   it("says in words when the provider has no model for the level", async () => {
     serve(view("low", {}, { ran: "medium", source: "nearest" }));
     show();
-    expect(await screen.findByText("Your provider has no Low model, so Medium is used.")).toBeInTheDocument();
+    expect(await screen.findByText("This AI can't think quickly, so it thinks normally.")).toBeInTheDocument();
   });
 
   it("says in words when the provider sets no levels, and when an exact model wins", async () => {
     serve(view("high", {}, { source: "provider-default" }));
     const first = show();
-    expect(await screen.findByText("Your provider sets no levels, so it runs its default.")).toBeInTheDocument();
+    expect(await screen.findByText("This AI decides that by itself.")).toBeInTheDocument();
     first.unmount();
     serve(view("high", { model: "acme-fast", provider: "acme" }, { source: "exact" }));
     show();
-    expect(await screen.findByText("The exact model you chose is used.")).toBeInTheDocument();
+    expect(await screen.findByText("It uses exactly the model you chose.")).toBeInTheDocument();
   });
 
   it("words every source and has none for a turn that can't start", () => {
-    expect(sourceSentence(view("low", {}, { source: "declared" }))).toBe(
-      "Your provider has a Low model, so it is used.",
-    );
+    expect(sourceSentence(view("low", {}, { source: "declared" }))).toBe("This AI can think quickly.");
     expect(sourceSentence(view("high", { runs_as: null }))).toBeNull();
   });
 
@@ -188,7 +191,7 @@ describe("IntelligenceSection", () => {
     const { container } = show();
     await screen.findByRole("radiogroup", { name: "How hard it thinks" });
     expect(container.textContent).not.toMatch(/secret-model-id|acme-fast|acme-deep/);
-    const toggle = screen.getByRole("button", { name: "Advanced: exact model" });
+    const toggle = screen.getByRole("button", { name: "Choose the exact model" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -198,13 +201,13 @@ describe("IntelligenceSection", () => {
   it("lists the provider's offers: an unavailable one can't be picked, and one is saved with Undo", async () => {
     const server = serve(view("medium", { provider: "acme" }));
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Advanced: exact model" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose the exact model" }));
     const quiet = screen.getByRole("radio", { name: "acme-quiet (not answering)" });
     expect(quiet).toBeDisabled();
     fireEvent.click(quiet);
     expect(server.saved).toHaveLength(0);
     fireEvent.click(screen.getByRole("radio", { name: "Acme Deep 2" }));
-    expect(await screen.findByText("Exact model changed.")).toBeInTheDocument();
+    expect(await screen.findByText("It uses another model now.")).toBeInTheDocument();
     expect(server.saved[0]).toMatchObject({ model: "acme-deep" });
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(server.saved[1]).toMatchObject({ model: "" }));
@@ -213,8 +216,8 @@ describe("IntelligenceSection", () => {
   it("says when the provider lists no models", async () => {
     serve(view("medium"));
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Advanced: exact model" }));
-    expect(screen.getByText("This provider lists no models, so the level decides.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose the exact model" }));
+    expect(screen.getByText("This AI offers no choice of models.")).toBeInTheDocument();
   });
 
   it("says who reads along beside each AI, before the press", async () => {
@@ -228,12 +231,12 @@ describe("IntelligenceSection", () => {
   it("chooses the AI provider, clears the exact model with it, and Undo restores both", async () => {
     const server = serve(view("medium", { provider: "acme", model: "acme-fast" }));
     show();
-    const configured = await screen.findByRole("radio", { name: "As set in Settings (Claude Code)" });
+    const configured = await screen.findByRole("radio", { name: "Claude, as all of your Heinzels" });
     expect(screen.getByRole("radio", { name: "Acme models" })).toBeChecked();
     expect(screen.queryByRole("radio", { name: "Model API" })).toBeNull();
     expect(screen.queryByRole("radio", { name: "Claude Code" })).toBeNull();
     fireEvent.click(configured);
-    expect(await screen.findByText("AI provider changed.")).toBeInTheDocument();
+    expect(await screen.findByText("It thinks with another AI now.")).toBeInTheDocument();
     expect(server.saved[0]).toMatchObject({ provider: "", model: "" });
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(server.saved[1]).toMatchObject({ provider: "acme", model: "acme-fast" }));
@@ -243,18 +246,20 @@ describe("IntelligenceSection", () => {
     serve(view("medium"), "The Heinzel changed; try again.");
     show();
     fireEvent.click(
-      within(await screen.findByRole("radiogroup", { name: "How hard it thinks" })).getByRole("radio", { name: "Low" }),
+      within(await screen.findByRole("radiogroup", { name: "How hard it thinks" })).getByRole("radio", {
+        name: "Quickly",
+      }),
     );
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/^Could not save the level\./);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    expect(within(levels()).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
+    expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("names the action when changing the provider fails", async () => {
     serve(view("medium", { provider: "acme" }), "no");
     show();
-    fireEvent.click(await screen.findByRole("radio", { name: "As set in Settings (Claude Code)" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Claude, as all of your Heinzels" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/^Could not change the AI provider\./);
   });
 
@@ -286,28 +291,28 @@ describe("IntelligenceSection", () => {
   it("never names a model in a save error while the disclosure is closed", async () => {
     serve(view("medium", { provider: "acme", model: "acme-fast" }), "acme-fast is not offered any more");
     const { container } = show();
-    fireEvent.click(await screen.findByRole("radio", { name: "As set in Settings (Claude Code)" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Claude, as all of your Heinzels" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(
-      /^Could not change the AI provider\. \(see Advanced\) is not/,
+      /^Could not change the AI provider\. \(the model below\) is not/,
     );
     expect(container.textContent).not.toMatch(/acme-fast/);
-    expect(withoutModels("a-b and a-bc", ["a-b", "a-bc"])).toBe("(see Advanced) and (see Advanced)");
+    expect(withoutModels("a-b and a-bc", ["a-b", "a-bc"])).toBe("(the model below) and (the model below)");
   });
 
   it("keeps the keyboard in place: radios stay focusable while saving, and Undo hands focus to the level", async () => {
     serve(view("medium", { provider: "acme" }));
     show();
-    const configured = await screen.findByRole("radio", { name: "As set in Settings (Claude Code)" });
+    const configured = await screen.findByRole("radio", { name: "Claude, as all of your Heinzels" });
     configured.focus();
     fireEvent.click(configured);
     expect(configured).not.toBeDisabled();
-    expect(await screen.findByText("AI provider changed.")).toBeInTheDocument();
+    expect(await screen.findByText("It thinks with another AI now.")).toBeInTheDocument();
     expect(document.activeElement).toBe(configured);
     const undo = screen.getByRole("button", { name: "Undo" });
     undo.focus();
     fireEvent.click(undo);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(within(levels()).getByRole("radio", { name: "Medium" })));
+    await waitFor(() => expect(document.activeElement).toBe(within(levels()).getByRole("radio", { name: "Normally" })));
   });
 
   it("keeps focus on the level group when Undo fails too", async () => {
@@ -315,7 +320,7 @@ describe("IntelligenceSection", () => {
     show();
     fireEvent.click(
       within(await screen.findByRole("radiogroup", { name: "How hard it thinks" })).getByRole("radio", {
-        name: "High",
+        name: "Thoroughly",
       }),
     );
     const undo = await screen.findByRole("button", { name: "Undo" });
@@ -333,8 +338,8 @@ describe("IntelligenceSection", () => {
   it("shows a saved exact model the provider no longer offers as the checked row", async () => {
     serve(view("medium", { provider: "acme", model: "acme-retired" }));
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Advanced: exact model" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose the exact model" }));
     expect(screen.getByRole("radio", { name: "acme-retired (not offered now)" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Let the level choose" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Whatever fits best" })).not.toBeChecked();
   });
 });

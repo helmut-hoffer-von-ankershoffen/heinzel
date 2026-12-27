@@ -89,7 +89,8 @@ def ask_profile(settings: OrgSettings, prompter: Prompter, editor: ConfigEditor)
         _say_found(prompter, found)
     values = _ask(settings, found, prompter, change=change)
     kept = {key: value for key, value in values.items() if value is not None}
-    prompter.say("hz keeps this about you, on this machine only ([org] of your user configuration):")
+    prompter.say("hz keeps this about you on this machine ([org] of your user configuration).")
+    prompter.say("Of it, your Heinzels' jobs tell your name to your AI:" if "name" in kept else "It is:")
     for key, value in kept.items():
         shown = format_hours((value[0], value[1])) if isinstance(value, list) else value
         prompter.say(f"  {key:<13} {shown}")

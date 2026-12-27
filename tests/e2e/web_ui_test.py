@@ -127,14 +127,14 @@ def verify_stream_fixture(url: str) -> None:
 
 
 def verify_tracks_fixture(url: str) -> None:
-    """Check the real backend admits the album's media origin, and no frame, before the browser plays a tone."""
+    """Check the real backend admits the album's media origin and no frame but its own, before a tone plays."""
     parsed = urlsplit(url)
     assert parsed.scheme == "http"
     assert parsed.hostname == "127.0.0.1"
     with urlopen(f"http://127.0.0.1:{parsed.port}/", timeout=scaled(10)) as response:
         policy = response.headers.get("Content-Security-Policy", "")
     assert policy.endswith("; media-src 'self' https://media.heinzel.team")
-    assert "frame-src" not in policy
+    assert "; frame-src 'self'; " in policy
 
 
 @pytest.fixture

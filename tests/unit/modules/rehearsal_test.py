@@ -11,7 +11,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from heinzel import Config, Kernel, SessionEvent, Settings
 from heinzel.kernel import discover
-from heinzel.modules.heinzel import _rehearsal, _turn_ahead, _user_chat
+from heinzel.modules.heinzel import _rehearsal, _turn_access, _turn_ahead
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.session import _chat_policy, _tool_schemas
 from heinzel.testing import ISOLATED
@@ -149,9 +149,10 @@ def chat(monkeypatch):
     """A chat service of which only the preparation is used."""
     service = object.__new__(UserChatService)
     service._tools_kernel, service._crud = None, SimpleNamespace(repository=Journals(REST))
-    monkeypatch.setattr(service, "plugin_selected", lambda _session: None, raising=False)
+    monkeypatch.setattr(service, "plugin_selected", lambda *_asked: None, raising=False)
+    monkeypatch.setattr(service, "wanted", lambda _session: None)
     monkeypatch.setattr(_turn_ahead, "ASKED", threading.Event())
-    monkeypatch.setattr(_user_chat, "ASKED", _turn_ahead.ASKED)
+    monkeypatch.setattr(_turn_access, "ASKED", _turn_ahead.ASKED)
     return service
 
 
@@ -170,7 +171,7 @@ def test_one_that_fails_is_said_in_the_log_and_the_answer_is_prepared_all_the_sa
         raise RuntimeError(msg)
 
     monkeypatch.setattr(_rehearsal, "rehearse", broken)
-    with caplog.at_level(logging.INFO, logger=_user_chat.__name__):
+    with caplog.at_level(logging.INFO, logger=_turn_access.__name__):
         chat.build_ahead("hz-1")
     assert ["rehearsal" in record.getMessage() for record in caplog.records] == [True]
     assert "private words" not in caplog.text

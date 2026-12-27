@@ -8,29 +8,18 @@ apart that hz's words are tried in; for any other, or a job of two words, the ru
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-import re
+__lazy_modules__ = ["heinzel.modules.heinzel._said_language"]
+
 from typing import Final
 
-_SMALL: Final = {
-    "English": re.compile(
-        r"\b(?:the|and|is|are|of|to|for|with|what|which|when|whether|if|not|my|me|it|this|that|from|every|each|on|at|"
-        r"do|does|tell|say|show|look|has|have|there|today)\b"
-    ),
-    "German": re.compile(
-        r"\b(?:der|die|das|den|dem|und|ist|sind|zu|zum|zur|für|mit|wann|wenn|ob|nicht|mein|meine|mir|mich|es|aus|von|"
-        r"jeden|jede|auf|ein|eine|einen|im|sag|sage|zeig|schau|gibt|heute)\b"
-    ),
-}
+from heinzel.modules.heinzel._said_language import named
+
 _QUOTED: Final = 200
 
 
 def language_line(task: str) -> str:
     """The line that ends what a run hears: in which language to report, with the task's beginning as the example."""
-    small = {name: len(words.findall(task.lower())) for name, words in _SMALL.items()}
-    first, second = sorted(small, key=lambda name: small[name], reverse=True)
-    language = "the language of this sentence"
-    if small[first] > small[second]:
-        language = f"{first}, {language}"
+    language = ", ".join(filter(None, [named(task), "the language of this sentence"]))
     return (
         "Write every word of your report, its headings and a notification too, in one language. If the job says which "
         "one, in that; else, if what you are there for says so, in that. No answer of a tool decides it, such as "

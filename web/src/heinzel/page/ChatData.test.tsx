@@ -14,7 +14,7 @@ const allowed = [
 ];
 const page = (rights: Partial<SchemaDataRights>, answers: Record<string, unknown> = {}) => {
   const { calls } = mockApi({ ...dataRights(sessionId, rights), ...answers });
-  return { calls, ...renderPage(<ChatData sessionId={sessionId} />) };
+  return { calls, ...renderPage(<ChatData sessionId={sessionId} name="Helmi" />) };
 };
 
 it("shows each kind it may always read with since when, and takes back the one you press", async () => {
@@ -26,6 +26,7 @@ it("shows each kind it may always read with since when, and takes back the one y
         session_id: sessionId,
         ai: null,
         allowed: now,
+        hours: [],
         questions: [],
         missed: [],
         kept_in: null,
@@ -41,11 +42,24 @@ it("shows each kind it may always read with since when, and takes back the one y
   await expectAccessible(container);
   await userEvent.setup().click(within(row).getByRole("button", { name: "Take back: work items" }));
   await waitFor(() => expect(row).not.toBeInTheDocument());
-  expect(screen.getByRole("status")).toHaveTextContent("Taken back. What it read before stays in your conversation.");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Taken back. What Helmi read before stays in your conversation.",
+  );
   expect(screen.getByRole("heading", { name: "In the chat" })).toHaveFocus();
   expect(screen.getByText("Calendar")).toBeInTheDocument();
   const [taken] = posted(calls, "/take-back-data");
   expect(await taken?.json()).toEqual({ session_id: sessionId, kind: "work-items" });
+});
+
+it("shows an hour with the time it ends, and takes it back like an Always", async () => {
+  const { calls } = page(
+    { hours: [{ kind: "mail", until: "2026-03-04T16:52:00Z" }] },
+    { "/api/heinzel/take-back-data": () => Response.json(null) },
+  );
+  const row = (await screen.findByText("Mail")).closest("li") as HTMLElement;
+  expect(row).toHaveTextContent(/In this chat until .*\d{2}:\d{2}/);
+  await userEvent.setup().click(within(row).getByRole("button", { name: "Take back: mail" }));
+  await waitFor(() => expect(posted(calls, "/take-back-data")).toHaveLength(1));
 });
 
 it("keeps the row and says so when it could not be taken back", async () => {
@@ -57,7 +71,7 @@ it("keeps the row and says so when it could not be taken back", async () => {
 
 it("says that it may read nothing yet, and what it went without while nobody was there", async () => {
   page({ missed: [{ kind: "mail", at: "2026-03-04T06:00:00Z" }] });
-  expect(await screen.findByText(/^It asks you when it needs something of yours\./)).toBeInTheDocument();
+  expect(await screen.findByText("Helmi asks you first, every time.")).toBeInTheDocument();
   expect(screen.getByText(/: it went without your mail, because nobody was there to ask\.$/)).toBeInTheDocument();
 });
 
@@ -70,5 +84,5 @@ it("says when it left out a tool so that nothing it read gets out", async () => 
 it("claims nothing when it can't be read", async () => {
   page({}, { "/api/heinzel/data-rights": () => ({ status: 500, body: { error: "disk" } }) });
   expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load what it may read.");
-  expect(screen.queryByText(/^It asks you when/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Helmi asks you first/)).not.toBeInTheDocument();
 });

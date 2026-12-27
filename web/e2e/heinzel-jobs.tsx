@@ -1,6 +1,7 @@
 // Mount the real page of a Heinzel, what waits on Today (`?view=today`), its chat (`?view=chat`), the first meeting
 // (`?view=meet`) or the page of all of them (`?view=list`), with production styles; `?mode=dark` turns dark mode on
 // before the first paint. The page answers no API itself: the journey script fulfils every request.
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
@@ -20,11 +21,11 @@ document.documentElement.classList.toggle("dark", dark);
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
 function Today() {
-  const { shown } = useWaitingAsks();
+  const waiting = useWaitingAsks();
   return (
     <section aria-label="Today" className="@container mx-auto max-w-6xl px-4 pt-3 pb-4 sm:px-6">
       <h1 className="sr-only">Today</h1>
-      <WaitingAsks shown={shown} />
+      <WaitingAsks {...waiting} />
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3 empty:hidden">
         <TodayWidgets />
       </ul>
@@ -50,20 +51,19 @@ const Meet = () => (
   </section>
 );
 
-/** All of them, and the chat beside the page; on a phone it stands instead of it, as low as the app's Chat tab is. */
-function List() {
-  const chat = useSearchParams()[0].get("chat");
+/** The page, and the chat beside it once it is opened; on a phone it stands instead, as low as the app's Chat tab is. */
+function Beside({ children }: { children: ReactNode }) {
+  const [params, setParams] = useSearchParams();
+  const chat = params.get("chat");
   return (
     <div className="flex">
-      <div className={chat ? "hidden min-w-0 flex-1 sm:block" : "min-w-0 flex-1"}>
-        <Heinzelmaennchen />
-      </div>
+      <div className={chat ? "hidden min-w-0 flex-1 sm:block" : "min-w-0 flex-1"}>{children}</div>
       {chat && (
         <section
           aria-label="Chat"
           className="flex h-[31rem] w-full flex-col border-border sm:h-screen sm:w-96 sm:border-l"
         >
-          <DurableSession sessionId={chat} onClose={() => {}} />
+          <DurableSession sessionId={chat} onClose={() => setParams({})} />
         </section>
       )}
     </div>
@@ -85,8 +85,22 @@ createRoot(root).render(
           <Route path="/" element={<Today />} />
           <Route path="/heinzel" element={<Chat />} />
           <Route path="/meet" element={<Meet />} />
-          <Route path="/list" element={<List />} />
-          <Route path="/heinzel/:id" element={<HeinzelPage />} />
+          <Route
+            path="/list"
+            element={
+              <Beside>
+                <Heinzelmaennchen />
+              </Beside>
+            }
+          />
+          <Route
+            path="/heinzel/:id"
+            element={
+              <Beside>
+                <HeinzelPage />
+              </Beside>
+            }
+          />
         </Routes>
       </div>
     </MemoryRouter>

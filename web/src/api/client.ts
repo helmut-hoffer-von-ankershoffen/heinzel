@@ -4,6 +4,7 @@ import { afresh } from "./afresh";
 import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
 import type { paths } from "./schema";
+import { screen } from "./screen";
 import { authorityEpoch, deviceToken, sessionToken, token } from "./token";
 
 export type * from "./schema";
@@ -23,6 +24,7 @@ const bearer: Middleware = {
   onRequest({ request }) {
     const value = token();
     if (value) request.headers.set("Authorization", `Bearer ${value}`);
+    if (request.method === "POST") request.headers.set("X-Heinzel-Screen", screen());
     if (request.method === "GET") for (const [name, word] of Object.entries(afresh())) request.headers.set(name, word);
     return request;
   },

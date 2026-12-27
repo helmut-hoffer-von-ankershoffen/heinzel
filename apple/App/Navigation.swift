@@ -386,6 +386,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let selectedWorkspaceName: () -> String?
     private let severalWorkspaces: () -> Bool
     private let machineWorkspaces: () -> [MachineWorkspace]
+    private let openChatElsewhere: (_ address: String, _ heinzel: String) -> Bool
     private let isEnrollmentViewCurrent: () -> Bool
 
     init(endpoint: Endpoint, isSelected: @escaping () -> Bool, requiresVerification: @escaping () -> Bool, ready: @escaping () -> Void, reportHostName: @escaping (String) -> Void,
@@ -396,6 +397,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
          severalWorkspaces: @escaping () -> Bool = { false },
          openWorkspaceChooser: @escaping () -> Bool = { false },
          machineWorkspaces: @escaping () -> [MachineWorkspace] = { [] },
+         openChatElsewhere: @escaping (_ address: String, _ heinzel: String) -> Bool = { _, _ in false },
          isEnrollmentViewCurrent: @escaping () -> Bool) {
         self.endpoint = endpoint
         self.requiresVerification = requiresVerification
@@ -413,6 +415,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.selectedWorkspaceName = selectedWorkspaceName
         self.severalWorkspaces = severalWorkspaces
         self.machineWorkspaces = machineWorkspaces
+        self.openChatElsewhere = openChatElsewhere
         self.isEnrollmentViewCurrent = isEnrollmentViewCurrent
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(openSoundDock),
@@ -609,6 +612,21 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return isSelected() && frame.isMainFrame && requestIsOwned && type == .microphone ? .prompt : .deny
     }
 
+    #if os(macOS)
+    /// The Mac's own panel for a file field of the page. Without it, WebKit answers such a field as if it was cancelled.
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo
+    ) async -> [URL]? {
+        guard isSelected(), webView === workspace, frame.isMainFrame,
+              frame.request.url.map(endpoint.owns) == true, let window = webView.window else { return nil }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
+    }
+    #endif
+
     func userContentController(
         _ controller: WKUserContentController, didReceive message: WKScriptMessage,
         replyHandler: @escaping @MainActor (Any?, String?) -> Void
@@ -658,6 +676,14 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return
             }
         }
+        // A picture of the screen, too: no page takes one by itself.
+        if message.name == "heinzelScreenshot" {
+            guard case .idle = provisionalLoad, let workspace = verifiedWorkspace(for: message),
+                  workspace.window?.isKeyWindow == true, externalLinks.consumeActivation() else {
+                replyHandler(ScreenshotAnswer.failed.page, nil)
+                return
+            }
+        }
         if message.name == "heinzelAlbum", message.body as? String != "status" {
             guard case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil,
                   externalLinks.consumeActivation() else {
@@ -678,6 +704,17 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             let (value, error) = await handle(message, at: revision)
             replyHandler(value, error)
         }
+    }
+
+    /// On a Mac an area or a window of the screen, on an iPhone and iPad one of the screenshots there are (ADR 0233).
+    private func takeScreenshot(_ way: String?, over view: WKWebView) async -> ScreenshotAnswer {
+        #if os(macOS)
+        return way == "window" ? await WindowScreenshot().take() : await AreaScreenshot().take()
+        #else
+        guard let window = view.window, window.windowScene?.activationState == .foregroundActive,
+              let presenter = window.rootViewController, presenter.presentedViewController == nil else { return .failed }
+        return await ChosenScreenshot().take(over: presenter)
+        #endif
     }
 
     /// The platform's share sheet for one public listening link (q0h28).
@@ -843,6 +880,14 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                   let target = ShareTarget(message.body) else { return (false, nil) }
             return (presentShare(target, from: workspace), nil)
         }
+        if message.name == "heinzelScreenshot" {
+            let answer = await takeScreenshot(message.body as? String, over: workspace)
+            // Another page or workspace by now: the picture was not taken for it.
+            guard revision == documentRevision, case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil else {
+                return (ScreenshotAnswer.givenUp.page, nil)
+            }
+            return (answer.page, nil)
+        }
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (nil, "Workspace command unavailable")
@@ -857,6 +902,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         if message.name == "heinzelWorkspaces", message.body as? String == "machines" {
             guard revision == documentRevision, case .idle = provisionalLoad else { return (nil, "Workspaces unavailable") }
             return (machineWorkspaces().map(\.page), nil)
+        }
+        if message.name == "heinzelWorkspaces", let body = message.body as? [String: Any],
+           body["action"] as? String == "chat" {
+            guard revision == documentRevision, case .idle = provisionalLoad, isMenuWorkspaceCurrent(),
+                  let address = body["address"] as? String, let heinzel = body["id"] as? String,
+                  NativeRoute.isSessionID(heinzel) else { return (false, nil) }
+            return (openChatElsewhere(address, heinzel), nil)
         }
         if message.name == "heinzelWorkspaces", let body = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad,

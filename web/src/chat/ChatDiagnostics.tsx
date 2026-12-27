@@ -1,8 +1,7 @@
-import { ArrowLeft, X } from "lucide-react";
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
-import { usePaneFocus } from "@/lib/paneFocus";
 
 type Tool = { name: string; description: string };
 type Server = {
@@ -118,81 +117,48 @@ export function diagnosticsEvent(value: Record<string, unknown>): Diagnostics | 
 
 const duration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`);
 
-/** It fills the chat from under the head, which is lower on a phone, to the message box, which grows as one writes. */
-function useBetweenHeadAndMessageBox(pane: RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    const element = pane.current;
-    const chat = element?.parentElement;
-    const head = element?.previousElementSibling;
-    const lower = chat?.lastElementChild;
-    if (!element || !chat || !head || !lower || lower === element) return;
-    const place = () => {
-      const box = chat.getBoundingClientRect();
-      element.style.top = `${head.getBoundingClientRect().bottom - box.top}px`;
-      element.style.bottom = `${box.bottom - lower.getBoundingClientRect().top}px`;
-    };
-    place();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(place);
-    for (const part of [chat, head, lower]) observer.observe(part);
-    return () => observer.disconnect();
-  }, [pane]);
-}
-
-export function ChatDiagnostics({
-  turns,
-  onClose,
-}: Readonly<{
-  turns: { id: string; snapshot: Diagnostics }[];
-  onClose: () => void;
-}>) {
+/** The raw numbers of the turns this window has measured: "For programmers", at the end of the chat's side panel. */
+export function ChatDiagnostics({ turns }: Readonly<{ turns: readonly { id: string; snapshot: Diagnostics }[] }>) {
   const [selected, setSelected] = useState<string | null>(null);
   const [turnId, setTurnId] = useState<string | null>(null);
   const snapshot = turns.find((turn) => turn.id === turnId)?.snapshot ?? turns.at(-1)?.snapshot ?? null;
   const server = snapshot?.servers.find((item) => `${item.internal}:${item.name}` === selected);
-  const pane = useRef<HTMLElement>(null);
-  usePaneFocus({ open: true, pane, onClose });
-  useBetweenHeadAndMessageBox(pane);
   let content: ReactNode;
   if (!snapshot) content = <p>Send a message to measure a turn. Earlier turns are not available.</p>;
   else if (server) content = <ServerDetails server={server} measured={snapshot.context.messages != null} />;
   else content = <SnapshotOverview snapshot={snapshot} onSelect={setSelected} />;
 
   return (
-    <aside
-      ref={pane}
-      aria-label="Chat diagnostics"
-      className="absolute right-0 z-20 flex w-full max-w-80 flex-col border-l border-border bg-background shadow-xl"
-    >
-      <div className="flex items-center justify-between border-b border-border p-3">
-        <h3 className="font-medium">{server ? server.name : "Chat diagnostics"}</h3>
-        <PaneAction ghost icon={server ? ArrowLeft : X} onClick={server ? () => setSelected(null) : onClose}>
-          {server ? "Back to chat diagnostics" : "Close chat diagnostics"}
-        </PaneAction>
-      </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 text-sm">
-        {turns.length > 0 && (
-          <label className="flex items-center gap-2">
-            <span>Turn</span>
-            <select
-              className="min-h-11 rounded border border-border bg-input px-2"
-              value={turnId ?? turns.at(-1)?.id}
-              onChange={(event) => {
-                setTurnId(event.target.value);
-                setSelected(null);
-              }}
-            >
-              {turns.map((turn, index) => (
-                <option key={turn.id} value={turn.id}>
-                  Turn {index + 1}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {content}
-      </div>
-    </aside>
+    <section aria-label="Chat diagnostics" className="space-y-4 py-2 text-sm">
+      {server && (
+        <div className="flex items-center gap-2">
+          <PaneAction ghost icon={ArrowLeft} onClick={() => setSelected(null)}>
+            Back to chat diagnostics
+          </PaneAction>
+          <h4 className="min-w-0 font-medium break-words">{server.name}</h4>
+        </div>
+      )}
+      {turns.length > 0 && (
+        <label className="flex items-center gap-2">
+          <span>Turn</span>
+          <select
+            className="min-h-11 rounded border border-border bg-input px-2"
+            value={turnId ?? turns.at(-1)?.id}
+            onChange={(event) => {
+              setTurnId(event.target.value);
+              setSelected(null);
+            }}
+          >
+            {turns.map((turn, index) => (
+              <option key={turn.id} value={turn.id}>
+                Turn {index + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {content}
+    </section>
   );
 }
 

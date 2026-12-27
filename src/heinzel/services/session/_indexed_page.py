@@ -9,7 +9,8 @@ import sqlite3
 
 from pydantic import ValidationError
 
-from heinzel.services.session._session_io import MAX_LINE, open_file
+from heinzel.services.session._session_io import open_file
+from heinzel.services.session._session_lines import MAX_LINE
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._session import SessionEvent, SessionRead
 

@@ -38,19 +38,37 @@ from heinzel import (
     ConfigEditor,
     CurrentUser,
     HeinzelError,
+    Homebrew,
     Kernel,
+    ManualInstall,
     Module,
     Prompter,
 )
 from heinzel.kernel import CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
+from heinzel.modules.heinzel._alert_operations import register_alert_operations
+from heinzel.modules.heinzel._artifact_operations import register_artifact_operations
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
+from heinzel.modules.heinzel._between_operations import register_between_operations
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
 from heinzel.modules.heinzel._change_operations import register_change_operations
+from heinzel.modules.heinzel._coming import register_coming_operations
+from heinzel.modules.heinzel._command_operations import register_command_operations
+from heinzel.modules.heinzel._crew_net_operations import register_crew_net_operations
 from heinzel.modules.heinzel._data_operations import register_data_operations
+from heinzel.modules.heinzel._done_operations import register_done_operations
+from heinzel.modules.heinzel._dream_operations import register_dream_operations
+from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
+from heinzel.modules.heinzel._job_yes import JobYes
+from heinzel.modules.heinzel._made_files import register_made_operations
 from heinzel.modules.heinzel._measure import Measurements, Sent
+from heinzel.modules.heinzel._message_operations import register_message_operations
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
+from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
+from heinzel.modules.heinzel._own_operations import register_own_operations
+from heinzel.modules.heinzel._place_operations import register_place_operations
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
+from heinzel.modules.heinzel._point_list import register_point_operations
 from heinzel.modules.heinzel._promises import ContractPromises
 from heinzel.modules.heinzel._results import (
     CheckReport,
@@ -65,11 +83,21 @@ from heinzel.modules.heinzel._results import (
     PruneReport,
     RunResult,
 )
+from heinzel.modules.heinzel._search_operations import register_search_operations
+from heinzel.modules.heinzel._sense_operations import register_sense_operations
 from heinzel.modules.heinzel._service import HeinzelService
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_operations import register_session_operations
+from heinzel.modules.heinzel._skill_operations import register_skill_operations
+from heinzel.modules.heinzel._skill_shared import SharedSkills
+from heinzel.modules.heinzel._talk_operations import register_talk_operations
+from heinzel.modules.heinzel._thing_operations import register_folder_operations, register_thing_operations
+from heinzel.modules.heinzel._todo_operations import register_todo_operations
+from heinzel.modules.heinzel._topic_operations import register_topic_operations
 from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
 from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.spec._run_changes import RunYes
+from heinzel.spec._skill_declarations import SkillFolders
 
 
 def render_check(report: CheckReport) -> RenderableType:
@@ -155,6 +183,17 @@ module = Module(
 )
 module.settings(HeinzelSettings)
 module.service(HeinzelService, HeinzelService.for_user)
+module.prerequisite(
+    "rg",
+    title="ripgrep",
+    purpose="Finds words in many shared files faster; without it hz looks itself and finds the same.",
+    when="feature",
+    macos=Homebrew("ripgrep"),
+    linux=ManualInstall(
+        "Install ripgrep with your distribution's package manager, e.g. `sudo apt install ripgrep`.",
+        "https://github.com/BurntSushi/ripgrep#installation",
+    ),
+)
 
 
 @module.options("heinzel.schedule_team")
@@ -170,10 +209,36 @@ def _compiled(service: HeinzelService, sessions: SessionCrud, schedules: Autonom
 module.service(CompiledJobs, _compiled)
 module.service(TeamPromises, ContractPromises)
 module.service(CalendarHeinzel, ChosenCalendarHeinzel)
+module.service(RunYes, JobYes)
+module.service(SkillFolders, SharedSkills)
 register_session_operations(module)
 register_data_operations(module)
 register_job_operations(module)
 register_change_operations(module)
+register_own_operations(module)
+register_coming_operations(module)
+register_alert_operations(module)
+register_artifact_operations(module)
+register_todo_operations(module)
+register_talk_operations(module)
+register_thing_operations(module)
+register_message_operations(module)
+register_topic_operations(module)
+register_crew_net_operations(module)
+register_inside_operations(module)
+register_note_operations(module)
+register_note_changes(module)
+register_skill_operations(module)
+register_folder_operations(module)
+register_command_operations(module)
+register_sense_operations(module)
+register_made_operations(module)
+register_point_operations(module)
+register_done_operations(module)
+register_place_operations(module)
+register_search_operations(module)
+register_between_operations(module)
+register_dream_operations(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")

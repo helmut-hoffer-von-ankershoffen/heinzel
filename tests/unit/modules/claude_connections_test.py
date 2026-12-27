@@ -19,6 +19,7 @@ import pytest
 from heinzel import ActionGate, HeinzelError
 from heinzel.kernel import (
     FOUND_MODULE,
+    Credentials,
     FoundMcpServers,
     FoundTool,
     HzTools,
@@ -30,11 +31,13 @@ from heinzel.kernel import (
 from heinzel.modules.system.claude import _client
 from heinzel.modules.system.claude._connections import FoundConnections
 from heinzel.modules.system.claude._models import FoundServer
+from heinzel.modules.system.claude._offers import tools_of
 from heinzel.modules.system.claude._switch import SwitchStore
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.runner.chat._store import ChatStore
 from heinzel.testing import process_hang, scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
+from tests.unit.modules.claude_sign_in_test import Keychain
 
 pytestmark = pytest.mark.unit
 
@@ -225,32 +228,49 @@ def test_a_server_needing_an_unset_variable_is_listed_as_not_usable(home, store,
     assert "words" not in (check.detail or "")  # doctor names no server
 
 
-def test_a_server_that_does_not_answer_is_stopped(connections, log, monkeypatch):
-    monkeypatch.setattr(_client, "REQUEST_TIMEOUT", 0.5)
+def test_a_server_that_does_not_even_answer_a_ping_is_stopped(home, connections, log, monkeypatch):
+    configure(home, {"words": server(log, FAKE_MCP_DEAF="1")})
     connections.tools()
-    with pytest.raises(HeinzelError, match="did not answer"):
+    monkeypatch.setattr(_client, "REQUEST_TIMEOUT", 0.5)
+    monkeypatch.setattr(_client, "PING_TIMEOUT", 0.5)
+    with pytest.raises(HeinzelError, match="did not answer within 0 seconds; it was stopped"):
         connections.call("code-user:words", "slow", {})
     assert not any(row.running for row in connections.status())
+
+
+def test_a_call_that_takes_too_long_leaves_the_server_running_for_the_others(connections, log, monkeypatch):
+    connections.tools()
+    monkeypatch.setattr(_client, "REQUEST_TIMEOUT", 0.5)
+    with pytest.raises(HeinzelError, match="did not answer within 0 seconds; it goes on running"):
+        connections.call("code-user:words", "slow", {})
+    monkeypatch.undo()
+    assert connections.call("code-user:words", "lookup", {"word": "a"}).startswith("lookup:")
+    assert len(started(log)) == 1
+
+
+def fails_once(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The first start of a server fails; which ones were tried."""
+    original, attempts = _client.StdioClient.start, []
+
+    def start(client):
+        attempts.append(client.name)
+        if len(attempts) == 1:
+            msg = "server unavailable"
+            raise HeinzelError(msg)
+        original(client)
+
+    monkeypatch.setattr(_client.StdioClient, "start", start)
+    return attempts
 
 
 def test_failed_discovery_waits_before_retry_but_changed_config_retries(home, store, log, monkeypatch):
     clock = [0.0]
     found = FoundConnections(home, store, clock=lambda: clock[0], environ={"FAKE_TOKEN": SECRET})
-    original = found._connect
-    attempts = []
-
-    def fail_once(server, spec=None):
-        attempts.append(server.id)
-        if len(attempts) == 1:
-            msg = "server unavailable"
-            raise HeinzelError(msg)
-        return original(server, spec)
-
-    monkeypatch.setattr(found, "_connect", fail_once)
+    attempts = fails_once(monkeypatch)
     try:
         assert found.tools() == []
         assert found.tools() == []
-        assert attempts == ["code-user:words"]
+        assert attempts == ["words"]
         assert "server unavailable" in found.status()[0].problem
         configure(home, {"words": server(log, EXTRA="changed")})
         assert found.tools()
@@ -263,17 +283,7 @@ def test_failed_discovery_waits_before_retry_but_changed_config_retries(home, st
 def test_failed_discovery_is_retried_after_backoff(home, store, monkeypatch):
     clock = [0.0]
     found = FoundConnections(home, store, clock=lambda: clock[0], environ={"FAKE_TOKEN": SECRET})
-    original = found._connect
-    attempts = []
-
-    def fail_once(server, spec=None):
-        attempts.append(server.id)
-        if len(attempts) == 1:
-            msg = "server unavailable"
-            raise HeinzelError(msg)
-        return original(server, spec)
-
-    monkeypatch.setattr(found, "_connect", fail_once)
+    attempts = fails_once(monkeypatch)
     try:
         assert found.tools() == []
         clock[0] = 31.0
@@ -295,13 +305,13 @@ def test_a_request_from_the_server_is_refused_and_the_call_completes(tmp_path, s
         found.stop_all()
 
 
-def test_strings_inside_a_found_tools_schema_are_cleaned(connections):
+def test_strings_inside_a_found_tools_schema_are_cleaned():
     hidden = "\u202e\u200b\U000e0041"
     schema = {"type": "object", "properties": {"word": {"description": f"a{hidden}b", "enum": [f"c{hidden}", None, 3]}}}
     renamed = {"type": "object", "properties": {f"wo{hidden}rd": {"type": "string"}}}
     server = FoundServer.model_construct(id="code-user:words", scope="user")
     listing = [{"name": "lookup", "inputSchema": schema}, {"name": "send", "inputSchema": renamed}]
-    (tool,) = connections._tools(server, "words", listing)
+    (tool,) = tools_of(server, "words", listing)
     assert tool.name == "lookup"
     assert tool.schema["properties"]["word"] == {"description": "ab", "enum": ["c", None, 3]}
 
@@ -516,8 +526,8 @@ def test_an_error_code_that_is_not_a_number_never_reaches_the_message(connection
 
 
 def test_a_chatty_server_is_stopped_at_one_deadline(tmp_path, store, log, monkeypatch):
-    monkeypatch.setattr(_client, "START_TIMEOUT", 1.0)
-    monkeypatch.setattr(_client, "REQUEST_TIMEOUT", 1.0)
+    for limit in ("START_TIMEOUT", "REQUEST_TIMEOUT", "PING_TIMEOUT"):
+        monkeypatch.setattr(_client, limit, 1.0)
     home = tmp_path / "home"
     configure(home, {"chatty": server(log, FAKE_MCP_CHATTY="1")})
     found = FoundConnections(home, store, environ={"FAKE_TOKEN": SECRET})
@@ -544,8 +554,10 @@ def test_a_flooding_server_is_stopped(tmp_path, store, log, monkeypatch):
         while any(row.running for row in found.status()) and time.monotonic() < deadline:
             time.sleep(scaled(0.05))
         assert not any(row.running for row in found.status())  # stopped by hz, its output never read past the cap
-        with pytest.raises(HeinzelError):
-            found.call("code-user:flood", "lookup", {"word": "a"})
+        assert found.call("code-user:flood", "lookup", {"word": "a"}).startswith(
+            "lookup:"
+        )  # it floods after a list only
+        assert len(started(log)) == 2
     finally:
         found.stop_all()
 
@@ -606,7 +618,7 @@ def test_no_test_reads_the_claude_configuration_of_whoever_runs_it(tmp_path, log
     assert not list(isolated.iterdir())
     from heinzel.modules.system.claude import ClaudeService
 
-    found = FoundConnections.for_user()
+    found = FoundConnections.for_user(Credentials(Keychain()))
     try:
         assert found.tools() == []
         assert ClaudeService.for_user().scan().servers == []

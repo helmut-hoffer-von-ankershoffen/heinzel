@@ -83,7 +83,10 @@ async function walk(browser, engine, width, touch, still = false) {
   // A sent finger is no pointer the browser knows, so it can't be held on to.
   if (touch && engine === "webkit")
     await page.addInitScript(() => {
-      Element.prototype.setPointerCapture = () => {};
+      // From then on the hand is told to the element that took it, also when what was pressed has gone.
+      Element.prototype.setPointerCapture = function () {
+        globalThis.held = this;
+      };
     });
   await page.goto(`${root}/e2e/cards-follow.html`);
   const { down, to, up } = await hand(page, engine, touch);
@@ -365,6 +368,7 @@ async function walk(browser, engine, width, touch, still = false) {
   const row = page.locator(".chat-panel-header").first();
   if (phone) {
     await page.getByRole("tab", { name: "Chat" }).scrollIntoViewIfNeeded();
+    const read = await scroller.evaluate((element) => element.scrollTop);
     await page.getByRole("tab", { name: "Chat" }).click();
     const place = () =>
       page.evaluate(() => {
@@ -374,7 +378,11 @@ async function walk(browser, engine, width, touch, still = false) {
     const comes = async (goal, why) => {
       const until = Date.now() + scaled(5000);
       while (Math.abs((await place()) - goal) > 2 && Date.now() < until) await page.waitForTimeout(20);
-      assert.ok(Math.abs((await place()) - goal) <= 2, `${name}: ${why}: ${await place()}, not ${goal}`);
+      const stands = await page.evaluate(() => {
+        const { style, dataset } = document.querySelector(".workspace-panel");
+        return JSON.stringify({ style: style.cssText, ...dataset });
+      });
+      assert.ok(Math.abs((await place()) - goal) <= 2, `${name}: ${why}: ${await place()}, not ${goal} ${stands}`);
       await page.waitForTimeout(200);
     };
     const room = await scroller.evaluate((element) => element.clientHeight);
@@ -390,9 +398,9 @@ async function walk(browser, engine, width, touch, still = false) {
     await comes(0, "a short pull springs back up");
     await pull(await grip(), [0, room * 0.45]);
     await rests();
-    await comes(room, "a long one puts it below the page");
     const chosen = (tab) => page.locator(`[role="tab"][aria-selected="true"]`, { hasText: tab }).waitFor();
     await chosen("Page");
+    assert.equal(await scroller.evaluate((element) => element.scrollTop), read, `${name}: a long one leaves the page`);
     // At the end of the page only the row of tabs stands: it brings the chat up from there.
     await scroller.evaluate((element) => element.scrollTo({ top: element.scrollHeight, behavior: "instant" }));
     const rows = await page.locator(".workspace-tabs").boundingBox();
@@ -409,7 +417,7 @@ async function walk(browser, engine, width, touch, still = false) {
     await to(tab[0], tab[1] - room * 0.4);
     await rests();
     await comes(0, "a pull up opens it");
-    await chosen("Chat");
+    await page.getByRole("button", { name: "Back to the page" }).waitFor();
   } else {
     const chat = page.locator(".workspace-panel aside").first();
     const at = await row.boundingBox();

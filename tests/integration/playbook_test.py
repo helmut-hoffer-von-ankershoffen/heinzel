@@ -21,6 +21,7 @@ from heinzel import (
     AgentResult,
     AssetType,
     Config,
+    CurrentUser,
     DiscoveryHint,
     Document,
     Issue,
@@ -322,9 +323,12 @@ def test_a_dry_run_reads_every_input_and_costs_nothing(kernel):
 
 
 def drafted(service: DaemonService) -> list[JobRun]:
-    """What one tick ran, without hz's own jobs, which look at their own times."""
-    own = {"heinzel:prune", "heinzel:job-runs-left"}
-    return [run for run in service.tick().runs if run.job.startswith("heinzel:") and run.job not in own]
+    """What one tick ran as the service runs it, without hz's own jobs, which look at their own times."""
+    own = {f"heinzel:{name}" for name in ("alerts-later", "files-tidy", "job-runs-left", "messages-left", "prune")}
+    with service._kernel.resolve(CurrentUser).local("daemon"):
+        runs = [run for run in service.tick().runs if run.job.startswith("heinzel:")]
+    assert not [(run.job, run.error) for run in runs if run.job in own and run.error]
+    return [run for run in runs if run.job not in own]
 
 
 def test_the_daemon_drafts_it_on_friday_at_17_local_with_lineage(kernel, tmp_path):

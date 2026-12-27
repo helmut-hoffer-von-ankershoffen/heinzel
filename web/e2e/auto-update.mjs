@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { appIsOpen, toPage } from "./chat-ready.mjs";
 import { until } from "./until.mjs";
 
 const [url, folder] = process.argv.slice(2);
@@ -25,7 +26,8 @@ try {
   assert.equal(installedProfile.complete, true, "The update journey requires an already configured profile");
   const profileFields = (profile) => [profile.handle, profile.name, profile.role, profile.timezone];
   assert.deepEqual(profileFields(installedProfile), ["mira", "Mira Example", "engineering-manager", "Europe/Berlin"]);
-  await page.getByRole("contentinfo").waitFor({ timeout: 30000 });
+  await appIsOpen(page).waitFor({ timeout: 30000 });
+  await toPage(page); // the pane of the updates is in the bar below the page
   const api = (path, method = "GET") =>
     page.evaluate(
       async ([path, method]) => {
@@ -185,7 +187,7 @@ try {
   const message = page.getByRole("status").filter({ hasText: "updated automatically" });
   await message.waitFor({ timeout: 30000 });
   result.message = await message.textContent();
-  result.signedIn = (await page.getByRole("contentinfo").count()) > 0;
+  result.signedIn = (await appIsOpen(page).count()) > 0;
   const updatedProfile = await api("org/show");
   result.profileRetained =
     updatedProfile.complete === true &&

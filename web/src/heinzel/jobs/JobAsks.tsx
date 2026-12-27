@@ -2,8 +2,11 @@
 // text on the screen and nothing else; after a yes the card says what came of it, after a no it is gone.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
+import { useSteadyCards } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
 import { appearanceLook } from "@/heinzel/look";
+import { WakeAsk } from "@/heinzel/own/WakeAsk";
+import { SkillAsk } from "@/heinzel/skills/SkillAsk";
 import { t } from "@/i18n";
 import { useFollows } from "@/lib/useFollows";
 import { AccessAsk } from "./AccessAsk";
@@ -13,6 +16,7 @@ import { JobAsk, RoleAsk } from "./JobAsk";
 import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
 import { ChangedOther, OtherAsk } from "./OtherAsk";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
+import { TalkAsk } from "./TalkAsk";
 import type { Answered, HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
 
 /** One place on the screen for one matter: a newer question about access, its own words, the same job, or the same job of
@@ -28,11 +32,29 @@ const place = (ask: HeinzelAsk) =>
           ? `other ${ask.other.session_id} ${ask.other.job_id ?? ""} ${ask.other.job ? "words" : "state"}`
           : ask.day
             ? "day"
-            : ask.ask_id;
+            : ask.talk
+              ? "talk"
+              : ask.wake
+                ? `wake ${ask.wake.entry_id}`
+                : ask.skill
+                  ? `skill ${ask.skill.name}`
+                  : ask.ask_id;
 
 /** What is said after a yes, where the card does not say it itself. */
 const doneWith = (ask: HeinzelAsk) =>
-  ask.job ? "jobs.other.done" : ask.role ? "role.done" : ask.day ? "jobs.day.done" : "jobs.may.done";
+  ask.job
+    ? "jobs.other.done"
+    : ask.role
+      ? "role.done"
+      : ask.day
+        ? "jobs.day.done"
+        : ask.talk
+          ? "jobs.talk.done"
+          : ask.wake
+            ? "own.ask.done"
+            : ask.skill
+              ? "skills.ask.done"
+              : "jobs.may.done";
 
 /** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */
 export const reasonOf = (error: unknown): string =>
@@ -84,11 +106,12 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
     if (asked.current !== refresh) void refetch();
     asked.current = refresh;
   }, [refresh, refetch]);
-  if (query.isError && !query.data) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
   const jobs: HeinzelJobs | undefined = query.data;
   // What this app can't tell is said beside the jobs, not left out.
   const kind = (ask: HeinzelAsk) => (ask.access ? "access" : "jobs");
   const open = (jobs?.asks ?? []).filter((ask) => ask.state === "open" && (!about || kind(ask) === about));
+  const steady = useSteadyCards(open.map(place));
+  if (query.isError && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
   const gone = refused && !open.some((ask) => place(ask) === refused.place);
   if (!jobs || (open.length === 0 && !said && !gone)) return null;
   const press = (ask: HeinzelAsk, yes: boolean, digest: string) => {
@@ -123,7 +146,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       )}
       {said?.heinzel && said.created && <CreatedHeinzel sessionId={said.created} heinzel={said.heinzel} />}
       {open.length > 0 && (
-        <ol className="flex flex-col gap-2">
+        <ol className="flex flex-col gap-2" {...steady}>
           {open.map((ask) => {
             const last = refused?.place === place(ask) ? refused : null;
             const card = {
@@ -134,8 +157,26 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
             return (
               <Waiting key={place(ask)}>
                 <AskBoundary of={ask.digest} name={name}>
-                  {!ask.heinzel && !ask.access && !ask.job && !ask.role && !ask.other && !ask.day && (
-                    <Unreadable name={name} />
+                  {!(
+                    ask.heinzel ||
+                    ask.access ||
+                    ask.job ||
+                    ask.role ||
+                    ask.other ||
+                    ask.day ||
+                    ask.talk ||
+                    ask.wake ||
+                    ask.skill
+                  ) && <Unreadable name={name} />}
+                  {ask.wake && (
+                    <WakeAsk
+                      {...card}
+                      ask={ask}
+                      wake={ask.wake}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
                   )}
                   {ask.heinzel && (
                     <NewHeinzelCard
@@ -145,6 +186,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       heinzel={ask.heinzel}
                       unable={ask.problem}
                       afterReading={ask.after_reading}
+                      heard={ask.heard}
                       onAnswer={(yes) => press(ask, yes, ask.digest)}
                     />
                   )}
@@ -166,6 +208,26 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       ask={ask}
                       day={ask.day}
                       limit={jobs.limit}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.talk && (
+                    <TalkAsk
+                      {...card}
+                      ask={ask}
+                      talk={ask.talk}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.skill && (
+                    <SkillAsk
+                      {...card}
+                      ask={ask}
+                      skill={ask.skill}
                       name={name}
                       look={look}
                       onAnswer={(yes, digest) => press(ask, yes, digest)}

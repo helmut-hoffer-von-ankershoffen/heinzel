@@ -33,8 +33,7 @@ function show(busy: boolean) {
           name="Helmi"
           look={{}}
           busy={flag}
-          searchOpen={false}
-          onSearch={() => {}}
+          inside={{ open: false, button: { current: null }, toggle: () => {}, close: () => {}, room: undefined }}
           onClose={() => {}}
         />
       </MemoryRouter>
@@ -51,30 +50,57 @@ describe("the header's switch button", () => {
   it("has a name that starts with the text it shows: the name and the word (label in name)", async () => {
     mockApi({ "/api/heinzel/sessions": { sessions: [row(id, { activity: "waiting_for_you" })] } });
     show(false);
-    const face = await screen.findByRole("button", { name: /^Helmi, Waiting for you\. Switch Heinzel$/ });
+    const face = await screen.findByRole("button", { name: /^Helmi, Waits for your yes\. Switch Heinzel$/ });
     const visible = [...face.querySelectorAll("span span")].map((span) => span.textContent?.trim()).join(", ");
-    expect(visible).toBe("Helmi, Waiting for you");
+    expect(visible).toBe("Helmi, Waits for your yes");
     expect(face.getAttribute("aria-label")?.startsWith(visible)).toBe(true);
   });
 });
 
+describe("the header's list", () => {
+  it("shows the Heinzels of the other workspaces below the own ones, each with its home", async () => {
+    const there = {
+      ...{ id: other, name: "Nele", workspace: "larch", connection: "ws-1", role: "", mood: "", because: "" },
+      ...{ jobs: [], wakes: ["Looks at the washing, every hour"], tags: [], follows: [], page: "", look: null },
+      ...{ home: "https://larch.example.test:8460", path: `/heinzel/${other}`, as_of: "2026-12-26T14:00:00Z" },
+      ...{ there: true, heard: null },
+    };
+    mockApi({
+      "/api/heinzel/sessions": { sessions: [row(id)] },
+      "/api/heinzel/neighbours": { heinzels: [there, { ...there, id, name: "Otto", there: false }] },
+    });
+    show(false);
+    await userEvent.click(await screen.findByRole("button", { name: /Switch Heinzel$/ }));
+    const list = within(await screen.findByRole("dialog"));
+    const nele = await list.findByRole("link", { name: /^Nele/ });
+    expect(nele).toHaveTextContent("On larch · Looks at the washing, every hour");
+    expect(nele).toHaveAttribute("href", `${there.home}${there.path}`);
+    expect(list.getByRole("link", { name: /^Otto/ })).toHaveTextContent("On larch, which is not there now");
+    expect(list.getAllByRole("listitem").map((each) => each.textContent?.slice(0, 4))).toEqual([
+      "Helm",
+      "Nele",
+      "Otto",
+    ]);
+  });
+});
+
 describe("the header's state", () => {
-  it("says Working with the working face while a turn runs, even when the list says Idle", async () => {
+  it("says nothing while nothing goes on, and what it does with the working face while a turn runs", async () => {
     mockApi({ "/api/heinzel/sessions": { sessions: [row(id)] } });
     const { again } = show(false);
-    const face = await screen.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });
-    await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Idle. Switch Heinzel"));
+    const face = await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
+    await waitFor(() => expect(face).toHaveAccessibleName("Helmi. Switch Heinzel"));
     expect(face.querySelector("svg")).toHaveAttribute("data-state", "idle");
     again(true);
-    expect(face).toHaveAccessibleName("Helmi, Working. Switch Heinzel");
+    expect(face).toHaveAccessibleName("Helmi, Thinks. Switch Heinzel");
     expect(face.querySelector("svg")).toHaveAttribute("data-state", "hammering");
   });
 
-  it("keeps a stronger state while a turn runs", async () => {
+  it("says what the running answer does, whatever else waits", async () => {
     mockApi({ "/api/heinzel/sessions": { sessions: [row(id, { activity: "waiting_for_you" })] } });
     show(true);
-    const face = await screen.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });
-    await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Waiting for you. Switch Heinzel"));
+    const face = await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
+    await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Thinks. Switch Heinzel"));
   });
 
   it("follows the backend while the chat stays open", async () => {
@@ -82,11 +108,11 @@ describe("the header's state", () => {
     mockApi({ "/api/heinzel/sessions": () => ({ sessions: [row(id, { activity })] }) });
     vi.useFakeTimers({ shouldAdvanceTime: true });
     show(false);
-    const face = await screen.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });
-    await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Working. Switch Heinzel"));
+    const face = await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
+    await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Works on a job. Switch Heinzel"));
     activity = "waiting_for_you";
     await act(() => vi.advanceTimersByTimeAsync(21_000));
-    await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Waiting for you. Switch Heinzel"));
+    await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Waits for your yes. Switch Heinzel"));
   });
 
   it("shows New for a proposal that is idle, and the activity once it has one", async () => {
@@ -97,7 +123,7 @@ describe("the header's state", () => {
     });
     const user = userEvent.setup();
     show(false);
-    await user.click(await screen.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ }));
+    await user.click(await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
     const fritz = within(list).getByRole("button", { name: /Fritz/ });
     expect(within(fritz).getByText("New")).toBeInTheDocument();
@@ -111,7 +137,7 @@ describe("the header's state", () => {
     });
     const user = userEvent.setup();
     show(false);
-    await user.click(await screen.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ }));
+    await user.click(await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
     expect(within(within(list).getByRole("button", { name: /Fritz/ })).getByText("Working")).toBeInTheDocument();
     expect(within(within(list).getByRole("button", { name: /Helmi/ })).getByText("Retired")).toBeInTheDocument();

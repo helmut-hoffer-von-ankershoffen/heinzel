@@ -1,26 +1,53 @@
 // The frame of a question about a Heinzel or its jobs (ADR 0194): who asks, its reason marked as its own, what a yes
 // covers, and the one press. A text that changes under the card is said, and its buttons rest until it can be read.
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useId, useState } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { HeinzelAsk } from "./types";
+import { together } from "./when";
 
 /** How long the buttons rest after the text under them was replaced, so that no press meets words nobody has read. */
 export const REREAD_MS = 1_500;
 
-/** hz's own warning: these words were written after private data was read, so a stranger may have a hand in them. */
-export const AfterReading = () => (
-  <p className="border-l-2 border-warn pl-3 [overflow-wrap:anywhere]">{t("jobs.ask.afterReading")}</p>
-);
+/**
+ * hz's own warning: these words were written after private data or a page was read, so a stranger may have a hand in
+ * them. `heard`: where those words came from; without it hz can't name it all, and none at all: a yes sets only what hz
+ * itself has to choose from.
+ */
+export function AfterReading({ heard }: { heard?: HeinzelAsk["heard"] }) {
+  if (heard?.length === 0) return null;
+  const what = heard && together(heard.map((from) => t(`jobs.ask.heard.${from}`)));
+  return (
+    <p className="border-l-2 border-warn pl-3 [overflow-wrap:anywhere]">
+      {what ? t("jobs.ask.afterReadingOf", { what }) : t("jobs.ask.afterReading")}
+    </p>
+  );
+}
 
 /** Whose card it is, by the face, and what it is about: the same before the press as after it. */
-export const CardHead = ({ id, look, children }: { id: string; look: HeinzelLook; children: ReactNode }) => (
+export const CardHead = ({
+  id,
+  look,
+  heading,
+  children,
+}: {
+  id: string;
+  look: HeinzelLook;
+  /** For a card that takes the place of another one: the keyboard goes on from its title. */
+  heading?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) => (
   <div className="flex items-center gap-3">
     <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />
-    <h3 id={id} className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
+    <h3
+      id={id}
+      ref={heading}
+      tabIndex={heading ? -1 : undefined}
+      className="min-w-0 flex-1 font-semibold outline-none [overflow-wrap:anywhere]"
+    >
       {children}
     </h3>
   </div>
@@ -76,6 +103,7 @@ export function QuestionCard({
   }, [text]);
   return (
     <section
+      data-asks-you=""
       aria-labelledby={title}
       aria-describedby={text.changed ? note : undefined}
       className={cn(CARD, final ? "border-bad" : "border-warn")}
@@ -88,7 +116,7 @@ export function QuestionCard({
           {t("jobs.ask.changed")}
         </p>
       )}
-      {ask.after_reading && <AfterReading />}
+      {ask.after_reading && <AfterReading heard={ask.heard} />}
       {ask.why && (
         <figure className="flex flex-col gap-1">
           <figcaption className="text-xs font-medium text-muted-foreground">

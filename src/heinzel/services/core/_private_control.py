@@ -1,5 +1,6 @@
 """Bounded owner-only Unix control without persisting a network bearer (ADR 0117)."""
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -54,7 +55,8 @@ def private_directory(path: Path, *, create: bool = True) -> None:
         if not parent.exists() and not parent.is_symlink():
             if not create:
                 raise FileNotFoundError(parent)
-            parent.mkdir(mode=0o700)
+            with contextlib.suppress(FileExistsError):  # another thread or process was first; it is checked below
+                parent.mkdir(mode=0o700)
         info = parent.lstat()
         sticky_root = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
         if (

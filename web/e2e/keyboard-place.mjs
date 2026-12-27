@@ -1,5 +1,6 @@
-// After typing the page stands exactly where it stood before the keyboard came: on a phone and a tablet, upright and in
-// landscape, at the chat or a little above it, and at the chat too when the device was turned meanwhile. Two kinds of
+// After typing the chat stands exactly where it stood before the keyboard came: on a phone and a tablet, upright and in
+// landscape, at its end or a little above it, and at its end too when the device was turned meanwhile. There a chat has
+// the whole screen, so what scrolls is its own list. Two kinds of
 // keyboard: Safari's shrinks only the visual viewport; the app's shrinks the page itself and goes in two steps. A phone's
 // tick takes the focus from the field, a tablet's key to hide the keyboard leaves it there. And whoever scrolls while the
 // keyboard goes is never thrown back.
@@ -8,13 +9,22 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
-import { heinzelComposer, openAppWithSetupClosed } from "./chat-ready.mjs";
+import { asksNothing, heinzelComposer, openAppWithSetupClosed } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 
 const [url, shots, engine = "chromium"] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
 const ID = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const at = "2026-12-23T09:00:00Z";
+const messages = Array.from({ length: 24 }, (_, index) => ({
+  id: `m${index}`,
+  seq: index + 1,
+  role: index % 2 ? "assistant" : "user",
+  text: `Line ${index}`,
+  at,
+  status: "completed",
+  turn_id: `t${index}`,
+}));
 /** The room the app's page has, what its keyboard takes, and what comes back only in the second step. */
 const ROOMS = {
   "phone upright": { width: 402, height: 778, keyboard: 362, late: 34 },
@@ -22,16 +32,16 @@ const ROOMS = {
   "tablet upright": { width: 834, height: 1150, keyboard: 400, late: 20 },
 };
 
-/** Held how, with which keyboard, how far above the chat the page stands, and a finger on the chat as it comes. */
+/** Held how, with which keyboard, how far above its end the chat stands (within 24 px it counts as at the end), and a finger on the chat as it comes. */
 const TYPED = [
   ["phone upright", "app", 0],
-  ["phone upright", "app", 24],
+  ["phone upright", "app", 60],
   ["phone upright", "safari", 0],
   ["phone landscape", "app", 0],
-  ["phone landscape", "safari", 24],
-  ["tablet upright", "app", 24],
-  ["phone upright", "app", 24, true],
-  ["phone landscape", "safari", 24, true],
+  ["phone landscape", "safari", 60],
+  ["tablet upright", "app", 60],
+  ["phone upright", "app", 60, true],
+  ["phone landscape", "safari", 60, true],
 ];
 /** Turned with which keyboard open, and whether the focus leaves the field with it. Each begins where the last ended. */
 const TURNED = [
@@ -44,7 +54,7 @@ const TURNED = [
 const browser = await (engine === "webkit" ? webkit : chromium).launch();
 
 /**
- * Where the page stands (window, scrolled workspace, panel, message field) once it has stood still for five frames: two
+ * Where all stands (window, page, scrolled list, panel, message field) once it has stood still for five frames: two
  * more than the page takes to answer a change of its room.
  */
 const place = (page) =>
@@ -59,10 +69,10 @@ const place = (page) =>
         const look = () => {
           const now = {
             window: round(scrollY),
-            scroll: round(document.querySelector(".workspace-scroll").scrollTop),
+            page: round(document.querySelector(".workspace-scroll").scrollTop),
+            scroll: round(window.testList().scrollTop),
             panel: round(box(".workspace-panel").top),
             field: round(box(".chat-panel-composer textarea").bottom),
-            footer: round(box(".workspace-footer").top),
           };
           const said = JSON.stringify(now);
           still = said === last ? still + 1 : 0;
@@ -88,6 +98,7 @@ async function open() {
   // The part of the window a keyboard leaves in Safari.
   await page.addInitScript(() => {
     window.testKeyboard = 0;
+    window.testList = () => document.querySelector("[data-message-speaker]").closest(".overflow-y-auto");
     const viewport = Object.defineProperties(new EventTarget(), {
       width: { get: () => innerWidth },
       height: { get: () => innerHeight - window.testKeyboard },
@@ -99,7 +110,9 @@ async function open() {
   });
   await page.route(/\/api\/heinzel\/sessions(\?|$)/, (route) =>
     route.fulfill({
-      json: { sessions: [{ session_id: ID, name: "Helmi", state: "awake", last_seq: 0, updated_at: at }] },
+      json: {
+        sessions: [{ session_id: ID, name: "Helmi", state: "awake", last_seq: messages.length, updated_at: at }],
+      },
     }),
   );
   await page.route(/\/api\/heinzel\/(tool-activity|input-snapshot-history)(\?|$)/, (route) =>
@@ -107,24 +120,21 @@ async function open() {
   );
   await page.route(/\/api\/heinzel\/session(\?|$)/, (route) =>
     route.fulfill({
-      json: { session_id: ID, heinzel_id: ID, name: "Helmi", state: "awake", messages: [], has_more: false },
+      json: { session_id: ID, heinzel_id: ID, name: "Helmi", state: "awake", messages, has_more: false },
     }),
   );
+  await asksNothing(page, ID);
   const start = new URL(url);
   start.searchParams.set("chat", ID);
   await openAppWithSetupClosed(page, start);
   await heinzelComposer(page).waitFor();
-  // A day with little on it: the page above the chat is shorter than the room, as on a real phone.
-  await page.addStyleTag({
-    content:
-      '#content > * { display: none !important } #content::before { content: ""; display: block; height: 265px }',
-  });
-  // Desktop browsers hold what is in view when the page above it grows; Safari and the app on iOS do not.
+  await page.waitForFunction(() => document.querySelectorAll("[data-message-speaker]").length === 24);
+  // Desktop browsers hold what is in view when something above it grows; Safari and the app on iOS do not.
   if (engine === "webkit") await page.addStyleTag({ content: "* { overflow-anchor: none !important }" });
   return page;
 }
 
-/** Hold the device as `name`, no keyboard open, and scroll to the chat or `above` it. */
+/** Hold the device as `name`, no keyboard open, and scroll to the end of the chat or `above` it. */
 async function stand(page, name, above = 0) {
   const { width, height } = ROOMS[name];
   await heinzelComposer(page).evaluate((field) => field.blur());
@@ -156,10 +166,10 @@ async function keyboard(page, kind, name, up) {
   return place(page);
 }
 
-/** A finger on what is in sight of the field. A press also ends the scroll that brought the chat into view. */
+/** A finger on the field. */
 async function focus(page) {
-  const { field, footer } = await place(page);
-  await page.touchscreen.tap(200, Math.min(field, footer) - 20);
+  const { field } = await place(page);
+  await page.touchscreen.tap(200, field - 20);
   await page.waitForFunction(() => document.activeElement?.matches(".chat-panel-composer textarea"));
 }
 /** Put the keyboard away: with a phone's tick, or with a tablet's key. */
@@ -167,7 +177,7 @@ async function hide(page, kind, name, tick = !name.startsWith("tablet")) {
   if (tick) await heinzelComposer(page).evaluate((field) => field.blur());
   return keyboard(page, kind, name, false);
 }
-/** A finger drags in the chat, which does not move the page, until the keyboard has taken its room. */
+/** A finger rests on the chat until the keyboard has taken its room. */
 const dragInChat = (page) =>
   page.evaluate(() => {
     const box = document.querySelector(".workspace-scroll");
@@ -180,7 +190,7 @@ const dragInChat = (page) =>
   });
 const scrollTo = (page, top) =>
   page.evaluate((top) => {
-    const box = document.querySelector(".workspace-scroll");
+    const box = window.testList();
     box.scrollTop = top < 0 ? box.scrollTop + top : top;
   }, top);
 
@@ -194,9 +204,10 @@ const drag = (page) =>
   page.evaluate(
     () =>
       new Promise((resolve) => {
-        const box = document.querySelector(".workspace-scroll");
+        const box = window.testList();
         const panel = document.querySelector(".workspace-panel");
-        const top = () => panel.getBoundingClientRect().top;
+        const line = document.querySelector("[data-message-speaker]");
+        const top = () => line.getBoundingClientRect().top;
         let last = top();
         let back = 0;
         const move = () => {
@@ -218,8 +229,8 @@ try {
     const before = await stand(page, name, above);
     if (!above) {
       rest[name] = before;
-      assert.ok(before.scroll > 0, `${name}: the chat below the page is in view ${JSON.stringify(before)}`);
-      assert.ok(before.field <= before.footer, `${name}: and its field ${JSON.stringify(before)}`);
+      assert.ok(before.scroll > 0, `${name}: the end of the chat is in view ${JSON.stringify(before)}`);
+      assert.ok(before.field <= ROOMS[name].height, `${name}: and its field ${JSON.stringify(before)}`);
     }
     await focus(page);
     if (dragged) await dragInChat(page);
@@ -238,7 +249,7 @@ try {
   }
   await page.screenshot({ path: join(shots, `keyboard-place-${engine}.png`) });
 
-  // Somebody who scrolled up to the page while the keyboard was open stays there.
+  // Somebody who scrolled up in the chat while the keyboard was open stays there.
   await stand(page, "phone upright");
   await focus(page);
   await keyboard(page, "app", "phone upright", true);
@@ -257,7 +268,7 @@ try {
     page.evaluate(async (count) => {
       for (let n = 0; n < count; n += 1) await new Promise(requestAnimationFrame);
     }, count);
-  await frames(5);
+  await frames(12); // by then the finger has left the end for good (web/src/lib/stayAtEnd.ts)
   await page.setViewportSize({ width, height: height - late });
   await frames(10);
   await page.setViewportSize({ width, height });

@@ -1,10 +1,11 @@
 // "Don't" on the check-in card means no: the card is closed, the head waits for nobody, and nothing asks again after a
 // reload. A no that could not be kept says so, and the question stays.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { t } from "@/i18n";
 import { shell } from "@/test/fixtures";
 import { sessionId } from "@/test/heinzelPage";
+import { lookInside } from "@/test/lookInside";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -83,13 +84,11 @@ function hz(decline: (keep: () => object) => unknown) {
 /** More, Five-minute check-in, Propose, Review: as a person comes to the question. */
 async function ask() {
   const view = renderAt(`/heinzel?chat=${sessionId}`);
-  fireEvent.click(await screen.findByRole("button", { name: "More: search, about, tools, check-in" }));
-  const menu = within(await screen.findByRole("dialog", { name: "More" }));
-  fireEvent.click(menu.getByRole("button", { name: "Five-minute check-in" }));
+  await lookInside("Check in every five minutes");
   fireEvent.click(await screen.findByRole("button", { name: "Propose check-in schedule" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review activation in chat" }));
   await screen.findByRole("heading", { name: "Review this schedule change" });
-  await screen.findByRole("button", { name: /^Helmi, Waiting for you\./ });
+  await screen.findByRole("button", { name: /^Helmi, Waits for your yes\./ });
   return view;
 }
 const card = () => screen.queryByRole("region", { name: "Five-minute check-in" });
@@ -103,22 +102,22 @@ afterEach(() => sessionStorage.clear());
 it("closes the card on Don't, waits for nobody, and does not ask again after a reload", async () => {
   hz((keep) => keep());
   const { unmount } = await ask();
-  fireEvent.click(screen.getByRole("button", { name: "Don’t" }));
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
   await waitFor(() => expect(card()).not.toBeInTheDocument());
-  expect(await screen.findByRole("button", { name: /^Helmi, New\./ })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /^Helmi\. Switch/ })).toBeInTheDocument();
 
   unmount();
   renderAt(`/heinzel?chat=${sessionId}`);
-  await screen.findByRole("button", { name: /^Helmi, New\./ });
+  await screen.findByRole("button", { name: /^Helmi\. Switch/ });
   expect(card()).not.toBeInTheDocument();
 });
 
 it("says when the no could not be kept, and leaves the question where it is", async () => {
   hz(() => ({ status: 400, body: { error: "The answer could not be saved" } }));
   await ask();
-  fireEvent.click(screen.getByRole("button", { name: "Don’t" }));
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
   expect(await screen.findByText(t("durable.scheduleFailed"))).toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Don’t" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Not now" })).toBeEnabled());
   expect(card()).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Helmi, Waiting for you\./ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Helmi, Waits for your yes\./ })).toBeInTheDocument();
 });

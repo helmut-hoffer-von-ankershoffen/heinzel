@@ -2,7 +2,7 @@
 // right with its control. Every change is `hz system config set|unset` in the user's configuration.
 
 import { FolderOpen, Monitor, Moon, RotateCw, Sun, Trash2, X } from "lucide-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { SchemaConfigReport, SchemaSettingInfo } from "@/api/client";
 import { useConfig, useExpert, useInfo, useNavigation, usePlugins, useRevealConfig, useSetExpert } from "@/api/queries";
 import { VisualizationSettings } from "@/audio/VisualizationSettings";
@@ -11,6 +11,7 @@ import { Loaded } from "@/components/common";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
+import { Switch } from "@/components/ui/switch";
 import { type MessageKey, t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
@@ -20,19 +21,20 @@ import { PushSettings } from "@/notifications/PushSettings";
 import { SaveOnClickSettings } from "@/plugins/SaveOnClickSettings";
 import { ViewSlot } from "@/plugins/Views";
 import { SoundSettings } from "@/sound/SoundControls";
+import { WorkspacesSettings } from "@/workspaces/WorkspacesSettings";
 import { AiAccessSetting } from "./AiAccessSetting";
 import { AiSettings } from "./AiSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { ConnectorsSection } from "./ConnectorsSection";
-import { foundPlugins } from "./connectorMatches";
+import { takesSearchKey, WEB_SEARCH } from "./connectorSearch";
 import { DaemonSettings } from "./DaemonSettings";
-import { FoundConnectors, useFoundServers } from "./FoundConnectors";
 import { FROM_CLAUDE, FromClaudeSection } from "./FromClaudeSection";
 import { McpSettings } from "./McpSettings";
 import { ModuleHeader, PluginsSection } from "./PluginsSection";
 import { ProjectFileNotice } from "./ProjectFileNotice";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
-import { Row, Switch } from "./SettingControls";
+import { Row } from "./SettingControls";
+import { type Aim, SettingsFound, useFoundConnectors } from "./SettingsFound";
 import { pendingSentence, SettingsRestartBar } from "./SettingsRestartBar";
 import type { JsonSchema } from "./settingSchema";
 import {
@@ -48,6 +50,7 @@ import {
   resolvePage,
   settingPage,
   settingsNav,
+  WEB_SEARCH_SETTINGS,
 } from "./settingsSections";
 import { ThemePreviews } from "./ThemePreviews";
 import { type Mode, useMode } from "./theme";
@@ -208,12 +211,26 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   });
   const groups = [...new Set(settings.map((setting) => group(setting.section)))];
   const nav = settingsNav(groups, loadedPlugins(plugins), navigation.data ?? []);
-  const connector = nav.connectors.find((entry) => entry.id === section || entry.groups.includes(section ?? ""));
+  const connector =
+    section === WEB_SEARCH
+      ? nav.connectors.find(takesSearchKey)
+      : nav.connectors.find((entry) => entry.id === section || entry.groups.includes(section ?? ""));
+  // The link to the key of the search service, on a Mac without one: the search offers the plugin.
+  const missing = section === WEB_SEARCH && !connector && !nav.loading;
+  const offer = useEffectEvent(() => {
+    setQuery(t("settings.found.webSearch"));
+    onSection("");
+  });
+  useEffect(() => {
+    if (missing) offer();
+  }, [missing]);
   // A connector's own page is part of Connectors; a section nobody knows (yet: the plugin list may still load) is the
   // first page's.
   const current = connector ? CONNECTORS : (resolvePage(section, nav.pages) ?? "appearance");
   const page = nav.pages.find((entry) => entry.id === current) as Page;
   const needle = query.trim().toLowerCase();
+  const found = useFoundConnectors(needle, nav.connectors, nav.loading, settings);
+  const [aim, setAim] = useState<Aim>({});
   const text = (s: SchemaSettingInfo) =>
     `${s.section}.${s.key} ${s.section_title ?? ""} ${(s.json_schema as JsonSchema | null | undefined)?.title ?? ""} ${s.description}`.toLowerCase();
   const matching = needle
@@ -223,16 +240,14 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   const pageHits = needle
     ? nav.pages.filter((entry) => `${entry.title} ${entry.keywords ?? ""}`.toLowerCase().includes(needle))
     : [];
-  const found = foundPlugins(needle, nav.connectors, settings);
-  const { servers, looking } = useFoundServers(needle);
-  const connectorHits = found.length + servers.length;
   const item = (active: boolean) =>
     cn(
-      "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-ui text-foreground/90 transition-colors hover:bg-accent/70 [&_svg]:size-(--icon) [&_svg]:shrink-0 [&_svg]:stroke-[1.75] [&_svg]:text-icon",
+      "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-ui text-foreground/90 transition-colors hover:bg-accent/70 pointer-coarse:min-h-11 [&_svg]:size-(--icon) [&_svg]:shrink-0 [&_svg]:stroke-[1.75] [&_svg]:text-icon",
       active && !needle && "bg-accent text-accent-foreground [&_svg]:text-accent-foreground",
     );
-  const go = (id: string) => {
+  const go = (id: string, aim: Aim = {}) => {
     setQuery("");
+    setAim(aim);
     onSection(id);
   };
   const entry = (entry: Page) => (
@@ -295,11 +310,12 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t("search.open")}
-          className="mb-3"
+          // One field on a phone, where they would stand below each other: that page finds its connectors by its own.
+          className={cn("mb-3", current === CONNECTORS && !needle && "max-sm:hidden")}
         />
         <div className="max-sm:hidden">
           {heading("preferences", "settings.preferences", true)}
-          {heading("customize", "settings.customize")}
+          {heading("customize", "settings.heinzels")}
           {heading("organisation", "settings.organisation")}
           {heading("computer", "settings.thisComputer")}
         </div>
@@ -310,7 +326,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
       >
         {needle ? (
           <>
-            <FoundConnectors plugins={found} servers={servers} onOpen={go} />
+            <SettingsFound found={found} onOpen={go} />
             {pageHits.length > 0 && (
               <section aria-label={t("settings.pages")} className="mb-4">
                 <h3 className="mb-1 text-ui font-medium">{t("settings.pages")}</h3>
@@ -326,12 +342,15 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 </ul>
               </section>
             )}
-            {(matching.length > 0 || (pageHits.length === 0 && connectorHits === 0 && !looking)) && (
+            {(matching.length > 0 || (!found.looking && pageHits.length + found.count === 0)) && (
               <Sections settings={matching} heading={t("settings.results")} empty={t("settings.none")} />
             )}
           </>
         ) : current === PLUGINS ? (
-          <PluginsSection />
+          <>
+            <p className="mb-3 text-sm text-muted-foreground">{t("settings.pluginsLead")}</p>
+            <PluginsSection find={aim.find} />
+          </>
         ) : current === FILES ? (
           <>
             <Files report={report} />
@@ -347,6 +366,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
             loading={nav.loading}
             open={connector}
             settings={settings}
+            find={aim.find}
             onOpen={go}
             renderSettings={(settings, heading) => <Sections settings={settings} heading={heading} />}
           />
@@ -370,7 +390,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
             )}
             {current === "ai" && (
               <>
-                <AiAccessSetting />
+                <AiAccessSetting setUp={aim.ai} />
                 <AiSettings settings={matching} />
               </>
             )}
@@ -378,6 +398,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
             {current === "browser" && <BrowserSettings />}
             {current === "web-server" && <WebServerSettings />}
             {current === "mcp" && <McpSettings />}
+            {current === "workspaces" && <WorkspacesSettings />}
             {current === "daemon" && (
               <>
                 {header}
@@ -386,7 +407,9 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
             )}
             {current !== "ai" &&
               (matching.length > 0 ||
-                !["appearance", "ai", "notifications", "browser", "daemon", "web-server", "mcp"].includes(current)) && (
+                !["appearance", "ai", "notifications", "browser", "daemon", "web-server", "mcp", "workspaces"].includes(
+                  current,
+                )) && (
                 <div className={current === "daemon" ? "mt-8" : undefined}>
                   <Sections
                     settings={matching}
@@ -394,7 +417,10 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                     header={
                       ["appearance", "ai", "notifications", "browser", "daemon"].includes(current) ? undefined : header
                     }
-                    summary={page.status ?? (page.plugin?.summary ? plainSummary(page.plugin.summary) : undefined)}
+                    summary={
+                      page.status ??
+                      (page.plugin?.summary ? plainSummary(page.plugin.summary) : page.lead && t(page.lead))
+                    }
                   />
                 </div>
               )}
@@ -433,14 +459,19 @@ function Sections({
   /** What an empty list says: a page without settings is not a search without matches. */
   empty?: string;
 }) {
-  const sections = [...new Set(settings.map((setting) => setting.section))];
+  const part = ({ section, key }: SchemaSettingInfo) =>
+    WEB_SEARCH_SETTINGS.includes(`${section}.${key}`) ? WEB_SEARCH : section;
+  const sections = [...new Set(settings.map(part))];
   return (
     <>
       {header ?? <h3 className="mb-2 text-ui font-medium">{heading}</h3>}
       {summary && <p className="-mt-1 mb-2 text-sm text-muted-foreground">{summary}</p>}
       {settings.length === 0 && <p className="text-sm text-muted-foreground">{empty}</p>}
       {sections.map((section) => {
-        const sectionTitle = settings.find((setting) => setting.section === section)?.section_title;
+        const sectionTitle =
+          section === WEB_SEARCH
+            ? t("settings.found.webSearch")
+            : settings.find((setting) => setting.section === section)?.section_title;
         // Some modules use their TOML section path (for example `[system.runner]`) as a placeholder title.
         // It is configuration syntax, not useful UI copy; derive a human-readable heading instead.
         const isRawMarker = sectionTitle === `[${section}]`;
@@ -452,7 +483,7 @@ function Sections({
             )}
             <ul>
               {settings
-                .filter((setting) => setting.section === section)
+                .filter((setting) => part(setting) === section)
                 .map((setting) => (
                   <Row key={setting.key} setting={setting} />
                 ))}

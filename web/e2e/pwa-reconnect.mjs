@@ -4,6 +4,7 @@
 // Talks to its parent on stdout/stdin: READY / "stopped" / DOWN / "started" -> final JSON.
 import { createInterface } from "node:readline";
 import { chromium, webkit } from "playwright-core";
+import { appIsOpen } from "./chat-ready.mjs";
 import { waitForCachedOffline } from "./reconnect-observation.mjs";
 import { until } from "./until.mjs";
 
@@ -30,7 +31,7 @@ const STALE_OFFLINE = "<p>hz v0.7.27 is down. Run hz old-command.</p>";
 try {
   const page = context.pages()[0] ?? (await context.newPage());
   page.on("console", (message) => message.type() === "error" && note(`console error: ${message.text()}`));
-  const ready = page.getByRole("contentinfo");
+  const ready = appIsOpen(page);
 
   // Planted on a page of the origin that registers no worker, before this build's worker installs.
   await page.goto(new URL("/manifest.webmanifest", origin).href);

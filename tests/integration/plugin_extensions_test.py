@@ -459,7 +459,8 @@ def test_the_csp_adds_only_media_from_this_origin(make_kernel):
     for path in ("/api/system/ui/views", "/plugin-assets/none/0/x.mp4"):
         policy = client.get(path, headers=AUTH).headers["content-security-policy"]
         assert directives(policy) == EXPECTED_DIRECTIVES
-    assert web.page_csp(make_kernel(builtins=True)) == web.CSP
+    # The page alone may frame, and only a page of this origin that allows it: the shut-in one of a widget (ADR 0238).
+    assert web.page_csp(make_kernel(builtins=True)) == f"{web.STRICT}; frame-src 'self'; {web.MEDIA_SELF}"
     for loosened in ("frame-src", "object-src", "child-src", "prefetch-src"):
         assert loosened not in web.CSP
 

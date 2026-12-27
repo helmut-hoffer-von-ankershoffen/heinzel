@@ -16,8 +16,6 @@ const ALLOWED = new Set([
   "features/runtime/UpdateStatus.test.tsx -> about",
   "features/runtime/UpdateStatus.tsx -> about",
   "features/runtime/updates/AutoUpdate.test.tsx -> chat",
-  "features/runtime/updates/AutoUpdateToggle.tsx -> layout",
-  "features/runtime/updates/UpdatePlanDetails.tsx -> layout",
 ]);
 
 function files(dir: string): string[] {

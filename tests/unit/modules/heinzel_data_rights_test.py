@@ -29,6 +29,7 @@ from heinzel.modules.heinzel._direct_tools import turn_toolbox
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._waiting_texts import REPLIES
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.services.session._data_guard import KEPT_IN, TAKEN_BACK
 from tests._fake_browser import FakeDesktop
@@ -184,6 +185,14 @@ def refused(turn, name: str, **arguments: object) -> str:
     return str(said.value)
 
 
+@pytest.mark.parametrize("attended", [True, False])
+def test_a_watched_chat_hears_that_it_can_only_write_the_text_of_a_reply(chat, attended):
+    turn = chat.begin("hello", attended=attended)
+    turn.box.pydantic_tools(pictures=False, record=lambda *_: None)
+    assert (REPLIES in turn.box.instructions) is attended
+    assert "mail_answer" not in turn.tools
+
+
 def test_only_a_turn_of_the_owner_s_heinzel_is_offered_private_data_and_only_by_kind(chat, kernel):
     turn = chat.begin("hello")
     assert {"errands_items", "errands_meetings", "errands_file"} <= set(turn.tools)
@@ -234,7 +243,8 @@ def test_wrong_arguments_are_told_without_a_question(chat):
 def test_a_missing_connector_is_said_before_any_question(chat):
     turn = chat.begin("first")
     said = refused(turn, "org_agenda")
-    assert "hz system plugin search --text calendar" in said
+    assert said.startswith("Not read: nothing serves Calendar here.")
+    assert "They can connect it under Connectors." in said
     chat.end(turn.turn)
     assert chat.asks() == []
 

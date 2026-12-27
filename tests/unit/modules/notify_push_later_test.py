@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from heinzel import Delivery
+from heinzel import Delivery, NoticeKind
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._push import FEATURE, RelayAnswer
@@ -116,15 +116,18 @@ def test_what_the_relay_did_not_take_is_tried_again_and_arrives_once(service, cl
     assert alerts(relay) == 1
     job(service)
     assert alerts(relay) == 1, "not at every call"
+    again = service.pusher.again_at(clock.now)
+    assert again is not None
     relay.answer = RelayAnswer.SENT
     _register(service, pad, token="cd" * 32)
-    clock.now += timedelta(minutes=5)
+    clock.now = again
     job(service)
     assert alerts(relay) == 2, "only the phone that did not get it"
     assert phone.open(str(relay.pushes[-1]["ciphertext"]))["type"] == "notice"
     clock.now += timedelta(minutes=30)
     job(service)
     assert alerts(relay) == 2
+    assert service.pusher.again_at(clock.now) is None
 
 
 def test_what_was_read_in_hz_meanwhile_is_not_tried_again(service, clock, relay, popped):
@@ -148,7 +151,8 @@ def test_the_job_wakes_for_a_push_that_did_not_go(service, clock, relay):
     service.push_in_background = True
     service.show_waiting()  # it pops up; the next run sees what is left
     rest = service.show_waiting()
-    assert rest.until - clock.now == timedelta(minutes=5)
+    assert rest.until == service.pusher.again_at(clock.now)
+    assert rest.until - clock.now <= timedelta(minutes=5)
 
 
 def test_an_hour_later_it_is_given_up_and_still_stands_in_hz(service, clock, relay):
@@ -161,3 +165,128 @@ def test_an_hour_later_it_is_given_up_and_still_stands_in_hz(service, clock, rel
     job(service)
     assert relay.pushes == []
     assert [each.id for each in service.recent()] == [notice.id]
+
+
+def _order(service: NotifyService, where: str | None) -> None:
+    more = {"where": where} if where else {}
+    assert service.emit_once(
+        NoticeKind.HEINZEL, "Tax papers", "Tomorrow at four.", route="/", command="hz", key="own:1", order="own", **more
+    )
+
+
+@pytest.mark.parametrize(("where", "comes"), [("phone", (0, 1)), ("here", (1, 0)), ("both", (1, 1)), (None, (1, 1))])
+def test_a_notice_comes_where_its_person_wants_it(service, relay, popped, where, comes):
+    _register(service, Device())
+    _order(service, where)
+    job(service)
+    job(service)
+    assert (len(popped), alerts(relay)) == comes
+
+
+@pytest.mark.parametrize(("where", "there", "shown"), [("phone", 1, 0), ("both", 1, 1), ("here", 0, 1), (None, 0, 1)])
+def test_an_open_page_does_not_keep_from_the_phone_what_was_meant_for_it(service, relay, where, there, shown):
+    _register(service, Device())
+    service.watched()
+    _order(service, where)
+    job(service)
+    assert alerts(relay) == there
+    assert len(service.due()) == shown
+
+
+def test_without_a_phone_it_comes_here(service, popped):
+    _order(service, "phone")
+    job(service)
+    assert len(popped) == 1
+
+
+def test_what_the_phone_did_not_get_comes_here_too(service, clock, relay, popped):
+    _register(service, Device())
+    relay.answer = RelayAnswer.FAILED
+    _order(service, "phone")
+    job(service)
+    clock.now += timedelta(minutes=5)
+    relay.answer = RelayAnswer.SENT
+    job(service)
+    assert len(popped) == 1
+    assert alerts(relay) == 2, "the first try and the second"
+
+
+def test_the_mac_app_shows_nothing_that_was_meant_for_the_phone(service, relay):
+    _register(service, Device())
+    _register(service, Device("1a2b3c4d-1d2b-4c3a-9e8f-7a6b5c4d3e2f", platform="macos"), token="cd" * 32)
+    _order(service, "phone")
+    job(service)
+    assert [push["kind"] for push in relay.pushes] == ["alert"]
+
+
+def test_whether_a_phone_is_reached_is_known_before_anything_is_promised(service):
+    assert service.reaches_a_phone() is False
+    _register(service, Device("1a2b3c4d-1d2b-4c3a-9e8f-7a6b5c4d3e2f", platform="macos"), token="cd" * 32)
+    assert service.reaches_a_phone() is False, "a Mac is no phone"
+    _register(service, Device())
+    assert service.reaches_a_phone() is True
+    service.push_feature = lambda: False
+    assert service.reaches_a_phone() is False
+
+
+@pytest.mark.parametrize(("where", "here"), [("phone", 0), ("both", 1)])
+@pytest.mark.parametrize("hours", [1.2, 2, 8, 11])
+def test_what_was_ordered_for_the_phone_goes_there_when_the_computer_wakes(service, relay, popped, where, here, hours):  # noqa: PLR0913, PLR0917 - the case
+    _register(service, Device())
+    _order(service, where)
+    service._clock.now += timedelta(hours=hours)
+    job(service)
+    service._clock.now += timedelta(minutes=1)
+    job(service)
+    assert (len(popped), alerts(relay)) == (here, 1)
+
+
+def test_when_a_heinzels_notices_are_not_pushed_it_comes_here(service, relay, popped):
+    service.settings = service.settings.model_copy(update={"push_heinzel": False})
+    service._refresh_settings = lambda: service.settings
+    service._refresh_chat_settings = None
+    _register(service, Device())
+    assert service.reaches_a_phone() is False
+    _order(service, "phone")
+    job(service)
+    assert (len(popped), alerts(relay)) == (1, 0)
+
+
+@pytest.mark.parametrize("page_first", [True, False])
+def test_an_open_page_neither_stops_nor_clears_what_was_meant_for_both(service, clock, relay, page_first):
+    _register(service, Device())
+    service.watched()
+    _order(service, "both")
+    if not page_first:
+        job(service)
+    [notice] = service.due()
+    service.deliver([notice.id], Delivery.WEB)
+    job(service)
+    clock.now += timedelta(minutes=10)
+    job(service)
+    assert [push["kind"] for push in relay.pushes] == ["alert"]
+
+
+@pytest.mark.parametrize(("where", "phone"), [("phone", 2), ("both", 2), (None, 1)])
+def test_a_push_hz_ended_in_the_middle_of_is_not_lost_when_it_was_ordered(service, relay, popped, where, phone):
+    clock = service._clock
+    _register(service, Device())
+    _order(service, where)
+    push = relay.push
+
+    def ends(*arguments, **more):
+        push(*arguments, **more)
+        raise KeyboardInterrupt
+
+    relay.push = ends
+    with pytest.raises(KeyboardInterrupt):
+        service.post_push()
+    relay.push = push
+    job(service)
+    assert alerts(relay) == 1, "the relay may still answer"
+    assert service.pusher.again_at(clock.now) is not None
+    clock.now += timedelta(minutes=6)
+    job(service)
+    clock.now += timedelta(minutes=1)
+    job(service)
+    assert (len(popped), alerts(relay)) == (1, phone)

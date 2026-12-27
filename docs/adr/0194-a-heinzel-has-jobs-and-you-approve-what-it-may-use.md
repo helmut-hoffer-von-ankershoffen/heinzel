@@ -8,8 +8,9 @@ amended-by: 0198
 amends-0043: a notice its person ordered with a time comes at that time, outside working hours and beside the rate limit, takes the place of the one before it, and ends when the next one is due; quiet mode still holds it
 amends-0049: a Heinzel's recurring work is a job, a prompt and a time, not a contract and a schedule with one approval each
 amends-0193: a Heinzel may be given kinds of data for its jobs; that yes holds for the runs of its jobs only, beside the rights of its chat
+amended-by: 0197
 related: 0021, 0045, 0046, 0099, 0115, 0146, 0160, 0186, 0192
-amended-by: 0203
+amended-by: 0203, 0206, 0222
 ---
 
 # 0194: A Heinzel has jobs, and you approve what it may use
@@ -57,6 +58,13 @@ list is short, and the list is short enough to be read.
 4. **A new Heinzel is one card and one press.** Any Heinzel can suggest one: name, look, role, jobs and access, with
    hz's own choice for what nobody said. The press makes it and starts each of its jobs for the first time. If hz ends
    in between, the next press finishes the same Heinzel, and no job starts twice.
+   The first run shows what will come, and its time has not: a reminder of tablets that came at half past nine read like
+   the real one. So hz itself writes above its report "A sample from 7:57. The real one comes at 8:00:", in the language
+   of the job, also in a notice the Heinzel sends then. A job that reads and tells only news has no such line: what it
+   finds is real. A run a person asks for later hears that its time has not come, and when it comes.
+   A card that was written after something was read says where those words came from, by hz's own records: "It had read
+   your mail and pages on the web before it wrote this". Where the records can't name all of it, the card says so in
+   general. Only a card that sets nothing but values from hz's own lists, such as the colour of a hat, says nothing.
 5. **Access has kinds, and a yes for the whole list.** `read` is a kind of the person's data (ADR 0193), once an
    operation reads it without carrying a word out of hz. `folder` is one folder it works in, shown and approved as the
    real place a link leads to; hz refuses it until its commands run where they can't reach hz itself. A Heinzel has one
@@ -67,8 +75,10 @@ list is short, and the list is short enough to be read.
    person on the same computer: it can speak to the app's own socket or load hz itself, and so press. A Heinzel that
    reads nothing gives such a program nothing it lacks; before a Heinzel may work in a folder, this has to be closed.
 7. **A run nobody watches changes nothing**: no job, no role, no Heinzel, no access, not even its own. Its tools are
-   the operations that read what the access names, and its one notice. It hears its role, its job and the time, and
-   nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request. When nothing
+   the operations that read what the access names, and its one notice. It hears its role, its job, the time and its
+   person's name as it stands in their profile, for a list of tasks names people and it has to know which one is theirs.
+   No address, handle or role goes with it, and the setting says where the name goes. It hears nothing of the chat or of
+   the run before. That also keeps it cheap: an hourly run is one short request. When nothing
    here can read a kind it may use any more, the run fails and says so; "nothing needs you" would be a guess. hz itself
    says before the report what was not read, such as one calendar of several, a second mailbox that is connected, the
    mail from before its list begins (it goes back three days at most, and the report before may be older), or the mail

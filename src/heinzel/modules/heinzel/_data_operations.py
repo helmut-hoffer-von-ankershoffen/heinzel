@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._data_hour",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._user_chat",
@@ -20,6 +21,7 @@ from pydantic import Field
 from heinzel import CurrentUser, HeinzelError, Module, clean_text
 from heinzel.kernel import PRIVATE_WRITE
 from heinzel.kernel.ai._agent_writes import caller_or_none
+from heinzel.modules.heinzel._data_hour import hours, until
 from heinzel.modules.heinzel._data_journal import always_since, kept_in, missed, press, questions, take_back
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
@@ -39,6 +41,13 @@ class DataRight(BaseModel):
 
     kind: DataKind = Field(description="The kind of data.")
     since: datetime = Field(description="When you pressed Always, in UTC.")
+
+
+class DataHour(BaseModel):
+    """A kind of your data this Heinzel may read in this chat for a while."""
+
+    kind: DataKind = Field(description="The kind of data.")
+    until: datetime = Field(description="When that ends by itself, in UTC.")
 
 
 class DataQuestion(BaseModel):
@@ -61,6 +70,7 @@ class DataRights(BaseModel):
     session_id: SessionId = Field(description="The Heinzel.")
     ai: str | None = Field(description="The AI that gets what it reads; none when hz can't tell now.")
     allowed: list[DataRight] = Field(description="What it may always read, until you take it back.")
+    hours: list[DataHour] = Field(description="What it may read in this chat for an hour, until you take it back.")
     questions: list[DataQuestion] = Field(description="What it asks you now, in the chat.")
     missed: list[DataMissed] = Field(description="What it went without while nobody was there, since your last word.")
     kept_in: datetime | None = Field(
@@ -129,6 +139,11 @@ def register_data_operations(module: Module) -> None:
             session_id=session_id,
             ai=_ai(chat, session_id),
             allowed=[DataRight(kind=kind, since=since) for kind, since in always_since(events).items()],
+            hours=[
+                DataHour(kind=kind, until=ends)
+                for kind, pressed in hours(events, service.clock()).items()
+                if (ends := until(pressed.data)) is not None
+            ],
             questions=[DataQuestion(id=question.id, kind=question.kind) for question in questions(events)],
             missed=[DataMissed(kind=kind, at=at) for kind, at in missed(events).items()],
             kept_in=kept_in(events),
@@ -141,8 +156,11 @@ def register_data_operations(module: Module) -> None:
         session_id: Identity,
         question: Annotated[str, Field(pattern=r"^data-[0-9a-f]{32}$", description="The question you answer.")],
         answer: Annotated[
-            Literal["always", "once", "no"],
-            Field(description="`always` until you take it back, `once` for the next answer only, or `no`."),
+            Literal["always", "hour", "once", "no"],
+            Field(
+                description="`always` until you take it back, `hour` for reading in this chat in the next hour, `once` "
+                "for the next answer only, or `no`."
+            ),
         ],
     ) -> DataAnswered:
         """Answer whether this Heinzel may read a kind of your data; only your own press in the app counts."""
@@ -156,6 +174,6 @@ def register_data_operations(module: Module) -> None:
         private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday", agents="never"
     )
     def take_back_data(service: SessionCrud, current: CurrentUser, session_id: Identity, kind: Kind) -> None:
-        """Take back that this Heinzel may always read a kind of your data; it ends for a running answer too."""
+        """Take back that this Heinzel may read a kind of your data, also in an answer that runs."""
         _owner(current)
-        take_back(service.repository, session_id, kind)
+        take_back(service.repository, session_id, kind, service.clock())

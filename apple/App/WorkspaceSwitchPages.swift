@@ -4,6 +4,8 @@ import WebKit
 struct WorkspacePage: Identifiable {
     let endpoint: Endpoint
     let id: Int
+    /// The Heinzel whose chat the page begins with; without one it begins at its start.
+    var chat: String?
 }
 
 /// A destination keeps its WebKit tab when it becomes the current workspace.

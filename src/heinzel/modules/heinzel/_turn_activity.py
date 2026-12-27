@@ -3,7 +3,7 @@
 import hashlib
 import re
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from pydantic import Field
 
@@ -14,6 +14,23 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 _MAX_ACTIVITY = 100
+
+
+_PLAIN_NAMES: Final = frozenset(
+    [
+        "unavailable",
+        "hz.read",
+        "connected_read",
+        "connected_read_set",
+        "run",
+        "processes",
+        "helper",
+        "todo",
+        "widget",
+        "mail:post_answer",
+    ]
+)
+"""The turn's own tools whose name is written down without a source in front of it."""
 
 
 def interactive_turn_id(request_id: str) -> str:
@@ -104,7 +121,7 @@ class TurnActivityProjection:
                 or not isinstance(name, str)
                 or (
                     name != "text.word_count"
-                    and name not in {"unavailable", "hz.read", "connected_read", "connected_read_set"}
+                    and name not in _PLAIN_NAMES
                     and re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}:[a-z][a-z0-9-]{0,127}", name) is None
                 )
                 or status not in {"requested", "completed", "failed", "denied"}

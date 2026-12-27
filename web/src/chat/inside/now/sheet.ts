@@ -1,0 +1,119 @@
+// What a Heinzel senses, for its row in "Look inside" (ADR 0229, 0242). It hears one line with a message, all of it once
+// a day and later only what is different; read from the oldest to the newest they say what it knows. Nothing is told
+// here that it doesn't hear: a thing hz has no words for stands there under its own name.
+import type { SchemaHeinzelHeard } from "@/api/schema";
+import { type MessageKey, t } from "@/i18n";
+import { kilo } from "../room";
+
+type Value = unknown;
+type Sheet = Record<string, Value>;
+/** One thing it senses: what it is now, and what it last heard of it where that is something else. */
+export type Sensed = { key: string; label: string; now: string; heard: string | null; asked: boolean };
+
+const BEGINS = /^(?:\[([^\]]{1,40})\] )?What you sense: /;
+/** The order in which a person asks about it. */
+const ORDER = [
+  "time",
+  "outside",
+  "lives_on",
+  "load",
+  "power",
+  "net",
+  "your_person",
+  "heinzels",
+  "born",
+  "made_by",
+  "limit",
+  "used_today",
+];
+/** It is told with the time of each message, and by the day it only knows when all is said anew. */
+const LEFT_OUT = new Set(["day"]);
+/** These it only reads when it looks itself up, for they are different at every question. */
+const ASKED = new Set(["used_today"]);
+
+const isSheet = (value: Value): value is Sheet => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What it heard last, from its lines with the newest first. */
+export function lastHeard(heard: SchemaHeinzelHeard["heard"]): Sheet {
+  const known: Sheet = {};
+  for (const line of heard.toReversed().flatMap(({ lines }) => lines)) {
+    const begins = BEGINS.exec(line);
+    if (!begins) continue;
+    try {
+      const said: unknown = JSON.parse(line.slice(begins[0].length));
+      if (isSheet(said)) Object.assign(known, said);
+    } catch {
+      // Not a sheet: it still stands among the lines word for word.
+    }
+  }
+  return known;
+}
+
+const text = (value: Value): string => {
+  if (Array.isArray(value)) return value.map(text).filter(Boolean).join(", ");
+  if (isSheet(value))
+    return Object.entries(value)
+      .map(([name, one]) => `${name.replaceAll("_", " ")} ${text(one)}`)
+      .join(", ");
+  return value === null || value === undefined ? "" : String(value);
+};
+const joined = (...parts: Value[]): string => parts.map(text).filter(Boolean).join(", ");
+
+/** What is told of one thing, as one reads it. */
+function words(key: string, value: Value): string {
+  if (!isSheet(value)) return text(value);
+  const { ...rest } = value;
+  if (key === "outside") {
+    const degrees = typeof rest.degrees === "number" ? `${rest.degrees} °C` : "";
+    return joined(rest.part_of_the_day, rest.weather, degrees, rest.town);
+  }
+  if (key === "lives_on") return joined(rest.computer, rest.kind);
+  if (key === "your_person") {
+    const team = rest.team ? t("senses.team", { name: text(rest.team) }) : "";
+    const from = rest.writes_from ? t("senses.from", { device: text(rest.writes_from) }) : "";
+    const works = rest.works ? t("senses.works", { hours: text(rest.works) }) : "";
+    return joined(rest.name, rest.role, team, works, from);
+  }
+  if (key === "heinzels") {
+    const elsewhere = isSheet(rest.elsewhere_as_last_heard) ? Object.entries(rest.elsewhere_as_last_heard) : [];
+    return joined(
+      t("senses.here", { count: text(rest.here_with_you) }),
+      ...elsewhere.map(([place, count]) => t("senses.elsewhere", { count: text(count), place })),
+    );
+  }
+  if (key === "used_today") {
+    const tokens = typeof rest.tokens === "number" ? t("room.tokens", { count: kilo(rest.tokens) }) : "";
+    const minutes = t("senses.minutes", { count: text(rest.minutes_at_work) });
+    return joined(tokens, rest.minutes_at_work === undefined ? "" : minutes);
+  }
+  return text(value);
+}
+
+const LABELS = new Set(ORDER);
+const labelOf = (key: string): string =>
+  LABELS.has(key)
+    ? t(`senses.${key}` as MessageKey)
+    : key.replaceAll("_", " ").replace(/^./, (one) => one.toUpperCase());
+const rank = (key: string) => (LABELS.has(key) ? ORDER.indexOf(key) : ORDER.length);
+
+/** The time runs and the load wobbles: only another word for it is something else. */
+const steady = (key: string, said: string) => (key === "load" ? said.split(" (")[0] : said);
+
+/** Every thing it senses now or was told of, in the order of a person's questions. */
+export function sensedRows(now: Sheet, known: Sheet): Sensed[] {
+  return [...new Set([...Object.keys(now), ...Object.keys(known)])]
+    .filter((key) => !LEFT_OUT.has(key))
+    .sort((a, b) => rank(a) - rank(b))
+    .flatMap((key) => {
+      const [is, was] = [words(key, now[key]), words(key, known[key])];
+      if (!is && !was) return [];
+      const other = key !== "time" && !ASKED.has(key) && was !== "" && steady(key, is) !== steady(key, was);
+      return {
+        key,
+        label: labelOf(key),
+        now: is || t("senses.gone"),
+        heard: other ? was : null,
+        asked: ASKED.has(key),
+      };
+    });
+}

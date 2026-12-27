@@ -8,8 +8,11 @@ import {
   openDetails,
   openRecords,
   openStepsTaken,
+  pageHasGrown,
+  pressOnCard,
   recurringTurns,
   revealChat,
+  toChat,
 } from "./chat-ready.mjs";
 import { disclosureDiagnostics, watchDisclosure } from "./disclosure-diagnostics.mjs";
 import { scrollSettled } from "./settle.mjs";
@@ -84,23 +87,24 @@ try {
   await watchDisclosure(replyActivity, "reply-activity");
   const fractionalScroll = process.argv[6] === "fractional";
   const partialScroll = process.argv[6] === "partial";
-  let activityMinHeight;
+  const workspaceScroll = fractionalScroll || partialScroll || process.argv[6] === "smooth";
+  // The chat of a phone has the whole screen and never moves with the workspace. The panels that still stand below the
+  // page do: there the same press lands on the calendar's own button while the scroll is under way.
+  let pressed = replyActivity;
+  if (workspaceScroll) {
+    await openDetails(page, { show: "page" });
+    await openRecords(page);
+    await page.getByRole("button", { name: "Open calendar", exact: true }).first().click();
+    pressed = page.getByRole("tabpanel", { name: "Calendar" }).getByRole("button", { name: "Close calendar" });
+    await scrollSettled(pressed);
+  }
   if (fractionalScroll || partialScroll) {
     const clipping = partialScroll ? 5 : 0.25;
     // Queue native animation at the exact fractional or partially clipped press.
     // The separate smooth cases retain their already-running-at-down pressure.
-    await replyActivity.hover();
-    await replyActivity.evaluate((node, clipping) => {
+    await pressed.hover();
+    await pressed.evaluate((node, clipping) => {
       const scroller = node.closest(".workspace-scroll");
-      const partial = clipping === 5;
-      const inner = partial ? node.closest(".overflow-y-auto") : null;
-      if (partial && (!inner || inner === scroller)) throw new Error("Missing inner chat scrollport");
-      if (inner) {
-        // Hover can park the summary at the inner edge. Reserve clipping for the workspace edge.
-        const rect = node.getBoundingClientRect();
-        const innerCenter = inner.getBoundingClientRect().top + inner.clientTop + inner.clientHeight / 2;
-        inner.scrollTo({ top: inner.scrollTop + (rect.top + rect.height / 2 - innerCenter), behavior: "instant" });
-      }
       const contentBottom = () => scroller.getBoundingClientRect().top + scroller.clientTop + scroller.clientHeight;
       const desiredBottom = contentBottom() + clipping;
       scroller.scrollTo({
@@ -116,7 +120,7 @@ try {
           const press = {
             trusted: event.isTrusted,
             primary: event.isPrimary && event.button === 0,
-            summary: event.target === node && node.tagName === "SUMMARY",
+            control: node.contains(event.target) && node.tagName === "BUTTON",
             target:
               event.target instanceof Element ? `${event.target.tagName} ${event.target.textContent.slice(0, 60)}` : "",
             clipping: rect.bottom - contentBottom(),
@@ -124,10 +128,6 @@ try {
             destination: origin - 120,
             documentObserved: false,
           };
-          if (inner) {
-            const innerTop = inner.getBoundingClientRect().top + inner.clientTop;
-            press.innerClearance = Math.min(rect.top - innerTop, innerTop + inner.clientHeight - rect.bottom);
-          }
           window.__hzFractionalPress = press;
           // Window capture precedes the product's document capture handler. Observe
           // propagation without intercepting it; both listeners remove themselves.
@@ -148,23 +148,22 @@ try {
     const frames = () =>
       page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await frames();
-    const point = await replyActivity.boundingBox();
+    const point = await pressed.boundingBox();
     assert.ok(point);
     const at = { x: point.x + point.width / 2, y: point.y + point.height / 2 };
     await page.mouse.move(at.x, at.y);
     await frames();
-    const hit = await replyActivity.evaluate((node, { x, y }) => {
+    const hit = await pressed.evaluate((node, { x, y }) => {
       const found = document.elementFromPoint(x, y);
-      return found === node ? "" : `${found?.tagName} ${found?.textContent?.slice(0, 60)}`;
+      return node.contains(found) ? "" : `${found?.tagName} ${found?.textContent?.slice(0, 60)}`;
     }, at);
-    assert.equal(hit, "", "the press point must hit the native summary before the press");
+    assert.equal(hit, "", "the press point must hit the button before the press");
     await page.mouse.down();
     const press = await page.evaluate(() => window.__hzFractionalPress);
     assert.equal(press?.trusted, true, "fractional pressure must originate from a trusted physical press");
     assert.equal(press.primary, true, "fractional pressure must use the primary pointer and button");
-    assert.equal(press.summary, true, `fractional pressure must press the current native summary, not ${press.target}`);
+    assert.equal(press.control, true, `fractional pressure must press the calendar's own button, not ${press.target}`);
     assert.equal(press.clipping, clipping, "the pressed control must meet the exact requested workspace clipping");
-    if (partialScroll) assert.ok(press.innerClearance >= point.height, "the summary must clear the inner chat edges");
     assert.ok(press.origin > 120, "the controlled press must have real workspace scroll distance");
     assert.equal(press.origin - press.destination, 120);
     assert.equal(press.documentObserved, true, "the queued native request must precede document capture");
@@ -173,16 +172,14 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 250));
     await page.mouse.up();
   } else if (process.argv[6] === "smooth") {
-    // Use the actual native summary with a swept hit area: its fixed pointer point
+    // Use the actual button with a swept hit area: its fixed pointer point
     // stays inside throughout 120px of native travel, including before the press.
     // Strict held-position checks below keep that larger area from hiding drift.
-    activityMinHeight = await replyActivity.evaluate((node) => {
-      const original = node.style.minHeight;
+    await pressed.evaluate((node) => {
       node.style.minHeight = "160px";
-      return original;
     });
-    await replyActivity.hover();
-    const box = await replyActivity.boundingBox();
+    await pressed.hover();
+    const box = await pressed.boundingBox();
     assert.ok(box);
     const point = { x: box.x + box.width / 2, y: box.y + box.height - 10 };
     await page.mouse.move(point.x, point.y);
@@ -191,7 +188,7 @@ try {
     let press;
     let latePress;
     for (let attempt = 0; attempt < 2; attempt++) {
-      await replyActivity.evaluate((node, canRearm) => {
+      await pressed.evaluate((node, canRearm) => {
         const scroller = node.closest(".workspace-scroll");
         const origin = scroller.scrollTop;
         const destination = origin - 120;
@@ -204,7 +201,7 @@ try {
             sampled = {
               trusted: event.isTrusted,
               primary: event.isPrimary && event.button === 0,
-              summary: event.target === node && node.tagName === "SUMMARY",
+              control: node.contains(event.target) && node.tagName === "BUTTON",
               origin,
               destination,
               down: scroller.scrollTop,
@@ -214,7 +211,7 @@ try {
               canRearm &&
               sampled.trusted &&
               sampled.primary &&
-              sampled.summary &&
+              sampled.control &&
               first > destination &&
               first < origin &&
               sampled.down === destination &&
@@ -226,7 +223,7 @@ try {
               event.stopImmediatePropagation();
               sampled.discarded = event.defaultPrevented;
               const discard = new AbortController();
-              window.__hzSmoothDiscard = { controller: discard, summary: node, disclosure: node.parentElement };
+              window.__hzSmoothDiscard = { controller: discard, control: node };
               window.addEventListener(
                 "click",
                 (click) => {
@@ -262,41 +259,38 @@ try {
       assert.equal(error, undefined, "Playwright must deliver the physical press");
       assert.equal(observed?.trusted, true, "scroll pressure must originate from a trusted physical press");
       assert.equal(observed.primary, true, "scroll pressure must use the primary pointer and button");
-      assert.equal(observed.summary, true, "scroll pressure must press the current native summary");
+      assert.equal(observed.control, true, "scroll pressure must press the calendar's own button");
       assert.ok(observed.origin > 120, "the controlled press must have real workspace scroll distance");
       assert.equal(observed.origin - observed.destination, 120);
       assert.ok(observed.down < observed.origin, "native smooth scrolling must progress before the physical press");
       if (observed.discarded) {
         latePress = observed;
         await page.mouse.up();
-        const reset = await replyActivity.evaluate(
+        const reset = await pressed.evaluate(
           async (node, { origin, point }) => {
-            const { controller, summary, disclosure } = window.__hzSmoothDiscard;
-            const sameDisclosure = () => node === summary && node.isConnected && node.parentElement === disclosure;
-            if (!sameDisclosure()) return { same: false };
+            const { controller, control } = window.__hzSmoothDiscard;
+            const stillThere = () => node === control && node.isConnected;
+            if (!stillThere()) return { same: false };
             const scroller = node.closest(".workspace-scroll");
             scroller.scrollTo({ top: origin, behavior: "instant" });
             // Keep canceling a queued native click until the release and scroll reset have rendered.
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const same = sameDisclosure();
-            const open = disclosure.open;
-            if (same && open === false) {
+            const same = stillThere();
+            if (same) {
               controller.abort();
               delete window.__hzSmoothDiscard;
             }
             return {
               same,
-              open,
               scroll: scroller.scrollTop,
-              hit: document.elementFromPoint(point.x, point.y) === node,
+              hit: node.contains(document.elementFromPoint(point.x, point.y)),
             };
           },
           { origin: observed.origin, point },
         );
-        assert.equal(reset.same, true, "the discarded press must leave the original native disclosure in place");
-        assert.equal(reset.open, false, "releasing the discarded press must leave the native disclosure closed");
+        assert.equal(reset.same, true, "the discarded press must leave the calendar open, with its own button");
         assert.equal(reset.scroll, observed.origin, "the re-armed scroll must start at the original position");
-        assert.equal(reset.hit, true, "the original physical pointer must still hit the summary");
+        assert.equal(reset.hit, true, "the original physical pointer must still hit the button");
         continue;
       }
       assert.ok(
@@ -310,25 +304,26 @@ try {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     // Keep the real press held beyond the observed hosted 184ms interval; no retargeting or click replay.
     await new Promise((resolve) => setTimeout(resolve, 250));
-    const held = await replyActivity.evaluate((node) => ({
+    const held = await pressed.evaluate((node) => ({
       scroll: node.closest(".workspace-scroll").scrollTop,
       top: node.getBoundingClientRect().top,
     }));
     if (process.argv[5])
       writeFileSync(join(process.argv[5], "smooth-press.json"), JSON.stringify({ press, held, latePress }, null, 2));
     assert.equal(held.scroll, press.down, "native scroll must remain at the physical press position");
-    assert.equal(held.top, press.top, "the pressed summary must remain at its physical press position");
+    assert.equal(held.top, press.top, "the pressed button must remain at its physical press position");
     await page.mouse.up();
-  } else await replyActivity.click();
+  }
+  if (workspaceScroll) {
+    await pressed.waitFor({ state: "detached" }); // the press did what the button says
+    await toChat(page);
+  }
+  await replyActivity.click();
   const replyEvents = replyActivity.locator("..");
   await replyEvents.getByText("agent:propose · requested").waitFor();
   await replyEvents.getByText("agent:propose · completed").waitFor();
   await replyEvents.getByText("profile:propose · requested").waitFor();
   await replyEvents.getByText("profile:propose · completed").waitFor();
-  if (activityMinHeight !== undefined)
-    await replyActivity.evaluate((node, original) => {
-      node.style.minHeight = original;
-    }, activityMinHeight);
   replyDisclosureTrace = await disclosureDiagnostics(page);
   const overflow = await replyEvents.evaluate((node) => node.scrollWidth > node.clientWidth);
   assert.equal(overflow, false, "recorded activity must fit the phone viewport");
@@ -344,8 +339,8 @@ try {
   await scrollSettled(terms.getByText("Review proposed terms"));
   await terms.getByText("Review proposed terms").click();
   await terms.getByText("Prepare a private draft from my context.").waitFor();
-  await terms.getByRole("button", { name: "Review these terms" }).click();
-  await terms.getByRole("button", { name: "Do it" }).click();
+  await pressOnCard(terms.getByRole("button", { name: "Review these terms" }));
+  await pressOnCard(terms.getByRole("button", { name: "Do it" }));
   await terms.getByText("These exact terms were accepted.").waitFor();
   const schedules = recurringTurns(page);
   await watchDisclosure(schedules.locator("summary").first(), "recurring-turns");
@@ -353,15 +348,20 @@ try {
   await schedules.locator("summary").first().click();
   await schedules.getByRole("button", { name: "Propose recurring turns" }).click();
   await schedules.getByRole("button", { name: "Review this schedule" }).click();
-  await schedules.getByRole("button", { name: "Do it", exact: true }).click();
+  await pressOnCard(schedules.getByRole("button", { name: "Do it", exact: true }));
   await schedules.getByText(/Approved; the daemon must be running/).waitFor();
   await schedules.getByRole("button", { name: "Pause future turns" }).click();
   await schedules.getByText(/Every 5 minutes · paused/).waitFor();
-  // The chat's suggested look waits under Look and name on the Heinzel's page; Use it applies it at once, with Undo.
-  const look = page.getByRole("region", { name: "Look and name" });
-  await look.getByRole("button", { name: "Use it" }).click();
-  await look.getByText("Saved · Mira").waitFor();
-  await page.getByRole("heading", { name: "Mira, your Heinzel" }).waitFor();
+  // The chat's suggested look waits on the Heinzel's page; Take it applies it at once, with Undo.
+  const own = page.locator("main");
+  // The page shows it at once and hz has it a moment later: read hz only then.
+  const saved = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/heinzel/profile" && response.request().method() === "POST",
+  );
+  await own.getByRole("button", { name: "Take it" }).click();
+  assert.equal((await saved).status(), 200);
+  await own.getByRole("button", { name: "Undo" }).waitFor();
+  await own.getByRole("heading", { level: 1, name: "Mira" }).waitFor();
   const state = await page.evaluate(async () => {
     const session = new URLSearchParams(location.search).get("chat");
     const authorization = `Bearer ${sessionStorage.getItem("hz.token")}`;
@@ -387,6 +387,7 @@ try {
     ],
   );
   // The AI fails at its first request: that is an answer too, and the next message can be written at once.
+  await toChat(page);
   await page.getByLabel(/^Message /).fill("Continue with the draft.");
   await page.getByRole("button", { name: "Send" }).click();
   await page.locator('[data-turn-ending="provider"]').waitFor();
@@ -401,13 +402,21 @@ try {
     .locator('[data-message-speaker="you"]')
     .filter({ hasText: "Continue after the interruption." })
     .locator('[data-message-state="not-answered"]');
-  await unanswered.getByText(/not signed in/).waitFor();
-  await unanswered.getByRole("button", { name: "Try again" }).waitFor();
+  // Once hz knows by itself that the sign-in is gone, it says so in one place, at the message box, with the way back.
+  const why = unanswered
+    .getByText(/not signed in/)
+    .or(page.getByText(/needs you to sign in/))
+    .first();
+  await why.waitFor();
+  await unanswered
+    .getByRole("button", { name: "Try again" })
+    .or(page.getByText("Sign in", { exact: true }))
+    .first()
+    .waitFor();
   assert.equal(await page.getByLabel(/^Message /).isEnabled(), false, "the message waits for a decision");
   await page.reload();
   await revealChat(page);
-  await unanswered.getByText(/not signed in/).waitFor();
-  rmSync(signedOut);
+  await why.waitFor();
   const ready = Promise.withResolvers();
   const release = Promise.withResolvers();
   const inserted = Promise.withResolvers();
@@ -443,10 +452,7 @@ try {
       await page.mouse.down();
       release.resolve();
       await inserted.promise;
-      await page.waitForFunction(
-        (height) => document.getElementById("content").getBoundingClientRect().height > height,
-        priorHeight,
-      );
+      await pageHasGrown(page, priorHeight);
       const stillUnderPointer = await leave.evaluate(
         (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
         pointer,
@@ -459,6 +465,8 @@ try {
   } else await leave.click();
   // The turn is set aside, its message stays with a quiet mark, and the composer takes the next one.
   await page.locator('[data-message-state="left"]').waitFor();
+  // Only now: with the sign-in back, hz answers a message that still waits by itself.
+  rmSync(signedOut);
   const composer = page.getByLabel(/^Message /);
   await composer.fill("Please continue with the draft.");
   const submit = page.getByRole("button", { name: "Send" });

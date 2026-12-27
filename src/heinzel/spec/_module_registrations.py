@@ -35,6 +35,7 @@ from heinzel.spec._lets import (
     served_modes,
 )
 from heinzel.spec._private_data import DataKind
+from heinzel.spec._world import World, WorldLet
 
 _PUBLISHED_MODULE = "heinzel.kernel._module"
 SERVICE_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$")
@@ -377,6 +378,29 @@ class CodeRegistrations:
             return func
 
         return decorate
+
+    def world[F: Callable[..., World | None]](self, func: F) -> F:
+        """Give the workspace a world: what its projects are and how they belong together (ADR 0229).
+
+        A Heinzel hears the short text at the start of a talk, as data and never as an order. The function may ask for
+        injected services and runs in the background, so the text may follow what the plugin knows. A module has at
+        most one.
+
+        Example:
+            ```python
+            @module.world
+            def our_world() -> World:
+                return World(title="Birchwood", text={"en": "Birchwood is a small town ..."}, whole="birch.world.show")
+            ```
+
+        Raises:
+            ValueError: If the module has a world already.
+        """
+        if any(isinstance(let, WorldLet) for let in self._lets):
+            msg = f"Module {self.name!r} has a world already"
+            raise ValueError(msg)
+        self.add(WorldLet(name=self.name, provider=func))
+        return func
 
     def info[F: Callable[..., dict[str, Any] | BaseModel]](self, func: F) -> F:
         """Advertise a section for `hz system info`."""

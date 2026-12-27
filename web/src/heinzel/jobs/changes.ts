@@ -47,6 +47,8 @@ export function useUndoChange(sessionId: string) {
       await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
       client.setQueryData(keys.heinzel.changes(sessionId), now);
       void client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
+      void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
+      void client.invalidateQueries({ queryKey: keys.heinzel.artifacts });
       void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
       void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     },

@@ -549,7 +549,7 @@ def test_web_page_csp_resolves_policy_and_sound_hooks(monkeypatch):
     monkeypatch.setattr(
         web, "STREAM_PROVIDERS", {"fixture": SimpleNamespace(frame_origin="https://a", additional_frame_origins=[])}
     )
-    assert web.page_csp(kernel) == "default-src 'none'; frame-src https://a; media-src 'self'"
+    assert web.page_csp(kernel) == "default-src 'none'; frame-src 'self' https://a; media-src 'self'"
 
 
 def test_web_secure_resolves_header_policy_per_response(monkeypatch):
@@ -592,6 +592,7 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     import socket
 
     from heinzel.heads import web
+    from heinzel.kernel import FoundMcpServers
 
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -605,6 +606,9 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
 
         def stop(self):
             seen.append("updater-stop")
+
+        def holding(self, begins, _what):
+            return begins
 
     app = SimpleNamespace(
         state=SimpleNamespace(lifecycle=SimpleNamespace(instance="i", version="v"), auto_update=Updater())
@@ -650,18 +654,32 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     # The restart deadline is a `threading.Timer`, which the patched `Thread` below would leave half built.
     deadlines: list[tuple] = []
     monkeypatch.setattr(web._serve, "restart_deadline", lambda *args: deadlines.append(args))
-    monkeypatch.setattr(web.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    monkeypatch.setattr(
+        web.threading, "Thread", lambda target, **_: SimpleNamespace(start=target, join=lambda *_, **__: None)
+    )
     monkeypatch.setattr(sys, "argv", ["hz", "ui", "serve"])
-    kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=tmp_path, activity_sampling=False))
+    servers = SimpleNamespace(
+        share=lambda: seen.append("servers-share"),
+        look_beside=lambda: seen.append("servers-look"),
+        stop_all=lambda: seen.append("servers-stop"),
+    )
+    kernel = SimpleNamespace(
+        settings=SimpleNamespace(state_dir=tmp_path, activity_sampling=False),
+        provides=lambda port: port is FoundMcpServers,
+        resolve=lambda _port: servers,
+    )
     web.serve(kernel, static=None, base="b", execute=lambda *args: executed.append(args))
     assert seen == [
         ("build", "restart-server"),
         ("publication", "ui", "fixture-url:b", "fixture-url:b"),
         ("publish", True),
+        "servers-share",
+        "servers-look",
         "updater-start",
         ("run", True),
         "updater-stop",
         "publication-close",
+        "servers-stop",  # before the next hz takes over, for it would not know them
     ]
     assert len(deadlines) == 1
     ((executable, command, environment),) = executed

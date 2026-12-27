@@ -1,0 +1,71 @@
+"""A Heinzel's own schedule as its person sees it: one line for each entry (ADR 0206).
+
+What is over goes from the list. An entry whose last time never came stays a week and says so, for a time that was
+promised and did not come must not vanish without a word.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._own_entries",
+    "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._own_records",
+    "heinzel.modules.heinzel._own_standing",
+    "heinzel.modules.heinzel._own_times",
+]
+
+from datetime import UTC, datetime, timedelta
+from typing import Final
+
+from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._own_entries import entries_of
+from heinzel.modules.heinzel._own_journal import used_up
+from heinzel.modules.heinzel._own_models import OwnState, OwnTime, OwnTimes
+from heinzel.modules.heinzel._own_records import OwnFacts, own_facts
+from heinzel.modules.heinzel._own_standing import standing_entry
+from heinzel.modules.heinzel._own_times import Kept, due, line_of, next_at
+from heinzel.modules.heinzel._session_crud import SessionCrud
+
+SAID_FOR: Final = timedelta(days=7)
+"""How long an entry that ended without its last time still says so."""
+
+
+def own_times(crud: SessionCrud, session: str, *, standing: bool = True) -> OwnTimes:
+    """What stands now, as the list shows it; `standing`: also what hz set for every Heinzel, such as its night."""
+    now, events = datetime.now(UTC), crud.repository.control_read(session).events
+    facts = own_facts(events)
+    every = entries_of(crud, session, events, now)
+    wanted = every if standing else [each for each in every if standing_entry(each.entry.entry_id) is None]
+    shown = [each for each in wanted if _stands(each, now)]
+    last = next(iter(JobJournal(crud).runs(session, events=events)), None)
+    return OwnTimes(
+        session_id=session,
+        entries=[_time(each, facts, now) for each in shown],
+        today=facts.woke_on(now),
+        last_run=f"{last.run_id} {last.outcome}" if last is not None else "",
+        works=last is not None and last.outcome == "running",
+    )
+
+
+def _stands(each: Kept, now: datetime) -> bool:
+    return not each.over(now) or (each.missed(now) is not None and now - each.ended(now) < SAID_FOR)
+
+
+def _time(each: Kept, facts: OwnFacts, now: datetime) -> OwnTime:
+    entry, pause = each.entry, each.entry.pause
+    standing = standing_entry(entry.entry_id) is not None
+    waits = not standing and due(each, now) is not None and bool(used_up(each, facts, now))
+    state: OwnState = "missed" if each.over(now) else "paused" if entry.rests(now) else "waits" if waits else "on"
+    line = line_of(each, now)
+    return OwnTime(
+        entry_id=entry.entry_id,
+        line=line[:1].upper() + line[1:],
+        prompt="" if standing else entry.prompt,
+        state=state,
+        next_at=next_at(each, now) if entry.when.it_is is None else None,
+        done=each.standing.used,
+        by_person=entry.rests(now) and pause is not None and pause.by == "person",
+        after_reading=entry.after_reading,
+        standing=standing,
+    )

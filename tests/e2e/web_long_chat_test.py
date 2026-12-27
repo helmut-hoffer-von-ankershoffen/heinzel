@@ -13,6 +13,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
+from tests.e2e._question import question_in
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 from tests.unit.modules.message_page_test import asked
@@ -23,11 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 async def _echo(messages, info):
     """Answer at once with the question, so that the browser knows whose answer it sees."""
-    from pydantic_ai.messages import ModelRequest, UserPromptPart
     from pydantic_ai.models.function import DeltaToolCall
 
-    parts = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts]
-    question = json.loads(next(part.content for part in parts if isinstance(part, UserPromptPart)))[-1]["text"]
+    question = question_in(messages)
     answer = json.dumps({"report": "Answered", "summary": f"You asked: {question}"})
     yield {0: DeltaToolCall(name=info.output_tools[0].name, json_args=answer)}
 

@@ -496,10 +496,19 @@ function InlineSlot({ children }: { children: ReactNode }) {
   );
 }
 
-export function PluginsSection({ reload, restartInterval }: { reload?: () => void; restartInterval?: number } = {}) {
+export function PluginsSection({
+  reload,
+  restartInterval,
+  find = "",
+}: {
+  reload?: () => void;
+  restartInterval?: number;
+  /** What to look for among the plugins that can be added, from the first look on. */
+  find?: string;
+} = {}) {
   const client = useQueryClient();
   const [tab, setTabState] = useState<"yours" | "discover">(() =>
-    new URLSearchParams(window.location.search).get("plugins") === "discover" ? "discover" : "yours",
+    find || new URLSearchParams(window.location.search).get("plugins") === "discover" ? "discover" : "yours",
   );
   // The tab lives in the address too, so a reload (Restart and apply) returns to the tab the person was on.
   const setTab = (next: "yours" | "discover") => {
@@ -509,7 +518,7 @@ export function PluginsSection({ reload, restartInterval }: { reload?: () => voi
     else address.searchParams.delete("plugins");
     window.history.replaceState(window.history.state, "", `${address.pathname}${address.search}${address.hash}`);
   };
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(find);
   const refresh = useRefreshPluginSearch();
   const queryClient = useQueryClient();
   const searchFetching = useIsFetching({ queryKey: ["system", "plugin", "search", query] }) > 0;

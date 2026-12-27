@@ -5,12 +5,27 @@
  *
  * `grown` follows such an answer while it is written, until the person scrolls up, be it by a line; at the end again,
  * they are followed again.
+ *
+ * What belongs to the newest message can load a moment after it: a button, a line under the answer. The list goes along
+ * with that as well, from `shown` until the person touches it, for what grows then is what they opened themselves.
+ *
+ * A list that nobody sees has no height, and nothing can be scrolled in it: a phone draws the chat behind the page. The
+ * end is shown once it comes to the front, for the first time or with something new in it.
  */
 
 /** How far below the edge the end may lie and still count as shown. */
 const SLACK = 24;
 /** The room left under the end when the list is scrolled to it, as `revealNewest` leaves it. */
 const ROOM = 12;
+/** What the person does in the list; after that, what grows in it is what they opened. A screen reader only clicks. */
+const TOUCHES = ["pointerdown", "keydown", "wheel", "touchmove", "click"] as const;
+
+/** Show the end. Where it is in view with a card below it, the card stays: only an end out of sight moves the list up. */
+export function showEnd(list: HTMLElement, end: HTMLElement): void {
+  const { top, bottom } = list.getBoundingClientRect();
+  const at = end.getBoundingClientRect().bottom;
+  if (at + ROOM > bottom || at < top) list.scrollTop += at - bottom + ROOM;
+}
 
 export interface AtEnd {
   /** Records the present position, for a caller that has just scrolled the list itself. */
@@ -22,17 +37,23 @@ export interface AtEnd {
   stop: () => void;
 }
 
-export function stayAtEnd(list: HTMLElement, end: HTMLElement): AtEnd {
+/** `opens` says whether the end is what a list shows that comes to the front for the first time. */
+export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => boolean = () => true): AtEnd {
   let height = list.clientHeight;
   let width = list.clientWidth;
   let bottom = 0;
+  let judged = 0; // the height `bottom` was noted at
   let long = 0;
   let atEnd = false;
   let follows = false;
+  let untouched = false;
+  let hidden = list.clientHeight === 0;
+  let seen = !hidden;
   const remember = (visible: number) => {
     // A hidden panel has no height and no position of its own.
     if (list.clientHeight === 0) return;
     bottom = list.scrollTop + visible;
+    judged = visible;
     long = list.scrollHeight;
     atEnd = end.getBoundingClientRect().bottom <= list.getBoundingClientRect().top + visible + SLACK;
   };
@@ -51,39 +72,95 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement): AtEnd {
     const visible = Math.max(height, list.clientHeight);
     // The same lines at the lower edge: this reports the scroll made below, not the person's.
     if (atEnd && Math.abs(list.scrollTop + visible - bottom) <= 1) return;
+    // A browser moves the list down by itself when a row above what it shows grows, often less than all that has grown;
+    // so does a card that is brought into view. `long` stays as it was: `loaded` has yet to go along with the rest.
+    if (untouched && follows && list.scrollHeight > long && list.scrollTop + visible >= bottom) {
+      bottom = list.scrollTop + visible;
+      judged = visible;
+      return;
+    }
     // Less in the list moves its end up by itself; then nothing lies below what is shown.
     const up = list.scrollTop + visible < bottom && list.scrollTop + visible < list.scrollHeight - 1;
     remember(visible);
     follows = atEnd && !up;
   };
+  const loaded = () => {
+    if (!untouched || !follows || list.scrollHeight === long) return;
+    // Less in the list moves it by itself, and the browser may tell of that only once the next row has made it longer
+    // again: then it reads like the person's way up. So where it stands is noted at once.
+    if (list.scrollHeight < long) return shown();
+    scrolled();
+    // Only down: a card below the end may have been brought into view.
+    const below = end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+    if (!follows) return;
+    if (below + ROOM > 0) showEnd(list, end);
+    shown();
+  };
   const observer = new ResizeObserver(() => {
     const now = list.clientHeight;
-    if (now === 0 || (now === height && list.clientWidth === width)) return;
-    if (!atEnd) return shown();
-    // Turned, the lines wrap anew and the old position means nothing: show the end itself.
-    if (list.clientWidth === width) list.scrollTop = bottom - now;
-    else toEnd();
+    const back = hidden && now !== 0;
+    hidden = now === 0;
+    if (back && (seen ? follows : opens())) {
+      seen = true;
+      showEnd(list, end);
+      return shown();
+    }
+    if (now === 0) return;
+    if (now === height && list.clientWidth === width) return loaded();
+    if (!atEnd) {
+      // A taller list may show the end by itself, as when the bar above it goes: they still read further up.
+      shown();
+      atEnd = false;
+      follows = false;
+      return;
+    }
+    // Turned, the lines wrap anew and the old position means nothing: show the end itself. And where a scroll has told
+    // of this height already, what moved since is the person's.
+    if (list.clientWidth !== width) toEnd();
+    else if (judged !== now) list.scrollTop = bottom - now;
     height = now;
     width = list.clientWidth;
     bottom = list.scrollTop + now;
+    judged = now;
   });
+  const observed = new WeakSet<Element>();
+  const watch = () => {
+    for (const row of list.children) {
+      if (row === end) return;
+      if (observed.has(row)) continue;
+      observed.add(row);
+      observer.observe(row);
+    }
+  };
+  const rows = new MutationObserver(watch);
+  const touched = () => {
+    untouched = false;
+  };
   shown();
   observer.observe(list);
+  watch();
+  rows.observe(list, { childList: true });
   list.addEventListener("scroll", scrolled, { passive: true });
+  for (const what of TOUCHES) list.addEventListener(what, touched, { passive: true });
   return {
-    shown,
+    shown: () => {
+      shown();
+      untouched = true;
+    },
     grown: () => {
       if (!follows || list.clientHeight === 0) return;
       // The browser tells of a scroll a moment later, and the next words can come first: look where the list stands.
       // A list that has lost words has moved by itself, so that says nothing about the person.
       if (list.scrollHeight >= long) scrolled();
       if (!follows) return;
-      toEnd();
+      showEnd(list, end);
       shown();
     },
     follows: () => follows,
     stop: () => {
       observer.disconnect();
+      rows.disconnect();
+      for (const what of TOUCHES) list.removeEventListener(what, touched);
       list.removeEventListener("scroll", scrolled);
     },
   };

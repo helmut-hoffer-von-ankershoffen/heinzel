@@ -9,8 +9,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._blanks",
     "heinzel.modules.heinzel._job_fields",
+    "heinzel.modules.heinzel._job_going",
+    "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -21,8 +25,7 @@ import hashlib
 import json
 import os
 import secrets
-import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -30,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
+from heinzel.modules.heinzel._blanks import blanks_written_out
 from heinzel.modules.heinzel._change_models import MAX_WHY, THE_PERSON, Author
 from heinzel.modules.heinzel._job_fields import (
     ChangedMeanwhileError,
@@ -38,8 +42,11 @@ from heinzel.modules.heinzel._job_fields import (
     beside,
     different,
     still_as_seen,
+    words_alone,
 )
-from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayFolder, NewHeinzel
+from heinzel.modules.heinzel._job_going import goes_on
+from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayFolder, MayRead, NewHeinzel
+from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_records import (
     ANSWERED,
     ASKED,
@@ -54,9 +61,11 @@ from heinzel.modules.heinzel._job_records import (
     STARTED,
     TAKEN,
     Facts,
+    accesses,
     facts_of,
     outcome_of,
 )
+from heinzel.modules.heinzel._one_day import same_but_days
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -116,7 +125,7 @@ def seen[M: BaseModel](model: M) -> M:
     """
     access = model if isinstance(model, Access) else model.access if isinstance(model, NewHeinzel) else Access()
     for may in access.may:
-        if isinstance(may, MayFolder) and (shown := _blanks_written_out(show_unseen(may.folder))) != may.folder:
+        if isinstance(may, MayFolder) and (shown := blanks_written_out(show_unseen(may.folder))) != may.folder:
             msg = f"This folder holds a character nobody sees, so it can't be approved: {shown}"
             raise HeinzelError(msg)
     try:
@@ -124,13 +133,6 @@ def seen[M: BaseModel](model: M) -> M:
     except ValidationError:
         msg = "A text holds only characters nobody sees; write it again"
         raise HeinzelError(msg) from None
-
-
-def _blanks_written_out(text: str) -> str:
-    """`text` with every blank that is not the one of the keyboard written out, for it looks the same."""
-    return "".join(
-        f"⟨U+{ord(each):04X}⟩" if each != " " and unicodedata.category(each) == "Zs" else each for each in text
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +143,8 @@ class StandingJob:
     paused: bool
     saved: int = field(default=0, compare=False)
     """The record that holds its words: whoever changes it says which one they saw."""
+    until: datetime | None = None
+    """When a paused one starts again by itself; none: when somebody starts it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +199,8 @@ class JobJournal:
             "after_reading": author.after_reading or None,
             "undoes": list(author.undoes) or None,
             "birth": author.birth or None,
+            "born_in": dict(zip(("session", "ask"), author.born_in, strict=True)) if author.born_in else None,
+            "said_to": dict(zip(("session", "turn"), author.said_to, strict=True)) if author.said_to else None,
         }
         return {**self._who(), **{name: value for name, value in said.items() if value is not None}}
 
@@ -202,7 +208,7 @@ class JobJournal:
     def words(writer: SessionWriter, job: HeinzelJob) -> "dict[str, JsonValue]":
         """The words of a job for the record of it; a level somebody chose stands beside them."""
         return {
-            **immutable_body(writer, "job", as_stored(job, without={"thinking"}), control=True).model_dump(mode="json"),
+            **immutable_body(writer, "job", words_alone(job), control=True).model_dump(mode="json"),
             **beside(job),
         }
 
@@ -246,12 +252,17 @@ class JobJournal:
 
     def _jobs(self, session: str, facts: Facts) -> list[StandingJob]:
         return [
-            StandingJob(self._job(session, event), job in facts.paused, event.seq) for job, event in facts.jobs.items()
+            StandingJob(self._job(session, event), job in facts.paused, event.seq, facts.until.get(job))
+            for job, event in facts.jobs.items()
         ]
 
     def jobs(self, session: str, events: list[SessionEvent] | None = None) -> list[StandingJob]:
         """The jobs alone, without the questions beside them; `events`: the journal, if it was read already."""
         return self._jobs(session, facts_of(events or self._events(session)))
+
+    def role(self, session: str, events: list[SessionEvent] | None = None) -> str:
+        """What the Heinzel is there for; empty when nobody said. `events`: the journal, if it was read already."""
+        return self._role(session, facts_of(events or self._events(session)))
 
     def standing(self, session: str) -> Standing:
         """Everything that stands now."""
@@ -289,6 +300,25 @@ class JobJournal:
     def access(self, session: str) -> Access:
         """All the Heinzel may use now, read afresh."""
         return self._access(session, facts_of(self._events(session)))
+
+    def yes_to_changes(self, session: str) -> dict[tuple[str, str], int]:
+        """Where it may prepare changes now, as place and stamp, each with the record since which that holds."""
+
+        def places(stood: SessionEvent | None) -> set[tuple[str, str]]:
+            try:
+                may = (self._ask(session, stood).access or Access()).may if stood is not None else []
+            except HeinzelError:  # what can't be read may have been a no: nothing from before it stands
+                return set()
+            changing = {(each.place, each.stamp) for each in may if isinstance(each, MayTools) and each.changes}
+            return changing | {("mail", "") for each in may if isinstance(each, MayRead) and each.answers}
+
+        found, unbroken = dict[tuple[str, str], int](), None
+        for number, stood in reversed(accesses(self._events(session))):
+            unbroken = places(stood) if unbroken is None else unbroken & places(stood)
+            if not unbroken:
+                break
+            found |= dict.fromkeys(unbroken, number)
+        return found
 
     def may_run(self, session: str, job_id: str) -> HeinzelJob:
         """The job, if it may run now, read afresh.
@@ -369,7 +399,7 @@ class JobJournal:
             if before is None and len(facts.jobs) >= MAX_JOBS:
                 msg = f"A Heinzel can have {MAX_JOBS} jobs; remove one first"
                 raise HeinzelError(msg)
-            new_times = before is None or before.when != job.when
+            new_times = before is None or not same_but_days(before.when, job.when)
             data = {**self.words(writer, job), "job_id": job.job_id, "new_times": new_times}
             writer.append(SAVED, turn=author.turn, data={**data, **self.marks(writer, author)})
             return job
@@ -382,12 +412,13 @@ class JobJournal:
         author: Author,
         *,
         paused: bool | None = None,
+        until: datetime | None = None,
         saw: HeinzelJob | None = None,
     ) -> tuple[StandingJob, StandingJob]:
         """Change only these fields of a job, and whether it is paused, in one record: how it stood, and stands now.
 
         What somebody else wrote a moment ago stays, and hz can't end between the words and the pause. `saw`: the job
-        this was written over.
+        this was written over. `until`: when a job that pauses now starts again by itself.
 
         Raises:
             HeinzelError: If there is no such job, the Heinzel is retired, a text holds nothing to see, or somebody
@@ -400,19 +431,25 @@ class JobJournal:
             if job_id not in facts.jobs:
                 msg = "This Heinzel has no such job"
                 raise HeinzelError(msg)
-            before = StandingJob(self._job(session, facts.jobs[job_id]), job_id in facts.paused)
+            before = StandingJob(
+                self._job(session, facts.jobs[job_id]), job_id in facts.paused, until=facts.until.get(job_id)
+            )
             job = seen(HeinzelJob.model_validate(before.job.model_dump() | fields))
             if saw is not None:
                 still_as_seen(before.job, saw, job)
-            now = StandingJob(job, before.paused if paused is None else paused)
+            now = StandingJob(
+                job, before.paused if paused is None else paused, until=before.until if paused is None else until
+            )
+            ends: dict[str, JsonValue] = {"until": now.until.isoformat()} if now.until is not None else {}
+            other_pause = (now.paused, now.until) != (before.paused, before.until)
             marks: dict[str, JsonValue] = {"job_id": job_id, **self.marks(writer, author)} if now != before else {}
             if job != before.job:
-                data = {**self.words(writer, job), "new_times": before.job.when != job.when, **marks}
-                if now.paused != before.paused:
-                    data["paused"] = now.paused
+                data = {**self.words(writer, job), "new_times": not same_but_days(before.job.when, job.when), **marks}
+                if other_pause:
+                    data |= {"paused": now.paused, **ends}
                 writer.append(SAVED, turn=author.turn, data=data)
             elif now != before:
-                writer.append(PAUSED if now.paused else RESUMED, turn=author.turn, data=marks)
+                writer.append(PAUSED if now.paused else RESUMED, turn=author.turn, data=marks | ends)
         return before, now
 
     def change(self, session: str, job_id: str, kind: str, author: Author = THE_PERSON) -> None:
@@ -447,12 +484,14 @@ class JobJournal:
         after_reading: bool = False,
         was: HeinzelJob | None = None,
         instead: str = "",
+        private: bool = True,
     ) -> HeinzelAsk:
         """Store one question. One about access, the role, the same job or the same other Heinzel replaces the last.
 
         The same question again is the same. `after_reading`: the Heinzel had private data before it, so its reason is
         left out: it could be a stranger's, and would stand beside hz's own words. `was`: the job of another
         Heinzel that a change of it was written over. `instead`: the question about a new Heinzel it puts right.
+        `private`: False only where it is sure that no data of the person's was read or heard before.
 
         Raises:
             HeinzelError: If the Heinzel is retired, nothing would change, or too many questions wait.
@@ -497,18 +536,20 @@ class JobJournal:
             if sum(open_.ask_id != instead for open_ in now.asks) >= MAX_OPEN:
                 msg = f"This Heinzel waits for {MAX_OPEN} answers already; answer some of them first"
                 raise HeinzelError(msg)
-            self._keep(writer, ask, about, instead)
+            self._keep(writer, ask, about, instead, private=private)
             return ask.model_copy(update=self._today(session, facts_of(events), ask, now.access, now.role))
 
-    def _keep(self, writer: SessionWriter, ask: HeinzelAsk, about: str, instead: str = "") -> None:
+    def _keep(
+        self, writer: SessionWriter, ask: HeinzelAsk, about: str, instead: str = "", *, private: bool = True
+    ) -> None:
         body = immutable_body(writer, "job-ask", as_stored(ask), control=True)
-        data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, **self._who()}
+        data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, "by": ask.by, **self._who()}
         if ask.job is not None:
             data["job_id"] = ask.job.job_id
         elif ask.other is not None:
-            data |= {"job_id": ask.other.session_id, "their_job": ask.other.job_id}
-            data |= {"ends": True} if ask.other.state == "retire" else {} if ask.other.job else {"state_only": True}
+            data |= ask.other.in_the_record()
         data |= {"instead": instead} if instead else {}
+        data["private"] = private
         writer.append(ASKED if about in {"access", "heinzel"} else JOB_ASKED, key=ask.ask_id, data=data)
 
     def open_ask(self, session: str, ask_id: str, digest: str) -> HeinzelAsk:
@@ -548,7 +589,7 @@ class JobJournal:
             )
         ask = self.open_ask(session, ask_id, digest)
         new = ask.heinzel
-        made = self._make(ask_id, new, after_reading=ask.after_reading) if yes and new is not None else None
+        made = self.make(ask_id, new, after_reading=ask.after_reading, asked_in=session) if yes and new else None
         if new is not None and not yes:
             self._unmake(ask_id)
         author = Author(ask.by, ask.why, asked=True, after_reading=ask.after_reading)
@@ -569,9 +610,9 @@ class JobJournal:
             writer.append(ANSWERED, key=ask_id, data=data)
         return Done(made, new, changed)
 
-    def _make(self, ask_id: str, new: NewHeinzel, *, after_reading: bool) -> str:
-        """Make the Heinzel the person said yes to, or finish the one an earlier press began."""
-        born = Author(birth=True, after_reading=after_reading)
+    def make(self, ask_id: str, new: NewHeinzel, *, after_reading: bool, asked_in: str = "") -> str:
+        """Make the Heinzel the person said yes to or asked for, or finish the one that was begun under this id."""
+        born = Author(birth=True, after_reading=after_reading, born_in=(asked_in, ask_id) if asked_in else None)
         session = self.crud.new_chat(f"made-{ask_id}", new.name, new.appearance).session_id
         self.set_role(session, new.role, born)
         with self.crud.repository.control_writer(session) as writer:
@@ -585,7 +626,8 @@ class JobJournal:
                     asked_at=datetime.now(UTC),
                 )
                 self._keep(writer, ask, "access")
-                writer.append(ANSWERED, key=ask_id, data={"yes": True, "digest": ask.digest, **self._who()})
+                said: dict[str, JsonValue] = {"yes": True, "digest": ask.digest, "birth": True}
+                writer.append(ANSWERED, key=ask_id, data={**said, **self._who()})
         for job in new.jobs:
             self.save(session, job, born)
         return session
@@ -609,11 +651,14 @@ class JobJournal:
 
     # Runs -------------------------------------------------------------------------------------------------------------
 
-    def start_run(self, session: str, run: JobRun, longest: timedelta) -> HeinzelJob | None:
+    def start_run(
+        self, session: str, run: JobRun, longest: timedelta, still: Callable[[list[SessionEvent]], None] | None = None
+    ) -> HeinzelJob | None:
         """Record that a run begins, before anything of it happens; the job to run, or None when there is nothing to do.
 
         That is so when this run began before, or when its time came while the run before it still goes on: then it is
         recorded as skipped. `longest` says how long a run may take at most: one without an end after that was cut off.
+        `still` is asked under the lock and raises when it may not begin.
 
         Raises:
             HeinzelError: If the job may not run now (`may_run`), or a press finds it running already.
@@ -622,7 +667,9 @@ class JobJournal:
             events = self._events(session)
             if any(e.kind == STARTED and e.key == run.run_id for e in events):
                 return None
-            job, busy = self.may_run(session, run.job_id), _goes_on(events, run.job_id)
+            job, busy = self.may_run(session, run.job_id), goes_on(events, run.job_id)
+            if still is not None:
+                still(events)
             if busy and run.meant_for is None:
                 msg = "This job is running already; wait for its report"
                 raise HeinzelError(msg)
@@ -664,8 +711,12 @@ class JobJournal:
                 **{name: started.data[name] for name in ("job_id", "meant_for", "started_at")},
             }
         )
-        saved = facts_of(events).jobs.get(run.job_id)
-        return run, self._job(session, saved) if saved is not None else None
+        return run, self._saved_job(session, events, run.job_id)
+
+    def _saved_job(self, session: str, events: list[SessionEvent], job_id: str) -> HeinzelJob | None:
+        """The job if the person still has it."""
+        saved = facts_of(events).jobs.get(job_id)
+        return self._job(session, saved) if saved is not None else None
 
     def end_run(self, session: str, run: JobRun) -> None:
         """Keep how a run ended."""
@@ -674,9 +725,11 @@ class JobJournal:
                 return
             _end(writer, run)
 
-    def runs(self, session: str, job_id: str | None = None, limit: int = 1) -> list[JobRun]:
-        """The latest runs, newest first."""
-        events = self._events(session)
+    def runs(
+        self, session: str, job_id: str | None = None, limit: int = 1, *, events: list[SessionEvent] | None = None
+    ) -> list[JobRun]:
+        """The latest runs, newest first; `events`: the journal, if it was read already."""
+        events = events or self._events(session)
         started = [e for e in events if e.kind == STARTED and (job_id is None or e.data.get("job_id") == job_id)]
         ended = {e.key: e for e in events if e.kind == ENDED}
         return [self._run(session, event, ended.get(event.key)) for event in reversed(started[-limit:])]
@@ -728,19 +781,6 @@ class JobJournal:
         except (FileNotFoundError, ValidationError):
             gone = "The report of this run is not kept any more."
             return run.model_copy(update={"outcome": ended.data.get("outcome", "failed"), "reason": gone})
-
-
-def _goes_on(events: Iterable[SessionEvent], job_id: str) -> bool:
-    """Whether a run of the job has begun and neither ended nor used up its longest time."""
-    found, now = list(events), datetime.now(UTC)
-    ended = {event.key for event in found if event.kind == ENDED}
-    return any(
-        event.kind == STARTED
-        and event.data.get("job_id") == job_id
-        and event.key not in ended
-        and outcome_of(event, None, now) == "running"
-        for event in found
-    )
 
 
 def _end(writer: SessionWriter, run: JobRun) -> None:

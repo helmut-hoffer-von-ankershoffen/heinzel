@@ -58,7 +58,7 @@ def test_serve_daemon_prints_each_tick_as_a_json_line(kernel, monkeypatch, calls
     result = runner.invoke(build(kernel), ["system", "serve", "daemon", "--interval", "30s"])
     assert result.exit_code == 0, result.output
     first, second = (json.loads(line) for line in result.output.splitlines())
-    assert [run["job"] for run in first["runs"]] == ["example:minutely"]
+    assert [run["job"] for run in first["runs"]] == ["example:minutely", "system.claude:servers-left"]
     assert second["runs"] == []
 
 

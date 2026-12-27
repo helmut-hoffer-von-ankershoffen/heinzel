@@ -28,13 +28,19 @@ export function useGrowingField(field: RefObject<HTMLTextAreaElement | null>, te
     const element = field.current;
     if (!on || !element) return;
     let width = element.offsetWidth;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
       if (element.offsetWidth === width) return;
       width = element.offsetWidth;
-      measure(element);
+      // In the next frame: a new height within this notice is a loop to the browser, and WebKit reports it as an error.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => measure(element));
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [field, on]);
 }
 

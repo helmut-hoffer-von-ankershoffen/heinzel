@@ -1,10 +1,12 @@
 """The OS keychain as a credential backend, and the service behind `hz system credential` (ADR 0030)."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.credential._login_keychain",
     "heinzel.modules.system.credential._models",
 ]
 
 import getpass
+import os
 import sys
 from collections import defaultdict
 from collections.abc import Callable
@@ -12,8 +14,10 @@ from typing import NoReturn, Protocol, cast
 
 from heinzel import Check, CredentialLet, Credentials, HeinzelError, Kernel, Status
 from heinzel.kernel import CredentialBackend, DeclaredCredential, EnvironmentBackend, environment_variable
+from heinzel.modules.system.credential._login_keychain import OWN_NAME, LoginKeychain
 from heinzel.modules.system.credential._models import Backend, CredentialInfo, CredentialSettings, RemovedCredential
 from heinzel.services.core._job_start import loaded_lets, loads_later
+from heinzel.services.core._own_keychain import KEYCHAIN_NAME, KeychainClosedError
 
 KEYCHAIN_PREFIX = "heinzel/"  # keychain entries are `heinzel/<service>`, so nothing collides with other applications
 
@@ -23,6 +27,7 @@ KEYCHAIN_PREFIX = "heinzel/"  # keychain entries are `heinzel/<service>`, so not
 OS_KEYCHAINS = frozenset(
     {
         "keyring.backends.macOS.Keyring",
+        "heinzel.modules.system.credential._login_keychain.LoginKeychain",
         "keyring.backends.Windows.WinVaultKeyring",
         "keyring.backends.SecretService.Keyring",
         "keyring.backends.kwallet.DBusKeyring",
@@ -65,13 +70,30 @@ def is_os_keychain(keychain: object) -> bool:
     return _qualname(keychain) in OS_KEYCHAINS
 
 
+def _prefix() -> str:
+    """What the name of every keychain entry of this hz begins with.
+
+    Raises:
+        HeinzelError: If the name of its own is odd: the usual entries are never the answer to that.
+    """
+    name = os.environ.get(KEYCHAIN_NAME)
+    if name is None:
+        return KEYCHAIN_PREFIX
+    if not OWN_NAME.fullmatch(name):
+        msg = f"{KEYCHAIN_NAME} must be like heinzel-try-out: small letters, digits and hyphens after “heinzel-”"
+        raise HeinzelError(msg)
+    return f"{name}/"
+
+
 class KeyringBackend:
     """Credentials in a keyring backend; its errors become `HeinzelError`s without values."""
 
     def __init__(self, keychain: Keychain) -> None:
         """Wrap a keyring backend, usually `keyring.get_keyring()`."""
         self.keychain = keychain
-        self.name = f"keyring ({keychain.name})"
+        self._prefix = _prefix()
+        own = "" if self._prefix == KEYCHAIN_PREFIX else f", entries of {self._prefix.removesuffix('/')} only"
+        self.name = f"keyring ({keychain.name}{own})"
         self.os_keychain = is_os_keychain(keychain)
 
     def get(self, service: str, name: str) -> str | None:
@@ -79,9 +101,12 @@ class KeyringBackend:
 
         Raises:
             HeinzelError: If the keychain can't be read.
+            KeychainClosedError: If it is locked or missing.
         """
         try:
-            return self.keychain.get_password(KEYCHAIN_PREFIX + service, name)
+            return self.keychain.get_password(self._prefix + service, name)
+        except KeychainClosedError:
+            raise
         except Exception as exc:  # noqa: BLE001 - third-party backends raise anything; report it without values
             self._fail("read", service, name, exc)
 
@@ -90,9 +115,12 @@ class KeyringBackend:
 
         Raises:
             HeinzelError: If the keychain refuses it.
+            KeychainClosedError: If it is locked or missing.
         """
         try:
-            self.keychain.set_password(KEYCHAIN_PREFIX + service, name, value)
+            self.keychain.set_password(self._prefix + service, name, value)
+        except KeychainClosedError:
+            raise
         except Exception as exc:  # noqa: BLE001 - see get
             self._fail("store", service, name, exc, value)
 
@@ -101,13 +129,16 @@ class KeyringBackend:
 
         Raises:
             HeinzelError: If the keychain refuses it.
+            KeychainClosedError: If it is locked or missing.
         """
         from keyring.errors import PasswordDeleteError  # noqa: PLC0415 - keyring loads its backends on import
 
         try:
-            self.keychain.delete_password(KEYCHAIN_PREFIX + service, name)
+            self.keychain.delete_password(self._prefix + service, name)
         except PasswordDeleteError:  # keyring's way of saying there was nothing to delete
             return False
+        except KeychainClosedError:
+            raise
         except Exception as exc:  # noqa: BLE001 - see get
             self._fail("remove", service, name, exc)
         return True
@@ -127,13 +158,19 @@ def _default_keychain() -> Keychain:
     import keyring  # noqa: PLC0415 - keyring loads its backends on import; only when credentials are used
 
     # keyring's own annotations are partial (its set_password is wrapped by a decorator); Keychain states what we use.
-    return cast("Keychain", keyring.get_keyring())
+    found = cast("Keychain", keyring.get_keyring())
+    prefix = _prefix()
+    # A second hz may have a home of its own, below which macOS finds no keychain: it gets the account's by its path.
+    if prefix != KEYCHAIN_PREFIX and sys.platform == "darwin" and is_os_keychain(found):
+        return LoginKeychain(prefix)
+    return found
 
 
 def select_backend(choice: Backend, keychain: Callable[[], Keychain] = _default_keychain) -> CredentialBackend:
     """The backend a `backend` setting picks: an OS keychain under `auto`, a forced keyring backend, else the env."""
     if choice == "environment":
         return EnvironmentBackend()
+    _prefix()  # an odd name is refused before any keychain is opened
     found = keychain()
     return KeyringBackend(found) if choice == "keyring" or is_os_keychain(found) else EnvironmentBackend()
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { toPage } from "./chat-ready.mjs";
 import { fetchOnce } from "./fetch-once.mjs";
 import { verifyLayers } from "./layers.mjs";
 
@@ -126,9 +127,7 @@ export async function verifyFooter(page, shots, proofItems = false) {
     await page.setViewportSize({ width, height });
     if (width < 1024) {
       await waitForNavigationFold(page);
-      const pageTab = page.getByRole("tab", { name: "Page", exact: true });
-      if ((await pageTab.isVisible()) && (await pageTab.getAttribute("aria-selected")) !== "true")
-        await pageTab.click();
+      await toPage(page); // the bar belongs to the page: a chat that has the whole screen hides it
     }
     await page.waitForFunction(() => {
       const bar = document.querySelector("footer");

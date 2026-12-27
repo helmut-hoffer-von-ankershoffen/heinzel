@@ -10,6 +10,8 @@ import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeaderActions, HeaderShortcut } from "@/components/Contributions";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Button } from "@/components/ui/button";
+import { MadeInBar } from "@/heinzel/made/MadeInBar";
+import { titled } from "@/heinzel/skills/words";
 import type { MessageKey } from "@/i18n";
 import { t } from "@/i18n";
 import { readAgain } from "@/lib/readAgain";
@@ -25,6 +27,12 @@ const screens: { path: string; title: MessageKey; command: string }[] = [
   { path: "/", title: "nav.home", command: "hz system info" },
   { path: "/settings", title: "nav.settings", command: "hz system config show" },
   { path: "/heinzel", title: "nav.heinzelmaennchen", command: "hz heinzel list" },
+  { path: "/heinzel/week", title: "week.title", command: "hz heinzel coming" },
+  { path: "/heinzel/skills", title: "skills.title", command: "hz heinzel skills" },
+  { path: "/heinzel/notes", title: "nav.notes", command: "hz heinzel notes" },
+  { path: "/heinzel/note/:id", title: "nav.notes", command: "hz heinzel notes" },
+  { path: "/heinzel/topics", title: "topics.title", command: "hz heinzel topics" },
+  { path: "/heinzel/topic/:topic", title: "topics.title", command: "hz heinzel topics" },
   { path: "/contracts", title: "nav.graph", command: "hz heinzel graph" },
   { path: "/graph", title: "nav.teamGraph", command: "hz graph" },
   { path: "/org", title: "nav.orgChart", command: "hz org show" },
@@ -48,6 +56,8 @@ function useScreen(): { title: string; command: string; page?: string; about?: A
     const name = decodeURIComponent(contract.params.name);
     return { title: name, command: `hz heinzel show ${name}`, page: t("heinzel.contract") };
   }
+  const skill = matchPath("/heinzel/skill/:name", pathname)?.params.name;
+  if (skill) return { title: titled(skill), command: `hz heinzel skill ${skill}`, page: t("skills.title") };
   const screen = screens.find((s) => matchPath({ path: s.path, end: true }, pathname));
   if (screen) return { title: t(screen.title), command: screen.command };
   // A plugin's page is named by its own declaration.
@@ -272,6 +282,7 @@ export function TopBar({
       </div>
       <AboutNumbers key={title} about={about} />
       <div className="ml-auto flex items-center gap-0.5 text-icon max-sm:gap-0">
+        <MadeInBar />
         {!compact && <HeaderActions />}
         <WorkspacesButton />
         {!compact && (

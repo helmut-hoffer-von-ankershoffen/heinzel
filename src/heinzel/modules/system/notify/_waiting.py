@@ -45,6 +45,7 @@ class Waiting(AtOnce):
     """How it waits for an app; tests replace it."""
 
     pusher: "Pusher"
+
     watcher: "Callable[[], int] | None"
     """Looks for what no one asked about and records it; None where nobody looks."""
 

@@ -2,30 +2,60 @@
 
 hz's own line stands before the answer, in the words of the Heinzel's page and in one line, with the Undo below it:
 “Helga is on again: every 2 hours from 07:00 to 22:00. Next: 19:00.” The model hears it, so it does not say it again.
+Of a text it quotes only what is different, and a few words more: a note that was added is one short line. It speaks the
+language of the person's last message (`_said_language`).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._job_times", "heinzel.modules.heinzel._job_unread"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._one_day",
+    "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._task_times",
+]
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from functools import partial
+from typing import TYPE_CHECKING, Any, Final
 
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
+from heinzel.modules.heinzel._one_day import apart, left_today
+from heinzel.modules.heinzel._said_language import (
+    NAMELESS,
+    NAMELESS_IN_GERMAN,
+    language_of,
+    quotation,
+    say,
+    times,
+)
+from heinzel.modules.heinzel._task_times import timeless
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_journal import StandingJob
-    from heinzel.modules.heinzel._job_models import HeinzelAsk
+    from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob
     from heinzel.modules.heinzel._other_models import OtherHeinzel
 
-_QUOTED: Final = 200
+_FEW: Final = 3
+"""How many times of today hz names that a pause leaves out; whoever pauses an hourly job knows it."""
+_QUOTED: Final = 120
 """How much of a text hz repeats when it says what is different."""
+_AROUND: Final = 3
+"""So many words on both sides of a piece that was replaced are quoted with it: “at 7:00” says more than “7:00”."""
+_NEAR: Final = 40
+"""And no more letters than this on each side, so that a long word never hides the piece."""
+_TELLS: Final = {
+    "every-time": "{who} sends you a notification every time now.",
+    "needs-you": "{who} sends you a notification only when something needs you now.",
+    "never": "{who} sends you no notifications any more.",
+}
+"""When a job tells its person, in a sentence of its own."""
 _HARD: Final = {"quick": "quickly", "normal": "normally", "thorough": "thoroughly"}
 """How hard a job thinks, as the page of the Heinzel says it."""
 _NOTHING_MORE: Final = "Done."
-NAMELESS: Final = "This Heinzel"
-"""What hz calls one whose name can't be read, or may not be heard in its chat."""
 _ONCE: Final = f"don't say it again. If they asked for nothing else, your whole answer is the word “{_NOTHING_MORE}”"
 SAID: Final = f"Your person reads exactly this from hz, right above your answer, with an Undo: {_ONCE}"
 """What the model hears with the line."""
@@ -35,7 +65,7 @@ SAID_FOR_GOOD: Final = f"Your person reads exactly this from hz, right above you
 
 def within(who: str) -> str:
     """Who it is about, in the middle of a sentence."""
-    return f"{who[0].lower()}{who[1:]}" if who == NAMELESS else who
+    return f"{who[0].lower()}{who[1:]}" if who in {NAMELESS, NAMELESS_IN_GERMAN} else who
 
 
 def one_press(will_be: str) -> str:
@@ -47,6 +77,14 @@ def one_press(will_be: str) -> str:
     )
 
 
+def _later(value: object, field: str) -> Any:  # noqa: ANN401 - each has a type of its own
+    """A field that came later: an hz that has replaced its files while it runs holds a class without it (ADR 0180).
+
+    What was changed is saved by then, so the line that says it must not be where the turn ends.
+    """
+    return getattr(value, field, None)
+
+
 def would(name: str, ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
     """What would be after a yes to a card about another Heinzel, with the times that stand on it.
 
@@ -54,10 +92,22 @@ def would(name: str, ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
     """
     if other.state == "retire":
         return f"{name} would retire, and you can bring it back on its page"
+    if (new := _later(other, "itself")) is not None:
+        parts = [
+            *([f"be called {new.name}"] if new.name is not None else []),
+            *(["look as the card shows"] if new.look is not None else []),
+            *(["be there for what the card says"] if new.role is not None else []),
+        ]
+        return f"{name} would {' and '.join(parts)}"
     job = other.job or ask.was
+    if _later(other, "job_is") is not None:
+        more = f"one more job: {when_in_words(job.when)}" if job is not None else "one job less"
+        return f"{name} would have {more}"
     runs = when_in_words(job.when) if job is not None else ""
     if other.state is not None:
-        what = "take a break" if other.state == "pause" else "start again"
+        end = _later(other, "until")
+        until = f" until {day_or_time(end)}" if end is not None else ", with no end set"
+        what = f"take a break{until}" if other.state == "pause" else "start again"
         return f"{name} would {what}" + (f": {runs}" if runs and other.state == "resume" else "")
     if ask.was is not None and job is not None and ask.was.when != job.when:
         return f"{runs[:1].upper()}{runs[1:]}"
@@ -65,33 +115,71 @@ def would(name: str, ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
 
 
 def without_repeating(answer: str) -> str:
-    """The model's answer below hz's line: nothing, when it is the one word it was told to say then."""
-    return "" if answer.strip() == _NOTHING_MORE else answer
+    """The model's answer below hz's line, without the one word it was told to say when it has nothing to add."""
+    said = answer.strip()
+    return said.removeprefix(_NOTHING_MORE).lstrip() if said.startswith(_NOTHING_MORE) else answer
 
 
-def quoted(text: str, start: int = 0) -> str:
-    """A text as hz repeats it, from `start`: its first words, and none of its marks."""
-    said, more = text[start : start + _QUOTED].strip(), len(text) > start + _QUOTED
-    if more and not text[start + _QUOTED].isspace():
-        said = said.rpartition(" ")[0] or said  # never half a word
-    return f"“{'… ' if start else ''}{unmarked(said)}{' …' if more else ''}”"
+def quoted(text: str, language: str = "", *, inside: bool = False, goes_on: bool = False) -> str:
+    """A text as hz repeats it: its first words, and none of its marks.
 
-
-def _now_and_before(label: str, old: str, new: str) -> str:
-    """A text that is another one now, and what it was, both from shortly before the first letter that differs.
-
-    So that a line added at the end of a long one is seen too.
+    `inside`: something stands before it; `goes_on`: something comes after it.
     """
-    old, new = (" ".join(each.split()) for each in (old, new))
-    at = next((n for n, (a, b) in enumerate(zip(old, new, strict=False)) if a != b), min(len(old), len(new)))
-    start = 0 if at < _QUOTED // 2 else max(old.rfind(" ", 0, at) + 1, at - _QUOTED // 2)
-    said = f"{label}: {_stop(quoted(new, start))}"
-    return f"{said} Before: {_stop(quoted(old, start))}" if old else said
+    text = text.strip(" ,;:")
+    said, more = text[:_QUOTED].strip(), len(text) > _QUOTED
+    if more and not text[_QUOTED].isspace():
+        said = said.rpartition(" ")[0] or said  # never half a word
+    return quotation(language, f"{'… ' if inside else ''}{unmarked(said)}{' …' if more or goes_on else ''}")
 
 
 def _stop(words: str) -> str:
     """Quoted words at the end of a sentence: with a full stop, unless they have their own."""
-    return words if words.endswith((".”", "!”", "?”")) else f"{words}."
+    return words if words[:-1].endswith((".", "!", "?")) else f"{words}."
+
+
+def _what_differs(old: str, new: str) -> tuple[list[str], list[str], int, int]:
+    """The words of both texts, and how many are the same at their beginning and at their end.
+
+    A sign behind a word counts for nothing: a list that goes on has a comma where its full stop was.
+    """
+    was, now = old.split(), new.split()
+    before, after = ([word.strip(".,;:!?)“”„\"'") or word for word in each] for each in (was, now))
+    most = min(len(was), len(now))
+    head = next((n for n in range(most) if before[n] != after[n]), most)
+    tail = next((n for n in range(most - head) if before[-1 - n] != after[-1 - n]), most - head)
+    return was, now, head, tail
+
+
+def _near(words: list[str]) -> int:
+    """How many of the `words` right beside a piece are quoted with it: a few short ones."""
+    return len(words) if len(" ".join(words)) <= _NEAR else 0
+
+
+def _is_whole(words: list[str], head: int, tail: int) -> bool:
+    """Whether the piece between is a sentence or a part of a list, which says something without its neighbours."""
+    ends = tuple(".,;:!?)")
+    return (not head or words[head - 1].endswith(ends)) and (not tail or words[-tail - 1].endswith(ends))
+
+
+def _text_line(who: str, language: str, old: str, new: str, *, says: "_Says") -> str:
+    """What is different about a text: what was added or left out, or what stands in the place of what.
+
+    A single “never” in the middle says the opposite of what it seems to say alone: such a piece has its neighbours.
+    """
+    was, now, head, tail = _what_differs(old, new)
+    gone, came = len(was) - head - tail, len(now) - head - tail
+    before, after = _near(was[max(head - _AROUND, 0) : head]), _near(was[len(was) - tail :][:_AROUND])
+    alone = not before + after
+    if came and not gone and (alone or _is_whole(now, head, tail)):
+        return say(language, says.added, who=who, new=_stop(quoted(" ".join(now[head : head + came]), language)))
+    if gone and not came and (alone or _is_whole(was, head, tail)):
+        return say(language, says.left_out, who=who, old=_stop(quoted(" ".join(was[head : head + gone]), language)))
+    line, start, end = says.in_part, head - before, tail - after
+    if head + tail < len(was) / 2:  # another text
+        line, start, end = says.another, 0, 0
+    parts = (each[start : len(each) - end] for each in (was, now))
+    said = [quoted(" ".join(each), language, inside=start > 0, goes_on=end > 0) for each in parts]
+    return say(language, line, who=who, old=_stop(said[0]), new=_stop(said[1]))
 
 
 def soon(moment: datetime, now: datetime) -> str:
@@ -104,34 +192,117 @@ def soon(moment: datetime, now: datetime) -> str:
     return f"{day} at {there:%H:%M}"
 
 
+def day_or_time(moment: datetime, now: datetime | None = None) -> str:
+    """Until when: “14:00”, “tomorrow” or “Monday” where the day begins, else “Monday at 14:00”."""
+    said = soon(moment, now or datetime.now(UTC))
+    return said.removesuffix(" at 00:00")
+
+
+def paused_in_words(until: datetime | None) -> str:
+    """How a paused job stands."""
+    return "paused" if until is None else f"paused until {day_or_time(until)}"
+
+
+def paused_for_the_model(until: datetime | None) -> str:
+    """The same for the model, which would make up an end where none is named."""
+    return "paused, with no end set" if until is None else paused_in_words(until)
+
+
+@dataclass(frozen=True, slots=True)
+class _Says:
+    """hz's lines about one kind of text."""
+
+    added: str
+    left_out: str
+    in_part: str
+    another: str
+
+
+_ROLE: Final = _Says(
+    added="{who} has noted: {new}",
+    left_out="{who} leaves this out now: {old}",
+    in_part="{who} goes by this now: {new} Before: {old}",
+    another="{who} is there for something else now: {new} Before: {old}",
+)
+_TASK: Final = _Says(
+    added="New for {who}: {new}",
+    left_out="No longer for {who}: {old}",
+    in_part="{who} does this differently now: {new} Before: {old}",
+    another="{who} does something else now: {new} Before: {old}",
+)
+
+
 def role_line(name: str, old: str, new: str) -> str:
     """What it is there for now; empty when that is what it was."""
-    other = "something else" if old else "this"
-    return "" if old == new else _now_and_before(f"{unmarked(name)} is there for {other} now", old, new)
+    who, language = unmarked(name), language_of(name)
+    if old == new:
+        return ""
+    if not old:
+        return say(language, "{who} is there for this now: {new}", who=who, new=_stop(quoted(new, language)))
+    return _text_line(who, language, old, new, says=_ROLE)
+
+
+def _pause_line(language: str, who: str, now: "StandingJob", runs: str) -> str:
+    if not now.paused:
+        return say(language, "{who} is on again: {runs}.", who=who, runs=runs)
+    end = _later(now, "until")
+    until = times(language, day_or_time(end)) if end is not None else ""
+    said = [say(language, "{who} is paused until {until}." if until else "{who} is paused.", who=who, until=until)]
+    # Nobody who says “until Wednesday” may be surprised that this evening is gone, too.
+    left = left_today(partial(next_time, now.job.when), datetime.now(UTC), end)
+    if 0 < len(left) <= _FEW:
+        said.append(say(language, "So not at {left} today either.", left=", ".join(left)))
+    return " ".join(said)
+
+
+def _today_is_over(before: "StandingJob", now: "StandingJob", moment: datetime) -> bool:
+    """Whether the times it had still held one for today and the new ones hold none, without the person saying so."""
+    if before.paused or now.paused or apart(now.job.when).get(moment.astimezone().date()) == []:
+        return False
+    had, has = (left_today(partial(next_time, each.job.when), moment, None) for each in (before, now))
+    return bool(had) and not has
+
+
+def _how_lines(language: str, who: str, old: "HeinzelJob", new: "HeinzelJob") -> list[str]:
+    """How hard it thinks and which skill it goes by, where that is different."""
+    said = list[str]()
+    was, thinks = (getattr(each, "thinking", None) for each in (old, new))  # an older hz in memory has no such field
+    if was != thinks:
+        said.append(
+            say(language, "{who} thinks {hard} now.", who=who, hard=times(language, _HARD[thinks]))
+            if thinks in _HARD
+            else say(language, "How hard {who} thinks is up to this app again.", who=within(who))
+        )
+    had, has = (getattr(each, "skill", None) for each in (old, new))
+    if had != has:
+        line = "{who} goes by the skill {skill} now." if has else "{who} no longer goes by the skill {skill}."
+        said.append(say(language, line, who=who, skill=quoted(has or had or "", language)))
+    return said
 
 
 def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool) -> str:
     """What is different about a job; empty when nothing is. `only`: the Heinzel has no other, so its name says it."""
-    old, new, moment = before.job, now.job, datetime.now(UTC)
-    who, runs = unmarked(name) if only else quoted(new.title), when_in_words(new.when)
+    old, new, moment, language = before.job, now.job, datetime.now(UTC), language_of(name)
+    who, runs = unmarked(name) if only else quoted(new.title, language), times(language, when_in_words(new.when))
     said = list[str]()
-    if before.paused is not now.paused:
-        said.append(f"{who} is paused." if now.paused else f"{who} is on again: {runs}.")
+    if (before.paused, _later(before, "until")) != (now.paused, _later(now, "until")):
+        said.append(_pause_line(language, who, now, runs))
     if old.when != new.when and (now.paused or before.paused is now.paused):
-        said.append(f"{who} runs {runs} now." if not now.paused else f"Its times once it is on again: {runs}.")
+        line = "Its times once it is on again: {runs}." if now.paused else "{who} runs {runs} now."
+        said.append(say(language, line, who=who, runs=runs))
+    if old.when != new.when:  # the person sees what is gone, and “undo that” in the next message finds it
+        said.append(say(language, "Before: {runs}.", runs=times(language, when_in_words(old.when))))
+        said += [say(language, "Nothing comes today any more.")] if _today_is_over(before, now, moment) else []
     if said and not now.paused and (due := next_time(new.when, moment)) is not None:
-        said.append(f"Next: {soon(due, moment)}.")
+        said.append(say(language, "Next: {soon}.", soon=times(language, soon(due, moment))))
     if old.title != new.title:
-        said.append(f"The job {quoted(old.title)} is called {_stop(quoted(new.title))}")
-    if old.task != new.task:
-        said.append(_now_and_before(f"{who} does something else now", old.task, new.task))
-    was, thinks = (getattr(each, "thinking", None) for each in (old, new))  # an older hz in memory has no such field
-    if was != thinks:
-        said.append(
-            f"{who} thinks {_HARD[thinks]} now."
-            if thinks in _HARD
-            else f"How hard {within(who)} thinks is up to hz again."
-        )
+        names = {"old": quoted(old.title, language), "new": _stop(quoted(new.title, language))}
+        said.append(say(language, "The job {old} is called {new}", **names))
+    if old.task != new.task and new.task != timeless(old.model_copy(update={"when": new.when}), old.when).task:
+        said.append(_text_line(who, language, old.task, new.task, says=_TASK))
+    if old.tell != new.tell:
+        said.append(say(language, _TELLS[new.tell], who=who))
+    said += _how_lines(language, who, old, new)
     if old.today is not new.today:
-        said.append(f"{who} is {'on Today now' if new.today else 'no longer on Today'}.")
+        said.append(say(language, "{who} is on Today now." if new.today else "{who} is no longer on Today.", who=who))
     return " ".join(said)

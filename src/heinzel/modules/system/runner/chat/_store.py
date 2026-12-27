@@ -7,10 +7,13 @@ process, appends to it under its own lock while a message is being answered (ADR
 
 __lazy_modules__ = [
     "heinzel.modules.system.runner._models",
+    "heinzel.modules.system.runner.chat._answered",
     "heinzel.modules.system.runner.chat._card",
     "heinzel.modules.system.runner.chat._find",
     "heinzel.modules.system.runner.chat._models",
-    "heinzel.modules.system.runner.chat._policy",
+    "heinzel.modules.system.runner.chat._shown",
+    "heinzel.modules.system.runner.chat._unsure",
+    "heinzel.modules.system.runner.chat._waiting",
 ]
 
 import contextlib
@@ -22,10 +25,11 @@ import secrets
 import shutil
 import stat
 import time
+from collections import Counter
 from collections.abc import Generator
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from pydantic import JsonValue, ValidationError
 
@@ -33,8 +37,17 @@ from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, ProposedCall,
 from heinzel.kernel import McpChatSessions
 from heinzel.kernel._browser import BROWSER_MODULE, QUOTED_NOTICE
 from heinzel.modules.system.runner._models import RunnerSettings
-from heinzel.modules.system.runner.chat._card import describe, spoken
-from heinzel.modules.system.runner.chat._find import EMPTY_GRACE, move_aside, naming, unread_chat
+from heinzel.modules.system.runner.chat._answered import name_answers
+from heinzel.modules.system.runner.chat._card import describe, letter, spoken
+from heinzel.modules.system.runner.chat._find import (
+    EMPTY_GRACE,
+    PROPOSALS,
+    bound_to,
+    move_aside,
+    naming,
+    unread_chat,
+    with_proposals,
+)
 from heinzel.modules.system.runner.chat._models import (
     ChatAction,
     ChatContext,
@@ -44,8 +57,10 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSettings,
     ChatSummary,
 )
-from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
-from heinzel.spec._errors import PersonOnlyError
+from heinzel.modules.system.runner.chat._shown import let_go, note_shown
+from heinzel.modules.system.runner.chat._unsure import cut_off, waits
+from heinzel.modules.system.runner.chat._waiting import anew, card_of, origin, put_in_order, texts_of
+from heinzel.spec._run_changes import Card, WaitingText
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -79,7 +94,6 @@ PERSONAL_OPERATIONS = frozenset(
 `deliver-channel-item` and `execute-captured-write` have no operation any more (the connected_channels and
 captured_writes previews were deleted): the names stay so a personal chat that still holds such an action loads, and
 the action stays behind the approval path, where it fails."""
-PROPOSALS = "proposals.jsonl"
 LOCK = "session.lock"
 LOCK_TRIES = 5
 LOCK_PAUSE_SECONDS = 0.05
@@ -116,6 +130,10 @@ def _write_private(path: Path, text: str) -> None:
     finally:
         with contextlib.suppress(FileNotFoundError):
             temporary.unlink()
+
+
+write_private = _write_private
+"""For the file beside this one that keeps which mails were answered."""
 
 
 class ChatStore(McpChatSessions):
@@ -271,6 +289,11 @@ class ChatStore(McpChatSessions):
             else:
                 action.command = describe(self._kernel, action.module, action.operation, action.arguments)
             action.does, action.more, action.values = spoken(self._kernel, action)
+            action.letter = letter(action)
+        cut_off(chat, lambda: self.turn_running(session), now())
+        put_in_order(chat, now(), self._kernel)
+        name_answers(self, chat)
+        note_shown(chat)
         chat.costs = self.costs(chat.messages)
         return chat
 
@@ -315,8 +338,11 @@ class ChatStore(McpChatSessions):
             msg = f"Chat session {chat.id} was removed meanwhile; open a new one."
             raise HeinzelError(msg)
         chat.updated = now()
+        let_go(chat)
         chat.costs = self.costs(chat.messages)
-        _write_private(folder / SESSION, chat.model_dump_json(indent=1) + "\n")
+        # The text of the answer before stands on its own card; what a card shows is worked out each time it is read.
+        made_anew: dict[str, Any] = {"actions": {"__all__": {"before": {"text"}, "shown": True}}}
+        _write_private(folder / SESSION, chat.model_dump_json(indent=1, exclude=made_anew) + "\n")
 
     def save_mcp_approval(self, session: str, action: str, proof: str, expires_at: datetime) -> None:
         """Keep a one-use approval proof private for the MCP consumer; never return it to a head or model."""
@@ -431,18 +457,41 @@ class ChatStore(McpChatSessions):
         chats = self._actions_chats(durable_session, self.personal_owner())
         return sorted(chats, key=lambda chat: chat.created)
 
+    def cards(self, durable_session: str) -> list[Card]:
+        """The changes one of the owner's Heinzels left for them and what became of each, oldest first."""
+        return [
+            card_of(chat, action) for chat in self.heinzel_actions_chats(durable_session) for action in chat.actions
+        ]
+
+    def waiting(self) -> dict[str, int]:
+        """How many cards of each of the owner's Heinzels wait for a press."""
+        waiting = Counter[str]()
+        for name, heinzel in with_proposals(self.root, self.personal_owner()):
+            with contextlib.suppress(HeinzelError):  # one that can't be read has nothing to press
+                waiting[heinzel] += sum(map(waits, self.load(name).actions))
+        return {heinzel: count for heinzel, count in waiting.items() if count}
+
+    def texts(self, durable_session: str) -> list[WaitingText]:
+        """The texts of one of the owner's Heinzels that wait for their yes, oldest first."""
+        return [text for chat in self.heinzel_actions_chats(durable_session) for text in texts_of(chat)]
+
+    def rewrite(self, durable_session: str, card: str, text: str) -> None:
+        """Put another text in the place of one that waits; it is a card of its own.
+
+        Raises:
+            HeinzelError: If this Heinzel has no such card, or it does not wait any more.
+        """
+        chats = self.heinzel_actions_chats(durable_session)
+        chat = next((each for each in chats if card.startswith(f"{each.id}/")), None)
+        if chat is None or self._kernel is None:
+            msg = "This Heinzel has no such text"
+            raise HeinzelError(msg)
+        self._kernel.resolve(ActionGate).propose(anew(chat, card, text))
+
     def _actions_chats(self, durable_session: str, owner: str) -> list[ChatSession]:
         """The Heinzel's actions chats; one that can't be read is skipped (at worst one more, empty, chat)."""
-        found: list[ChatSession] = []
-        named, _unread = naming(self.root, durable_session)
-        for path, raw in named:
-            context = raw.context
-            if context is None or context.kind != "heinzel" or context.ref != durable_session:
-                continue
-            if raw.personal_session_id != durable_session or raw.personal_owner_id != owner:
-                continue
-            found.append(self.load(path.parent.name))  # a refusal here is about this chat alone
-        return found
+        names = bound_to(self.root, durable_session, owner)
+        return [self.load(name) for name in names]  # a refusal here is about this chat alone
 
     def heinzel_of(self, session_id: str) -> str | None:
         """The Heinzel's chat an actions chat belongs to, from its verified binding; None for any other chat."""
@@ -507,7 +556,7 @@ class ChatStore(McpChatSessions):
         if not path.is_file():
             return []
         actions: list[ChatAction] = []
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8").split("\n"):  # a text may hold other line breaks as they are
             with contextlib.suppress(ValidationError):
                 actions.append(ChatAction.model_validate_json(line))
         return actions
@@ -551,6 +600,7 @@ class ChatStore(McpChatSessions):
                     command=call.command,
                     arguments=call.arguments,
                     proposed=now(),
+                    **origin(call),
                 )
                 handle.write(action.model_dump_json() + "\n")
                 handle.flush()
@@ -727,69 +777,6 @@ class ChatStore(McpChatSessions):
                     shutil.rmtree(path)
                     removed.append(path.name)
         return removed
-
-
-class StoreGate(ActionGate):
-    """The kernel's `ActionGate`: proposals go into the session's store, nothing runs (ADR 0045)."""
-
-    def __init__(self, store: ChatStore, kernel: Kernel) -> None:
-        """Record proposals in `store`; `kernel` names the settings a chat may not change."""
-        self._store = store
-        self._kernel = kernel
-
-    def propose(self, call: ProposedCall) -> str:
-        """Record `call` as pending in its session and return its id.
-
-        Raises:
-            PersonOnlyError: If a chat may never run it.
-            HeinzelError: If there is no such session, or it has too many proposals.
-        """
-        chat = self._store.load(call.session)
-        if call.module == BROWSER_MODULE and (
-            call.operation not in BROWSER_COMMITS or not isinstance(call.arguments.get("expected"), str)
-        ):
-            # Only the browser's own commit path proposes: an input pinned to the target it described (ADR 0162).
-            msg = "A browser proposal must be a commit pinned to its described target"
-            raise HeinzelError(msg)
-        if call.module == "heinzel" and call.operation in {
-            "publish-draft-workflow",
-            "share-draft-link",
-            "approve-model-grant",
-            "accept-agent-contract",
-            "execute-captured-write",
-            "deliver-channel-item",
-            "approve-connected-read",
-            "approve-connected-read-set",
-            "approve-agent-schedule",
-            "queue-agent-notification",
-        }:
-            msg = "Only the human review surface can stage a model policy approval"
-            raise HeinzelError(msg)
-        if chat.context is not None and chat.context.kind == "check-in":
-            arguments = dict(call.arguments)
-            arguments.setdefault("timezone", chat.context.timezone)
-            if (
-                call.module != "heinzel"
-                or call.operation != "propose-check-in"
-                or chat.context.timezone is None
-                or arguments.get("session_id") != chat.context.ref
-                or arguments.get("timezone") != chat.context.timezone
-            ):
-                msg = "This check-in conversation may only propose its bound five-minute schedule"
-                raise HeinzelError(msg)
-            if any(
-                action.module == "heinzel"
-                and action.operation == "propose-check-in"
-                and action.status in {"pending", "running"}
-                for action in chat.actions
-            ):
-                msg = "This check-in already has an action awaiting a decision or recovery"
-                raise HeinzelError(msg)
-            shown = describe(self._kernel, call.module, call.operation, arguments)
-            call = replace(call, arguments=arguments, command=shown)
-        if reason := refusal(call.module, call.operation, call.arguments, SettingNames.of(self._kernel)):
-            raise PersonOnlyError(reason)
-        return self._store.propose(call)
 
 
 def dumps(value: object) -> str:

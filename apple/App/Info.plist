@@ -41,7 +41,7 @@
     <key>NSLocalNetworkUsageDescription</key><string>Connect to the Heinzelmännchen server you choose on your private network.</string>
     <key>NSMicrophoneUsageDescription</key><string>Use your microphone when you enable audio input in the Heinzelmännchen workspace.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Show sound playing on this Mac in the Heinzelmännchen visualizer.</string>
-    <key>NSScreenCaptureUsageDescription</key><string>Use audio from apps included in your system sharing selection to animate the Heinzelmännchen visualizer.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Take a screenshot for a message to a Heinzel when you press Screenshot, and use audio from apps you choose to animate the visualizer.</string>
     <key>NSAppDataUsageDescription</key><string>List the sites you are signed in to in Chrome, so that you can import those you choose. Heinzel can then read all of Chrome's data until you switch it off in System Settings.</string>
     <key>HeinzelSourceRevision</key><string>$(HEINZEL_SOURCE_REVISION)</string>
     <key>HeinzelWidgetGroup</key><string>$(HEINZEL_WIDGET_GROUP)</string>

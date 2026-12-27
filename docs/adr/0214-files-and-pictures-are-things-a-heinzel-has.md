@@ -1,0 +1,104 @@
+---
+status: proposed
+date: 2026-12-26
+implementation: built
+decision-makers: owner (behaviour), architect (shape)
+amends: 0193, 0202
+amends-0193: what stands in a file or a photo counts as a stranger's words, also when the person sent it themselves
+amends-0202: a turn may carry pictures, also over Claude Code
+related: 0162, 0180, 0192, 0194
+---
+
+# 0214: Files and pictures are things a Heinzel has
+
+## Context and Problem Statement
+
+A Heinzel could read mail, calendars and web pages, but not the one thing people hold in their hands: a letter, a
+receipt, a photo, a folder with last year's bills. A file from outside is also the oldest way into a computer: whoever
+wrote it chooses every byte of it, and the words in it can pose as an order. And a picture costs AI every time it is
+sent. How does a person give a Heinzel a file, what does the AI get of it, and what can the file do?
+
+## Decision Drivers
+
+- Adding, sending and asking again must feel like any other chat.
+- Nothing about a file may reach the AI before it is sent, and nothing about a photo that is not in the picture.
+- A broken or evil file harms nobody.
+- The second question about the same file must not cost what the first one did, nor take longer.
+- An answer about a file says what of the file was read.
+
+## Considered Options
+
+- **A file is a thing with an id, opened by a process behind a fence** (chosen)
+- **The file goes to the AI as it is**: little work, but each question pays for it anew, and a broken file is opened
+  with all rights of hz.
+- **The AI gets a path and reads by itself**: only Claude Code and Codex can, and hz could not say what was read.
+
+## Decision Outcome
+
+1. **A file is a thing with a short id**, a name, a kind, a size and where it came from. Tools take and give the id,
+   never a path and never bytes in text. hz tells the kind by the first bytes, not by the name.
+2. **Adding is not sending.** A file or a photo waits beside the field, goes with the message, and is gone after a day
+   if it was not sent; a folder is given with the press (7). What went along stays with the chat until the person takes
+   it away; then hz deletes it, the message keeps its words, and the AI is told that it is gone.
+3. **hz opens photos and PDFs in a process of its own** with a sandbox that is closed by default: no network, no
+   file of the person, no other program, no question to a service of the Mac, and limits for time, memory, pages and
+   pixels. hz keeps and shows only its own drawing of a picture, so where a photo was taken and with which camera
+   never leaves that process. This exists on a Mac only. Elsewhere hz takes texts and tables and says so.
+4. **A file stands in the talk right above its message while it is talked about, and is only named after that.** A photo
+   goes as a picture with 1,000 pixels on its longer side, which is enough for a page of print; a PDF as its words, and
+   only its pages without words as pictures; a text and a table as they are, the table added up. What is longer than
+   48,000 characters is read on with a tool. There, and always in the same words, it is what an AI company can store
+   with the rest of the talk (ADR 0203): the next question reads all of it for a tenth. After a break longer than the
+   store holds (an hour on a Claude plan, else five minutes), and beyond 64,000 characters or twelve pictures, a file is
+   only named, and the Heinzel reads it again when a question needs it. A model that holds little gets less with the
+   message, 8,000 characters at least, and reads on: hz can shorten what it read, not what came with the talk.
+   When nobody says how much a model holds, all 64,000 go along: less would be a loss with most models. These amounts
+   are worked out, not tried with a real small model.
+   Two other ways were built and measured first.
+   Naming a file from the second question on: in 8 of 12 cases that question cost more than the first, for it took one
+   request to see that the file was needed and one more to carry it again. And all files in front of the conversation:
+   each new one moved the talk behind it, which then was paid anew. Already there a later question about a photo took
+   one request instead of two and cost 0.05 cents instead of 0.13 (Haiku over Claude Code).
+5. **A PDF is not handed over as a document**, also where an AI would take one: that costs the words and a picture of
+   every page. The Heinzel asks for the picture of a page when it needs to see one.
+6. **hz counts, not the model.** A table comes with its columns added up over all rows that were asked for, a search
+   says in how many pages or files it looked and which it could not search, and a term is counted by hz.
+7. **A folder is given to one Heinzel, to look or to look and change.** The person picks it from a list of folders,
+   sees how many files it holds, and chooses: "Look" is chosen already. The press gives it, to this Heinzel alone and
+   until it is taken back on the Heinzel's page or, before the message went, by taking it out again. The file tools list,
+   search and read in it; none of them writes. What a Heinzel changes there it changes by a command, and whoever runs one
+   asks `folders_of` in `_given_folders.py` at the beginning of each run. Every part of a path is opened from the one
+   above it and never through a link; hidden files, the Library and the whole home folder stay closed. No agent and no
+   other head sees the list of folders, gives one or takes one back. A folder that was sent before there were two choices
+   is one to look at.
+8. **What stands in a file is its writer's words**, also when the person sent it. The turn is treated as one that heard
+   a stranger (ADR 0193): a change of the Heinzel's own work then waits on a card. It is the person's own data as well,
+   so a later run that nobody watches and that hears the answer can carry nothing out.
+9. **A picture is not written into the record of a turn.** A word stands in its place, so the photo is gone when its
+   file is. The words read from a file stand there like any other result of a tool, for as long as those are kept.
+
+It is behind the flag `heinzel_things`.
+
+### Consequences
+
+- Good, because a photo or a letter can be asked about like a mail, over every AI way hz has.
+- Good, because a second question about a file takes one request and pays a tenth for the file.
+- Bad, because a question about something else, right after a file, pays that tenth too.
+- Bad, because the store looks back only so far: a message with about ten pictures or more pays for the talk before it
+  once more.
+- Bad, because the first file in a chat brings its tools along, so that question pays for hz's rules and tools anew.
+- Bad, because hz can't tell whether a model of an AI plugin takes pictures; one that doesn't refuses the message.
+- Bad, because a HEIC photo needs a page that can turn it into a JPEG: Safari and the app can, Chrome can't.
+
+**Left for later.** Files a Heinzel keeps and shows, attachments of mail, a page a search has opened, a picture on Today. Not planned:
+making pictures, Office files, changing a PDF, sending a file away.
+
+### Confirmation
+
+`tests/unit/modules/heinzel_thing_fence_test.py`, `tests/unit/modules/heinzel_thing_operations_test.py` and `tests/unit/modules/heinzel_thing_turn_test.py`.
+
+## More Information
+
+`_thing_reader.py` and `_thing_fence.py` open files, `_thing_journal.py` keeps them, `_thing_folder.py` reads folders,
+`_thing_tools.py` is what the AI gets, `_thing_operations.py` what the page calls. The fence is tried with a script that
+does what a broken picture could make the process do (`heinzel_thing_fence_test.py`).

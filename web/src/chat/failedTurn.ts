@@ -69,7 +69,12 @@ export function reasonOf(reason: unknown): string | undefined {
   if (unreachableError(reason)) return t("oneChat.unreachable");
   if (!(reason instanceof ApiError)) return undefined;
   if (reason.code === "subscription_usage_limit") return t("oneChat.limit");
-  const text = reason.message.replace(/\s+/g, " ").trim();
+  return inShort(reason.message);
+}
+
+/** The first sentence of a reason, as it stands under a message. */
+export function inShort(why: string): string | undefined {
+  const text = why.replace(/\s+/g, " ").trim();
   const first = text.length > SHORT ? (/^.{20,}?[.!?](?=\s)/.exec(text)?.[0] ?? text) : text;
   const short = first.length > SHORT ? `${first.slice(0, SHORT - 1).trimEnd()}…` : first;
   return short && !/[.!?…]$/.test(short) ? `${short}.` : short || undefined;

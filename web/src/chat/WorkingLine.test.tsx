@@ -133,8 +133,8 @@ describe("the line of what it does", () => {
     await user.click(panel.getByRole("button", { name: "Send" }));
     // With the press already, and once: the line says that it is being sent.
     expect(await panel.findByText("Sending…")).toBeInTheDocument();
-    expect(line()).toHaveTextContent("Sending…");
-    expect(panel.getByRole("button", { name: "Send" })).toBeDisabled(); // nothing to stop yet
+    expect(line()).toHaveTextContent(/^.*Sending… · 0:0\d$/);
+    expect(panel.getByRole("button", { name: "Stop" })).toBeEnabled(); // from the press on
     accept();
     expect(await panel.findByText("Thinking")).toBeInTheDocument();
     expect(panel.queryByText("Sending…")).toBeNull();
@@ -154,7 +154,8 @@ describe("the line of what it does", () => {
     await waitFor(() => expect(line()).toBeNull());
     // The steps stay with the answer, in plain words; the exact record is one more click away.
     expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();
-    await user.click(panel.getByText("2 steps · 1:40"));
+    await user.click(panel.getByText("About this answer"));
+    expect(panel.getByText("2 steps · 1:40")).toBeVisible();
     const taken = await panel.findByRole("region", { name: "Steps of this answer" });
     expect(within(taken).getByText("waits for your approval")).toBeInTheDocument();
     expect(panel.getByText("Tool activity for this reply · 1 events")).toBeInTheDocument();
@@ -172,7 +173,7 @@ describe("the line of what it does", () => {
     server({ elsewhere: true, steps: () => held }).finish();
     renderAt(`/doctor?chat=${helmi}`);
     const panel = await chat();
-    await userEvent.setup().click(await panel.findByText("2 steps · 1:40"));
+    await userEvent.setup().click(await panel.findByText("About this answer"));
     expect(await panel.findByRole("region", { name: "Steps of this answer" })).toBeInTheDocument();
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
     expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();

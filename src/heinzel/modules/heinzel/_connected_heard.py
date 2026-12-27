@@ -12,7 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
 ]
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from heinzel.modules.heinzel._data_journal import note_stranger
 from heinzel.services.session._data_heard import note_stranger as tell_rights
@@ -24,6 +24,9 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._data_rights import TurnDataRights
     from heinzel.modules.heinzel._job_tools import JobTools
     from heinzel.modules.heinzel._session_protocol import SessionRepository
+
+FROM_FILES: Final = "files"
+"""The word for what came in a file or a folder its person gave the Heinzel themselves; it is no capability."""
 
 
 def passed_on(accepted: "SessionEvent") -> bool:
@@ -52,9 +55,12 @@ def note_connected(  # noqa: PLR0913 - one turn, what it may read and what it ca
     """Record that the turn heard a provider, also in an error, before the model is told."""
     if tools is not None:
         tools.hears_a_stranger()
+    # What stands in a file its person gave it is no reason to keep it from the folder they gave as well (ADR 0224).
+    given = capability == FROM_FILES
+    where, capability = (FROM_FILES, "documents") if given else ("plugin", capability)
     if rights is None:
-        note_stranger(repository, session, turn, "plugin")
+        note_stranger(repository, session, turn, where)
         return
     if (kind := KIND_OF_CAPABILITY.get(capability)) is not None:
         rights.note_read(kind)
-    tell_rights(rights, "plugin")
+    tell_rights(rights, where)

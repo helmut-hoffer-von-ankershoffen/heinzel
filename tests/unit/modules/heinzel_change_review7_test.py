@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _job_tools
+from heinzel.modules.heinzel import _said_language
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import Author
@@ -130,7 +130,7 @@ def test_pausing_all_of_anton_or_waking_him_says_no_single_job(two):  # noqa: F8
     job = HeinzelJob(job_id="job-house", title="The house", task="Look at it.", when=HOURLY)
     with two.helga.user.local("cli"):
         JobJournal(two.helga.crud).save(two.anton, job, Author(birth=True))
-    assert "“Anton would take a break. One press" in two.says(state="pause")
+    assert "“Anton would take a break, with no end set. One press" in two.says(state="pause")
 
 
 def test_what_is_saved_is_never_called_not_done(helga, monkeypatch):  # noqa: F811
@@ -141,7 +141,7 @@ def test_what_is_saved_is_never_called_not_done(helga, monkeypatch):  # noqa: F8
         msg = "This Heinzel's saved profile is invalid; restore its private snapshot"
         raise HeinzelError(msg)
 
-    monkeypatch.setattr(_job_tools, "profile_of", gone)
+    monkeypatch.setattr(_said_language, "profile_of", gone)
     try:
         tools.dispatch("job_change", {"at": ["06:30"]})
     except HeinzelError:

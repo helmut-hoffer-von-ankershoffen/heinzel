@@ -84,7 +84,7 @@ def test_a_saved_schedule_must_be_the_check_in_and_name_a_known_contract():
 def test_public_inputs_out_of_range_are_refused(services):
     service = services
     session = service.new_chat("create-1").session_id
-    with pytest.raises(HeinzelError, match="Attachments need a retained upload"):
+    with pytest.raises(HeinzelError, match="no longer here"):
         service.accept(session, MessageRequest(request_id="m1", text="hi", attachment_ids=["upload-1"]))
     with pytest.raises(HeinzelError, match="Choose between 1 and 200"):
         service.snapshot(session, limit=0)

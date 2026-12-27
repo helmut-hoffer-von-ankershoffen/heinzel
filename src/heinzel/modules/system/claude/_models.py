@@ -6,9 +6,13 @@ URL by its scheme and host.
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-ServerSource = Literal["desktop", "desktop-extension", "code-user", "code-local", "code-project", "code-plugin"]
+from heinzel.spec._model import BaseModel
+
+ServerSource = Literal[
+    "desktop", "desktop-extension", "code-user", "code-local", "code-project", "code-plugin", "codex", "hz"
+]
 SkillSource = Literal["code-user", "code-project", "code-plugin"]
 Transport = Literal["stdio", "http", "sse", "unknown"]
 Auth = Literal["none", "env", "header", "url", "keychain", "none-or-oauth"]
@@ -21,6 +25,8 @@ SCOPES: dict[ServerSource, Scope] = {
     "code-local": "project",
     "code-project": "project",
     "code-plugin": "plugin",
+    "codex": "user",
+    "hz": "user",
 }
 """Who put a server there: you, a project's files (a cloned repository can bring one) or an enabled plugin."""
 
@@ -30,7 +36,9 @@ class FoundServer(BaseModel):
 
     id: str = Field(description="`<source>[:<origin>]:<name>`, stable while the entry keeps its place.")
     name: str = Field(description="The name the entry has in its configuration.")
-    source: ServerSource = Field(description="Which Claude configuration it was found in.")
+    source: ServerSource = Field(
+        description="Where it was found: in Claude's settings, in Codex's, or on your own list in hz."
+    )
     origin: str | None = Field(description="The project directory or plugin it belongs to; none for user-wide ones.")
     scope: Scope = Field(
         description="Who put it there: `user` (you), `project` (a project's files, which a cloned repository can "

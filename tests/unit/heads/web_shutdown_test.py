@@ -4,6 +4,7 @@ import asyncio
 import logging
 import signal
 import threading
+import time
 
 import pytest
 import uvicorn
@@ -18,6 +19,8 @@ from heinzel.heads.web._shutdown import (
     restart_deadline,
     stop_deadline,
 )
+from heinzel.services.core import _held_work
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -131,3 +134,21 @@ def test_an_overdue_restart_after_ctrl_c_stops_instead():
     timers, taken = _deadline(stopping=stopping)
     timers[0].run()
     assert taken == []
+
+
+def test_a_server_that_was_told_to_end_gives_work_of_its_own_a_moment(monkeypatch):
+    async def ends(_server, _sockets=None):
+        """Nobody waits for a response."""
+
+    monkeypatch.setattr(uvicorn.Server, "shutdown", ends)
+    server = _shutdown.server(uvicorn.Config(lambda *_: None, lifespan="off"), stopping := Stopping())
+    done = []
+
+    def work():
+        while not stopping.stopped:
+            time.sleep(scaled(0.01))
+        done.append("its end is written")
+
+    _held_work.go_on(work, "held")
+    asyncio.run(server.shutdown())
+    assert done == ["its end is written"]

@@ -30,6 +30,8 @@ describe("visibleSections", () => {
   it("drops expert screens, and sections left empty, outside it; the contracts section stays for its entries", () => {
     expect(labels(visibleSections(sections, everyday))).toEqual([
       "nav.heinzelmaennchen",
+      "nav.notes",
+      "skills.title",
       "nav.contracts",
       "nav.teamGraph",
       "nav.organisation",

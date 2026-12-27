@@ -3,6 +3,7 @@
 import logging
 import os
 import stat
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -164,3 +165,29 @@ def test_a_private_file_that_others_can_read_or_that_is_a_link_is_still_not_repl
     with pytest.raises((HeinzelError, OSError)):
         control.private_write(file, "after")
     assert (root / "elsewhere").read_text() == "theirs"
+
+
+def test_two_that_make_the_same_folder_at_once_both_get_it(root, monkeypatch):
+    folder, make = root / "runs", Path.mkdir
+
+    def made_twice(path, **how):
+        make(path, **how)  # the other one was a moment faster
+        make(path, **how)
+
+    monkeypatch.setattr(Path, "mkdir", made_twice)
+    control.private_directory(folder)
+    assert _mode(folder) == 0o700
+
+
+@pytest.mark.parametrize(("mode", "refused"), [(0o700, False), (0o777, True)])
+def test_a_folder_another_thread_makes_in_the_same_moment_is_taken_and_checked(root, monkeypatch, mode, refused):
+    makes = Path.mkdir
+
+    def second(self, *args, **more):
+        makes(self, *args, **more)  # the other thread
+        self.chmod(mode)
+        makes(self, *args, **more)
+
+    monkeypatch.setattr(Path, "mkdir", second)
+    with pytest.raises(HeinzelError) if refused else nullcontext():
+        control.private_directory(root / "runs")

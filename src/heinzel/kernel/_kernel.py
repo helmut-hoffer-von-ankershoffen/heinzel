@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module
-from typing import TYPE_CHECKING, Annotated, Any, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, cast
 
 import pluggy
 from pydantic import ConfigDict, ValidationError, validate_call
@@ -42,6 +42,7 @@ from heinzel.kernel._lets import (
     ServiceLet,
     SettingsLet,
     SetupLet,
+    WorldLet,
     settings_parameters,
 )
 from heinzel.kernel._logging import log_event
@@ -53,18 +54,21 @@ from heinzel.kernel._settings import Settings
 from heinzel.kernel._spec import PROJECT_NAME, Spec
 from heinzel.kernel.ai._agent_writes import Caller, current_caller
 from heinzel.kernel.ai._ai_models import AiModelOptions, AiModels, AiModelsSource
-from heinzel.kernel.ai._capabilities import CAPABILITIES, Capability, capability_of, declared_unsupported
+from heinzel.kernel.ai._capabilities import CAPABILITIES, capability_of, declared_unsupported
 from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
 from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._adapters_capability import wanted_by
 from heinzel.services.core._config_problem import wrong
 from heinzel.services.core._live_settings import LiveSettings, merged_bindings
 from heinzel.services.core._module_names import ModuleNames
 from heinzel.services.core._operation_requester import operation_requester
-from heinzel.services.core._own_adapters import own_adapters
+from heinzel.services.core._own_adapters import missing_methods, own_adapters
 from heinzel.services.install import _replaced_files
+from heinzel.spec._local_model import LocalModel, LocalModelSource
 from heinzel.spec._signatures import parameter_signature
+from heinzel.spec._web_search import WebSearch, WebSearchSource
 
 if TYPE_CHECKING:
     from heinzel.kernel._source_loading import SourceDiscovery
@@ -453,8 +457,7 @@ class Kernel:
             HeinzelError: If the capability is unknown; the requester isn't a job of the enabled module providing
                 `CompiledJobs`, publishes or pins an adapter; it didn't declare the capability; or no adapter serves it.
         """
-        spec = CAPABILITIES.get(capability)
-        if spec is None:
+        if (spec := CAPABILITIES.get(capability)) is None:
             msg = f"Unknown capability {capability!r}; known: {', '.join(sorted(CAPABILITIES))}"
             raise HeinzelError(msg)
         compiler = self._providers.get(CompiledJobs)
@@ -648,7 +651,7 @@ class Kernel:
             if name in kwargs:
                 continue
             if annotation is Adapters:
-                kwargs[name] = self._capabilities.handles(_adapters_capability(parameter.annotation), func)
+                kwargs[name] = self._capabilities.handles(wanted_by(parameter.annotation, capability_of), func)
             elif capability := capability_of(annotation):
                 # A handle per requester: what it may call depends on what `func` declared (ADR 0028).
                 kwargs[name] = self._capabilities.handle(capability, func)
@@ -704,7 +707,7 @@ class Kernel:
             clash = [a for a in adapters if (a.let.capability, a.let.adapter) == (let.capability, let.adapter)]
             if record.origin.builtin and any(self._records[a.module].origin.builtin for a in clash):
                 problem = f"another module already provides {let.capability} as {let.adapter!r}"
-            elif missing := _missing_methods(let):
+            elif missing := missing_methods(let):
                 problem = f"adapter {let.name} lacks {', '.join(missing)} of {let.capability}"
             elif foreign := self._foreign_settings(let.configured_hosts, record):
                 problem = f"the hosts of adapter {let.name} read settings {record.qualname} doesn't declare: {foreign}"
@@ -797,6 +800,21 @@ class Kernel:
             unanswered=self.settings.state_dir.expanduser() / "ai" / "plugin-models" / f"{name}.unanswered.json",
         )
 
+    def web_search(self) -> WebSearchSource | None:
+        """The bound `web-search` adapter with its plugin (ADR 0226); trusted core code only, like `ai_models`."""
+        if (name := self._capabilities.bound("web-search")) is None:
+            return None
+        adapter, instance = self._capabilities.instance("web-search", name)
+        origin = self._records[adapter.module].origin
+        return WebSearchSource(name, origin.distribution, origin.version, cast("WebSearch", instance))
+
+    def local_model(self) -> LocalModelSource | None:
+        """The bound `local-model` adapter (ADR 0235): what is asked and what the answer counts for is core's alone."""
+        if (name := self._capabilities.bound("local-model")) is None:
+            return None
+        adapter, instance = self._capabilities.instance("local-model", name)
+        return LocalModelSource(self._records[adapter.module].origin.distribution, cast("LocalModel", instance))
+
     def self_chat(self) -> SelfChat | None:
         """The bound chat adapter's self channel, for hz's own notices and questions (ADR 0160).
 
@@ -870,7 +888,7 @@ class Kernel:
                     # Factories and providers act for their module; a factory two modules share is a collision.
                     case ServiceLet() | ProviderLet():
                         owners.setdefault(let.factory, module)
-                    case InfoLet() | HealthLet() | OptionsLet():
+                    case InfoLet() | HealthLet() | OptionsLet() | WorldLet():
                         owners.setdefault(let.provider, module)
                     case SetupLet():
                         owners.setdefault(let.func, module)
@@ -908,39 +926,8 @@ class Kernel:
         return any(".".join(parts[: i + 1]) in self.settings.disabled_modules for i in range(len(parts)))
 
 
-def _adapters_capability(annotation: Any) -> Capability:  # noqa: ANN401 - an annotation
-    """The capability of `Adapters[P]`: the one whose protocol is `P`.
-
-    Raises:
-        HeinzelError: If `P` is missing or is no capability's protocol.
-    """
-    if get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-    args = get_args(annotation)
-    capability = capability_of(args[0]) if args else None
-    if capability is None:
-        msg = (
-            f"Ask for `Adapters[<protocol>]` with a capability's protocol, e.g. `Adapters[AiAccess]`, not {annotation}"
-        )
-        raise HeinzelError(msg)
-    return capability
-
-
 def _builtins_first(pair: tuple[ModuleRecord, Let]) -> tuple[bool, tuple[str, ...]]:
     return (not pair[0].origin.builtin, pair[0].path)
-
-
-def _missing_methods(let: ProviderLet) -> list[str]:
-    """Methods of its declared modes a class-based adapter doesn't define; a factory's result is checked when built."""
-    if not isinstance(let.factory, type):
-        return []
-    capability = CAPABILITIES[let.capability]
-    unsupported = declared_unsupported(let.factory, capability)
-    return [
-        name
-        for name, mode in capability.methods.items()
-        if mode in let.modes and name not in unsupported and not callable(getattr(let.factory, name, None))
-    ]
 
 
 def _service_contract(kind: object) -> bool:

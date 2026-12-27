@@ -1,7 +1,9 @@
 import type { SchemaSettingInfo } from "@/api/client";
+import { OnThisMac } from "./OnThisMac";
 import { Row } from "./SettingControls";
 
 const GROUPS = {
+  mac: ["On this Mac", "All your Heinzels.", ""],
   usage: [
     "Usage meter",
     "All providers that report usage.",
@@ -81,7 +83,7 @@ function accessSettingGroup(key: string): Group {
 
 /** Keep unknown settings editable when a server adds fields before this page is updated. */
 export function aiSettingGroup({ section, key }: Pick<SchemaSettingInfo, "section" | "key">): Group {
-  if (section === "ai") return "usage";
+  if (section === "ai") return key.endsWith("on_this_mac") ? "mac" : "usage";
   if (section === "system.runner.chat") return "chat";
   if (section === "system.runner") return runnerSettingGroup(key);
   if (section === "ai.access") return accessSettingGroup(key);
@@ -109,6 +111,7 @@ export function AiSettings({ settings }: Readonly<{ settings: SchemaSettingInfo[
                 <Row key={`${setting.section}.${setting.key}`} setting={setting} />
               ))}
             </ul>
+            {group === "mac" && <OnThisMac on={rows.find((row) => row.key === "on_this_mac")?.value !== false} />}
           </section>
         );
       })}

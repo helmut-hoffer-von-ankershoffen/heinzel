@@ -31,6 +31,7 @@ def _script(name: str) -> ModuleType:
         msg = f"scripts/{name}.py is missing; build from a checkout or an sdist of heinzel"
         raise RuntimeError(msg)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # a dataclass in it looks its module up
     spec.loader.exec_module(module)
     return module
 
@@ -78,3 +79,18 @@ class WebAppHook(BuildHookInterface[Any]):
         if notifier.APP.is_dir() and notifier.current():
             packaged = notifier.PACKAGED if self.target_name == "wheel" else f"src/{notifier.PACKAGED}"
             build_data["force_include"][str(notifier.APP)] = packaged
+        self._mac_helpers(build_data)
+
+    def _mac_helpers(self, build_data: dict[str, Any]) -> None:
+        """Include the small programs for the Mac (`make mac-helpers`); what needs a missing one isn't offered."""
+        helpers = _script("mac_helpers")
+        for helper in helpers.HELPERS:
+            if sys.platform == "darwin" and not helper.current():
+                try:
+                    helpers.build(helper)
+                except (SystemExit, subprocess.SubprocessError, OSError) as error:
+                    print(f"{helper.name} not built into the package: {error}", file=sys.stderr)  # noqa: T201
+            if helper.current():
+                packaged = helper.packaged if self.target_name == "wheel" else f"src/{helper.packaged}"
+                for built in (helper.program, helper.stamp):
+                    build_data["force_include"][str(built)] = f"{packaged}/{built.name}"

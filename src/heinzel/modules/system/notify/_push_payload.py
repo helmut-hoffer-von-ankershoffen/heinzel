@@ -1,5 +1,9 @@
 """What a push carries (ADR 0176): the notice as the device reads it, cut to fit, with its grant (ADR 0181)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.notify._policy",
+]
+
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
@@ -9,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from heinzel import Notice, NoticeKind
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.modules.system.notify._policy import ALERTS, order_of
 
 if TYPE_CHECKING:
     from heinzel.services.core._attention import CountdownAlert
@@ -20,8 +25,18 @@ MAX_PAYLOAD = 2600
 CHAT_ROUTE = "/heinzel?chat="
 
 
+def is_alert(notice: Notice) -> bool:
+    """Whether its person asked to be alerted to it (ADR 0245): then it counts as important on the phone."""
+    return (order_of(notice) or "").startswith(ALERTS)
+
+
 def actions(notice: Notice) -> list[str]:
-    """What a notification offers: `reply` in a Heinzel chat, `decide` for a draft to approve; nothing else."""
+    """What a notification offers: `reply` in a Heinzel chat, `decide` for a draft to approve; nothing else.
+
+    An alert offers nothing: its answers are on its own screen, and none is a word in the chat (ADR 0245).
+    """
+    if is_alert(notice):
+        return []
     if notice.route.startswith(CHAT_ROUTE):
         return ["reply"]
     if notice.kind is NoticeKind.DRAFT:
@@ -73,6 +88,7 @@ def fitted(notice: Notice, route: str, now: datetime, extra: Mapping[str, object
         "route": route[:1000],
         "heinzel": notice.helper.name if notice.helper is not None else None,
         "actions": actions(notice),
+        **({"important": True} if is_alert(notice) else {}),
         **(extra or {}),
     }
     body = notice.body

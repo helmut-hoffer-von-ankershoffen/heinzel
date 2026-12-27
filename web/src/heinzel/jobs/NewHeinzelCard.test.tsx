@@ -60,7 +60,7 @@ it("names the job with its time, the Today page, and that it only reads", async 
     "Reads your mail",
     "Reads your calendars",
     "Only reads, changes and deletes nothing",
-    "The text of your mail and your calendars goes to Claude to be read",
+    "The text of your mail and your calendars goes to Claude, its AI",
     "Uses a little of your Claude plan",
     "Change, pause or retire Helga at any time",
   ]);

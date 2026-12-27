@@ -9,10 +9,10 @@ import logging
 from collections.abc import Callable, Iterable
 from typing import Final
 
-from heinzel.services.core._capabilities import CapabilityView
 from heinzel.services.core._logging import get_logger, log_event
+from heinzel.services.session._unserved import unserved
 from heinzel.spec._basic_lets import Let
-from heinzel.spec._capability_types import CAPABILITIES, Requirement
+from heinzel.spec._capability_types import Requirement
 from heinzel.spec._chat_tool_contracts import RESULT_LIMIT, ChatToolError
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._kernel_view import KernelView
@@ -31,6 +31,11 @@ KEPT_IN: Final = (
     "nothing of yours may go out of hz. Finish your answer with what you have, and say briefly what you left out."
 )
 """What a tool answers that could carry words out of hz, once an unwatched turn or its history has read such data."""
+NOT_SERVED: Final = (
+    "Not read: nothing serves {title} here. If the question may be answered from elsewhere, look with search_tools or "
+    "your other tools first; else tell the person what is missing. They can connect it under Connectors."
+)
+"""What a read answers whose connector nobody has connected."""
 DRAFTS: Final = ("heinzel", "drafts")
 """The one read outside the kinds that hands over what was made from the person's data: hz's own saved drafts."""
 
@@ -58,17 +63,13 @@ def kinds_behind(operation: OperationLet, lets: Iterable[Let]) -> tuple[tuple[Da
 
 
 def _unconnected(kernel: KernelView, requirements: Iterable[Requirement]) -> str | None:
-    """What is missing for a read that needs a connector, with the command that fixes it; None when nothing is.
+    """What a read answers that needs a connector nobody has connected; None when nothing is missing.
 
-    How hz is set up is no secret of the person's data, and a yes would be wasted on it: said before the question.
+    How hz is set up is no secret of the person's data, and a yes would be wasted on it: said before the question. A
+    Heinzel that was only told to say what is missing said it, and stopped, though another tool had the answer.
     """
-    view = kernel.resolve(CapabilityView)
-    for requirement in requirements:
-        adapter, problem = view.serves(requirement)
-        if adapter is None or problem is not None:
-            title = CAPABILITIES[requirement.capability].title
-            return f"Not read: nothing serves {title} here. Tell the person. {view.fix(requirement.capability)}"
-    return None
+    title = unserved(kernel, requirements)
+    return NOT_SERVED.format(title=title) if title else None
 
 
 def read_data(

@@ -34,6 +34,7 @@ from heinzel.kernel._lets import (
     SettingsLet,
     SetupLet,
     SetupPhase,
+    WorldLet,
     host_of,
     served_modes,
 )
@@ -145,6 +146,7 @@ __all__ = [
     "ViewLet",
     "ViewSlot",
     "WidgetLet",
+    "WorldLet",
     "_named",
     "datetime",
     "host_of",

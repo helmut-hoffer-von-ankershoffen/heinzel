@@ -1,0 +1,143 @@
+// The parts a Heinzel's page is built from, and the paint of everything in it (ADR 0244). The frame (made-frame.html)
+// reads a page, copies what is on its list, and asks this for the rest. Nothing here loads, sends or stores anything.
+
+import { nothing, chart as putChart } from "./chart";
+import { attribute, sheet } from "./colour";
+import { make, type State } from "./dom";
+import { choice, note, number, progress, tabs } from "./parts";
+import { fromInside, type Named, namedOf, type Rows } from "./rows";
+import { table, wideness } from "./table";
+import { languageOf, moment, momentOf, say, speak } from "./words";
+
+type Copy = (from: Node) => Node | null;
+type Drawn = { host: HTMLElement; part: Element; state: State };
+
+const PARTS = new Set("hz-number hz-chart hz-table hz-tabs hz-choice hz-progress hz-note".split(" "));
+let named = new Map<string, Named>();
+let drawn: Drawn[] = [];
+let states = new Map<string, State>();
+let seen = new Map<string, number>();
+
+/** A part's own memory: what the person sorted, searched or opened stays when the page is drawn anew. */
+function memory(part: Element): State {
+  const what = `${part.localName} ${part.id || part.getAttribute("data") || part.getAttribute("title") || ""}`;
+  const count = (seen.get(what) ?? 0) + 1;
+  seen.set(what, count);
+  const key = `${what} ${count}`;
+  const state = states.get(key) ?? {};
+  states.set(key, state);
+  return state;
+}
+
+function put({ host, part, state }: Drawn): void {
+  host.replaceChildren();
+  const name = part.getAttribute("data");
+  const read = name ? named.get(name) : undefined;
+  if (name && !read) {
+    if (named.size > 0) problem(host, say("noData", { name }));
+    else host.append(nothing());
+    return;
+  }
+  const rows: Rows | null = read ?? null;
+  const bare = read?.failed && read.rows.length === 0;
+  const called = part.getAttribute("title") ?? part.getAttribute("label");
+  if (bare && called) host.append(make("h3", { class: "hz-title" }, called));
+  const wrong = bare
+    ? null
+    : host.localName === "hz-chart"
+      ? putChart(host, part, rows ?? fromInside(part), state)
+      : host.localName === "hz-table"
+        ? table(host, part, rows ?? fromInside(part), state)
+        : host.localName === "hz-number"
+          ? number(host, part, rows)
+          : progress(host, part, rows);
+  if (wrong) problem(host, wrong);
+  if (!read?.failed) return;
+  // A reading that failed is said and is never a zero.
+  const when = momentOf(read.asOf);
+  const line = when && !bare ? say("failedOld", { when: moment(when) }) : say("failed");
+  host.append(make("p", { class: "hz-failed" }, `${line}${read.why ? ` ${read.why}` : ""}`));
+}
+const problem = (host: HTMLElement, words: string) => void host.append(make("p", { class: "hz-failed" }, words));
+
+/** Before a page is drawn: nothing of the last one is left but what the person did in it. */
+export function begin(page: Element): void {
+  drawn = [];
+  seen = new Map();
+  const words = [...page.querySelectorAll("*")].flatMap((one) =>
+    ["title", "label", "columns", "placeholder"].map((name) => one.getAttribute(name) ?? ""),
+  );
+  const plain = page.cloneNode(true) as Element;
+  for (const one of plain.querySelectorAll("style, script")) one.remove();
+  const text = `${words.join(" ")} ${plain.textContent}`;
+  const language = languageOf(text, navigator.language);
+  speak(language);
+  document.documentElement.lang = language;
+}
+
+/** `<hz-chart … />` is no closed element in HTML and would swallow what follows it: closed here as it was meant. */
+export const closed = (html: string): string =>
+  html.replace(/<(hz-[a-z]+)((?:[^<>"']|"[^"]*"|'[^']*'){0,2000})\/>/gi, "<$1$2></$1>");
+
+/** Draws a part anew and leaves the person where they were in it: at the same field, at the same letter. */
+function again(one: Drawn): void {
+  const fields = () => [...one.host.querySelectorAll<HTMLElement>("a, button, input, select, [tabindex]")];
+  const at = fields().indexOf(document.activeElement as HTMLElement);
+  const field = document.activeElement;
+  const letter = at >= 0 && field instanceof HTMLInputElement ? field.selectionStart : null;
+  put(one);
+  const back = at >= 0 ? fields()[at] : undefined;
+  back?.focus({ preventScroll: true });
+  if (letter !== null && back instanceof HTMLInputElement) back.setSelectionRange(letter, letter);
+}
+
+/** New data; what shows them is drawn anew, and nothing else moves. */
+export function data(given: unknown): void {
+  named = namedOf(given);
+  for (const one of drawn) if (one.host.isConnected && one.part.hasAttribute("data")) again(one);
+}
+
+export const isPart = (name: string): boolean => PARTS.has(name);
+
+/** The part a page asks for. `copy` is the frame's own: whatever stands inside goes through its list. */
+export function part(from: Element, copy: Copy): HTMLElement {
+  const name = from.localName.toLowerCase();
+  const host = document.createElement(name);
+  if (from.id) host.id = from.id;
+  const state = memory(from);
+  if (name === "hz-tabs") tabs(host, from, copy, state);
+  else if (name === "hz-choice") choice(host, from, state);
+  else if (name === "hz-note")
+    note(
+      host,
+      from,
+      [...from.childNodes].map(copy).filter((one) => one !== null),
+    );
+  else {
+    const one = { host, part: from, state };
+    drawn.push(one);
+    put(one);
+  }
+  return host;
+}
+
+/** A plain table of a page gets the scrolling of the kit's. */
+export function finish(room: Element): void {
+  for (const plain of room.querySelectorAll("table"))
+    if (!plain.closest(".hz-scroll")) {
+      const box = make("div", { class: "hz-scroll" });
+      plain.replaceWith(box);
+      box.append(plain);
+      box.after(wideness(box));
+    }
+}
+
+/** For tests: a page nobody has seen yet. */
+export function forget(): void {
+  named = new Map();
+  drawn = [];
+  states = new Map();
+  seen = new Map();
+}
+
+export { attribute, sheet };

@@ -19,9 +19,11 @@ from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
+from heinzel.heads.web._between import add_between
 from heinzel.heads.web._browser_bridge import BridgeSlots  # noqa: TC001 - get_type_hints resolves the string annotation
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
+from heinzel.heads.web._from_elsewhere import checked_headers, goes_on, opens_a_heinzel
 from heinzel.heads.web._packed import PackedFiles
 from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._removed import DeviceStreams
@@ -82,7 +84,8 @@ def middleware(
 
     @app.middleware("http")
     async def guarded(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        headers = request.headers
+        elsewhere = opens_a_heinzel(request)
+        headers = checked_headers(request) if elsewhere else request.headers
         if not local_callback_navigation(request, port) and (
             problem := _kit.request_refusal(
                 headers,
@@ -93,6 +96,8 @@ def middleware(
             )
         ):
             response: Response = JSONResponse(status_code=_kit.FORBIDDEN, content={"error": problem})
+        elif elsewhere:
+            return goes_on(request, secure)
         elif counts_as_work(request.method, request.url.path, request.url.query):
             # A chat answer or install holds off an automatic update (ADR 0116) until its body has been sent.
             response = await as_work(activity, call_next, request)
@@ -345,6 +350,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_share(kernel)
     web.add_device_actions(app, lambda: kernel.resolve(Notifications) if kernel.provides(Notifications) else None)
     web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
+    add_between(app, kernel)  # what another workspace of the person may ask, each request signed (ADR 0219)
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
     web.add_stream(

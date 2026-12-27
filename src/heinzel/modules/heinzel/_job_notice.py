@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from functools import partial
 from inspect import signature
-from typing import Final
+from typing import Any, Final, Literal
 
 from heinzel import HeinzelError, NoticeKind, Notifications, SessionEvent
 from heinzel.modules.heinzel._job_models import HeinzelJob
@@ -33,6 +33,9 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._unseen import without_unseen
 
 MAX_NOTICE: Final = 300
+"""So many letters a Heinzel may write."""
+_ABOVE: Final = 60
+"""So many more has the line hz writes in front of them in a first run (`sample_line`)."""
 UNSAID: Final = "Something may need you. Read it in the chat."
 """What a run says outside that may read the person's data, when its Heinzel has something to tell."""
 
@@ -47,10 +50,12 @@ def told_before(events: Iterable[SessionEvent], job_id: str, run_id: str) -> str
     return told.get(before[-1], "") if before else ""
 
 
-def _emitter(notifications: Notifications, order: str | None) -> Callable[..., bool]:
-    """How a notice goes out; the service of an older hz still in memory knows no notice that was ordered."""
+def _emitter(notifications: Notifications, **more: str | None) -> Callable[..., bool]:
+    """How a notice goes out; the service of an older hz still in memory may know no order and no place."""
     emit = notifications.emit_once
-    return partial(emit, order=order) if order and "order" in signature(emit).parameters else emit
+    known = signature(emit).parameters
+    said: dict[str, Any] = {name: value for name, value in more.items() if value and name in known}
+    return partial(emit, **said)
 
 
 class RunNotice:
@@ -71,6 +76,8 @@ class RunNotice:
         self._run_id, self._job = run_id, job
         self.used = False
         """Whether this run has told the person, or tried to."""
+        self.where: Literal["phone", "here", "both"] | None = None
+        """Where the person wants it; none: hz decides."""
 
     def before(self) -> str:
         """What the run before told."""
@@ -87,7 +94,7 @@ class RunNotice:
         Raises:
             HeinzelError: If hz can't send notices here.
         """
-        text = " ".join(str(without_unseen(text)).split())[:MAX_NOTICE]
+        text = " ".join(str(without_unseen(text)).split())[: MAX_NOTICE + _ABOVE]
         if self.used or not text:
             return "Not sent: there is one notice for each run."
         self.used = True
@@ -98,7 +105,8 @@ class RunNotice:
             return "Not sent: the notice before said the same, and the person has it already."
         helper, now = notice_helper(self._crud, self._session, "one of its jobs"), datetime.now(UTC)
         try:
-            _emitter(self._notifications(), f"{self._session}:{self._job.job_id}" if ordered else None)(
+            order = f"{self._session}:{self._job.job_id}" if ordered else None
+            _emitter(self._notifications(), order=order, where=self.where)(
                 NoticeKind.HEINZEL,
                 self._job.title if not self._private else helper.name if helper is not None else "A Heinzel",
                 outside if self._private else text,

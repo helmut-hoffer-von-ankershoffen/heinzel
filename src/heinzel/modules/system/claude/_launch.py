@@ -8,6 +8,7 @@ sign-in is not something hz can use yet, and says so.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.claude._entry_keys",
     "heinzel.modules.system.claude._models",
     "heinzel.modules.system.claude._scan",
 ]
@@ -24,10 +25,19 @@ from urllib.parse import urlsplit
 
 from heinzel import HeinzelError
 from heinzel.kernel import subprocess_environment
+from heinzel.modules.system.claude._entry_keys import (
+    keys_among,
+    keys_in_address,
+    keys_under,
+    names_a_key,
+    to_leave_out,
+)
 from heinzel.modules.system.claude._models import FoundServer
 from heinzel.modules.system.claude._scan import Captured
 
 _VARIABLE = re.compile(r"\$\{([^}:]+)(?::-([^}]*))?\}")
+_HEADER = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_HEADER_VALUE = re.compile(r"[\t\x20-\x7e\x80-\xff]*")
 NOT_USABLE = "not usable from hz yet"
 
 
@@ -45,6 +55,10 @@ class Launch:
     cwd: Path = Path()
     url: str = field(default="", repr=False)
     headers: dict[str, str] = field(default_factory=dict[str, str], repr=False)
+    shape: str = field(default="", repr=False)
+    """What its entry says it is, for its stamp; the values that prove who asks are not in it."""
+    keys: tuple[str, ...] = field(default=(), repr=False)
+    """The values of its entry that prove who asks: what the server says must not carry them further."""
 
     @property
     def digest(self) -> str:
@@ -71,14 +85,37 @@ def launch(home: Path, server: FoundServer, captured: Captured, environ: Mapping
     if server.transport == "stdio":
         return _stdio(home, server, captured, expand)
     if server.transport == "http":
-        url = captured.entry.get("url")
-        if not isinstance(url, str) or urlsplit(expand(url)).scheme not in {"http", "https"}:
-            msg = f"{server.name} is {NOT_USABLE}: its entry has no http or https URL"
-            raise NotUsableError(msg)
-        headers = expand.mapping(captured.entry.get("headers"))
-        return Launch(transport="http", url=expand(url), headers=headers, cwd=home)
+        url, headers = _url(server, captured, expand), _headers(server, captured, expand)
+        keys = to_leave_out([*expand.keys, *keys_in_address(url), *keys_under(headers)])
+        return Launch(transport="http", url=url, headers=headers, keys=keys)
     msg = f"{server.name} is {NOT_USABLE}: hz speaks stdio and streamable HTTP, not {server.transport}"
     raise NotUsableError(msg)
+
+
+def shape_of(server: FoundServer, captured: Captured) -> str:
+    """Which program or address an entry stands for, as it is written there: another shape needs another yes.
+
+    Program, arguments, address, folder, an extension's version, and every variable and header by its name go in; and
+    by its value, unless its name says that it proves who asks: a new token is still the same server, another address in
+    a variable is not.
+    """
+
+    def named(items: object) -> dict[str, object]:
+        given = cast("dict[str, object]", items) if isinstance(items, dict) else {}
+        return {
+            str(name): None if names_a_key(str(name)) and "://" not in str(value) else value
+            for name, value in given.items()
+        }
+
+    entry = captured.entry
+    said = [
+        *(entry.get(name) for name in ("command", "args", "url", "version")),
+        str(captured.path),
+        captured.origin,
+        named(entry.get("env")),
+        named(entry.get("headers")),
+    ]
+    return json.dumps([server.id, server.fingerprint, *said], sort_keys=True, default=str)
 
 
 def outside_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -101,6 +138,8 @@ class _Expander:
     server: FoundServer
     environment: dict[str, str]
     directory: Path
+    keys: list[str] = field(default_factory=list[str], repr=False)
+    """What it put in from variables whose names say that they hold a key."""
 
     def __call__(self, text: str) -> str:
         """`text` with every `${VAR}` and `${VAR:-default}` replaced.
@@ -126,12 +165,45 @@ class _Expander:
         if value is None and default is None:
             msg = f"{self.server.name} is {NOT_USABLE}: the environment variable {name} is not set"
             raise NotUsableError(msg)
+        if value is not None and names_a_key(name):
+            self.keys.append(value)
         return value if value is not None else default or ""
 
     def mapping(self, value: object) -> dict[str, str]:
         """A mapping of strings from the entry, each value expanded; anything else is left out."""
         items = cast("dict[str, Any]", value) if isinstance(value, dict) else {}
         return {str(k): self(v) for k, v in items.items() if isinstance(v, str)}
+
+
+def _url(server: FoundServer, captured: Captured, expand: _Expander) -> str:
+    """The address of its entry.
+
+    Raises:
+        NotUsableError: If it is none.
+    """
+    raw = captured.entry.get("url")
+    url = expand(raw).strip() if isinstance(raw, str) else ""
+    try:
+        scheme = urlsplit(url).scheme
+    except ValueError:  # its words repeat the address, which can hold a key
+        scheme = ""
+    if scheme not in {"http", "https"}:
+        msg = f"{server.name} is {NOT_USABLE}: its entry has no http or https URL"
+        raise NotUsableError(msg)
+    return url
+
+
+def _headers(server: FoundServer, captured: Captured, expand: _Expander) -> dict[str, str]:
+    """The fixed headers of its entry.
+
+    Raises:
+        NotUsableError: If one can't be sent; Python's own refusal, later, would repeat its value.
+    """
+    headers = {name: value.strip() for name, value in expand.mapping(captured.entry.get("headers")).items()}
+    if not all(_HEADER.fullmatch(name) and _HEADER_VALUE.fullmatch(value) for name, value in headers.items()):
+        msg = f"{server.name} is {NOT_USABLE}: one of its headers has a character that can't be sent"
+        raise NotUsableError(msg)
+    return headers
 
 
 def _stdio(home: Path, server: FoundServer, captured: Captured, expand: _Expander) -> Launch:
@@ -141,11 +213,13 @@ def _stdio(home: Path, server: FoundServer, captured: Captured, expand: _Expande
         raise NotUsableError(msg)
     raw = captured.entry.get("args")
     arguments = [expand(a) for a in cast("list[object]", raw) if isinstance(a, str)] if isinstance(raw, list) else []
+    own, command = expand.mapping(captured.entry.get("env")), expand(command)
     return Launch(
         transport="stdio",
-        command=[expand(command), *arguments],
-        env={**expand.environment, **expand.mapping(captured.entry.get("env"))},
+        command=[command, *arguments],
+        env={**expand.environment, **own},
         cwd=_directory(home, server, captured),
+        keys=to_leave_out([*expand.keys, *keys_among([command, *arguments]), *keys_under(own)]),
     )
 
 

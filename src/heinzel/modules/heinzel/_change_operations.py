@@ -4,7 +4,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._artifact_refresh",
     "heinzel.modules.heinzel._changes",
+    "heinzel.modules.heinzel._crew",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._session_crud",
@@ -16,8 +18,10 @@ from pydantic import Field
 from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module
+from heinzel.modules.heinzel._artifact_refresh import brought_back
 from heinzel.modules.heinzel._change_models import HeinzelChanges
 from heinzel.modules.heinzel._changes import Changes
+from heinzel.modules.heinzel._crew import done_elsewhere
 from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
 from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -43,6 +47,13 @@ def _person_only(current: CurrentUser) -> None:
         raise HeinzelError(msg)
 
 
+def _with_the_others(seen: HeinzelChanges, service: SessionCrud, session: str) -> HeinzelChanges:
+    """Add what its answers did with other Heinzels: their Undo stands below the answer too (ADR 0220)."""
+    if "elsewhere" not in HeinzelChanges.model_fields:  # a class from before an update in place
+        return seen
+    return seen.model_copy(update={"elsewhere": done_elsewhere(service, session)})
+
+
 def register_change_operations(module: Module) -> None:
     """Declare the list of changes and Undo; no agent has either."""
 
@@ -59,7 +70,7 @@ def register_change_operations(module: Module) -> None:
             HeinzelError: If an agent asks.
         """
         _person_only(current)
-        return Changes(service, session_id).seen(limit)
+        return _with_the_others(Changes(service, session_id).seen(limit), service, session_id)
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render)
     def undo_change(  # noqa: PLR0913, PLR0917 - the change, and what the person saw go with it
@@ -79,5 +90,6 @@ def register_change_operations(module: Module) -> None:
         """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
         now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
+        brought_back(kernel, service, session_id, pressed=True)
         _jobs_changed.tell(kernel.settings.state_dir)
-        return now
+        return _with_the_others(now, service, session_id)

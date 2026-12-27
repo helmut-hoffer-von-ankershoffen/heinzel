@@ -8,12 +8,18 @@ import {
   AGES,
   BEARDS,
   BUILDS,
+  HAIR_STYLES,
+  HAIRS,
+  HAT_KINDS,
   HATS,
+  type HeinzelLook,
   heinzelShapes,
   heinzelSvg,
   heinzelSwarmSvg,
   heinzelTrioSvg,
   isAccessory,
+  MOODS,
+  PATTERNS,
   parseAccessories,
   SHIRTS,
   type Shape,
@@ -119,8 +125,91 @@ describe("Heinzelmännchen's drawing", () => {
     expect(heinzelSvg()).not.toBe(heinzelSvg({ age: "old" }));
   });
 
+  it("draws every hair, kind of hat, pattern and colour of clothes at every age, inside the picture, and none unasked", () => {
+    const plain = heinzelSvg({}, "full");
+    const usual = { hat_kind: "pointed", hair_style: "short", pattern: "plain" } as const;
+    expect(heinzelSvg(usual, "full")).toBe(plain);
+    const looks: HeinzelLook[] = [
+      ...HAT_KINDS.slice(1).map((hat_kind) => ({ hat_kind })),
+      ...HAIR_STYLES.slice(1).map((hair_style) => ({ hair_style })),
+      ...PATTERNS.slice(1).map((pattern) => ({ pattern })),
+      ...(Object.keys(HAIRS) as (keyof typeof HAIRS)[]).map((hair) => ({ hair })),
+      { trousers: "blue" },
+      { boots: "red" },
+    ];
+    expect(new Set(looks.map((look) => heinzelSvg(look, "full"))).size).toBe(looks.length);
+    for (const age of AGES)
+      for (const build of BUILDS)
+        for (const look of looks) {
+          const drawn = heinzelSvg({ ...look, age, build }, "full");
+          expect(drawn).not.toMatch(/NaN|undefined/);
+        }
+    // A baby has no hat, so another kind of one changes nothing.
+    expect(heinzelSvg({ age: "baby", hat_kind: "top-hat" })).toBe(heinzelSvg({ age: "baby" }));
+  });
+
   it("gives a baby no beard, whatever is asked", () => {
     expect(heinzelSvg({ age: "baby", beard: "long" })).toBe(heinzelSvg({ age: "baby" }));
+  });
+});
+
+/** The drawing without any colour: what is left of a mood for somebody who sees none. */
+function outline(look: Parameters<typeof heinzelShapes>[0]): string {
+  return heinzelSvg(look).replace(/#[0-9A-Fa-f]{6}/g, "");
+}
+
+describe("Heinzelmännchen's moods", () => {
+  it("each have a face of their own, by shape and never by colour alone, for every age and also with sunglasses", () => {
+    for (const age of AGES)
+      for (const accessories of [[], ["sunglasses"]] as const) {
+        const faces = MOODS.map((mood) => outline({ age, mood, accessories }));
+        expect(new Set(faces).size).toBe(MOODS.length);
+      }
+  });
+
+  it("change nothing where none is known, so the icons and an older hz look as before", () => {
+    for (const state of STATES) expect(heinzelSvg({ state, mood: undefined })).toBe(heinzelSvg({ state }));
+  });
+
+  it("keep the pose and the badge of what it does, and give it the face", () => {
+    const badge = (look: Parameters<typeof heinzelShapes>[0]) =>
+      JSON.stringify(heinzelShapes(look).filter((shape) => shape.part === "badge"));
+    for (const state of ["working", "hammering", "waiting", "watching", "paused"] as const) {
+      expect(badge({ state, mood: "needs-help" })).toBe(badge({ state }));
+      expect(outline({ state, mood: "happy" })).not.toBe(outline({ state, mood: "down" }));
+    }
+    // These say something with the face themselves.
+    for (const state of ["thinking", "blocked", "done", "asleep"] as const)
+      expect(heinzelSvg({ state, mood: "overjoyed" })).toBe(heinzelSvg({ state }));
+  });
+
+  it("sleep as one asleep does, and only at rest", () => {
+    expect(heinzelSvg({ mood: "asleep" })).toBe(heinzelSvg({ state: "asleep" }));
+    expect(heinzelSvg({ state: "dozing", mood: "calm" })).toBe(heinzelSvg({ mood: "calm" }));
+    expect(heinzelSvg({ state: "working", mood: "asleep" })).toBe(heinzelSvg({ state: "working" }));
+  });
+
+  it("keep both raised hands inside the small picture of every age", () => {
+    for (const age of AGES) {
+      const [x, , side] = viewBox(age, "bust").split(" ").map(Number) as [number, number, number];
+      const hands = heinzelShapes({ age, mood: "overjoyed" }).filter((shape) => shape.kind === "circle");
+      expect(hands).toHaveLength(2);
+      for (const hand of hands) {
+        if (hand.kind !== "circle") continue;
+        expect(hand.cx - hand.r).toBeGreaterThanOrEqual(x);
+        expect(hand.cx + hand.r).toBeLessThanOrEqual(x + side);
+      }
+    }
+  });
+
+  it("say it in words to a screen reader, once", () => {
+    const { container, rerender } = render(<HeinzelAvatar label="Helmi" mood="down" />);
+    const said = () => container.querySelector("svg")?.getAttribute("aria-label");
+    expect(said()).toBe("Helmi, a bit down");
+    rerender(<HeinzelAvatar label="Helmi" state="working" mood="happy" accessories={["scarf"]} />);
+    expect(said()).toBe("Helmi, working, happy, wearing a scarf");
+    rerender(<HeinzelAvatar label="Helmi" state="asleep" mood="asleep" />);
+    expect(said()).toBe("Helmi, asleep");
   });
 });
 
@@ -134,7 +223,7 @@ function layerOf(shapes: Shape[], accessory: string): Shape[] {
 
 describe("Heinzelmännchen's accessories", () => {
   it("are a closed set that parses untrusted data: known names once each, in layering order, the rest dropped", () => {
-    expect(ACCESSORIES).toEqual(["umbrella", "sunglasses", "scarf"]);
+    expect(ACCESSORIES).toEqual(["umbrella", "sunglasses", "glasses", "scarf", "feather"]);
     expect(parseAccessories(["scarf", "umbrella", "scarf", "crown", 7, null])).toEqual(["umbrella", "scarf"]);
     expect(parseAccessories("umbrella")).toEqual([]);
     expect(parseAccessories(undefined)).toEqual([]);

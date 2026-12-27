@@ -36,6 +36,8 @@ if TYPE_CHECKING:
     from pydantic_ai.messages import ModelResponse
     from pydantic_ai.models import ModelRequestContext
 
+    from heinzel.kernel import Effort
+
 MAX_PIECES: Final = 8 * 1024 * 1024
 """Bytes of all the events of one answer; the answer itself has the limit of every other one (`_claude_wire`)."""
 PIECES_ENVIRONMENT: Final = {"CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING": "1"}
@@ -51,9 +53,9 @@ _known: dict[tuple[str, str], bool] = {}
 _known_lock = threading.Lock()
 
 
-def pieces_flags(model: str | None) -> tuple[str, ...]:
+def pieces_flags(model: str | None, effort: "Effort | None" = None) -> tuple[str, ...]:
     """The flags of every request, and beside them the one that prints the events as they come."""
-    flags = command_flags(model)
+    flags = command_flags(model, effort) if effort is not None else command_flags(model)
     form = flags.index("--output-format") + 1
     # An hz that has replaced its files while it runs asks for one result in its older words, without `--verbose`.
     return (*flags[:form], *_FORM, *(flag for flag in flags[form + 1 :] if flag not in _FORM))

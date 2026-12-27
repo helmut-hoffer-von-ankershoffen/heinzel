@@ -1,5 +1,6 @@
 """A new Heinzel through the app: one press on its card, and its first run is on its way at once (ADR 0194)."""
 
+import re
 import time
 
 import pytest
@@ -61,10 +62,12 @@ def test_one_press_makes_the_heinzel_and_its_first_run_goes_on_by_itself(app, ke
     while (run := jobs(tick)["jobs"][0]["last_run"])["outcome"] == "running":
         assert time.monotonic() < until
         time.sleep(scaled(0.05))
-    assert (run["reason"], run["outcome"], run["report"]) == ("", "done", "42")
+    assert (run["reason"], run["outcome"]) == ("", "done")
+    assert re.fullmatch(r"A sample from \d\d?:\d\d\. The real one comes at \d\d?:00:\n\n42", run["report"])
     chat = app.get("/api/heinzel/session", headers=AUTH, params={"session_id": tick}).json()
     line, report = chat["messages"][-2:]
     assert line["text"].startswith("The time, ")
-    assert (report["text"], report["job_run"]["run_id"], report["job_run"]["outcome"]) == ("42", run["run_id"], "done")
+    assert report["text"] == run["report"]
+    assert (report["job_run"]["run_id"], report["job_run"]["outcome"]) == (run["run_id"], "done")
     again = post("run-job-now", session_id=tick, job_id=view["job"]["job_id"])
     assert again["run_id"] != run["run_id"]

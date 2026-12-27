@@ -433,6 +433,22 @@ def test_a_web_restart_hands_the_registered_desktop_token_to_its_successor(monke
     assert forgotten.current() == TOKEN
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_web_restart_ends_the_mcp_servers_first_and_goes_on_when_that_fails(fails):
+    """The next hz has the same number: a server that ignores the end of its input would look like one of its own."""
+    done = []
+    handover = _serve._Handover(None, SESSION, lambda: None, lambda *_: done.append("started"), pending=lambda: False)
+
+    def let_go():
+        done.append("ended")
+        if fails:
+            raise RuntimeError
+
+    handover.fd, handover.let_go = 7, let_go
+    handover.take_over()
+    assert done == ["ended", "started"]
+
+
 def test_a_socket_opened_under_an_older_token_cannot_take_over_a_connected_desktop(slot_client, bridge, caplog):
     # The hello is checked against the token current when it arrives, not when the socket opened (ei58y F2).
     slot, client = slot_client

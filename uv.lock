@@ -726,6 +726,7 @@ name = "heinzel"
 version = "0.9.99rc29"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "croniter" },
     { name = "cryptography" },
     { name = "fastapi" },
@@ -812,6 +813,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi", specifier = ">=2026.10" },
     { name = "croniter", specifier = ">=6.2.4" },
     { name = "cryptography", specifier = ">=50.0" },
     { name = "fastapi", specifier = ">=0.161" },

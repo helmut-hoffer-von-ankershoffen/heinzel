@@ -585,7 +585,8 @@ def _complete_profile(executable: Path, environment: dict[str, str], prompter: P
         from heinzel.heads.cli._setup import ConsolePrompter  # noqa: PLC0415 - same terminal boundary as service consent
 
         prompter = ConsolePrompter(_human_console())
-    prompter.say("Your profile stays on this computer. Press Enter to keep a saved value.")
+    prompter.say("Your profile is kept on this computer; your Heinzels' jobs tell your name to your AI.")
+    prompter.say("Press Enter to keep a saved value.")
     for key, choices, default in _profile_questions(executable, environment, confirm_names=True):
         title = {
             "org.name": "Your name",

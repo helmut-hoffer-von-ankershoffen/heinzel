@@ -33,10 +33,25 @@ class MailMessage(BaseModel):
     recipients: list[Participant] = Field(
         default_factory=list[Participant], description="Who it was sent to (To and Cc), as the message names them."
     )
+    answers_to: list[Participant] = Field(
+        default_factory=list[Participant],
+        description="Who an answer goes to when the message names others than its sender (Reply-To), such as the "
+        "person who filled in a form; empty when it names nobody else, or the adapter can't tell.",
+    )
     subject: str = Field(description="Subject line, decoded; empty if it has none.")
     received_at: AwareDatetime = Field(description="When the mailbox received it.")
     labels: list[str] = Field(
         default_factory=list, description="Labels or folders it is filed under, in the vendor's words, e.g. `INBOX`."
+    )
+    sent: bool | None = Field(
+        default=None,
+        description="Whether the mail service itself marks it as sent, such as Gmail's `SENT` or the folder an IMAP "
+        "server marks `\\Sent`; none when the adapter can't tell. A label or folder only called so does not count.",
+    )
+    mailbox: Participant | None = Field(
+        default=None,
+        description="Whose mailbox it is in: the user, with the address of that mailbox; none when the adapter doesn't "
+        "say. A list may leave it out, `Mail.read` gives it.",
     )
     url: str | None = Field(default=None, description="Where people open it; none if it has no web address.")
 
@@ -70,11 +85,12 @@ class MailContent(BaseModel):
 class MailQuery(BaseModel):
     """Which messages `Mail.messages` lists, parsed from its `query` string; every term set must match.
 
-    The syntax is the same for every adapter: `from:<address or domain> subject:<text> label:<name>`, each at most
-    once, a value with spaces in double quotes (`subject:"Meeting summary"`); an empty query lists every message.
+    The syntax is the same for every adapter: `from:<address or domain> subject:<text> label:<name> in:sent`, each at
+    most once, a value with spaces in double quotes (`subject:"Meeting summary"`); an empty query lists every message.
     `from:ada@example.com` matches that sender, `from:example.com` (or `from:@example.com`) any sender at that domain
     or below it, and a sender without an address never matches `from:`; `subject:`
-    matches a subject containing the text, ignoring case; `label:` a label or folder of that name, ignoring case.
+    matches a subject containing the text, ignoring case; `label:` a label or folder of that name, ignoring case;
+    `in:sent` what the mail service itself marks as sent (`MailMessage.sent`), whatever its folder is called.
     Adapters translate it into the vendor's own search where they can, and check `matches` on what comes back.
     """
 
@@ -85,6 +101,7 @@ class MailQuery(BaseModel):
     )
     subject: str | None = Field(default=None, description="`subject:`: text the subject contains.")
     label: str | None = Field(default=None, description="`label:`: a label or folder name.")
+    sent: bool = Field(default=False, description="`in:sent`: only what the mail service itself marks as sent.")
 
     @field_validator("sender")
     @classmethod
@@ -99,8 +116,8 @@ class MailQuery(BaseModel):
         """Read a query string.
 
         Raises:
-            ValueError: If a term is not `from:`, `subject:` or `label:` with a value, or a key appears twice; the
-                message shows a query that works.
+            ValueError: If a term is not `from:`, `subject:` or `label:` with a value or `in:sent`, or a key appears
+                twice; the message shows a query that works.
         """
         found: dict[str, str] = {}
         position = 0
@@ -110,7 +127,7 @@ class MailQuery(BaseModel):
             if term is None or term.group("key") not in ProviderValidation().query_keys:
                 msg = (
                     f'Mail query {query!r} must be terms like `from:noreply@example.com subject:"Meeting summary" '
-                    f"label:INBOX` (from, subject, label; quote values with spaces)"
+                    f"label:INBOX` (from, subject, label, in:sent; quote values with spaces)"
                 )
                 raise ValueError(msg)
             key = term.group("key")
@@ -121,12 +138,17 @@ class MailQuery(BaseModel):
             if not value.strip():
                 msg = f"Mail query {query!r} gives `{key}:` no value"
                 raise ValueError(msg)
+            if key == "in" and value.strip().lower() != "sent":
+                msg = f"Mail query {query!r} must be `in:sent`; use `label:` for any other folder"
+                raise ValueError(msg)
             found[key] = value.strip()
             position = term.end()
-        return cls(sender=found.get("from"), subject=found.get("subject"), label=found.get("label"))
+        return cls(sender=found.get("from"), subject=found.get("subject"), label=found.get("label"), sent="in" in found)
 
     def matches(self, message: MailMessage) -> bool:
         """Whether `message` is one to list: its sender's address, subject and labels match every term set."""
+        if self.sent and message.sent is not True:
+            return False
         if self.sender is not None:
             address = (message.sender.email or "").strip().lower()
             local, at, domain = address.rpartition("@")
@@ -171,6 +193,13 @@ class MailDraft(BaseModel):
     )
     reply_all: bool = Field(
         default=False, description="For a reply with no `to`: answer every recipient of the message too, not you."
+    )
+    mark: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{24}$",
+        description="How Heinzelmännchen finds the message again once it was sent: the adapter writes it as "
+        "`Message-ID: <MARK@the sender's domain>` and as `X-Request-Id: MARK`, for a server may put its own "
+        "Message-ID in place. It says nothing about anybody. None: the adapter chooses the Message-ID.",
     )
 
     @field_validator("to", "cc")
@@ -264,6 +293,9 @@ class Mail(Protocol):
         `seen` is the `DraftedMail.content.message.id` the person was shown; a draft edited since has another, and
         then nothing is sent: the adapter raises a `HeinzelError` saying to look again. An adapter whose vendor keeps
         a draft's message id across edits must compare the content instead.
+
+        A draft that is still there was not sent: hz tells the person so after an error. An adapter that can't know
+        whether the message went out, such as after a time-out, says in its error that it may have happened.
         """
         ...
 

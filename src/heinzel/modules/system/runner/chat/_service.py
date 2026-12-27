@@ -11,10 +11,17 @@ the transcript and every tool result are redacted.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.runner.chat._answered",
+    "heinzel.modules.system.runner.chat._found_call",
+    "heinzel.modules.system.runner.chat._letter",
     "heinzel.modules.system.runner.chat._models",
     "heinzel.modules.system.runner.chat._policy",
     "heinzel.modules.system.runner.chat._retry",
+    "heinzel.modules.system.runner.chat._second_look",
+    "heinzel.modules.system.runner.chat._shown",
     "heinzel.modules.system.runner.chat._store",
+    "heinzel.modules.system.runner.chat._unsure",
+    "heinzel.modules.system.runner.chat._waiting",
 ]
 
 import contextlib
@@ -41,23 +48,38 @@ from heinzel import (
     ToolProfile,
     redact_emails,
 )
-from heinzel.kernel import (
-    FOUND_MODULE,
-    CapabilityView,
-    CheckInChatContextSource,
-    FoundMcpServers,
-    UsageEntry,
-    record_usage,
-    untrusted,
-)
+from heinzel.kernel import FOUND_MODULE, CapabilityView, CheckInChatContextSource, UsageEntry, record_usage
 from heinzel.kernel._approval import ApprovalConfirmation, ApprovalIssuer, arguments_hash
 from heinzel.kernel._browser import BROWSER_MODULE, BrowserCaller, PageImage, browser_caller
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._agent_writes import caller_or_none
+from heinzel.modules.system.runner.chat._answered import answered_once, goes_with, is_an_answer
+from heinzel.modules.system.runner.chat._found_call import called
+from heinzel.modules.system.runner.chat._letter import only_on_a_card
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatContext, ChatMessage, ChatSession, ChatSettings
 from heinzel.modules.system.runner.chat._policy import SettingNames, limited, refusal
-from heinzel.modules.system.runner.chat._retry import completed_retry, guard_check_in_retry, recorded
+from heinzel.modules.system.runner.chat._retry import (
+    INTERRUPTED,
+    REVIEWS,
+    completed_retry,
+    guard_check_in_retry,
+    recorded,
+    told,
+)
+from heinzel.modules.system.runner.chat._second_look import look_again
+from heinzel.modules.system.runner.chat._shown import check_seen
 from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, ChatStore, dumps, now
+from heinzel.modules.system.runner.chat._unsure import (
+    broke_off,
+    left_open,
+    let_go,
+    looked_for,
+    looks_itself,
+    still_open,
+    unsure,
+)
+from heinzel.modules.system.runner.chat._waiting import gone, not_any_more
+from heinzel.services.core._own_keychain import same_hz
 
 log = logging.getLogger(__name__)
 
@@ -713,9 +735,8 @@ class ChatService:
                 if chat.context and chat.context.kind == "check-in"
                 else self._kernel.resolve(ChatSettings).tools
             )
-            # One toolset, two ways in (ADR 0162): a runner that runs its model inside hz calls `hz_tools` directly
-            # and starts nothing; an agent CLI gets the same tools through their private stdio pipe.
-            server = McpServer(command=server_command(chat.id, Path.cwd(), tools_set))
+            # One toolset, two ways in (ADR 0162): a runner inside hz calls `hz_tools`, an agent CLI starts the server.
+            server = McpServer(command=server_command(chat.id, Path.cwd(), tools_set), env=same_hz())
             tools = ToolProfile(
                 working_dir=Path(directory),
                 read_files=False,
@@ -783,17 +804,40 @@ class ChatService:
         self._store.save(answered)
         return answered
 
-    def confirm(self, session: str, action: str) -> ChatSession:
+    def confirm(self, session: str, action: str, *, again: bool = False, seen: str | None = None) -> ChatSession:
         """Run a pending action with exactly the arguments the agent proposed, and record what it returned.
 
+        `again`: the person knows that an earlier press may have done it, or that its mail got an answer already.
+        `seen`: the digest of what the card showed them (`_shown`).
+
         Raises:
-            HeinzelError: If there is no such pending action, or its operation no longer exists.
+            HeinzelError: If there is no such pending action, its operation is gone, it needs `again`, or it changed.
         """
         with self._store.locked(session) as chat:
-            found = self._pending(chat, action)
-            if found.module.startswith(FOUND_MODULE):
-                return self._confirm_found(chat, found)
-            return self._confirm_locked(chat, found)
+            left = left_open(chat, action) if again else None
+            found = left or self._pending(chat, action)
+            check_seen(found, seen)
+            if found.run and (reason := not_any_more(self._kernel, self._store.heinzel_of(session), found)):
+                if left is not None:  # it stays what it is: nobody knows how the first press ended
+                    raise HeinzelError(reason)
+                found.status, found.result = "failed", reason
+                return self._ended(chat, found, "Not run")
+            found.decided = found.decided or now()
+            run = self._confirm_found if found.module.startswith(FOUND_MODULE) else self._confirm_locked
+            with answered_once(self._store, chat, found, again=again):
+                ended = run(chat, found)
+                if left is not None and still_open(left):
+                    self._store.save(chat)
+        look_again(self._kernel, self._store, session, action)
+        return ended
+
+    def _ended(self, chat: ChatSession, found: ChatAction, verb: str = "") -> ChatSession:
+        """Record how an action the person pressed ended; the chat says it."""
+        found.decided, found.mcp_authorized, found.can_look = found.decided or now(), False, looks_itself(found)
+        verb = verb or {"done": "Ran", "failed": "Failed"}.get(found.status, "Uncertain")
+        chat.messages.append(ChatMessage(role="action", text=f"{verb} `{found.command}`: {found.result}", at=now()))
+        self._store.save(chat)
+        return chat
 
     def authorize_for_mcp(self, session: str, action: str) -> ChatSession:
         """Issue a private one-use proof after a person approves the exact pending schedule action in a trusted head.
@@ -906,23 +950,11 @@ class ChatService:
             raise HeinzelError(msg)
         # Only the operation's own parameters: a key naming an injected service would replace it.
         allowed = parameters(self._kernel, operation)
-        arguments = {k: v for k, v in found.arguments.items() if k in allowed}
+        arguments = {k: v for k, v in goes_with(chat, found).items() if k in allowed}
         confirmation: ApprovalConfirmation | None = None
         if found.module == "heinzel" and (
             (found.operation == "schedule-control" and found.arguments.get("action") in {"activate", "resume"})
-            or found.operation
-            in {
-                "publish-draft-workflow",
-                "share-draft-link",
-                "approve-model-grant",
-                "accept-agent-contract",
-                "execute-captured-write",
-                "deliver-channel-item",
-                "approve-connected-read",
-                "approve-connected-read-set",
-                "approve-agent-schedule",
-                "queue-agent-notification",
-            }
+            or found.operation in REVIEWS
         ):
             if "approval_proof" in found.arguments or not self._kernel.provides(ApprovalIssuer):
                 msg = "Approval is invalid or unavailable"
@@ -940,22 +972,8 @@ class ChatService:
         self._store.remove_mcp_approval(session, action)
         try:
             value = limited(self._kernel, self._invoke_confirmed, session, found, operation, arguments, confirmation)
-            text = (
-                "The notification was queued; it may be held by local policy and is not confirmed shown."
-                if found.module == "heinzel" and found.operation == "queue-agent-notification" and value == "recorded"
-                else "The notification outcome is uncertain; it was not repeated."
-                if found.module == "heinzel" and found.operation == "queue-agent-notification"
-                else "The model policy approval was recorded. No model request was started."
-                if found.module == "heinzel" and found.operation == "approve-model-grant"
-                else "The connected read approval was recorded. No requested data was read."
-                if found.module == "heinzel"
-                and found.operation in {"approve-connected-read", "approve-connected-read-set"}
-                else "The agent schedule approval was recorded. No external access was granted."
-                if found.module == "heinzel" and found.operation == "approve-agent-schedule"
-                else "The contract acceptance was recorded. No schedule or access was activated."
-                if found.module == "heinzel" and found.operation == "accept-agent-contract"
-                else redact_emails(dumps(value))
-            )  # The resulting action message may later be sent to a model.
+            text = told(found.module, found.operation, value) or redact_emails(dumps(value))
+            # The resulting action message may later be sent to a model.
             found.status, found.result = (
                 ("uncertain" if found.operation == "queue-agent-notification" and value == "uncertain" else "done"),
                 text[:RESULT_LIMIT],
@@ -964,7 +982,7 @@ class ChatService:
             if self._is_reconciled_confirmation(found):
                 self._reconcile_schedule_confirmation(found)
             else:
-                found.status, found.result = "failed", str(exc)
+                found.status, found.result = broke_off(chat, found, exc)
         except Exception as exc:  # noqa: BLE001 - a bug in an action is recorded, never raised
             log_event(
                 log, "runner.chat.confirm_failed", level=logging.ERROR, exc_info=True, action=found.id, session=session
@@ -972,65 +990,22 @@ class ChatService:
             if self._is_reconciled_confirmation(found):
                 self._reconcile_schedule_confirmation(found)
             else:
-                found.status, found.result = "failed", f"{type(exc).__name__}: failed with a bug; the log says why"
-        found.decided = now()
-        found.mcp_authorized = False
-        verb = {"done": "Ran", "uncertain": "Uncertain", "failed": "Failed"}[found.status]
-        chat.messages.append(ChatMessage(role="action", text=f"{verb} `{found.command}`: {found.result}", at=now()))
-        self._store.save(chat)
-        return chat
+                found.status, found.result = broke_off(chat, found, exc)
+        return self._ended(chat, found)
 
     def _confirm_found(self, chat: ChatSession, found: ChatAction) -> ChatSession:
-        """Run a confirmed call of a found MCP server's tool, with exactly the proposed arguments (ADR 0162).
-
-        hz is the client of that server (`FoundMcpServers`); what it returns is untrusted data, kept redacted and cut.
-        """
+        """Run a confirmed call of a found MCP server's tool, with exactly the proposed arguments (ADR 0162)."""
         found.status = "running"  # saved first: a crash mid-run never leaves it pending, so it runs at most once
         found.mcp_authorized = False
         self._store.save(chat)
-        server = found.module.removeprefix(FOUND_MODULE)
-        if not self._kernel.provides(FoundMcpServers):
-            found.status, found.result = "failed", "No MCP client is available to run it"
-        else:
-            try:
-                value = self._kernel.resolve(FoundMcpServers).call(server, found.operation, dict(found.arguments))
-                # Cut before it is wrapped, so the end of the untrusted block is never cut off.
-                found.status, found.result = "done", untrusted(found.tool, value[:RESULT_LIMIT])
-            except HeinzelError as exc:
-                found.status, found.result = "failed", redact_emails(str(exc))
-            except Exception as exc:  # noqa: BLE001 - a bug in an action is recorded, never raised
-                log_event(
-                    log,
-                    "runner.chat.confirm_failed",
-                    level=logging.ERROR,
-                    exc_info=True,
-                    action=found.id,
-                    session=chat.id,
-                )
-                found.status, found.result = "failed", f"{type(exc).__name__}: failed with a bug; the log says why"
-        found.decided = now()
-        verb = {"done": "Ran", "failed": "Failed"}.get(found.status, "Uncertain")
-        chat.messages.append(ChatMessage(role="action", text=f"{verb} `{found.command}`: {found.result}", at=now()))
-        self._store.save(chat)
-        return chat
+        found.status, found.result = called(self._kernel, chat.id, found, RESULT_LIMIT)
+        return self._ended(chat, found)
 
     @staticmethod
     def _is_reconciled_confirmation(found: ChatAction) -> bool:
         return found.module == "heinzel" and (
             (found.operation == "schedule-control" and found.arguments.get("action") in {"activate", "pause", "resume"})
-            or found.operation
-            in {
-                "publish-draft-workflow",
-                "share-draft-link",
-                "approve-model-grant",
-                "accept-agent-contract",
-                "execute-captured-write",
-                "deliver-channel-item",
-                "approve-connected-read",
-                "approve-connected-read-set",
-                "approve-agent-schedule",
-                "queue-agent-notification",
-            }
+            or found.operation in REVIEWS
         )
 
     def _reconcile_schedule_confirmation(self, found: ChatAction) -> None:
@@ -1047,21 +1022,7 @@ class ChatService:
             log_event(log, "runner.chat.reconcile_failed", level=logging.ERROR, exc_info=True, action=found.id)
         if applied:
             found.status = "done"
-            found.result = (
-                "The notification was queued; it was not repeated or confirmed shown."
-                if found.operation == "queue-agent-notification"
-                else "The exact schedule change is recorded. It was not run again."
-                if found.operation == "schedule-control"
-                else "The exact connected read approval is recorded. It was not run again."
-                if found.operation in {"approve-connected-read", "approve-connected-read-set"}
-                else "The exact agent schedule approval is recorded. It was not run again."
-                if found.operation == "approve-agent-schedule"
-                else "The exact contract acceptance is recorded. It was not run again."
-                if found.operation == "accept-agent-contract"
-                else "The reviewed document link acknowledgement is recorded."
-                if found.operation == "share-draft-link"
-                else "The exact model policy approval is recorded. It was not run again."
-            )
+            found.result = recorded(found.operation)
         else:
             found.status = "uncertain"
             found.result = (
@@ -1072,15 +1033,18 @@ class ChatService:
     def recover(self, session: str, action: str | None = None) -> ChatSession:
         """Reconcile interrupted confirmations without invoking their operations again.
 
-        A schedule action is marked done only when its exact request is present in the durable schedule journal.
-        Every other interrupted action becomes uncertain and remains non-retryable.
+        A schedule action is marked done only when its exact request is present in the durable schedule journal, and
+        an answer to a mail when it is found among what left the mailbox; for that, an uncertain one is looked at
+        again. Every other interrupted action becomes uncertain and remains non-retryable.
 
         Raises:
             HeinzelError: If the chat is busy or the selected action is not interrupted.
         """
         with self._store.locked(session) as chat:
             interrupted = [
-                found for found in chat.actions if found.status == "running" and (action is None or found.id == action)
+                found
+                for found in chat.actions
+                if (found.status == "running" or (action and found.can_look)) and action in {None, found.id}
             ]
             if action is not None and not interrupted:
                 msg = f"Chat action {action!r} is not interrupted; no action was run."
@@ -1088,7 +1052,7 @@ class ChatService:
             for found in interrupted:
                 self._store.remove_mcp_approval(session, found.id)
                 found.mcp_authorized = False
-                applied = False
+                applied = is_an_answer(found) and looked_for(self._kernel, self._store, chat, found)
                 if self._is_reconciled_confirmation(found) and self._kernel.provides(ApprovalIssuer):
                     with contextlib.suppress(HeinzelError):
                         applied = self._kernel.resolve(ApprovalIssuer).applied(
@@ -1099,11 +1063,8 @@ class ChatService:
                     found.result = recorded(found.operation)
                 else:
                     found.status = "uncertain"
-                    found.result = (
-                        "This confirmation stopped before its result was saved. The action was not repeated. "
-                        "Inspect the current state before making a new proposal."
-                    )
-                found.decided = now()
+                    found.result = unsure(found) if is_an_answer(found) else INTERRUPTED
+                found.decided = found.decided or now()
                 chat.messages.append(
                     ChatMessage(role="action", text=f"{found.status.capitalize()}: {found.result}", at=now())
                 )
@@ -1114,10 +1075,16 @@ class ChatService:
     def decline(self, session: str, action: str) -> ChatSession:
         """Record that the person declined a pending action; it never runs, and what it asked is not asked again.
 
+        One of which nobody knows whether it was done is only let go: it stays unknown, and is not done again.
+
         Raises:
             HeinzelError: If there is no such pending action, or its no can't be recorded; it then stays pending.
         """
         with self._store.locked(session) as chat:
+            if (left := left_open(chat, action)) is not None:
+                let_go(left)
+                self._store.save(chat)
+                return chat
             found = self._pending(chat, action)
             # First where the question is kept: said only here, a no would leave it standing there.
             if self._kernel.provides(ApprovalIssuer):
@@ -1135,7 +1102,9 @@ class ChatService:
             msg = f"Chat session {chat.id} has no action {action!r}."
             raise HeinzelError(msg)
         if found.status != "pending":
-            msg = f"Action {action} of chat session {chat.id} is {found.status} already; it runs at most once."
+            msg = (
+                gone(found) if chat.context is not None and chat.context.kind == "heinzel" else ""
+            ) or f"Action {action} of chat session {chat.id} is {found.status} already; it runs at most once."
             raise HeinzelError(msg)
         return found
 
@@ -1143,30 +1112,16 @@ class ChatService:
         for record, operation in self._kernel.lets(OperationLet):
             if record.qualname == action.module and operation.name == action.operation:
                 # Only what the chat's MCP server (stdio) can offer: an agent never proposes a CLI-only operation.
-                allowed_heads = (
-                    {"mcp-check-in"} if chat.context and chat.context.kind == "check-in" else {"mcp", "mcp-stdio"}
-                )
+                check_in = chat.context is not None and chat.context.kind == "check-in"
+                allowed_heads = {"mcp-check-in"} if check_in else {"mcp", "mcp-stdio"}
                 trusted_policy = (
                     action.module == "heinzel"
-                    and action.operation
-                    in {
-                        "publish-draft-workflow",
-                        "share-draft-link",
-                        "approve-model-grant",
-                        "accept-agent-contract",
-                        "execute-captured-write",
-                        "deliver-channel-item",
-                        "approve-connected-read",
-                        "approve-connected-read-set",
-                        "approve-agent-schedule",
-                        "queue-agent-notification",
-                    }
+                    and action.operation in REVIEWS
                     and chat.personal_session_id == action.arguments.get("session_id")
                     and chat.personal_owner_id is not None
                 )
-                if operation.heads is not None and not allowed_heads & operation.heads and not trusted_policy:
-                    break
-                if not self._kernel.available(operation.func):
+                offered = operation.heads is None or allowed_heads & operation.heads or only_on_a_card(action)
+                if not (offered or trusted_policy) or not self._kernel.available(operation.func):
                     break
                 return operation
         msg = f"`{action.command}` can't run: its operation is not available to the chat (any more)."

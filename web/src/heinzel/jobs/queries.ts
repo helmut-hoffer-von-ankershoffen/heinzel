@@ -4,14 +4,20 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import type { Example } from "@/heinzel/examples";
+import { comesSoon, useOwnSchedule } from "@/heinzel/own/queries";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
-import { holds } from "./access";
+import { holds, reading } from "./access";
 import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView } from "./types";
 
 const WORKING_MS = 2_000;
 const RESTING_MS = 20_000;
 
 const running = (jobs: HeinzelJobs | undefined) => jobs?.jobs.some((view) => view.last_run?.outcome === "running");
+
+/** Whether one runs, or comes within the next minute: then its answer stands in the open chat at once. */
+const busy = (jobs: HeinzelJobs | undefined) =>
+  running(jobs) || jobs?.jobs.some(({ state, next_run }) => state === "on" && comesSoon(next_run));
 
 /** The answer of this Heinzel, every field there. */
 function mine<Full extends { session_id: string }>(sessionId: string, answer: { session_id: string }): Full {
@@ -32,7 +38,7 @@ export const useHeinzelJobs = (sessionId: string, enabled = true) =>
   useQuery({
     ...readJobs(sessionId),
     enabled,
-    refetchInterval: ({ state }) => (state.error ? false : running(state.data) ? WORKING_MS : RESTING_MS),
+    refetchInterval: ({ state }) => (state.error ? false : busy(state.data) ? WORKING_MS : RESTING_MS),
   });
 
 /** The calendars hz reads by name, and those that are switched off; asked only while a card speaks of them. */
@@ -43,7 +49,9 @@ export const useCalendars = (enabled: boolean) =>
 export function useChatFollowsRuns(sessionId: string) {
   const client = useQueryClient();
   const runs = useHeinzelJobs(sessionId).data?.jobs.map((view) => [view.last_run?.run_id, view.last_run?.outcome]);
-  const now = runs && JSON.stringify(runs);
+  // What it wakes itself for, and what a message of another Heinzel woke it for, is no run of a job.
+  const own = useOwnSchedule(sessionId).data?.last_run;
+  const now = runs && JSON.stringify([runs, own]);
   const before = useRef(now);
   useEffect(() => {
     if (now === undefined || now === before.current) return;
@@ -62,6 +70,7 @@ async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs
   void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
   void client.invalidateQueries({ queryKey: keys.heinzel.jobRuns.all(sessionId) });
   void client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) });
+  void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
   if (!jobs) await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
 }
 
@@ -94,6 +103,46 @@ export function useSetRole(sessionId: string) {
 /** The writing of a job that somebody saw when they began to change it. It moves on with their own saves. */
 export type Seen = { current: Pick<JobView, "job" | "saved"> };
 
+async function putJob(sessionId: string, job: HeinzelJob, saw = 0): Promise<HeinzelJobs> {
+  const { job_id, title, task, when, tell, today, thinking, skill } = job;
+  const { times, days, every_minutes, first, last } = when;
+  const often = every_minutes === null ? { at: times } : { every_minutes };
+  const body = {
+    session_id: sessionId,
+    job_id,
+    title,
+    task,
+    tell,
+    today,
+    thinking,
+    skill: skill ?? "",
+    days,
+    first: first ?? "",
+    last: last ?? "",
+    ...often,
+    saw,
+  };
+  return mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
+}
+
+/** Its first job, at one press; the answer is that job's id. Pressed again after a lost answer, it is not there twice. */
+export async function beginWith(client: QueryClient, sessionId: string, { job, reads }: Example): Promise<string> {
+  const own = ({ jobs }: HeinzelJobs) =>
+    jobs.find((view) => view.job.title === job.title && view.job.task === job.task);
+  const before = own(await client.fetchQuery({ ...readJobs(sessionId), staleTime: 0 }));
+  if (before) return before.job.job_id;
+  const now = await putJob(sessionId, job);
+  await settle(client, sessionId, now);
+  const may = reads && reading(reads);
+  if (may && !holds(now.access, may)) {
+    const access = { may: [...now.access.may, may] };
+    // Without an answer the job stands all the same, and asks when it first needs it.
+    await api.POST("/heinzel/ask-access", { body: { session_id: sessionId, access } }).catch(() => null);
+    await settle(client, sessionId);
+  }
+  return own(now)?.job.job_id ?? "";
+}
+
 /**
  * A new or changed job; it counts at once. One after the other, so that the last thing typed is what stands. hz takes
  * only what differs from the writing that was `seen`; what somebody else changed in the meantime stays. Without one it
@@ -107,25 +156,9 @@ export function useSaveJob(sessionId: string) {
       words,
       seen,
     }: { words: Partial<HeinzelJob>; seen: Seen } | { words: HeinzelJob; seen?: undefined }): Promise<HeinzelJobs> => {
-      const { job_id, title, task, when, tell, today, thinking } = { ...seen?.current.job, ...words } as HeinzelJob;
-      const { times, days, every_minutes, first, last } = when;
-      const often = every_minutes === null ? { at: times } : { every_minutes };
-      const body = {
-        session_id: sessionId,
-        job_id,
-        title,
-        task,
-        tell,
-        today,
-        thinking,
-        days,
-        first: first ?? "",
-        last: last ?? "",
-        ...often,
-        saw: seen?.current.saved ?? 0,
-      };
-      const now: HeinzelJobs = mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
-      const own = now.jobs.find((view) => view.job.job_id === job_id);
+      const job = { ...seen?.current.job, ...words } as HeinzelJob;
+      const now = await putJob(sessionId, job, seen?.current.saved);
+      const own = now.jobs.find((view) => view.job.job_id === job.job_id);
       if (seen && own) seen.current = own;
       return now;
     },
@@ -203,15 +236,22 @@ export function useChangeJob(sessionId: string) {
   });
 }
 
-/** Undo of retiring: it is there again, and its jobs wait until the person starts them. */
-export function useBringBack(sessionId: string) {
+/** `chat`: the chat of another Heinzel that shows this one, and says after the press how it stands. */
+function useComeOrGo(path: "/heinzel/restore" | "/heinzel/retire", sessionId: string, chat?: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/heinzel/restore", { body: { session_id: sessionId, request_id: crypto.randomUUID() } })),
-    onSuccess: () => settle(client, sessionId),
+    mutationFn: () => unwrap(api.POST(path, { body: { session_id: sessionId, request_id: crypto.randomUUID() } })),
+    onSuccess: async () => {
+      await settle(client, sessionId);
+      if (chat) await client.invalidateQueries({ queryKey: keys.heinzel.changes(chat) });
+    },
   });
 }
+
+/** Undo of retiring: it is there again, and its jobs wait until the person starts them. */
+export const useBringBack = (sessionId: string, chat?: string) => useComeOrGo("/heinzel/restore", sessionId, chat);
+/** Undo of a new one: it leaves the list and never wakes; all it did stays. */
+export const useRetire = (sessionId: string, chat?: string) => useComeOrGo("/heinzel/retire", sessionId, chat);
 
 /** *Try it now*: hz answers as the run begins; the job's row and the chat follow it. */
 export function useTryJob(sessionId: string) {

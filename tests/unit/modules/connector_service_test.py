@@ -58,6 +58,7 @@ def test_a_login_is_one_clean_line():
         ("github", "Read pull requests from GitHub.", "GitHub"),
         ("atlassian", "Read Jira issues.", "Atlassian"),
         ("system.runner", "Run agents.", "Runner"),
+        ("brave", "Your Heinzels search the web with Brave Search, on your own key.", "Brave Search"),
     ],
 )
 def test_a_title_takes_the_casing_its_summary_uses(name, summary, title):

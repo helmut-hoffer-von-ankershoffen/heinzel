@@ -15,7 +15,7 @@ from collections.abc import Generator, Iterable
 from typing import Final
 
 from heinzel.services.session._session_io import ID, PRIVATE_DIR
-from heinzel.services.session._spine_memory import Spine
+from heinzel.services.session._spine_memory import Spine, Stamp
 
 NOT_PRIVATE: Final = "Session directory is not private or not owned by you"
 
@@ -117,12 +117,13 @@ def is_of(row: sqlite3.Row | None, spine: Spine | None) -> bool:
     """Whether the index speaks of the very file that was read, up to its last line."""
     if row is None or row["problem"] or spine is None or spine.stamp is None or spine.read.problem:
         return False
-    _device, inode, size, mtime, _changed = spine.stamp
     last = spine.read.hashes[-1] if spine.read.hashes else None
-    return (row["inode"], row["size"], row["mtime"], row["seq"], row["hash"]) == (
-        inode,
-        size,
-        mtime,
-        len(spine.read.events),
-        last,
-    )
+    return is_at(row, spine.stamp, (len(spine.read.events), last))
+
+
+def is_at(row: sqlite3.Row | None, stamp: Stamp, last: tuple[int, str | None]) -> bool:
+    """Whether the index knows this very file up to its `last` line, by its number and hash, and finds it good."""
+    if row is None or row["problem"]:
+        return False
+    _device, inode, size, mtime, _changed = stamp
+    return (row["inode"], row["size"], row["mtime"], row["seq"], row["hash"]) == (inode, size, mtime, *last)

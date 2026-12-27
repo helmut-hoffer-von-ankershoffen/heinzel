@@ -42,13 +42,16 @@ try {
     const requests = await contributeGallery(page, origin);
     const address = new URL(url);
     address.searchParams.set("settings", "plugins");
-    await page.goto(address.href);
-    await page.locator("#splash").waitFor({ state: "hidden" });
-    await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor();
-    await exercisePluginGallery(page, requests, shots, `${engine}-${width}x${height}`);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(unexpected, [], "Unexpected requests must not escape the fixture");
-    closing = true;
+    try {
+      await page.goto(address.href);
+      await page.locator("#splash").waitFor({ state: "hidden" });
+      await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor();
+      await exercisePluginGallery(page, requests, shots, `${engine}-${width}x${height}`);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(unexpected, [], "Unexpected requests must not escape the fixture");
+    } finally {
+      closing = true; // a failed check closes the browser too: its cut-off fetches must not hide the check
+    }
     await context.close();
     assert.deepEqual(unexpected, [], "Unexpected requests must not escape during teardown");
   }

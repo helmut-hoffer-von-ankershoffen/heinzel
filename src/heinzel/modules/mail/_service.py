@@ -1,5 +1,9 @@
 """Read the inbox once, through whatever provides the mail, and keep what a person would skim."""
 
+__lazy_modules__ = [
+    "heinzel.modules.mail._signs",
+]
+
 import json
 import time
 from collections.abc import Sequence
@@ -8,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 
 from heinzel import HeinzelError, Mail, MailContent, MailMessage, NotSupportedError, Window, clean_text
 from heinzel.modules.mail._models import BEGINNING, LISTED, OPENED, OPENING_SECONDS, ROOM, MailLine, NewMail
+from heinzel.modules.mail._signs import sign_of
 from heinzel.spec._text import redact_emails
 
 if TYPE_CHECKING:
@@ -45,6 +50,10 @@ def _who(message: MailMessage) -> str:
     if name and "@" not in name:
         return f"{name} ({place})" if place else name
     return f"somebody at {place}" if place else "somebody"
+
+
+one_line, who = _one_line, _who
+"""For the file beside this one that opens a single mail."""
 
 
 def _beginning(content: MailContent) -> str:
@@ -155,9 +164,11 @@ def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
         warnings.append(f"{said} not opened; sender and subject are listed.")
     lines = [
         MailLine(
+            mail=sign_of(message.id),
             sender=_who(message),
             subject=_one_line(message.subject),
             received_at=message.received_at.astimezone(),
+            day=f"{message.received_at.astimezone():%A, %d %B}",
             unread=_is_unread(message),
             others=max(0, len(message.recipients) - 1),
             mailing_list=(content := opened.get(message.id)) is not None and "list-id" in content.headers,

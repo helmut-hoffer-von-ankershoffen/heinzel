@@ -4,6 +4,7 @@ date: 2026-11-15
 implementation: built
 amends: 0162
 amends-0162: a turn discovers enabled external MCP tools on demand rather than loading every schema before its first model request
+amended-by: 0215
 related: 0146, 0159
 ---
 

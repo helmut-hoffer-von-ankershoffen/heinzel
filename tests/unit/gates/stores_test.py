@@ -24,9 +24,12 @@ from heinzel.modules.heinzel import (
     _host_tools,
     _input_receipts,
     _model_grants,
+    _pointing,
     _session_repository,
 )
 from heinzel.modules.heinzel._session_crud import MessageRequest, SessionCrud
+from heinzel.modules.heinzel._thing_journal import ThingJournal
+from heinzel.modules.heinzel._thing_models import Thing
 from heinzel.modules.system.lifecycle import _service, _store
 from heinzel.services.core._host_runtime_origin import HostRuntimeOrigins
 from heinzel.services.install import (
@@ -429,11 +432,17 @@ def ask_answer(evidence, _world):
     return SessionCrud.accept_answer(crud, "s", MessageRequest(request_id="r1", text="yes"), 5)
 
 
-def ask_message(evidence, _world):
-    crud = crud_of([])
-    crud.accept_within = lambda *_: "accepted"
-    request = MessageRequest(request_id="r1", text="x", attachment_ids=evidence["files"])
-    return SessionCrud.accept(crud, "s", request)
+def ask_things(evidence, world):
+    """What a message takes along: files its person has given to this very chat, and that are still here."""
+    here = [SimpleNamespace(file=file) for file in evidence["here"]]
+    world.patch.setattr(ThingJournal, "all", lambda _: here)
+    return ThingJournal(None, "s").to_send(evidence["files"])
+
+
+def ask_pointed(evidence, _world):
+    """What a message points at with an @: a file of the chat counts only once its person has sent it."""
+    file = {"file": "f-aaaaaa", "name": "a.txt", "kind": "text", "bytes": 1, "came_at": "2026-12-26T10:00:00Z"}
+    return _pointing._may(Thing.model_validate(file | evidence))
 
 
 class _Said:
@@ -611,11 +620,23 @@ JOURNALS = [
         },
     ),
     Gate(
-        function=SessionCrud.accept,
-        ask=ask_message,
-        good=lambda: Case(files=[]),
-        also={"a file nobody kept": (("files",), ["f1"])},
+        function=ThingJournal.to_send,
+        ask=ask_things,
+        good=lambda: Case(files=["f-aaaaaa"], here=["f-aaaaaa", "f-bbbbbb"]),
+        also={
+            "no file is left": (("here",), []),
+            "a file of another chat": (("files",), ["f-cccccc"]),
+            "one that is gone beside one that is here": (("files",), ["f-aaaaaa", "f-cccccc"]),
+            "the same twice": (("files",), ["f-aaaaaa", "f-aaaaaa"]),
+        },
         refusal=(HeinzelError, ValueError),
+    ),
+    Gate(
+        function=_pointing._may,
+        ask=ask_pointed,
+        good=lambda: Case(came_from="chat", sent=True, given=False),
+        also={"it waits above the field and was not sent": (("sent",), False)},
+        refusal=ValueError,
     ),
     Gate(
         function=_connected_read_set_approvals.ConnectedReadSetApprovals.approve,

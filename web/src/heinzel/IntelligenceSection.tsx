@@ -51,7 +51,7 @@ const ROW = "flex min-h-11 items-center gap-2 rounded-md px-2 text-ui";
 export function sourceSentence(view: SchemaLevelView): string | null {
   const ran = view.runs_as?.level;
   if (!ran) return null;
-  const word = (level: Level | "low" | "medium" | "high") => t(LEVEL_WORD[level]);
+  const word = (level: Level | "low" | "medium" | "high") => t(LEVEL_WORD[level]).toLowerCase();
   // Auto asks for Medium by one fixed rule, so "nearest" is measured from Medium.
   const asked = ran.asked === "auto" ? "medium" : ran.asked;
   const base = {
@@ -63,6 +63,21 @@ export function sourceSentence(view: SchemaLevelView): string | null {
   return ran.asked === "auto" && ran.source !== "exact" && ran.source !== "provider-default"
     ? `${t("intelligence.source.auto", { ran: word(asked) })} ${base}`
     : base;
+}
+
+/** hz's test model: offered only where it is chosen already. */
+const TEST_MODEL = "dummy";
+/** "Claude", whichever of its ways is used; another AI by its own name. */
+const personsName = (option: SchemaAccessOption) =>
+  option.name === "claude-code" ? "Claude" : option.title.replace(/ plan$/, "");
+
+/** The AI this Heinzel thinks with, as a person calls it; null while hz has not said or none is chosen. */
+export function aiOf(
+  view: SchemaLevelView | undefined,
+  access: { options?: SchemaAccessOption[]; selected?: string | null } | undefined,
+): { access: string; name: string } | null {
+  const used = access?.options?.find((option) => option.name === (view?.provider ?? access.selected));
+  return view && used ? { access: used.name, name: personsName(used) } : null;
 }
 
 export function IntelligenceSection({ sessionId }: { readonly sessionId: string }) {
@@ -96,7 +111,10 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
   const providers = options.filter(
     (option) =>
       option.name === view.provider ||
-      (option.name !== selected && option.heinzels !== false && option.status !== "needs setup"),
+      (option.name !== selected &&
+        option.name !== TEST_MODEL &&
+        option.heinzels !== false &&
+        option.status !== "needs setup"),
   );
   const pending = save.isPending;
   const known = [view.model ?? "", ...options.flatMap((option) => option.models ?? [])];
@@ -156,7 +174,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
   const sentence = sourceSentence(view);
   return (
     <section aria-labelledby={`${providerLegend}-title`} className="space-y-4">
-      <h3 id={`${providerLegend}-title`} className="text-ui font-medium">
+      <h3 id={`${providerLegend}-title`} className="sr-only">
         {t("intelligence.title")}
       </h3>
       <fieldset className="space-y-1" aria-busy={pending || undefined}>
@@ -167,7 +185,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
           name=""
           label={
             configured
-              ? t("intelligence.providerConfigured", { title: configured.title })
+              ? t("intelligence.providerConfigured", { title: personsName(configured) })
               : t("intelligence.providerConfiguredNone")
           }
           goesTo={configured?.goes_to}
@@ -179,7 +197,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
           <ProviderRow
             key={option.name}
             name={option.name}
-            label={option.title}
+            label={personsName(option)}
             goesTo={option.goes_to}
             checked={view.provider === option.name}
             disabled={pending}
@@ -198,13 +216,12 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
         />
         <p className="text-ui text-muted-foreground">{t(MEANS[view.level])}</p>
         {sentence && <p className="text-ui">{sentence}</p>}
-        {view.problem && (
-          <p className="text-ui text-warn">
-            {wrong?.says ?? t("intelligence.problem", { problem: quiet(view.problem) })}
-          </p>
+        {/* What keeps it from every answer stands at the top of its page, once. */}
+        {view.problem && !wrong && (
+          <p className="text-ui text-warn">{t("intelligence.problem", { problem: quiet(view.problem) })}</p>
         )}
       </div>
-      <div aria-live="polite" className="flex min-h-11 flex-wrap items-center gap-2">
+      <div aria-live="polite" className="flex flex-wrap items-center gap-2 empty:hidden">
         {done && !failed && <span className="text-ui">{done}</span>}
         {undo && !failed && (
           <Button

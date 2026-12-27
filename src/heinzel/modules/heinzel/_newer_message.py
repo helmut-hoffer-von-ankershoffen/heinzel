@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 from datetime import UTC, datetime, timedelta
@@ -22,6 +23,7 @@ from pydantic import JsonValue
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._left_turns import leaving
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._unanswered import never_answered
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -91,7 +93,7 @@ def _cut_off(events: list[SessionEvent], request: str) -> list[tuple[SessionEven
         if accepted.key == f"message-{request}":
             break
         turn = interactive_turn_id(str(accepted.data.get("message_id")))
-        if turn in ended:
+        if turn in ended or never_answered(accepted):
             continue
         starts = [event for event in events if event.kind == "interactive.started" and event.key == turn]
         if not starts and (not found or datetime.now(UTC) - accepted.ts < BEGINS_WITHIN):

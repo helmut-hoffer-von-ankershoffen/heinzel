@@ -16,9 +16,12 @@ from pydantic_ai.capabilities import AbstractCapability
 
 from heinzel.modules.heinzel._answer_said import answer_of, is_stray
 from heinzel.modules.heinzel._engine import Outcome, TurnDeps
+from heinzel.modules.heinzel._own_files import require_own_files
 
 if TYPE_CHECKING:
     from pydantic_ai import RunContext
+
+require_own_files()  # an hz that had talked before loads this for its first run by hand, before the run begins
 
 _AGAIN: Final = (
     "“{word}” is all your person would read, and that is no report. Write now what they should read. If one word is "
@@ -41,7 +44,7 @@ class ReportCheck(AbstractCapability[TurnDeps]):
         del output_context
         if ctx.partial_output or self._asked or not isinstance(output, Outcome):
             return output
-        word = answer_of(dict(output))
+        word = answer_of(dict(output), run=True)
         if is_stray(word):
             self._asked = True
             raise ModelRetry(_AGAIN.format(word=word.strip()))

@@ -10,12 +10,13 @@ import contextvars
 import logging
 import threading
 import time
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from pydantic import ConfigDict, Field, StringConstraints
 
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
+from heinzel.services.core._own_keychain import KeychainClosedError
 from heinzel.spec._ai_model_types import LIST_TIMEOUT, AiModelsSource
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._model import BaseModel
@@ -83,7 +84,31 @@ def signed_out(source: AiModelsSource) -> str | None:
     return problem
 
 
-def keep_key(source: AiModelsSource, key: str | None) -> None:
+class TakesKey(Protocol):
+    """An installed adapter of a plugin that may take a key: its models, or a search service (ADR 0226)."""
+
+    @property
+    def name(self) -> str:
+        """The adapter's name."""
+        ...
+
+    @property
+    def distribution(self) -> str:
+        """The plugin's distribution."""
+        ...
+
+    @property
+    def version(self) -> str:
+        """The plugin's version."""
+        ...
+
+    @property
+    def adapter(self) -> object:
+        """The adapter itself."""
+        ...
+
+
+def keep_key(source: TakesKey, key: str | None) -> None:
     """Hand the plugin the key a person typed, or with None have it forget the one it keeps.
 
     Raises:
@@ -96,6 +121,12 @@ def keep_key(source: AiModelsSource, key: str | None) -> None:
         raise HeinzelError(msg)
     try:
         call(*given)
+    except KeychainClosedError as exc:
+        why = str(exc)
+        if not why or (key is not None and key in why):  # a plugin may have raised it
+            why = "the keychain refused"
+        msg = f"The key was not {'removed' if key is None else 'kept'}. {why[0].upper()}{why[1:]}."
+        raise HeinzelError(msg) from None
     except Exception as exc:  # noqa: BLE001 - the plugin's own words may repeat what it was given
         log_event(logger, f"ai.models.{name}", level=logging.WARNING, option=source.name, error=broke(exc))
         msg = f"The key was not {'removed' if key is None else 'kept'}: the keychain or {source.distribution} refused"

@@ -14,8 +14,9 @@ import { lines, seen } from "./words";
 /** How many stand there before "Show all". */
 const FIRST = 5;
 
-function who({ by, asked, undoes }: HeinzelChange, name: string, when: string): string {
+function who({ by, asked, undoes, through }: HeinzelChange, name: string, when: string): string {
   if (undoes.length > 0) return t("changes.undid", { when });
+  if (by === "person" && through) return t("changes.through", { name: seen(through), when });
   if (by === "person") return t("changes.you", { when });
   return t(asked ? "changes.asked" : "changes.itself", { name, when });
 }
@@ -72,9 +73,12 @@ export function ChangesSection({
   sessionId,
   name,
   revision,
+  bare = false,
 }: {
   sessionId: string;
   name: string;
+  /** Below a line that names it already. */
+  bare?: boolean;
   /** Moves when its name or look is saved: that is a change too. */
   revision: number;
 }) {
@@ -94,7 +98,7 @@ export function ChangesSection({
   return (
     <section aria-labelledby={title} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h2 id={title} className="text-base font-semibold">
+        <h2 id={title} className={bare ? "sr-only" : "text-base font-semibold"}>
           {t("changes.title")}
         </h2>
         {changes.length > 0 && <p className="text-sm text-muted-foreground">{t("changes.help", { name })}</p>}

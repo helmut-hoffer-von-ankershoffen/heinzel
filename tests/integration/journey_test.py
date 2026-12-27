@@ -130,7 +130,8 @@ def test_who_you_are_comes_first_and_the_privacy_line_before_anything(settings, 
     result = runner.invoke(build(kernel), ["setup"])
     assert result.exit_code == 0, result.output
     said = prompter.transcript
-    assert said[0].startswith("hz keeps your profile and answers on this machine only, readable by you alone.")
+    assert said[0].startswith("hz keeps your profile and answers on this machine, readable by you alone;")
+    assert "tell your name to your AI" in said[0]
     assert said.index(
         "org (required): Tell hz who you are; what your gh and gws logins and this machine say is found, "
         "the rest is asked once."

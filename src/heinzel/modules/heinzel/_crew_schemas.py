@@ -1,0 +1,173 @@
+"""How the model sees the four tools for all Heinzels (ADR 0220); what they do is in `_crew_tools`.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._change_models",
+    "heinzel.modules.heinzel._crew_words",
+    "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._other_models",
+]
+
+from typing import TYPE_CHECKING, Final, cast
+
+from pydantic import JsonValue
+
+from heinzel.modules.heinzel._change_models import MAX_WHY
+from heinzel.modules.heinzel._crew_words import look_schema
+from heinzel.modules.heinzel._job_tools import short
+from heinzel.modules.heinzel._other_models import MAX_ROLE
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day"})
+"""What a wish says about the times of a job."""
+JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"})
+"""What a wish says about a job."""
+MOST: Final = 6
+"""How many new ones one call, and one answer, can make."""
+_LOOK_SAYS: Final = "How it looks. Name only what changes; the rest stays."
+_NEW_LOOK_SAYS: Final = (
+    "How it looks; leave it out unless they said something about it, and hz gives each one a look of its own. A beard "
+    "only for a man's name, like Otto, or if they said so."
+)
+
+
+def looking() -> list[dict[str, JsonValue]]:
+    """The two tools that only look, as the model sees them."""
+    return [
+        short(
+            "heinzel_list",
+            "Every Heinzel of your person, you too, here and in the workspaces this one is connected to, such as their "
+            "other computers: what each is there for, when it works, how it is and what it said last. One with another "
+            "`workspace` lives there: only message_send reaches it, and it changes itself. With `about` only those it "
+            "fits, like “who knows about cooking?”.",
+            {"about": {"type": "string", "maxLength": 100, "description": "A word or two; leave it out for all."}},
+        ),
+        short(
+            "heinzel_read",
+            "One Heinzel word for word: what it is there for, its look, its jobs, what it may use and what it did "
+            "lately. Without a name it is you, with the time now and what you can ask for. With `when` it is what that "
+            "one did then, from hz's own records with the times: its runs, what changed about it, whom it made or "
+            "changed, its messages and its notes. What was said in its chat then is in transcript_search.",
+            {
+                "name": {"type": "string", "description": "Its name; leave it out for yourself."},
+                "when": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "For “what did it do last week?”: today, yesterday, Monday, last week, this week, "
+                    "since Monday, 2026-12-22 or 2026-12.",
+                },
+            },
+        ),
+    ]
+
+
+def properties(tool: "Mapping[str, JsonValue]") -> dict[str, JsonValue]:
+    schema = cast("dict[str, JsonValue]", tool["schema"])
+    return dict(cast("dict[str, JsonValue]", schema["properties"]))
+
+
+def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The tool that changes one; `job`: what is said about a job of another one, as `_job_tools` has it."""
+    state, name = job.pop("state"), job.pop("name")
+    whom = cast("dict[str, JsonValue]", name) | {"description": "Whom: what the person calls it. Leave it out for you."}
+    title, task = (cast("dict[str, JsonValue]", job[each]) for each in ("title", "task"))
+    job |= {
+        "title": title,
+        "task": task
+        | {
+            "description": "The whole task as it would be, word for word, with only the change they asked for. Read "
+            "the task of today with heinzel_read first."
+        },
+    }
+    return short(
+        "heinzel_change",
+        "Change one Heinzel that is there: you yourself, or another one by its name. Use it for every wish like “wear "
+        "a blue hat”, “be shorter”, “call yourself Pip”, “Anton only until 15:00”, “tomorrow at 8 instead of 6”, "
+        "“pause Helga”, “wake Helga up again” or “I don't need Anton any more”; never make a new one for that. Name "
+        "only what changes, all of it in one call. What the person has just asked for here counts at once; if it has "
+        "to wait on a card, the answer "
+        "says so.",
+        {
+            "name": whom,
+            "new_name": {"type": "string", "maxLength": 100, "description": "What it is called from now on."},
+            "look": look_schema(_LOOK_SAYS),
+            "role": {
+                "type": "string",
+                "maxLength": MAX_ROLE,
+                "description": "What it is there for and how it is, such as its tone, in every answer and every run "
+                "from now on: all of it, in your person's words, what stays of it and what is new. Not for a wish "
+                "about this one answer, not for what is about one job, and not for a fact to remember.",
+            },
+            **job,
+            "job_is": {
+                "type": "string",
+                "enum": ["new", "gone"],
+                "description": "new: one more job for it, with title, task and times; gone: the job named in `job` "
+                "goes. Leave it out for a change of a job it has.",
+            },
+            "state": state,
+            "pause_until": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "Only with a pause that has an end: the day or time it starts again by itself, such as "
+                "Monday, tomorrow, Monday 14:00 or 2026-12-28. A pause begins now and leaves out everything until "
+                "then, also what is still to come today; if only one day is different, use one_day instead.",
+            },
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 20,
+                "description": "The words others find it by in heinzel_list, such as garden or invoices: all it has "
+                "from now on; an empty list takes them away.",
+            },
+            "undo": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "For “undo”, “take that back” or “undo funnier”: `last` for what the last answer here "
+                "changed, also with wake_me or by a press on a card, or the words they used for the one they mean, "
+                "like `funnier`. hz finds it and puts back what was before. Nothing else goes with it.",
+            },
+            "why": {"type": "string", "maxLength": MAX_WHY, "description": "Why, in one sentence the person reads."},
+        },
+    )
+
+
+def make_schema(one: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The tool that makes new ones; `one`: what is said about one, as `_job_tools` has it."""
+    one["look"] = look_schema(_NEW_LOOK_SAYS)
+    each: JsonValue = {
+        "type": "object",
+        "properties": one,
+        "required": ["name", "role", "title", "task"],
+        "additionalProperties": False,
+    }
+    return short(
+        "heinzel_make",
+        "Make new Heinzels, not sub-Heinzels (those are the tool helper): each has a name and one job it does by "
+        "itself, at its times, also when nobody "
+        "is there. All that one message asks for go into one call. Use it when they ask for a "
+        "Heinzel; what you yourself shall do again and again is wake_me, also when they say “you do it” or “you keep "
+        "the list: ask me every evening”, for “you” is you and no new one; and what is about one that is there is "
+        "heinzel_change. Don't ask back: "
+        "choose what was not said. A reminder or a greeting tells every time. Each works for the first time at once. "
+        "One that needs your person's data waits on a card for their yes. Its reports stand in its own chat, and on "
+        "Today if they want that. Write every text in the language of your person's last message: English for an "
+        "English one, wherever they are. If they want its reports in another one, the task says so.",
+        {
+            "heinzels": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MOST,
+                "items": each,
+                "description": "One entry for each.",
+            }
+        },
+        ["heinzels"],
+    )
+
+
+__all__ = ["MOST", "change_schema", "looking", "make_schema", "properties"]

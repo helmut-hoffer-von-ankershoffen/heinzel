@@ -545,6 +545,26 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-unit": "usd", "x-live": True},  # read again before every run
     )
 
+    searches_month_max: int = Field(
+        default=1000,
+        ge=0,
+        le=1_000_000,
+        title="Most web searches a month",
+        description="How often all your Heinzels together may ask your search service, such as Brave Search, in a "
+        "calendar month on this computer. After that the search of their own AI does it until next month, or until you "
+        "raise this.",
+        json_schema_extra={"x-live": True},  # read again before every search
+    )
+
+    searches_ask_first: bool = Field(
+        default=False,
+        title="Ask me before a search when the Heinzel has read something private",
+        description="The words of a search go to your search service, such as Brave Search, or to the company of the "
+        "Heinzel's AI. Switched off, a topic from your mail or calendar can be among them; a number, an address or a "
+        "key that you did not type still waits for your yes. A job and a helper always ask.",
+        json_schema_extra={"x-live": True},  # read again before every search
+    )
+
     subscription_budget_mode: Literal["usd-cap", "plan-unknown"] = Field(
         default="plan-unknown",
         title="Subscription chat budget",
@@ -573,7 +593,7 @@ class HeinzelSettings(ModuleSettings):
     chat_history_kb: int = Field(
         default=48,
         ge=4,
-        le=96,
+        le=240,
         title="Conversation the AI rereads",
         description="How much of the conversation so far goes to the AI word for word with each message, in kilobytes. "
         "The saved conversation always stays complete.",
@@ -591,8 +611,17 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-unit": "days"},
     )
 
+    shared_folder: Path | None = Field(
+        default=None,
+        title="Shared folder",
+        description="The folder all your Heinzels share with you: their notes, a page about each of them, and the "
+        "files they make. Empty: Heinzel in your home folder. What is there already is not moved.",
+        json_schema_extra={"x-live": True},
+    )
+
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
+            "shared_folder",
             "user_dir",
             "schedule_team",
             "max_usd",
@@ -600,6 +629,8 @@ class HeinzelSettings(ModuleSettings):
             "session_max_usd",
             "message_max_usd",
             "jobs_day_max_usd",
+            "searches_month_max",
+            "searches_ask_first",
             "subscription_budget_mode",
             "chat_requests",
             "chat_minutes",

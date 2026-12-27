@@ -13,6 +13,9 @@ issue or consume private human decisions.
 
 __lazy_modules__ = [
     "heinzel.modules.system.runner._models",
+    "heinzel.modules.system.runner.chat._answered",
+    "heinzel.modules.system.runner.chat._shown",
+    "heinzel.modules.system.runner.chat._words",
 ]
 
 import getpass
@@ -20,11 +23,13 @@ import hmac
 import sys
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from heinzel import ActionGate, AgentRunner, CurrentUser, HeinzelError, Kernel, Module, Settings
 from heinzel.kernel import CheckInChatContextSource, Effort, McpChatSessions
 from heinzel.modules.system.runner._models import RunnerSettings
+from heinzel.modules.system.runner.chat._answered import answers
+from heinzel.modules.system.runner.chat._gate import StoreGate
 from heinzel.modules.system.runner.chat._models import (
     ChatAction,
     ChatContext,
@@ -35,7 +40,9 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSummary,
 )
 from heinzel.modules.system.runner.chat._service import ChatService, parse_context
-from heinzel.modules.system.runner.chat._store import ChatStore, StoreGate
+from heinzel.modules.system.runner.chat._shown import FROM_ITS_CARD, PRESSES
+from heinzel.modules.system.runner.chat._store import ChatStore, now
+from heinzel.modules.system.runner.chat._words import clear_now, clear_old
 
 module = Module("chat", "Chat with the agent runner about where you are; it acts through hz once you confirm.")
 module.settings(ChatSettings)
@@ -174,13 +181,35 @@ def send(  # noqa: PLR0913, PLR0917 - one parameter per input of the operation
 
 
 @module.operation(read_only=False, heads=HEADS, audience="everyday", agents="never")
-def confirm(service: ChatService, session: Session, action: Action) -> ChatSession:
+def confirm(  # noqa: PLR0913, PLR0917 - what is pressed, how, and who asks
+    service: ChatService,
+    store: ChatStore,
+    current: CurrentUser,
+    session: Session,
+    action: Action,
+    again: Annotated[
+        bool,
+        Field(
+            description="Do it although an earlier press may have done it already, or although its mail got an answer."
+        ),
+    ] = False,
+    seen: Annotated[
+        str | None,
+        Field(
+            pattern=r"^[0-9a-f]{32}$",
+            description="What the card showed: its `shown`. If the card is another one now, nothing is done. "
+            "An answer to a mail needs it.",
+        ),
+    ] = None,
+) -> ChatSession:
     """Run an action the agent proposed, with exactly the arguments shown; only you can confirm.
 
     Raises:
-        HeinzelError: If there is no such pending action.
+        HeinzelError: If there is no such pending action, or an answer to a mail is confirmed anywhere but in the app.
     """
-    return service.confirm(session, action)
+    if current.context().authentication not in PRESSES and answers(store, session, action):
+        raise HeinzelError(FROM_ITS_CARD)
+    return service.confirm(session, action, again=again, seen=seen)
 
 
 @module.operation(read_only=False, heads=frozenset({"cli", "web"}), audience="everyday", agents="never")
@@ -390,6 +419,30 @@ def heinzel_actions(
         HeinzelError: If no owner is signed in.
     """
     return store.heinzel_actions_chats(durable_session)
+
+
+@module.operation(read_only=False, heads=HEADS, audience="everyday", agents="never")
+def clear_words(
+    store: ChatStore,
+    durable_session: Annotated[
+        str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$", description="The Heinzel's own chat.")
+    ],
+) -> list[ChatSession]:
+    """Clear now the words of the texts a Heinzel wrote and you decided; for whom and when stay.
+
+    By itself hz does it 30 days after you sent one and 7 after you refused it. One that waits for you stays whole.
+
+    Raises:
+        HeinzelError: If no owner is signed in, or somebody works in that chat right now.
+    """
+    clear_now(store, durable_session, now())
+    return store.heinzel_actions_chats(durable_session)
+
+
+@module.job(schedule="@daily", name="clear-words", timeout="5m")
+def clear_old_words(store: ChatStore) -> JsonValue:
+    """Clear the words of texts Heinzels wrote: 30 days after you sent one, 7 after you refused it."""
+    return {"cleared": clear_old(store, now())}
 
 
 @module.operation(name="list", heads=HEADS, audience="everyday")

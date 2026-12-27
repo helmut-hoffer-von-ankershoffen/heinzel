@@ -571,6 +571,14 @@ body {
   min-height: 0;
   flex: 1 1 0;
 }
+/* The few lines left are for the newest words, not for the buttons under them: the words stand in their place, so the
+   talk stays as long as it was and nobody loses theirs when the keyboard goes. */
+:root[data-low-writing] [data-message-speaker]:not(:has(~ [data-message-speaker])) [data-answer-foot] {
+  visibility: hidden;
+}
+:root[data-low-writing] [data-message-speaker]:not(:has(~ [data-message-speaker])) :has(~ [data-answer-foot]) {
+  translate: 0 2.75rem;
+}
 /* Two lines to write in where they fit, one where the keyboard brings a bar of its own, as in the iPhone app. */
 :root[data-low-writing] .chat-panel-composer {
   padding: 0.25rem 0.5rem;
@@ -596,6 +604,32 @@ body {
 }
 [data-placement="below"] :is(.workspace-tabs, .chat-panel-header) {
   touch-action: pan-x pinch-zoom;
+}
+
+/* A chat that has the whole screen has one bar only, so its 44 px buttons get room around them. */
+[data-chat-alone] .chat-panel-header {
+  height: 3.25rem;
+}
+
+/* The chat's side panel comes from where a finger sends it back to: from the right, or on a phone from below. */
+@keyframes inside-arrives {
+  from {
+    transform: var(--inside-from);
+  }
+}
+.inside-panel {
+  --inside-from: translateX(100%);
+}
+.inside-panel[data-form="sheet"] {
+  --inside-from: translateY(100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inside-panel:not([data-form="column"]) {
+    animation: inside-arrives 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .inside-backdrop {
+    animation: hz-fade-in 0.2s ease-out;
+  }
 }
 
 /* The desktop app's integrated title bar (macOS, design 2026-11-07): no native bar; the top line of the sidebar,

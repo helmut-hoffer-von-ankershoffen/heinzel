@@ -29,6 +29,8 @@ def request_of(arguments, stdin):
 
     reports = [row for row in outputs.splitlines() if row.startswith("- ") and "report" in row.partition("(")[2]]
     messages = [[json.loads(part) for part in block.split("\n")] for block in blocks]
+    while len(messages) > 1 and all("message" in part for part in messages[0] + messages[1]):
+        messages[:2] = [messages[0] + messages[1]]  # the talk up to the question, a block for each message of it
     model = arguments[arguments.index("--model") + 1] if "--model" in arguments else None
     found = {"tools": named(actions), "outputs": named(outputs), "report": next(iter(named("\n".join(reports))), None)}
     return {"model": model, "system": system, "messages": messages, **found}

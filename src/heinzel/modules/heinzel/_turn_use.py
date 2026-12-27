@@ -59,10 +59,35 @@ class TurnMeter:
     job_title: str | None = None
     counted: Callable[[float | None], None] | None = None
     """Hears what each request was worth, for the day's limit of a Heinzel's jobs (ADR 0203)."""
+    asked: str | None = None
+    """The model that was chosen of a plugin's; the one that answers may call itself otherwise."""
     entries: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
+    read: int = field(default=0, init=False)
+    """How many tokens the AI had before it when it answered last, whatever its cache held of them."""
+    searches_usd: float = field(default=0.0, init=False)
+    """What a search service bills for this answer; no request to an AI (ADR 0226)."""
 
-    def record(self, entry: UsageEntry) -> None:
-        """Keep one request; a ledger that fails is logged, never a failed answer."""
+    def record(self, entry: UsageEntry, *, beside: bool = False) -> None:
+        """Keep one request; a ledger that fails is logged, never a failed answer.
+
+        `beside`: it was not for the answer itself, such as a search the AI made, so it says nothing about `read`.
+        """
+        entry = self._ours(entry)
+        self.entries.append(entry)
+        if not beside:
+            self.read = entry.input_tokens + entry.cache_read_tokens + entry.cache_write_tokens
+        self._write(entry)
+        if self.counted is not None:
+            self.counted(entry.cost_usd)
+
+    def searched(self, service: str, usd: float) -> None:
+        """Keep what a search service bills for one search: a line in the ledger, and no request to an AI."""
+        self.searches_usd += usd
+        at = datetime.now(UTC)
+        self._write(self._ours(UsageEntry(at=at, cause=self.cause, access=service, billing="api", cost_usd=usd)))
+
+    def _ours(self, entry: UsageEntry) -> UsageEntry:
+        """The entry with whose it is."""
         whose = {
             "session": self.session,
             "turn": self.turn,
@@ -71,18 +96,17 @@ class TurnMeter:
             "job_title": self.job_title,
         }
         # A process that began before an update holds an entry without some of these fields (ADR 0180).
-        entry = entry.model_copy(update={key: value for key, value in whose.items() if key in UsageEntry.model_fields})
-        self.entries.append(entry)
+        return entry.model_copy(update={key: value for key, value in whose.items() if key in UsageEntry.model_fields})
+
+    def _write(self, entry: UsageEntry) -> None:
         try:
             if self.write is not None:
                 self.write(entry)
         except Exception as exc:  # noqa: BLE001 - the answer is worth more than its line in the ledger
             log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
-        if self.counted is not None:
-            self.counted(entry.cost_usd)
 
-    def claude(self, use: "ClaudeUse") -> None:
-        """Keep one request of the Claude Code bridge, which works only with a plan's login."""
+    def claude(self, use: "ClaudeUse", *, beside: bool = False) -> None:
+        """Keep one request of the Claude Code bridge, which works only with a plan's login; `beside` as `record`."""
         self.record(
             UsageEntry(
                 at=datetime.now(UTC),
@@ -95,8 +119,11 @@ class TurnMeter:
                 cache_read_tokens=use.cache_read_tokens,
                 cache_write_tokens=use.cache_write_tokens,
                 cost_usd=use.cost_usd,
-            )
+            ),
+            beside=beside,
         )
+        if not beside:
+            self.read = use.at_once or self.read
 
     @property
     def used(self) -> TurnUse | None:
@@ -114,9 +141,15 @@ class TurnMeter:
 
     @property
     def cost_usd(self) -> float | None:
-        """What it cost, or is worth on a plan; None when that isn't known of every request."""
+        """What it cost, or is worth on a plan; None when that isn't known of every request.
+
+        A search service sends a bill of its own, which is no part of what a plan's answer is worth.
+        """
         costs = [entry.cost_usd for entry in self.entries]
-        return round(sum(cost for cost in costs if cost is not None), 6) if costs and None not in costs else None
+        if not costs or None in costs:
+            return None
+        billed = self.searches_usd if self.billing == "api" else 0
+        return round(sum(cost for cost in costs if cost is not None) + billed, 6)
 
     @property
     def known_usd(self) -> float | None:

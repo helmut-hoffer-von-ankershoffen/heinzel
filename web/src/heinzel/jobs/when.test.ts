@@ -9,6 +9,7 @@ const when = (more: Partial<JobWhen>): JobWhen => ({
   every_minutes: null,
   first: null,
   last: null,
+  but: null,
   ...more,
 });
 const hours = (from: number, to: number) =>
@@ -95,4 +96,19 @@ it.each([
   );
   const problem = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
   expect(createdWords("Helga", { ...base, jobs, problem }, now)).toBe(`Created, but it can't work yet. ${problem}`);
+});
+
+it("says the single days that are different, and only those to come", () => {
+  const now = new Date("2026-03-04T09:00:00");
+  const but = [
+    { day: "2026-03-20", at: [] },
+    { day: "2026-03-05", at: ["20:00"] },
+    { day: "2026-03-03", at: ["09:00"] },
+  ];
+  expect(whenWords(when({ times: ["18:00"], but }), now)).toBe(
+    "Every day at 18:00, but tomorrow at 20:00 and not on 20 March",
+  );
+  expect(whenWords(when({ times: ["18:00"], but }), new Date("2026-03-05T09:00:00"))).toBe(
+    "Every day at 18:00, but today at 20:00 and not on 20 March",
+  );
 });

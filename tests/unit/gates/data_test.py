@@ -8,7 +8,8 @@ import pytest
 
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _data_operations
+from heinzel.modules.heinzel import _data_operations, _message_told, _told_note
+from heinzel.modules.heinzel._data_hour import HOUR, Around
 from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.services.core._identity import Principal
@@ -46,6 +47,56 @@ def ask_right(evidence, _world):
     return TurnDataRights(current, repository, "hz-1", TURN, attended=evidence["there"]).refusal("work-items")
 
 
+def ask_hour(evidence, _world):
+    """What a later turn hears about work items, when the journal holds a press on “For an hour”."""
+    said = SimpleNamespace(
+        events=[
+            event(1, evidence["what"], evidence["said"], OTHER_TURN),
+            *([event(2, TAKEN_BACK, {"kind": "work-items"}, None)] if evidence["taken"] else []),
+            event(3, "message.accepted", {}, evidence["message"]),
+            event(4, "interactive.started", {"message_id": evidence["message"].removeprefix("message-")}),
+        ]
+    )
+    repository = SimpleNamespace(
+        control_read=lambda _session: give(evidence["journal"]) or said,
+        control_writer=lambda _session: contextlib.nullcontext(SimpleNamespace(append=lambda *_args, **_more: None)),
+    )
+    current = SimpleNamespace(local_read=lambda _head: contextlib.nullcontext())
+    return TurnDataRights(
+        current,
+        repository,
+        "hz-1",
+        TURN,
+        attended=evidence["there"],
+        about=Around(evidence["ai"], evidence["to"], lambda _kind: evidence["sources"]),
+        clock=lambda: evidence["now"],
+    ).refusal("work-items")
+
+
+def hour():
+    begins = datetime(2026, 12, 24, 15, tzinfo=UTC)
+    return Case(
+        what=ANSWERED,
+        said={
+            "kind": "work-items",
+            "answer": "hour",
+            "ai": "acme",
+            "to": "Acme",
+            "sources": ["tracker"],
+            "from": begins.isoformat(),
+            "until": (begins + HOUR).isoformat(),
+        },
+        taken=False,
+        message="message-now",
+        there=True,
+        ai="acme",
+        to="Acme",
+        sources=["tracker"],
+        now=begins + HOUR / 2,
+        journal=None,
+    )
+
+
 def right(answer, turn=TURN):
     return lambda: Case(
         what=ANSWERED, said={"kind": "work-items", "answer": answer}, turn=turn, taken=False, there=True, journal=None
@@ -60,6 +111,20 @@ def ask_press(evidence, world):
     )
     _data_operations._pressed(SimpleNamespace(context=lambda: give(context), owner=lambda: OWNER))
     return "passed"
+
+
+def ask_words(evidence, _world):
+    """Whether the AI of a reader gets the words of a message that may repeat private data."""
+    readers, writers = evidence["both"] or (evidence["readers"], evidence["writers"])
+    message = SimpleNamespace(mark=SimpleNamespace(kinds=["mail"], company=writers))
+    return _message_told.may_read(message, readers)
+
+
+def ask_note(evidence, _world):
+    """Why a Heinzel that this message woke writes no note; empty when it may."""
+    chain = SimpleNamespace(own_word=evidence["own_word"], outside=evidence["outside"])
+    news = [SimpleNamespace(kind=evidence["kind"], chain=chain, topics=evidence["topics"])]
+    return _told_note.why_not(news if evidence["there"] else [])
 
 
 COMMON = {
@@ -90,6 +155,26 @@ GATES = [
         refused=lambda said: isinstance(said, str) and said.startswith("Not read"),
     ),
     Gate(
+        function=TurnDataRights.refusal,
+        ask=ask_hour,
+        good=hour,
+        parts=[("said", part) for part in ("kind", "answer", "ai", "to", "sources", "from", "until")],
+        also=COMMON
+        | {
+            "nobody is there": (("there",), False),
+            "the hour is over": (("now",), datetime(2026, 12, 24, 16, tzinfo=UTC)),
+            "the clock stands before the press": (("now",), datetime(2026, 12, 24, 14, 59, tzinfo=UTC)),
+            "another AI hears it": (("ai",), "other"),
+            "nobody knows what runs it": (("ai",), ""),
+            "another company gets it": (("to",), "Elsewhere"),
+            "nobody knows who gets it": (("to",), ""),
+            "a source came later": (("sources",), ["tracker", "second"]),
+            "a page was passed on": (("message",), "message-link-now"),
+        },
+        refusal=HeinzelError,
+        refused=lambda said: isinstance(said, str) and said.startswith("Not read"),
+    ),
+    Gate(
         function=_data_operations._pressed,
         ask=ask_press,
         good=lambda: Case(way="web-session", who=OWNER, permissions=WRITES, caller="person"),
@@ -102,6 +187,32 @@ GATES = [
         },
         refusal=HeinzelError,
         crash="how a call came in is a word the head sets itself, never text from outside",
+    ),
+    Gate(
+        function=_message_told.may_read,
+        ask=ask_words,
+        good=lambda: Case(readers="anthropic", writers="anthropic", both=None),
+        parts=[("readers",), ("writers",)],
+        also={
+            "another company": (("readers",), "openai"),
+            "nobody knows either company": (("both",), (None, None)),
+            "neither has a name": (("both",), ("", "")),
+        },
+        refused=lambda may: may is False,
+    ),
+    Gate(
+        function=_told_note.why_not,
+        ask=ask_note,
+        good=lambda: Case(kind="message", own_word=True, outside=False, topics=[], there=True),
+        parts=[("kind",), ("own_word",), ("outside",)],
+        also={
+            "it did not begin with the person": (("own_word",), False),
+            "a stranger's words may be in it": (("outside",), True),
+            "it came to a topic": (("topics",), ["garden"]),
+            "it is news of a note": (("kind",), "update"),
+            "nothing woke it": (("there",), False),
+        },
+        refused=bool,
     ),
 ]
 

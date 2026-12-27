@@ -83,7 +83,7 @@ def test_a_name_from_a_read_reaches_no_chat_that_may_not_hear_it(pip):  # noqa: 
     """The name of a new Heinzel is the AI's own too. The card is marked, the name is not."""
     pip.run(HOURLY)
     new = {"name": DINNER[:40], "role": "Reminds.", "title": "Dinner", "task": "Say it.", "at": ["18:00"]}
-    turn(pip, "day", ("mcp__hz__outside_look", {"words": "news"}), ("heinzel_propose", new))
+    turn(pip, "day", ("mcp__hz__outside_look", {"words": "news"}), ("heinzel_make", {"heinzels": [new]}))
     with pip.user.local("web-session"):
         [ask] = pip.journal.standing(pip.session).asks
         assert ask.after_reading

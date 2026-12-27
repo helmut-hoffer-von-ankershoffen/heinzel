@@ -154,7 +154,9 @@ const audiences: SchemaExpertMode["operations"] = [
   { module: "system.doctor", operation: "doctor", audience: "everyday" },
   { module: "team", operation: "show", audience: "everyday" },
   { module: "heinzel", operation: "list", audience: "everyday" },
+  { module: "heinzel", operation: "notes", audience: "everyday" },
   { module: "graph", operation: "graph", audience: "everyday" },
+  { module: "heinzel", operation: "skills", audience: "everyday" },
   { module: "heinzel", operation: "graph", audience: "expert" },
   { module: "heinzel", operation: "playbooks", audience: "expert" },
   { module: "heinzel", operation: "discover", audience: "expert" },
@@ -176,6 +178,7 @@ export const shell = {
   "/api/heinzel/playbooks": { playbooks: [], next: [] },
   // No Heinzel yet: the chat panel shows the first start (ADR 0157).
   "/api/heinzel/sessions": { sessions: [] },
+  "/api/heinzel/neighbours": { heinzels: [] },
 };
 
 const colours = (overrides: Partial<SchemaThemeColours> = {}): SchemaThemeColours => ({

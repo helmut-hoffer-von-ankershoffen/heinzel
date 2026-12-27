@@ -1,0 +1,778 @@
+/* The full colour of what a page paints; seen only where no words stand on it (colour.ts, `ground`). */
+@property --hz-solid {
+  syntax: "*";
+  inherits: false;
+}
+/* The look of a Heinzel's page (ADR 0244). Colours, letters, sizes and corners are variables that the app sets from the
+   chosen theme (MadePage.tsx, `look`); what stands here counts only until it has. */
+:root {
+  color-scheme: light dark;
+  --ink: #263b32;
+  --quiet: #56675e;
+  --soft: #eee8db;
+  --line: #d8ddd3;
+  --accent: #a64028;
+  --on-accent: #fffdf8;
+  --card: #fffdf8;
+  --field: #fffdf8;
+  --ok: #1f7444;
+  --warn: #8a5c00;
+  --bad: #b4372d;
+  --ring: #a64028;
+  --series-1: #a64028;
+  --series-2: #2a78a8;
+  --series-3: #b07c10;
+  --series-4: #6a4fa3;
+  --series-5: #1f9a5c;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text: 15px;
+  --text-small: 13px;
+  --round: 0.5rem;
+  --round-big: 0.75rem;
+  --high: 32px;
+}
+@media (pointer: coarse) {
+  :root {
+    --high: 44px;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+body {
+  font: var(--text) / 1.5 var(--font);
+  color: var(--ink);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+#room {
+  padding: 2px;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  display: flow-root;
+}
+#room > :first-child {
+  margin-top: 0;
+}
+#room > :last-child {
+  margin-bottom: 0;
+}
+h1,
+h2,
+h3,
+h4 {
+  margin: 1.1em 0 0.4em;
+  line-height: 1.25;
+  font-weight: 600;
+  text-wrap: balance;
+}
+h1 {
+  font-size: 1.35rem;
+}
+h2 {
+  font-size: 1.15rem;
+}
+h3,
+h4 {
+  font-size: 1rem;
+}
+p,
+ul,
+ol,
+dl,
+pre,
+figure {
+  margin: 0.6em 0;
+}
+ul,
+ol {
+  padding-left: 1.3em;
+}
+small,
+figcaption,
+caption {
+  font-size: var(--text-small);
+  color: var(--quiet);
+}
+code,
+pre,
+kbd {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+code,
+kbd {
+  background: var(--soft);
+  border-radius: calc(var(--round) / 2);
+  padding: 0.1em 0.3em;
+}
+pre {
+  background: var(--soft);
+  border-radius: var(--round);
+  padding: 0.75rem;
+  overflow-x: auto;
+}
+pre code {
+  background: none;
+  padding: 0;
+}
+mark {
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  color: inherit;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1em 0;
+}
+svg {
+  max-width: 100%;
+}
+/* A hidden part stays hidden, whatever a page says of its kind. */
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+button,
+input,
+select {
+  font: inherit;
+  font-size: var(--text-small);
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  min-height: var(--high);
+  padding: 0 0.75rem;
+  max-width: 100%;
+}
+p > :is(button, input, select) {
+  margin-block: 0.2rem;
+}
+button {
+  cursor: pointer;
+  font-weight: 500;
+}
+button:hover:not(:disabled) {
+  background: var(--soft);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+button.main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+input,
+select {
+  background: var(--field);
+}
+select {
+  appearance: none;
+  padding-right: 2rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--quiet) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--quiet) 50%);
+  background-position:
+    right 1.1rem center,
+    right 0.8rem center;
+  background-size: 0.31rem 0.31rem;
+  background-repeat: no-repeat;
+}
+input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress,
+meter {
+  accent-color: var(--accent);
+  min-height: 0;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  vertical-align: -0.2em;
+}
+input[type="range"] {
+  padding: 0;
+  height: var(--high);
+}
+@media (pointer: coarse) {
+  input,
+  select {
+    font-size: 16px;
+  }
+}
+/* It comes after what the page says of the same element. */
+#room :where(div, span, li, td):empty {
+  background: var(--hz-solid) !important;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: flex-start;
+}
+.row > * {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+}
+.row > :is(button, input, select, label) {
+  flex: 0 1 auto;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  padding: 0.75rem;
+}
+
+/* Tables: the table in an answer. */
+table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: var(--text-small);
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.45rem 0.75rem 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  min-width: 3.5rem;
+  max-width: 20rem;
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
+.hz-short {
+  white-space: nowrap;
+}
+.hz-long {
+  min-width: 10rem;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+th {
+  font-weight: 600;
+  vertical-align: bottom;
+}
+tfoot td {
+  font-weight: 600;
+  border-bottom: 0;
+}
+.hz-number-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.hz-scroll {
+  overflow-x: auto;
+  border-radius: calc(var(--round) / 2);
+  margin: 0.6em 0 0;
+}
+.hz-tools + .hz-scroll {
+  margin-top: 0.15em;
+}
+.hz-stays :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--hz-ground, var(--card));
+}
+.hz-behind {
+  display: flex;
+  align-items: center;
+  margin: 0.25rem 0 0 auto;
+}
+
+hz-number,
+hz-chart,
+hz-table,
+hz-tabs,
+hz-choice,
+hz-progress,
+hz-note {
+  display: block;
+  min-width: 0;
+  margin: 1.25em 0;
+}
+.row > :is(hz-number, hz-chart, hz-table, hz-tabs, hz-choice, hz-progress, hz-note) {
+  margin: 0;
+}
+.row > :is(hz-chart, hz-table) {
+  flex-basis: 17rem;
+}
+.hz-title {
+  margin: 0 0 0.35rem;
+  font-size: var(--text-small);
+  font-weight: 400;
+  color: var(--quiet);
+}
+.hz-nothing,
+.hz-failed {
+  font-size: var(--text-small);
+  color: var(--quiet);
+  margin: 0.35rem 0 0;
+}
+.hz-failed {
+  color: var(--warn);
+}
+.hz-label {
+  display: block;
+  font-size: var(--text-small);
+  color: var(--quiet);
+}
+.hz-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+hz-chart,
+hz-table {
+  position: relative;
+}
+
+hz-number > b {
+  display: block;
+  font-size: 2.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+hz-number > small {
+  display: block;
+}
+.hz-good {
+  color: var(--ok);
+}
+.hz-bad {
+  color: var(--bad);
+}
+
+/* A curve, an area, bars that stand: the curve in an answer. */
+.hz-figure {
+  border-radius: calc(var(--round) / 2);
+}
+.hz-plot {
+  position: relative;
+  height: 9rem;
+  border-bottom: 1px solid var(--line);
+  touch-action: pan-y;
+}
+.hz-plot > div {
+  position: absolute;
+  inset: 1.75rem 0.25rem 0;
+}
+.hz-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  max-width: none;
+}
+.hz-plot:not(:has(path)):not(:has(polygon)) > div {
+  bottom: 1.75rem;
+}
+.hz-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.hz-zero,
+.hz-goal {
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.hz-goal {
+  stroke: var(--quiet);
+  stroke-dasharray: 4 4;
+}
+.hz-goal-said {
+  margin: 0.15rem 0 0;
+  font-size: var(--text-small);
+  color: var(--quiet);
+}
+.hz-mark > small {
+  font-weight: 400;
+}
+.hz-bar > i > .hz-minus {
+  background: var(--quiet);
+}
+.hz-running {
+  opacity: 0.45;
+}
+.hz-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.hz-mark {
+  position: absolute;
+  margin-top: 0.4rem;
+  white-space: nowrap;
+  font-size: var(--text-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.hz-above {
+  margin-top: -1.6rem;
+}
+.hz-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--quiet);
+  pointer-events: none;
+}
+.hz-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  max-width: 100%;
+  padding: 0.1rem 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--round) / 2);
+  font-size: var(--text-small);
+  pointer-events: none;
+}
+.hz-below {
+  position: relative;
+  height: 1.25rem;
+  margin: 0.25rem 0.25rem 0;
+  font-size: var(--text-small);
+  color: var(--quiet);
+}
+.hz-below > span {
+  position: absolute;
+  white-space: nowrap;
+}
+.hz-scale {
+  position: absolute;
+  left: 0;
+  bottom: 0.1rem;
+  padding: 0 0.2rem;
+  font-size: var(--text-small);
+  color: var(--quiet);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  pointer-events: none;
+}
+.hz-top {
+  top: 0.1rem;
+  bottom: auto;
+}
+.hz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1rem;
+  list-style: none;
+  margin: 0 0 0.35rem;
+  padding: 0;
+  font-size: var(--text-small);
+}
+.hz-legend i,
+.hz-pieces i {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  margin-right: 0.4rem;
+}
+
+/* Bars that lie: the bars in an answer. */
+.hz-bars,
+.hz-pieces {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.hz-bar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+.hz-bar b,
+.hz-pieces b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.hz-bar > i {
+  grid-column: 1 / -1;
+  margin-top: 0.25rem;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--soft);
+}
+.hz-bar > i > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--series-1);
+}
+.hz-more {
+  margin-top: 0.6rem;
+}
+.hz-share {
+  display: flex;
+  gap: 2px;
+  height: 1.1rem;
+  border-radius: calc(var(--round) / 2);
+  overflow: hidden;
+  margin-bottom: 0.6rem;
+}
+.hz-share > i {
+  min-width: 2px;
+  flex-basis: 0;
+}
+.hz-pieces {
+  gap: 0.3rem;
+}
+.hz-pieces li {
+  display: grid;
+  grid-template-columns: auto 1fr auto minmax(4rem, auto);
+  column-gap: 0.1rem;
+  align-items: baseline;
+}
+.hz-pieces b {
+  padding-left: 0.6rem;
+}
+.hz-pieces small {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hz-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.hz-tools > input {
+  flex: 1 1 10rem;
+}
+.hz-tools > select {
+  flex: 0 1 auto;
+}
+hz-table th > button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: flex-end;
+  min-height: var(--high);
+  gap: 0.3rem;
+}
+hz-table th > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+hz-table th > button > i {
+  flex: none;
+  width: 0.7em;
+  font-style: normal;
+  color: var(--quiet);
+}
+hz-table th > button > i::before {
+  content: "↕";
+  opacity: 0.45;
+}
+hz-table th[aria-sort="ascending"] > button > i::before {
+  content: "↑";
+  opacity: 1;
+}
+hz-table th[aria-sort="descending"] > button > i::before {
+  content: "↓";
+  opacity: 1;
+}
+.hz-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: var(--text-small);
+  color: var(--quiet);
+}
+.hz-pager > span {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.hz-pager > button {
+  color: var(--ink);
+}
+
+[role="tablist"] {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.75rem;
+  scrollbar-width: none;
+}
+[role="tab"] {
+  flex: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--quiet);
+}
+[role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+[role="tab"][aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+[role="tabpanel"] > :first-child {
+  margin-top: 0;
+}
+
+hz-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+hz-choice .hz-label {
+  flex: 1 0 100%;
+}
+hz-choice label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--high);
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--card);
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+hz-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+hz-choice label:has(:checked) {
+  background: var(--soft);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+hz-choice label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+hz-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 0.75rem;
+  align-items: baseline;
+}
+hz-progress > b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+hz-progress > div {
+  grid-column: 1 / -1;
+  height: 8px;
+  margin-top: 0.3rem;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--soft);
+}
+hz-progress > div > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+hz-note {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--hz-mood, var(--quiet));
+  border-radius: var(--round);
+  background: var(--card);
+}
+hz-note > i {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.12em;
+  border-radius: 50%;
+  border: 1.5px solid var(--hz-mood, var(--quiet));
+  color: var(--hz-mood, var(--quiet));
+  font: 600 0.75rem / 1.1rem var(--font);
+  text-align: center;
+}
+hz-note > div {
+  min-width: 0;
+}
+hz-note > div > b {
+  display: block;
+}
+hz-note > div > :last-child {
+  margin-bottom: 0;
+}
+hz-note > div > p:first-child {
+  margin-top: 0;
+}
+hz-note[data-kind="good"] {
+  --hz-mood: var(--ok);
+}
+hz-note[data-kind="warn"] {
+  --hz-mood: var(--warn);
+}
+hz-note[data-kind="bad"] {
+  --hz-mood: var(--bad);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hz-bar > i > i,
+  hz-progress > div > i {
+    transition: width 0.3s;
+  }
+}

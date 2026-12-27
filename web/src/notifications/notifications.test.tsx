@@ -192,6 +192,22 @@ describe("the notice stream", () => {
     expect(said).toEqual(["heard", "update", "wait", "heard", "wait", "lost", "wait", "lost", "wait"]);
   });
 
+  it("closes a line it gives up before it opens the next one", async () => {
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    const start = (line: ReadableStreamDefaultController) =>
+      line.enqueue(new TextEncoder().encode("event: update\ndata: {}\n\n")); // and it stays open
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new ReadableStream({ start, cancel }))),
+    );
+    const broken = () => {
+      throw new Error("a fault of the page");
+    };
+    await follow(broken, { popups: false, signal: controller.signal, wait: async () => controller.abort() });
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+  });
+
   it("stops on a refused token instead of retrying", async () => {
     const fetch = vi.fn(async () => new Response("{}", { status: 401 }));
     vi.stubGlobal("fetch", fetch);

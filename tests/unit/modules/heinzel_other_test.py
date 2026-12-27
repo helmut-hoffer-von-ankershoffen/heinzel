@@ -4,6 +4,7 @@ Everything in here is made up.
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._change_models import Author
+from heinzel.modules.heinzel._job_fields import as_stored
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_render import render_ask
@@ -205,6 +207,37 @@ def test_pause_start_again_and_retire_are_cards_too(two):
         two.says(**TWO)
 
 
+def test_a_pause_on_a_card_says_when_it_ends_and_ends_then(two, monkeypatch):
+    anton, until = two.of(two.anton), datetime.now(UTC) + timedelta(days=2)
+    assert "take a break until " in two.says(state="pause", until=until.isoformat())
+    card = two.card()
+    assert (card.other.state, card.other.until, card.problem) == ("pause", until, None)
+    assert "would pause until" in plain(render_ask(card))
+    two.press()
+    assert [(job.state, job.paused_until, job.next_run) for job in anton("jobs").jobs] == [("paused", until, None)]
+    with pytest.raises(HeinzelError, match="so already: “The time”, paused until"):
+        two.says(state="pause", until=until.isoformat())
+    two.says(state="pause", until=(until + timedelta(days=1)).isoformat())
+    late = two.card()
+
+    class LaterClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (until + timedelta(days=2)).astimezone(tz)
+
+    monkeypatch.setattr("heinzel.modules.heinzel._other_heinzels.datetime", LaterClock)
+    assert "on again by now" in two.card().problem
+    with pytest.raises(HeinzelError):
+        two.press(card=late)
+
+
+def test_a_card_from_before_a_pause_could_have_an_end_is_still_the_same_question(two):
+    two.says(state="pause")
+    with two.helga.user.local("cli"):
+        [asked] = JobJournal(two.helga.crud).standing(two.helga.session).asks
+    assert not {"until", "itself", "job_is"} & set(as_stored(asked.other))
+
+
 def test_pausing_one_with_several_jobs_pauses_all_and_each_has_its_undo(two):
     house = HeinzelJob(job_id="job-house", title="The house", task="Look at it.", when=HOURLY)
     with two.helga.user.local("cli"):
@@ -234,7 +267,7 @@ def test_two_of_one_name_make_it_ask_back_until_the_job_says_which(two):
 
 
 def test_its_own_name_means_its_own_job_and_no_card(two):
-    with pytest.raises(HeinzelError, match="That is you yourself: for your own jobs use job_change"):
+    with pytest.raises(HeinzelError, match="That is you yourself: leave the name out"):
         two.says("Helga", **TWO)
 
 
@@ -360,7 +393,7 @@ def test_many_others_never_fill_the_room(two):
     with two.helga.user.local("cli"):
         note = about_itself(two.helga.crud, two.helga.session)
     assert len(note) < 3_000
-    assert "see job_list" in note
+    assert "see heinzel_list" in note
 
 
 def test_a_terminal_shows_the_card_in_words(two):

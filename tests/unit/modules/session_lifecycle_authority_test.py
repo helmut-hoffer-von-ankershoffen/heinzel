@@ -9,9 +9,9 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.kernel._approval import ApprovalIntent, ApprovalRecord, approval_proof_hash, arguments_hash
 from heinzel.kernel._module import OperationLet
 from heinzel.modules.heinzel import module as heinzel_module
+from heinzel.modules.heinzel._retire_operations import _lifecycle_origin
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionCosts
-from heinzel.modules.heinzel._session_operations import _lifecycle_origin
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 
 pytestmark = pytest.mark.unit

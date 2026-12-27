@@ -13,17 +13,32 @@ import type {
 export const pip = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 export const reads = (...kinds: Extract<May, { kind: "read" }>["data"][]): Access => ({
-  may: kinds.map((data) => ({ kind: "read", data })),
+  may: kinds.map((data) => ({ kind: "read", data, answers: false })),
+});
+
+/** The town library: a place whose tools Pip may use. */
+export const library = (more: Partial<Extract<May, { kind: "tools" }>> = {}): Extract<May, { kind: "tools" }> => ({
+  kind: "tools",
+  place: "mcp:library",
+  changes: false,
+  name: "Town library",
+  looks: ["opening hours", "find book"],
+  prepares: more.changes ? ["reserve book"] : [],
+  stamp: "ab12",
+  behind: "library-mcp",
+  known: ["a1", "b2"],
+  ...more,
 });
 
 export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({
   job_id: "job-blog-0001",
   title: "Look after the blog",
   task: "Look whether the blog is well: the page answers, no link is dead, and the last text went out. Say what needs me.",
-  when: { times: ["00:25", "07:25"], days: [], every_minutes: null, first: null, last: null },
+  when: { times: ["00:25", "07:25"], days: [], every_minutes: null, first: null, last: null, but: null },
   tell: "needs-you",
   today: false,
   thinking: null,
+  skill: null,
   ...more,
 });
 
@@ -33,7 +48,14 @@ export const morning = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
     job_id: "job-morning-0001",
     title: "Prepare my day",
     task: "Look at my calendar. Tell me what today brings, and remind me of one thing.",
-    when: { times: ["07:00"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null, first: null, last: null },
+    when: {
+      times: ["07:00"],
+      days: ["mon", "tue", "wed", "thu", "fri"],
+      every_minutes: null,
+      first: null,
+      last: null,
+      but: null,
+    },
     ...more,
   });
 
@@ -43,7 +65,7 @@ export const talks = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
     job_id: "job-talks-0001",
     title: "Get my one-to-ones ready",
     task: "Look at what changed in the issues and at my calendar. Write me one question for each one-to-one.",
-    when: { times: ["08:00"], days: ["mon"], every_minutes: null, first: null, last: null },
+    when: { times: ["08:00"], days: ["mon"], every_minutes: null, first: null, last: null, but: null },
     ...more,
   });
 
@@ -54,13 +76,17 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   by: "heinzel",
   why: "You asked me twice this week what stands in your calendar. I can look before you wake up.",
   access: reads("calendar"),
+  skill: null,
   heinzel: null,
   digest: "a".repeat(64),
   asked_at: "2026-03-04T19:00:00Z",
   state: "open",
+  heard: null,
   has: reads(),
   job: null,
   day: null,
+  talk: null,
+  wake: null,
   was: null,
   role: null,
   was_role: "",
@@ -76,17 +102,20 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
 export const suggest = (heinzel: NewHeinzel, more: Partial<HeinzelAsk> = {}): HeinzelAsk =>
   ask({ access: null, heinzel, why: "", ...more });
 
+/** The parts of a look nobody has chosen. */
+export const unsaid = { hat_kind: null, hair: null, hair_style: null, pattern: null, trousers: null, boots: null };
+
 /** The first Heinzel anybody asks for: it tells the time, once an hour, and needs nothing. */
 export const kuno: NewHeinzel = {
   name: "Kuno",
   role: "Tells you the time, once an hour.",
-  appearance: { age: "old", beard: "long", hat: "ochre", shirt: "blue", build: "round", accessories: [] },
+  appearance: { ...unsaid, age: "old", beard: "long", hat: "ochre", shirt: "blue", build: "round", accessories: [] },
   jobs: [
     job({
       job_id: "job-time-0001",
       title: "Tell the time",
       task: "Send me a notification with the current time.",
-      when: { times: [], days: [], every_minutes: 60, first: null, last: null },
+      when: { times: [], days: [], every_minutes: 60, first: null, last: null, but: null },
       tell: "every-time",
     }),
   ],
@@ -97,12 +126,20 @@ export const kuno: NewHeinzel = {
 export const helga: NewHeinzel = {
   name: "Helga",
   role: "Reads your mail and your calendars and writes you a short brief for the day.",
-  appearance: { age: "grown", beard: "none", hat: "green", shirt: "rose", build: "regular", accessories: ["scarf"] },
+  appearance: {
+    ...unsaid,
+    age: "grown",
+    beard: "none",
+    hat: "green",
+    shirt: "rose",
+    build: "regular",
+    accessories: ["scarf"],
+  },
   jobs: [
     morning({
       title: "Morning brief",
       task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
-      when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null },
+      when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null, but: null },
       tell: "never",
       today: true,
     }),
@@ -119,6 +156,7 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   outcome: "done",
   read: [],
   unread: [],
+  left: [],
   reason: "",
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
   cost_usd: 0.03,
@@ -130,6 +168,7 @@ export const view = (more: Partial<JobView> = {}): JobView => ({
   job: job(),
   state: "on",
   saved: 7,
+  paused_until: null,
   next_run: "2026-03-04T23:25:00Z",
   last_run: run(),
   ...more,

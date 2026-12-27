@@ -109,7 +109,9 @@ describe("phone workspace entry and closing", () => {
     mockApi({ ...base, "/api/heinzel/session": { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] } });
     renderAt(`/doctor?chat=${helmi}`);
     expect(await screen.findByRole("textbox", { name: "Message Helmi" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Chat", selected: true })).toBeInTheDocument();
+    // A phone shows the chat alone, with the way back to the page in its own bar.
+    expect(screen.getByRole("button", { name: "Back to the page" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
   it("keeps the shared page active and restores it through Page without closing the terminal", async () => {
@@ -136,6 +138,8 @@ describe("phone workspace entry and closing", () => {
     expect(screen.getByRole("region", { name: "Terminal" })).toBe(terminal);
     await user.click(within(terminal).getByRole("button", { name: "Close the terminal" }));
     expect(screen.queryByRole("region", { name: "Terminal" })).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Chat", selected: true })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to the page" }));
+    expect(screen.getByRole("tab", { name: "Page", selected: true })).toBeInTheDocument();
+    expect(main).toBeVisible();
   });
 });

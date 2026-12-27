@@ -1,7 +1,12 @@
 /**
  * A card that waits for the person stands below the newest message: when it comes, bring it into view as far as its
- * buttons. Never while the person scrolls or types (it comes once they pause), and not at all while they read further up.
+ * buttons, or its beginning where it is taller than the list. Never while the person scrolls or types (it comes once
+ * they pause), and not at all while they read further up.
+ *
+ * One card at a time: while one is before the person, nothing that comes or grows around it moves it. What waits out of
+ * sight is only counted (`told`), and comes into view once the one before it is answered.
  */
+import { ASKS, CARD_THAT_ASKS } from "@/lib/steadyPress";
 
 /** How far below the edge the end of the messages may lie and still count as shown, as in `stayAtEnd`. */
 const SLACK = 24;
@@ -9,6 +14,9 @@ const SLACK = 24;
 const ROOM = 12;
 /** How long after the last scroll or letter a person counts as done with it. */
 const PAUSE_MS = 2000;
+
+/** How many cards lie below what is shown, and whether another one is in view. */
+export type Below = { count: number; more: boolean };
 
 export type CardInView = {
   /** A new card stands in `card`. */
@@ -18,17 +26,69 @@ export type CardInView = {
   stop: () => void;
 };
 
-/** `list` scrolls, `end` marks the end of its messages, `card` holds what waits; what is typed beside it counts too. */
-export function cardInView(list: HTMLElement, end: HTMLElement, card: HTMLElement): CardInView {
+/**
+ * `list` scrolls, `end` marks the end of its messages, `card` holds what waits; what is typed beside it counts too.
+ * `follows` says that the person has not left the end: an answer's last lines may come after the list was moved there.
+ */
+export function cardInView(
+  list: HTMLElement,
+  end: HTMLElement,
+  card: HTMLElement,
+  follows: () => boolean = () => false,
+  told: (below: Below) => void = () => {},
+): CardInView {
   let waiting = false;
   let quietAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Where the list stood when the card was brought into view; null once the person did something themselves. */
   let placed: number | null = null;
-  const place = () => {
-    const below = card.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + ROOM;
-    if (below > 0) list.scrollTop += below;
+  /** The card before the person, and where its beginning stands in the list's view. */
+  let front: Element | null = null;
+  let stands = 0;
+  /** Whether its buttons were in view. */
+  let could = false;
+  let height = list.clientHeight;
+  let width = list.clientWidth;
+  let below: Below = { count: 0, more: false };
+
+  const cards = (): Element[] => [...card.querySelectorAll(CARD_THAT_ASKS)].filter((one) => one.clientHeight > 0);
+  const within = (one: Element) => {
+    const [mine, all] = [one.getBoundingClientRect(), list.getBoundingClientRect()];
+    return { top: mine.top - all.top, bottom: mine.bottom - all.top, view: all.height };
+  };
+  const inView = (one: Element) => {
+    const { top, bottom, view } = within(one);
+    return bottom > SLACK && top < view - SLACK;
+  };
+  /** The buttons stand at its end. */
+  const canPress = (one: Element) => within(one).bottom > SLACK && within(one).bottom <= within(one).view;
+  const count = () => {
+    const all = cards();
+    const now = {
+      // A letter that is being written anew is a card, but asks nothing.
+      count: all.filter((one) => one.matches(ASKS) && within(one).top >= within(one).view - SLACK).length,
+      more: all.some(inView),
+    };
+    if (now.count !== below.count || now.more !== below.more) told(now);
+    below = now;
+  };
+  /** Where everything stands now is where it belongs. */
+  const note = () => {
+    if (list.clientHeight === 0) return;
+    const before = front;
+    if (!front?.isConnected || !inView(front)) front = cards().find(canPress) ?? null;
+    // WebKit scrolls by whole pixels: what is left over is not a new place, or the card would drift with every line.
+    if (front && (front !== before || Math.abs(within(front).top - stands) >= 2)) stands = within(front).top;
+    could = front !== null && canPress(front);
+    count();
+  };
+  const place = (one: Element) => {
+    const { top, bottom, view } = within(one);
+    const down = Math.min(bottom - view + ROOM, top - ROOM);
+    if (down > 0) list.scrollTop += down;
     placed = list.scrollTop;
+    front = one;
+    note();
   };
   const bring = () => {
     if (!waiting || list.clientHeight === 0) return;
@@ -38,21 +98,66 @@ export function cardInView(list: HTMLElement, end: HTMLElement, card: HTMLElemen
       timer = setTimeout(bring, left);
       return;
     }
-    if (end.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + SLACK) return;
+    if (!follows() && end.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + SLACK) return;
+    const first = front?.isConnected ? front : cards()[0];
+    if (!first) return; // it is about to be drawn, and the observer tells of it
     waiting = false;
-    place();
+    place(first);
   };
-  // Its last lines load after it: as long as nobody touched anything, its buttons stay in view.
-  const observer = new ResizeObserver(() => {
+  /** What came above the card before the person moves everything but that card. */
+  const hold = () => {
+    if (!front?.isConnected || list.clientHeight === 0) return;
+    const by = within(front).top - stands;
+    if (Math.abs(by) >= 1) list.scrollTop += by;
+  };
+  const moved = () => {
+    const now = list.clientHeight;
+    const [back, turned] = [height === 0 && now > 0, height !== now];
+    height = now;
+    if (now === 0) return;
+    const wrapped = width !== list.clientWidth;
+    width = list.clientWidth;
+    if (front && !front.isConnected) {
+      // Answered: the next one may come.
+      front = null;
+      waiting ||= cards().length > 0;
+    }
     if (waiting) bring();
-    else if (placed !== null && Math.abs(list.scrollTop - placed) <= 1) place();
+    else if (front && (wrapped || (turned && could && !canPress(front))))
+      place(front); // turned, the lines wrap anew and the chat goes to its end: the card goes along
+    else if (front && back && follows())
+      place(front); // the list went to the end of its messages, and that may hide a tall one
+    else if (front && placed !== null && Math.abs(list.scrollTop - placed) <= 1 && cards().length === 1)
+      place(front); // its last lines load after it: as long as nobody touched anything, its buttons stay in view
+    else if (!turned) hold();
+    note();
+  };
+  const observer = new ResizeObserver(moved);
+  // A question can take the place of another of the same height, and an answer that grows above moves them all.
+  const drawn = new MutationObserver(() => {
+    watch();
+    moved();
   });
+  // A picture or a late line makes a row taller without a change of its own. `stayAtEnd` hears of it first and may go to
+  // the end of the messages; while a card is before the person, the card has the last word.
+  const watched = new WeakSet<Element>();
+  const watch = () => {
+    for (const row of list.children) {
+      if (watched.has(row)) continue;
+      watched.add(row);
+      observer.observe(row);
+    }
+  };
   const busy = () => {
     quietAt = Date.now() + PAUSE_MS;
     placed = null;
   };
   const touched = () => {
     placed = null;
+  };
+  const scrolled = () => {
+    // Turned: the lines have wrapped anew, and the observer is about to see it and to put the card where it belongs.
+    if (list.clientWidth === width) note();
   };
   const panel = list.parentElement ?? list;
   const listeners: [HTMLElement, keyof HTMLElementEventMap, () => void][] = [
@@ -61,20 +166,32 @@ export function cardInView(list: HTMLElement, end: HTMLElement, card: HTMLElemen
     [panel, "input", busy],
     [list, "pointerdown", touched],
     [list, "keydown", touched],
+    [list, "scroll", scrolled],
   ];
   for (const [element, name, does] of listeners) element.addEventListener(name, does, { passive: true });
   observer.observe(list);
   observer.observe(card);
+  watch();
+  drawn.observe(list, { childList: true, characterData: true, subtree: true });
   return {
     arrived: () => {
+      hold();
+      if (front?.isConnected && list.clientHeight > 0) return note();
       waiting = true;
       placed = null;
       bring();
+      note();
     },
-    offer: bring,
+    offer: () => {
+      // A chat that opens can have its card before its messages, and going to the newest one leaves the card below.
+      if (!front?.isConnected || !canPress(front)) waiting ||= cards().length > 0;
+      bring();
+      note();
+    },
     stop: () => {
       clearTimeout(timer);
       observer.disconnect();
+      drawn.disconnect();
       for (const [element, name, does] of listeners) element.removeEventListener(name, does);
     },
   };

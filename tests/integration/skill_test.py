@@ -41,6 +41,7 @@ def test_list_show_export_sync_and_unexport(settings, tmp_path):
     assert code == 0, listed
     assert {(s["name"], s["source"]) for s in listed["skills"]} == {
         ("explain-heinzel", "core"),
+        ("make-a-page", "core"),
         ("review-notes", "plugin"),
     }
     code, shown = hz(k, "system", "skill", "show", "review-notes")
@@ -54,7 +55,10 @@ def test_list_show_export_sync_and_unexport(settings, tmp_path):
     assert not target.exists()
     hz(k, "system", "skill", "export", "--all-skills")
     code, removed = hz(k, "system", "skill", "unexport", "--all-skills")
-    assert (code, sorted(i["name"] for i in removed["items"])) == (0, ["explain-heinzel", "review-notes"])
+    assert (code, sorted(i["name"] for i in removed["items"])) == (
+        0,
+        ["explain-heinzel", "make-a-page", "review-notes"],
+    )
 
 
 def test_a_conflict_exits_1_and_show_of_an_unknown_skill_says_so(settings, tmp_path):

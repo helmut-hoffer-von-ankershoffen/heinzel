@@ -6,8 +6,8 @@ from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.kernel._approval import ApprovalIssuer, arguments_hash
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatService, ChatSettings, ChatStore
+from heinzel.modules.system.runner.chat._find import PROPOSALS as PROPOSALS_FILE
 from heinzel.modules.system.runner.chat._service import contract, parse_context
-from heinzel.modules.system.runner.chat._store import PROPOSALS as PROPOSALS_FILE
 
 pytestmark = pytest.mark.unit
 

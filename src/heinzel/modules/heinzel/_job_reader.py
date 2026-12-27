@@ -7,12 +7,19 @@ what it says.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._job_records"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._made_files",
+    "heinzel.modules.heinzel._thing_journal",
+]
 
 from typing import TYPE_CHECKING, Final
 
 from heinzel.modules.heinzel._job_records import READERS, with_runs
+from heinzel.modules.heinzel._made_files import with_made
+from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.services.ai._callers import caller_or_none
+from heinzel.services.core._writes_from import writes_from
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,6 +37,12 @@ def is_the_person(authentication: str) -> bool:
     return authentication in READERS and (caller is None or caller.kind == "person")
 
 
+def sent_by() -> dict[str, str]:
+    """What the record of a message says of an agent that sent it in its person's place; for the person, the screen."""
+    caller = caller_or_none()
+    return {"sent_by": caller.kind} if caller is not None and caller.agent else writes_from()
+
+
 def is_the_owner(current: "CurrentUser") -> bool:
     """Whether the owner of this hz asks, as a person."""
     context = current.context()
@@ -41,7 +54,12 @@ def for_its_reader(
 ) -> "list[SessionMessage]":
     """The messages of `page` as whoever asks may read them."""
     read = with_runs([crud.read_message(session, event) for event in page], events, crud.clock())
-    return read if is_the_person(crud.repository.authentication) else [_kept(message) for message in read]
+    if any(message.attachment_ids for message in read):
+        along = ThingJournal(crud, session).beside([message.attachment_ids for message in read], events)
+        read = [each.model_copy(update={"things": its}) for each, its in zip(read, along, strict=True)]
+    if not is_the_person(crud.repository.authentication):
+        return [_kept(message.model_copy(update={"pointed": []})) for message in read]
+    return with_made(crud, session, events, read)
 
 
 def for_an_agent(

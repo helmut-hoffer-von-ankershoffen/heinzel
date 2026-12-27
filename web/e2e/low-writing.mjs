@@ -1,12 +1,12 @@
 // Writing in the chat on a phone in landscape: with the keyboard open the message field and the last lines above it are
-// in view, and the bars are away; closed again, everything is where it was. Two kinds of keyboard: Safari's shrinks only
+// in view; closed again, everything is where it was. A phone's chat has the whole screen: the page's bars are away. Two kinds of keyboard: Safari's shrinks only
 // the visual viewport; the iPhone app's shrinks the page itself, and a bar with arrows and a tick stands on it.
 // Usage: node e2e/low-writing.mjs URL SCREENSHOT_DIR chromium|webkit
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
-import { heinzelComposer, openAppWithSetupClosed } from "./chat-ready.mjs";
+import { asksNothing, heinzelComposer, openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const [url, shots, engine = "chromium"] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -39,7 +39,7 @@ const seen = (page) =>
     };
     const height = (selector) => document.querySelector(selector)?.getBoundingClientRect().height ?? 0;
     const field = document.querySelector(".chat-panel-composer textarea");
-    const send = [...document.querySelectorAll(".chat-panel-composer button")].find((b) => b.textContent === "Send");
+    const send = [...document.querySelectorAll("[data-chat-field] button")].find((b) => b.ariaLabel === "Send");
     const last = [...document.querySelectorAll("[data-message-speaker] p")].find(
       (line) => line.textContent === "The last line",
     );
@@ -94,6 +94,7 @@ try {
           json: { session_id: ID, heinzel_id: ID, name: "Helmi", state: "awake", messages, has_more: false },
         }),
       );
+      await asksNothing(page, ID);
       const start = new URL(url);
       start.searchParams.set("chat", ID);
       await openAppWithSetupClosed(page, start);
@@ -106,7 +107,12 @@ try {
       };
       await field.tap();
       const before = await seen(page);
-      assert.ok(before.bars > 90, `${name}: the bars are there before ${JSON.stringify(before)}`);
+      const whole = { field: true, send: true, last: true, bars: 0 };
+      assert.deepEqual(
+        { field: before.field, send: before.send, last: before.last, bars: before.bars },
+        whole,
+        `${name}: before ${JSON.stringify(before)}`,
+      );
 
       await keyboard(true);
       await field.pressSequentially("On my way");
@@ -120,7 +126,7 @@ try {
 
       await keyboard(false);
       const after = await seen(page);
-      assert.equal(after.bars, before.bars, `${name}: the bars are back`);
+      assert.deepEqual({ ...after, typed: "" }, { ...before, focused: after.focused }, `${name}: all is where it was`);
       assert.equal(after.typed, "On my way", name);
       result.cases.push({ width, height, kind });
       await page.close();

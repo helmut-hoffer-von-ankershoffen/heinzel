@@ -215,7 +215,7 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
     setDialog(which);
   };
   const line = retired
-    ? t("page.lifecycle.retired")
+    ? t("page.lifecycle.retired", { name })
     : uncertain && schedule?.status === "paused"
       ? t("page.resumeUncertain")
       : schedule?.status === "active"
@@ -224,10 +224,10 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
           ? pausedHere
             ? t("page.pausedNow", { name })
             : t("page.lifecycle.paused")
-          : t("page.lifecycle.noSchedule");
+          : t("page.lifecycle.noSchedule", { name });
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2">
-      <h2 id={heading} className="text-base font-semibold">
+      <h2 id={heading} className="sr-only">
         {t("page.lifecycle")}
       </h2>
       <p ref={status} tabIndex={-1} role="status" className="text-sm outline-none">
@@ -255,12 +255,12 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
         {retired ? (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("restore")}>
             <ArchiveRestore aria-hidden />
-            {t("page.restore")}
+            {t("page.restore", { name })}
           </Button>
         ) : (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("retire")}>
             <Archive aria-hidden />
-            {t("page.retire")}
+            {t("page.retire", { name })}
           </Button>
         )}
       </div>
@@ -302,7 +302,7 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
           onCancel={() => setDialog(null)}
         >
           <p>{t("page.retireWhat", { name })}</p>
-          <p>{t("page.retireKeeps")}</p>
+          <p>{t("page.retireKeeps", { name })}</p>
           {failed && <p role="alert">{t("page.lifecycleError")}</p>}
         </ConfirmDialog>
       )}
@@ -317,7 +317,7 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
           onCancel={() => setDialog(null)}
         >
           <p>{t("page.restoreWhat", { name })}</p>
-          <p>{t("page.restoreRuns")}</p>
+          <p>{t("page.restoreRuns", { name })}</p>
           {failed && <p role="alert">{t("page.lifecycleError")}</p>}
         </ConfirmDialog>
       )}

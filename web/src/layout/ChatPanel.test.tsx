@@ -25,24 +25,29 @@ describe("ChatPanel", () => {
         };
       },
       "/api/heinzel/new-chat": { session_id: next, heinzel_id: next, name: "New personal Heinzel", messages: [] },
-      "/api/heinzel/sessions": { sessions: [] },
+      "/api/heinzel/sessions": { sessions: [{ session_id: previous, name: "Previous Heinzel", state: "awake" }] },
+      "/api/heinzel/chat": async (request: Request) => {
+        const { request_id } = await request.json();
+        return { session_id: next, request_id, disposition: "queued", inbox_position: 1 };
+      },
+      "/api/heinzel/answer-chat": async (request: Request) => {
+        const { request_id } = await request.json();
+        return { session_id: next, request_id, message: { id: "answer", seq: 2, role: "assistant" } };
+      },
       "/api/system/runner/chat/show": oldChat,
     });
     const user = userEvent.setup();
     renderAt(
       `/doctor?chat=${previous}&agent-chat=${oldChat.id}&approval-chat=${oldChat.id}&approval-request=old&agent-open-request=old`,
     );
-    await user.click(await screen.findByRole("button", { name: /^Previous Heinzel, .+\. Switch Heinzel$/ }));
+    await user.click(await screen.findByRole("button", { name: /^Previous Heinzel.*\. Switch Heinzel$/ }));
     await user.click(await screen.findByRole("button", { name: "New Heinzel" }));
-    // The page's draft asks for the name first; saving it creates the Heinzel and opens its conversation.
-    await user.type(await within(await screen.findByRole("main")).findByLabelText("Name"), "New personal Heinzel");
-    await user.click(screen.getByRole("button", { name: "Save and chat" }));
+    // The first message makes it and opens its conversation; no name and no look is asked for before.
+    await user.type(await screen.findByLabelText("What should Helmi do for you?"), "Look after the garden{Enter}");
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(
-      await panel.findByRole("button", { name: /^New personal Heinzel, .+\. Switch Heinzel$/ }),
-    ).toBeInTheDocument();
+    expect(await panel.findByRole("button", { name: /^New personal Heinzel.*\. Switch Heinzel$/ })).toBeInTheDocument();
     await user.type(await panel.findByLabelText("Message New personal Heinzel"), "Keep this in the new conversation");
-    expect(panel.getByRole("button", { name: "Send" })).toBeEnabled();
+    await waitFor(() => expect(panel.getByRole("button", { name: "Send" })).toBeEnabled());
     const created = calls.findIndex((request) => new URL(request.url).pathname.endsWith("/heinzel/new-chat"));
     expect(
       calls.slice(created + 1).some((request) => new URL(request.url).pathname.endsWith("/runner/chat/show")),
@@ -79,6 +84,31 @@ describe("ChatPanel", () => {
     // One chat instance from Start on: the composer the person typed in is still the one shown, with their words.
     expect(panel.getByLabelText("Message Helmi")).toHaveValue("Hello right after Start");
     expect(panel.getByLabelText("Message Helmi")).toBe(composer);
+  });
+
+  it("opens the Heinzel whose page is open, not the one talked to before", async () => {
+    const karl = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    const lotte = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
+    const names: Record<string, string> = { [karl]: "Karl", [lotte]: "Lotte" };
+    localStorage.setItem("hz.chat.heinzel", karl);
+    mockApi({
+      ...base,
+      "/api/heinzel/session": (request: Request) => {
+        const id = new URL(request.url).searchParams.get("session_id") ?? "";
+        return { session_id: id, heinzel_id: id, name: names[id], messages: [] };
+      },
+      "/api/heinzel/sessions": {
+        sessions: [karl, lotte].map((id) => ({ session_id: id, name: names[id], state: "awake" })),
+      },
+    });
+    const first = renderAt(`/heinzel/${lotte}`);
+    expect(await screen.findByLabelText("Message Lotte")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message Karl")).toBeNull();
+    first.unmount();
+    // Somebody chosen on purpose stays, also beside another one's page.
+    renderAt(`/heinzel/${lotte}?chat=${karl}`);
+    expect(await screen.findByLabelText("Message Karl")).toBeInTheDocument();
+    localStorage.clear();
   });
 
   it("keeps the open chat and what is typed in it when a refresh of the list fails", async () => {

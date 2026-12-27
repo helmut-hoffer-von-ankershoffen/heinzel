@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import {
   openChatJourney,
   openStepsTaken,
+  pressOnCard,
   reportJourneyFailure,
   requireShown,
   revokeAfterReload,
   startChatJourney,
+  toChat,
+  toPage,
 } from "./chat-ready.mjs";
 
 const { axe, browser, context, page, token, url } = await openChatJourney();
@@ -30,20 +33,22 @@ try {
   await panel
     .getByLabel("Fixed arguments (JSON)")
     .fill(JSON.stringify({ window: { since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z" } }));
-  await panel.getByRole("button", { name: "Prepare review" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Prepare review" }));
   await panel.getByText("Account: fixture-account").waitFor();
-  await panel.getByRole("button", { name: "Review access" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Review access" }));
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
-  await panel.getByRole("button", { name: "Do it" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Do it" }));
   await panel.getByText(/Recorded state: approved/).waitFor();
+  await toChat(page);
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Read complete.").waitFor({ timeout: 30000 });
   await openStepsTaken(page);
   await page.getByText(/Tool activity for this reply/).click();
   await page.getByText("connected_read · completed").waitFor();
+  await toPage(page);
   await revokeAfterReload(page, panel);
   console.log(JSON.stringify({ accepted: true }));
 } catch (error) {

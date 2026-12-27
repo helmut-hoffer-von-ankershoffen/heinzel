@@ -7,25 +7,36 @@ ledger, with its price when the way that answered names one (`_turn_use`).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._behind_a_run",
     "heinzel.modules.heinzel._chat_access",
     "heinzel.modules.heinzel._claude_verifier",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._go_on",
+    "heinzel.modules.heinzel._helper_tools",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
+    "heinzel.modules.heinzel._model_names",
+    "heinzel.modules.heinzel._model_ready",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._newer_message",
     "heinzel.modules.heinzel._plugin_choice",
     "heinzel.modules.heinzel._scheduled_notifications",
+    "heinzel.modules.heinzel._search_ways",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._stop_now",
     "heinzel.modules.heinzel._subscription_slots",
+    "heinzel.modules.heinzel._talk_length",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_hooks",
+    "heinzel.modules.heinzel._turn_now",
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
@@ -33,7 +44,6 @@ __lazy_modules__ = [
 ]
 
 import asyncio
-import logging
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
@@ -49,16 +59,21 @@ from heinzel.kernel import (
 from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.kernel.ai._ai_models import build_model
+from heinzel.modules.heinzel._behind_a_run import ItsTurn, is_run, run_at_work, told_to, waits_for
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
 from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
+from heinzel.modules.heinzel._context_kept import CLAUDE_WINDOW
+from heinzel.modules.heinzel._go_on import begins, next_time, slots_of
+from heinzel.modules.heinzel._helper_tools import Turn, offer_helpers
 from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._key_limit import key_limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
+from heinzel.modules.heinzel._model_names import short
+from heinzel.modules.heinzel._model_ready import ready_model
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._newer_message import go_past, set_aside
 from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a published hz finds them here
@@ -66,17 +81,30 @@ from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a publishe
     PluginTurnChoice,
 )
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
+from heinzel.modules.heinzel._search_ways import Answers, search_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import (
     QUESTION_ASKED,
     BackendBinding,
 )
+from heinzel.modules.heinzel._stop_now import (
+    StoppableWork,
+    StoppedTurn,
+    end_now,
+    once_free,
+    reply_in,
+    reply_of,
+    unless_stopped,
+)
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
+from heinzel.modules.heinzel._talk_length import as_chosen
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
-from heinzel.modules.heinzel._turn_ahead import ASKED, load_engine, turn_begins
+from heinzel.modules.heinzel._turn_ahead import turn_begins
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
-from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
+from heinzel.modules.heinzel._turn_hooks import measures, shows_pieces
+from heinzel.modules.heinzel._turn_now import UNSEEN
+from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace, fitting
 from heinzel.modules.heinzel._turn_progress import (
     Titles,
     UserTurnSteps,
@@ -84,7 +112,7 @@ from heinzel.modules.heinzel._turn_progress import (
     steps_of_turn,
     where_it_stands,
 )
-from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop, read_for_attempt
+from heinzel.modules.heinzel._turn_stop import ask_to_stop, read_for_attempt
 from heinzel.modules.heinzel._turn_use import TurnMeter, meter_of
 from heinzel.modules.heinzel._unanswered import NEVER_ANSWERED, left_unstarted
 from heinzel.modules.heinzel._user_chat_models import (
@@ -92,9 +120,7 @@ from heinzel.modules.heinzel._user_chat_models import (
     UserToolActivity,
     UserTurnResolution,
     UserTurnState,
-    UserTurnStop,
 )
-from heinzel.services.core._logging import log_event
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
@@ -102,17 +128,19 @@ if TYPE_CHECKING:
 
     from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
     from heinzel.modules.heinzel._engine import TurnDeps
+    from heinzel.modules.heinzel._levels import LevelChoice
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
-
-logger = logging.getLogger(__name__)
 
 _HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
 _ANSWERED = _HEADS | {"self-chat"}
 """Who a person's own turn comes from: a head, or the owner's answer in chat (ADR 0160); never the daemon."""
 _MAX_OUTPUT = 128 * 1024
 PLUGIN_TURN_TOKENS = 1_000_000
-"""The most tokens one turn on a plugin's model may move, input and output, across its requests (ADR 0159)."""
+"""The most tokens one turn on a plugin's model may move, input and output, across its requests (ADR 0159).
+
+What it reads from the prompt cache counts a tenth, as it is priced (ADR 0203).
+"""
 BUILD_TIMEOUT = 30.0
 """How long a plugin may take to build its model; building must not call it."""
 
@@ -121,13 +149,6 @@ def _person_watches() -> bool:
     """Whether a person head made the call that runs this turn (ADR 0162); any other caller, or none, is not."""
     caller = caller_or_none()
     return caller is not None and caller.kind == "person" and caller.attended
-
-
-def _shown(model: "ClaudeSubscriptionModel", emit: Emit | None) -> "list[AbstractCapability[TurnDeps]]":
-    """Shows the words of Claude Code's answers to the person who waits, while they are written."""
-    from heinzel.modules.heinzel._claude_pieces import ReplyPieces  # noqa: PLC0415 - model execution only during a turn
-
-    return [ReplyPieces(emit, model.show_to)] if emit is not None else []
 
 
 class UserChatService(TurnAccess):
@@ -205,9 +226,12 @@ class UserChatService(TurnAccess):
             **({"level_model": level.model} if level is not None and level.model is not None else {}),
         }
 
-    def _owner(
-        self, session: str, request: str, *, allow_daemon_origin: bool = False, allow_chat_origin: bool = False
-    ) -> None:
+    def person(self) -> None:
+        """Whether the owner asks, through one of hz's own heads.
+
+        Raises:
+            HeinzelError: If somebody or something else does.
+        """
         context = self.current.context()
         if (
             context.authentication not in _HEADS
@@ -217,6 +241,11 @@ class UserChatService(TurnAccess):
         ):
             msg = "This chat turn requires an authenticated user request"
             raise HeinzelError(msg)
+
+    def _owner(
+        self, session: str, request: str, *, allow_daemon_origin: bool = False, allow_chat_origin: bool = False
+    ) -> None:
+        self.person()
         events = self._crud.repository.control_read(session).events
         matches = [event for event in events if event.kind == "message.accepted" and event.key == f"message-{request}"]
         allowed_origins = _HEADS
@@ -255,23 +284,43 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If user origin, configured access, bounds, or the stored turn cannot be verified.
         """
-        pace = self.pace()
-        return await self.dispatch(
-            session,
-            request,
-            lambda: self._owner(session, request),
-            pace.requests,
-            pace.seconds,
-            user_proposals=True,
-            prepare=lambda: go_past(self._crud, session, request, self.current.context().authentication),
-            attended=_person_watches(),
-            pace=pace,
-            reads_data=True,
+        self._owner(session, request)
+        pace, work = self.pace_of(session), StoppableWork()
+        emit = self._emitter() if self._emitter is not None and not UNSEEN.get() else None  # on the operation's thread
+        ends = self._ends() if self._ends is not None else lambda: False
+        turn = ItsTurn(self._crud.repository, session, request, ends, told_to(emit))
+        answer = turn.answered(
+            lambda: self.dispatch(
+                session,
+                request,
+                lambda: self._owner(session, request),
+                pace.requests,
+                pace.seconds,
+                user_proposals=True,
+                prepare=lambda: go_past(self._crud, session, request, self.current.context().authentication),
+                attended=_person_watches(),
+                pace=pace,
+                reads_data=True,
+                work=work,
+            )
         )
+        return await unless_stopped(self._crud, session, request, work, answer)
 
     def pace(self) -> TurnPace:
         """How long a person's own turn may work, read from the settings for every message."""
         return chat_pace(self._load().settings(HeinzelSettings, "heinzel"))
+
+    def pace_of(self, session: str) -> TurnPace:
+        """`pace` with the length its person chose for this talk."""
+        return as_chosen(self.pace(), self._crud.repository.control_read(session).events)
+
+    @staticmethod
+    def pace_with(plugin: "PluginTurnChoice | None", pace: TurnPace) -> TurnPace:
+        """`pace` with as much of the talk as the chosen model holds; every model of a Claude plan holds all of it."""
+        return fitting(pace, CLAUDE_WINDOW if plugin is None else plugin.offer.context_window)
+
+    def _owned(self) -> str:
+        return self._crud.repository.principal_id
 
     async def dispatch(  # noqa: PLR0913 - private dispatcher receives exact host policy
         self,
@@ -293,13 +342,14 @@ class UserChatService(TurnAccess):
         reads_data: bool = False,
         in_chat: bool = False,
         job: "JobTurn | None" = None,
+        work: StoppableWork | None = None,
     ) -> UserChatAnswer:
         """Run one accepted message of `session` as a turn; `attended` when the person sent it and watches.
 
         With a `pace` the turn ends with an answer whatever stopped its work (`_long_turn.py`). Only a turn whose answer
         stays in this conversation says `reads_data`: any other is offered nothing of the person's data and hears
         nothing of what was read before, for its answer may leave hz (ADR 0193). `in_chat`: the person wrote it in
-        their connected chat, so they are there, but not at the app. `job`: it is a run of a job (ADR 0194).
+        their connected chat, so they are there, but not at the app. `job`: a job's run (ADR 0194). `work` hears a Stop.
 
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
@@ -308,34 +358,29 @@ class UserChatService(TurnAccess):
         verify()
         turn = interactive_turn_id(request)
         events = read_for_attempt(self._crud.repository, session, turn)
-        prior = next((event for event in events if event.kind == "message.replied" and event.key == turn), None)
-        if prior is not None:
+        if prior := reply_in(events, turn):
             return UserChatAnswer(
                 session_id=session, request_id=request, message=self._crud.read_message(session, prior)
             )
-        if any(event.kind == "interactive.abandoned" and event.key == turn for event in events):
-            msg = "This turn was set aside and will not be retried"
-            raise HeinzelError(msg)
-        if any(event.kind == "interactive.started" and event.key == turn for event in events):
-            msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
-            raise HeinzelError(msg)
-        load_engine()
+        again = begins(events, turn)
+        from heinzel.modules.heinzel._answer_limits import AnswerLimits  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._chat_diagnostics import prepare_toolbox  # noqa: PLC0415 - model execution only
-        from heinzel.modules.heinzel._data_rights import TurnDataRights  # noqa: PLC0415 - model execution only
-        from heinzel.modules.heinzel._engine import TurnLimits  # noqa: PLC0415 - model execution only during a turn
+        from heinzel.modules.heinzel._chat_places import first_of, off_here  # noqa: PLC0415 - model execution only
+        from heinzel.modules.heinzel._data_hour import around, rights_in_chat  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._interactive_turn import InteractiveTurn  # noqa: PLC0415 - model execution only during a turn
 
-        emit = self._emitter() if self._emitter is not None else None  # on the operation's thread, for its stream
+        emit = self._emitter() if self._emitter is not None and not UNSEEN.get() else None  # on the operation's thread
         ends = self._ends() if self._ends is not None else lambda: False
-        plugin = await asyncio.to_thread(self.plugin_selected, session, job)
+        plugin, level = await asyncio.to_thread(self.for_a_turn, session, job, talk=user_proposals)
         meter = meter_of(self._crud, session, turn, "chat" if user_proposals else "scheduled", self._usage, job)
-        hooks: list[AbstractCapability[TurnDeps]] = []
-        limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
+        hooks = work.steers(self._crud, session, turn, emit) if work and job is None else []
+        limits = AnswerLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
             admitted = max_requests if pace is None else max_requests + SPARE_REQUESTS
-            claude, unchanged, binding = await self._claude_model(meter, verify, admitted, duration, job)
+            claude, unchanged, binding = await self._claude_model(meter, verify, admitted, duration, job, level=level)
+            claude.turn_id = slots_of(claude.turn_id, again)
             model: Model = claude
-            hooks.extend(_shown(claude, emit if attended else None))  # nobody reads along in any other turn
+            hooks.extend(shows_pieces(claude, emit if attended else None))  # nobody reads along in any other turn
         else:
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter, job)
             hooks.append(hook)
@@ -374,30 +419,40 @@ class UserChatService(TurnAccess):
             else None
         )
         rights = (
-            TurnDataRights(self.current, self._crud.repository, session, turn, attended=attended, in_chat=in_chat)
+            rights_in_chat(self, session, turn, around(self._tools_kernel, plugin), attended=attended, in_chat=in_chat)
             if reads_data and job is None
             else job.rights(self.current, self._crud.repository, session, turn)
             if job is not None
             else None
         )
-        owner = self._crud.repository.principal_id
         toolbox, diagnostics = (
             await prepare_toolbox(
                 # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down:
                 # the name of a contract, or the address of an open tab.
                 self._tools_kernel if rights is not None else None,
                 session,
-                owner,
+                self._owned(),
                 attended=attended,
                 emit=emit,
                 started=started,
                 rights=rights,
+                off=off_here(events),
+                first=first_of(events, turn),
             )
             if job is None
-            else (await asyncio.to_thread(job.toolbox, self._tools_kernel, session, owner, rights), None)
+            else (await asyncio.to_thread(job.toolbox, self._tools_kernel, session, self._owned(), rights), None)
         )
-        hooks.extend(job.checks() if job is not None else (diagnostics,) if diagnostics else ())
-        message = await InteractiveTurn(self._crud).run(
+        offer_helpers(toolbox, self, self._tools_kernel, Turn(session, turn, rights, verify, job), attended, events)
+        hooks[:] = [
+            *(measures(self._crud, meter, emit if attended else None, diagnostics) if job is None else ()),
+            *hooks,
+            *(job.checks() if job is not None else (diagnostics,) if diagnostics else ()),
+        ]
+        await once_free(self._crud.repository, session, work)
+        message = await InteractiveTurn(
+            self._crud,
+            await search_in(self, meter, Answers(model, unchanged, plugin, hooks), rights, user_proposals and not job),
+        ).run(
             session,
             request,
             model,
@@ -412,8 +467,8 @@ class UserChatService(TurnAccess):
             backend_binding=binding,
             capabilities=hooks,
             toolbox=toolbox,
-            pace=pace,
-            work=TurnWork(ends, step_teller(emit, self.titles, turn)),
+            pace=self.pace_with(plugin, pace) if pace is not None else None,
+            work=(work or StoppableWork()).begins(ends, step_teller(emit, self.titles, turn)),
             rights=rights,
             job=job,
             meter=meter,
@@ -446,8 +501,8 @@ class UserChatService(TurnAccess):
                 msg = "This message has no chat answer origin"
                 raise HeinzelError(msg)
 
-        pace = self.pace()
-        return await self.dispatch(
+        pace, work = self.pace_of(session), StoppableWork()
+        answer = self.dispatch(
             session,
             request,
             verify,
@@ -457,10 +512,43 @@ class UserChatService(TurnAccess):
             pace=pace,
             reads_data=True,
             in_chat=True,
+            work=work,
         )
+        return await unless_stopped(self._crud, session, request, work, answer)
 
-    async def _claude_model(
-        self, meter: TurnMeter, verify: Callable[[], None], max_requests: int, duration: float, job: "JobTurn | None"
+    async def aside(  # noqa: PLR0913, PLR0917 - what one request is, and for whom
+        self,
+        session: str,
+        turn: str,
+        seconds: float,
+        job: "JobTurn | None" = None,
+        verify: Callable[[], None] | None = None,
+        requests: int = 1,
+    ) -> "tuple[Model, list[AbstractCapability[TurnDeps]]]":
+        """The chat's own AI for one request beside its answers; it counts like one of them, or for `job` like a run.
+
+        `verify`: what must still hold when it is asked; by default that a person asks. `requests`: how often this
+        `turn` may ask at most.
+        """
+        still = verify or self.person
+        meter = meter_of(self._crud, session, turn, "chat" if job is None else "scheduled", self._usage, job)
+        plugin, level = await asyncio.to_thread(self.for_a_turn, session, job, talk=job is None)
+        if plugin is None:
+            claude, _, _ = await self._claude_model(meter, still, requests, seconds, job, level=level)
+            return claude, []
+        model, _, _, hook = await self._plugin_model(plugin, still, meter, job)
+        return model, [hook]
+
+    async def _claude_model(  # noqa: PLR0913 - the turn, its bounds, and a helper's own slots and model
+        self,
+        meter: TurnMeter,
+        verify: Callable[[], None],
+        max_requests: int,
+        duration: float,
+        job: "JobTurn | None",
+        *,
+        slots_for: str = "",
+        level: "LevelChoice | None" = None,
     ) -> "tuple[ClaudeSubscriptionModel, Callable[[], bool], BackendBinding]":
         """The selected Claude Code subscription as the turn's model, with its continuity check.
 
@@ -469,7 +557,7 @@ class UserChatService(TurnAccess):
         """
         session, turn = meter.session, meter.turn
         intelligence = await asyncio.to_thread(intelligence_of, self._crud, session, job)
-        level = await asyncio.to_thread(self.claude_level, session, job)
+        level = level or await asyncio.to_thread(self.claude_level, session, job)
         initial, runner = await asyncio.to_thread(self.selected, session)
         found = self.which(runner.claude_executable)
         if found is None:
@@ -490,6 +578,7 @@ class UserChatService(TurnAccess):
             duration,
             _MAX_OUTPUT,
             model=level.model if level is not None else None,
+            effort=level.effort if level is not None else None,
         )
 
         def unchanged() -> bool:
@@ -511,15 +600,16 @@ class UserChatService(TurnAccess):
             verifier,
             lambda: policy if unchanged() else replace(policy, revision=2),
             slots=SubscriptionSlots(self._crud.repository),
-            turn_id=turn,
+            turn_id=slots_for or turn,
             execute=self._execute,
-            used=meter.claude,
+            used=self.hears(meter),
         )
         binding = BackendBinding(
             backend=CLAUDE_CODE,
             mode="cli-model",
             revision=1,
             model=level.model if level is not None else None,
+            effort=level.effort if level is not None else None,
             level=level.record if level is not None else None,
         )
         return model, unchanged, binding
@@ -545,11 +635,8 @@ class UserChatService(TurnAccess):
                 msg = "The selected AI access or model changed during this turn"
                 raise HeinzelError(msg)
 
-        try:
-            model = await asyncio.wait_for(asyncio.to_thread(build_model, plugin.source, plugin.offer), BUILD_TIMEOUT)
-        except TimeoutError:
-            msg = f"The plugin {plugin.source.distribution} took longer than {BUILD_TIMEOUT:g}s to build the model"
-            raise HeinzelError(msg) from None
+        model = await ready_model(plugin, BUILD_TIMEOUT)
+        meter.asked = plugin.offer.id
         limit = key_limit_of(self._crud, meter, plugin.source, job)
         if limit is not None:
             meter.counted = None  # the key's own lines count for the day of the jobs (`_job_limit`)
@@ -569,28 +656,12 @@ class UserChatService(TurnAccess):
             mode="api",
             model=plugin.offer.id,
             effort=plugin.effort,
+            title=short(plugin.offer.label),
             revision=1,
             level=plugin.level,
             billing="plan" if plugin.source.billing == "plan" else None,
         )
         return model, unchanged, binding, hook
-
-    def build_ahead(self, session: str | None) -> None:
-        """Build the model a turn of this Heinzel would run on, without calling it; then rehearse a turn beside it."""
-        plugin, model = self.plugin_selected(session), None
-        if plugin is not None:
-            model = build_model(plugin.source, plugin.offer)
-        else:
-            from heinzel.modules.heinzel import (  # noqa: F401, PLC0415 - model runtime only for a chat
-                _claude_subscription_model,  # pyright: ignore[reportUnusedImport]
-            )
-        from heinzel.modules.heinzel import _rehearsal  # noqa: PLC0415 - once, before the first turn
-
-        try:
-            if _rehearsal.nobody_works(self._crud.repository, ASKED):
-                _rehearsal.rehearse(self._tools_kernel, model, ASKED)
-        except Exception as exc:  # noqa: BLE001 - the first turn does all of it by itself, only later
-            log_event(logger, "chat.rehearsal.failed", error=type(exc).__name__)
 
     def turn_state(self, session: str, request: str) -> UserTurnState:
         """Read the exact turn state without retrying or claiming an unresolved process has stopped.
@@ -635,29 +706,41 @@ class UserChatService(TurnAccess):
                 raise HeinzelError(msg)
             status = "unresolved"
         running = status == "unresolved" and running
+        run = run_at_work(repo, session) if status == "pending" else None
         return UserTurnState(
             session_id=session,
             request_id=request,
             status=status,
             running=running,
             tools=len(tools_called(events, turn)),
-            **(where_it_stands(events, turn, self.titles) if running else {}),
+            goes_on=next_time(events, turn) if status == "unresolved" and not running else None,
+            **(where_it_stands(events, turn, self.titles) if running else waits_for(run)),
         )
 
     def steps(self, session: str, turn: str) -> UserTurnSteps:
         """Every step of one of this conversation's turns, in plain words; only its owner can read them."""
         return steps_of_turn(self._crud.repository, session, turn, self.titles)
 
-    def stop(self, session: str, request: str) -> UserTurnStop:
-        """Ask the turn that answers `request` to end; it runs in any process and hears of it within a second.
+    def stop(self, session: str, request: str) -> StoppedTurn:
+        """End the turn that answers `request`, wherever it stands and in any process; its answer is what it has said.
+
+        A change that has begun ends first: then the answer follows it, and what it waits for is named.
 
         Raises:
-            HeinzelError: If the caller is not the person who may write here, or the turn belongs to a schedule.
+            HeinzelError: If the caller is not the person who may write here, or the message is nobody's here.
         """
-        self._owner(session, request, allow_chat_origin=True)
+        run = is_run(self._crud.repository.control_read(session).events, request)
+        self._owner(session, request, allow_chat_origin=True, allow_daemon_origin=run)
         origin = str(self.current.context().authentication)
         stopping = ask_to_stop(self._crud.repository, session, request, origin)
-        return UserTurnStop(session_id=session, request_id=request, stopping=stopping)
+        answer, finishing = (
+            end_now(self._crud, session, request, self.titles)
+            if stopping
+            else (reply_of(self._crud, session, interactive_turn_id(request)), [])
+        )
+        return StoppedTurn(
+            session_id=session, request_id=request, stopping=stopping, answer=answer, finishing=finishing
+        )
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"

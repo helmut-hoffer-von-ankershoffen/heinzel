@@ -124,7 +124,7 @@ def run_bounded_process(  # noqa: PLR0913 - the process's whole contract
 
     The command line is a list, never a shell string. Whatever the agent left running in its group after it exits is
     killed too, so no tool process outlives the run. `on_line` is called with each line of stdout as it arrives, from
-    another thread; a listener that raises is dropped.
+    another thread; a listener that raises is dropped. Whoever sets `cancel` waits no longer for it than its `grace`.
     """
     if cancel is not None and cancel.is_set():
         return ProcessOutcome(returncode=None, stdout="", stderr="")
@@ -159,7 +159,7 @@ def run_bounded_process(  # noqa: PLR0913 - the process's whole contract
         returncode = None
         signal_process_group(process.pid, signal.SIGTERM)
         try:
-            process.wait(GRACE)
+            process.wait(getattr(cancel, "grace", GRACE) if cancel is not None and cancel.is_set() else GRACE)
         except subprocess.TimeoutExpired:
             signal_process_group(process.pid, signal.SIGKILL)
             process.wait()

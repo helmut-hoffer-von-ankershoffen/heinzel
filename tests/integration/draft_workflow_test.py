@@ -2,6 +2,7 @@
 
 import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -545,8 +546,14 @@ SECRET = "Payroll: Ada leaves in March"
 class Scripted(FunctionModel):
     """Stands for Claude Code's model, which can show its words while it writes them."""
 
+    turn_id = "turn"
+
     def show_to(self, pieces):
         self.pieces = pieces
+
+    def program(self):
+        """No program is checked, so a search of the web never starts one here."""
+        return Path("/nowhere/claude"), None
 
 
 def reads_documents(workflow, monkeypatch, scripted):
@@ -557,7 +564,7 @@ def reads_documents(workflow, monkeypatch, scripted):
     with host.crud.repository.control_writer(session) as writer:
         writer.append(ANSWERED, key="data-x", turn="t", data={"kind": "documents", "answer": "always"})
 
-    async def model(*_args):
+    async def model(*_args, **_named):
         binding = BackendBinding(backend="claude-code", mode="cli-model", revision=1)
         return Scripted(scripted), lambda: True, binding
 

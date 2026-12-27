@@ -1,0 +1,156 @@
+"""A skill as the person sees it, and what a Heinzel asks about one (ADR 0237).
+
+The record of a skill itself is the one every AI path of hz reads, `Skill` (ADR 0061). Here is what stands beside it:
+who wrote it, where it came from, who uses it and how that went. A file of its own, which no published hz has loaded
+(ADR 0180).
+"""
+
+from typing import Annotated, Final, Literal
+
+from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints
+
+from heinzel.modules.heinzel._note_models import NoteBy
+from heinzel.spec._model import BaseModel
+from heinzel.spec._skill_declarations import MAX_DESCRIPTION, MAX_NAME, MAX_SKILL_FILE, SKILL_NAME
+
+SkillState = Literal["on", "waits", "retired"]
+"""`waits`: it lies in the folder or was brought in, and its person has not said yes to it."""
+SkillNeed = Literal["commands", "web", "calendar", "mail", "places", "files"]
+"""What a skill asks for in its head or by the files beside it. It gets none of it by that."""
+Went = Literal["well", "wrong", "unknown"]
+MAX_WHY: Final = 300
+PAGE: Final = "/heinzel/skill/"
+"""Where a skill stands in the app, before its name."""
+
+SkillWord = Annotated[str, StringConstraints(pattern=SKILL_NAME, max_length=MAX_NAME)]
+
+
+class SkillUse(BaseModel):
+    """One time a skill was used."""
+
+    heinzel: str = Field(description="The Heinzel that used it.")
+    name: str = Field(default="", description="What it was called then.")
+    at: AwareDatetime = Field(description="When.")
+    version: int = Field(description="The version it used.")
+    turn: str = Field(default="", description="The answer in its chat it was used in.")
+    job: str = Field(default="", description="The job whose run used it; empty in a chat.")
+    run: str = Field(default="", description="That run.")
+    went: Went = Field(default="unknown", description="How the run ended; in a chat nobody says.")
+    why: str = Field(default="", description="What went wrong, in hz's words.")
+
+
+class SkillUser(BaseModel):
+    """A Heinzel and one skill."""
+
+    heinzel: str = Field(description="The Heinzel.")
+    name: str = Field(default="", description="Its name.")
+    times: int = Field(default=0, description="How often it used the skill.")
+    last: AwareDatetime | None = Field(default=None, description="When it did last; null for never.")
+    jobs: list[str] = Field(default_factory=list[str], description="Its jobs that name this skill.")
+    off: bool = Field(default=False, description="Whether you switched the skill off for it.")
+
+
+class SkillRow(BaseModel):
+    """A skill in the list."""
+
+    name: str = Field(description="Its name, which is also the name of its folder.")
+    title: str = Field(description="The name as people write it.")
+    description: str = Field(description="What it is for and when to use it, in one line.")
+    state: SkillState = Field(description="`on`; `waits` for your yes; or `retired`, in the trash.")
+    workspace: str = Field(default="", description="The other workspace it was written in; empty for this one.")
+    comes_with: str = Field(default="", description="What brings it: `hz`, or a plugin's name. It is only read here.")
+    source: str = Field(default="", description="Where it was brought in from; empty when it was written here.")
+    after_reading: bool = Field(
+        default=False,
+        description="Whether it was written after reading private data or a stranger's words. It may repeat them, so a "
+        "command with the network can't read it.",
+    )
+    by: NoteBy = Field(default_factory=NoteBy, description="Who wrote the version that counts.")
+    at: AwareDatetime | None = Field(default=None, description="When that was.")
+    version: int = Field(default=1, description="Its number.")
+    files: list[str] = Field(default_factory=list[str], description="The files beside its SKILL.md.")
+    needs: list[SkillNeed] = Field(
+        default_factory=list[SkillNeed], description="What it asks for. It gives none of it."
+    )
+    users: list[SkillUser] = Field(default_factory=list[SkillUser], description="Who used it, or is kept from it.")
+    times: int = Field(default=0, description="How often it was used.")
+    well: int = Field(default=0, description="How many runs of a job with it went well.")
+    wrong: int = Field(default=0, description="How many did not.")
+    last: SkillUse | None = Field(default=None, description="The last time it was used.")
+    goes: AwareDatetime | None = Field(default=None, description="When it leaves the trash for good.")
+
+
+class SkillVersion(BaseModel):
+    """One version of a skill."""
+
+    number: int = Field(description="Its number.")
+    by: NoteBy = Field(description="Who wrote it.")
+    at: AwareDatetime = Field(description="When.")
+    what: str = Field(description="`made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.")
+    why: str = Field(default="", description="Why, in the writer's words.")
+    undoes: int | None = Field(default=None, description="The version it took back.")
+    after_reading: bool = Field(
+        default=False,
+        description="Whether its writer had read private data or a stranger's words, which it may repeat.",
+    )
+
+
+class SkillShown(SkillRow):
+    """One skill with all it says."""
+
+    text: str = Field(description="Its steps in Markdown, without the head of the file.")
+    head: dict[str, str] = Field(
+        default_factory=dict[str, str], description="What else stands in its head, such as `allowed-tools`. Only shown."
+    )
+    texts: dict[str, str] = Field(default_factory=dict[str, str], description="The files beside it, by their path.")
+    left_out: list[str] = Field(default_factory=list[str], description="What hz does not use of its folder, and why.")
+    versions: list[SkillVersion] = Field(default_factory=list[SkillVersion], description="The newest first.")
+    uses: list[SkillUse] = Field(default_factory=list[SkillUse], description="The last times it was used.")
+    print: str = Field(description="This very text in a few letters: whoever writes over it says which one they saw.")
+    folder: str = Field(default="", description="Where its folder is.")
+
+
+class HeinzelSkills(BaseModel):
+    """All skills."""
+
+    skills: list[SkillRow] = Field(description="In the order of their names.")
+    folder: str = Field(description="The folder they are in.")
+    problems: list[str] = Field(default_factory=list[str], description="Folders there that can't be read as a skill.")
+
+
+class SkillAsk(BaseModel):
+    """What a Heinzel would write, change or retire, for one press."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    did: Literal["new", "change", "retire"] = Field(description="What a yes does.")
+    name: SkillWord = Field(description="The skill.")
+    new_name: str = Field(default="", max_length=MAX_NAME, description="What it would be called; empty: as before.")
+    description: str = Field(default="", max_length=MAX_DESCRIPTION, description="What it would be for.")
+    text: str = Field(default="", max_length=MAX_SKILL_FILE, description="All its steps as they would be.")
+    files: dict[str, str] = Field(default_factory=dict[str, str], description="The files beside it that would differ.")
+    was_description: str = Field(default="", description="What stands there today.")
+    was_text: str = Field(default="", description="The steps of today; empty for a new one.")
+    was_files: dict[str, str] = Field(default_factory=dict[str, str], description="Those files as they are today.")
+    needs: list[SkillNeed] = Field(default_factory=list[SkillNeed], description="What it asks for and does not get.")
+    saw: str = Field(default="", max_length=64, description="The version it was written over.")
+    runs: list[str] = Field(
+        default_factory=list[str], max_length=5, description="The runs that went wrong with it, as the reason."
+    )
+
+
+__all__ = [
+    "MAX_WHY",
+    "PAGE",
+    "HeinzelSkills",
+    "SkillAsk",
+    "SkillNeed",
+    "SkillRow",
+    "SkillShown",
+    "SkillState",
+    "SkillUse",
+    "SkillUser",
+    "SkillVersion",
+    "SkillWord",
+    "Went",
+]

@@ -19,6 +19,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(("level", "alias"), [("auto", "sonnet"), ("low", "haiku"), ("high", "opus")])
 def test_a_claude_code_turn_passes_the_levels_alias_and_records_it(tmp_path, level, alias):
+    effort = "medium" if level == "auto" else level
     commands: list[list[str]] = []
 
     def execute(command, **kwargs):
@@ -37,13 +38,13 @@ def test_a_claude_code_turn_passes_the_levels_alias_and_records_it(tmp_path, lev
         )
         answer = asyncio.run(service.answer(session, "hello"))
     binding = answer.message.backend_binding
-    assert (binding.backend, binding.model, binding.effort) == ("claude-code", alias, None)
+    assert (binding.backend, binding.model, binding.effort) == ("claude-code", alias, effort)
     assert binding.level is not None
     assert (binding.level.asked, binding.level.source) == (level, "declared")
     turns = [command for command in commands if "--json-schema" in command]
     assert turns
     # After them only the unchanging words of the turn, for the model's cache.
-    assert all(command[1:-1] == [*COMMAND_FLAGS, MODEL_FLAG, alias, "--system-prompt"] for command in turns)
+    assert all(command[1:-1] == [*command_flags(alias, effort), "--system-prompt"] for command in turns)
     [words] = {command[-1] for command in turns}
     assert words.endswith(answering(allow_text=True)) or "The listed outputs:" in words
     assert "hello" not in words

@@ -16,7 +16,6 @@ from heinzel.modules.heinzel import _turn_summary
 from heinzel.modules.heinzel._turn_history import SUMMARY, Older, Summary, kept_summary
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import TurnWork
-from heinzel.modules.heinzel._turn_summary import AGAIN_AFTER
 from heinzel.testing._timing import scaled
 from tests.unit.modules.long_turn_test import FakeClaude, desk, finish, look, say, size  # noqa: F401 - fixtures
 from tests.unit.modules.turn_stop_test import run  # noqa: F401 - a fixture
@@ -24,7 +23,8 @@ from tests.unit.modules.user_chat_plugin_test import Models, Plugin
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
-ROOM = 4000
+ROOM = 4800
+"""For about four messages and answers, each message with the line about its language."""
 NOTES = "Mira wants the gate green. Emil paints it on Friday."
 
 
@@ -34,8 +34,9 @@ def summing(info) -> bool:
 
 
 def read(messages) -> dict | list:
-    """The JSON the model was given."""
-    return json.loads(next(str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)))
+    """The JSON the model was given; of a conversation what stands behind hz's word about its times."""
+    given = next(str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)).split("\n")
+    return json.loads(given[0]) if len(given) == 1 else [json.loads(line) for line in given[1:]]
 
 
 @pytest.fixture
@@ -58,19 +59,22 @@ def talk(desk):  # noqa: F811
 
 def test_a_summary_is_written_once_and_kept_until_much_has_been_added(talk):
     due = []
-    for number in range(13):
+    for number in range(9):
         before = len(talk.summaries)
         assert talk.turn(number).ending is None
         due.extend([number] if len(talk.summaries) > before else [])
-        assert len(json.dumps(talk.told()[:-1])) <= ROOM
-    assert due == [5, 8, 11]
-    assert len(talk.asked) == 13 + len(due)
+        *older, new, its_language = talk.told()
+        assert new["text"].startswith(f"message {number} ")
+        assert "language" in its_language["text"]
+        assert len(json.dumps(older)) <= ROOM
+    assert due == [5, 8]
+    assert len(talk.asked) == 9 + len(due)
     notes, *newest = [entry for entry in talk.told() if entry["role"] != "system"]  # hz says the time there
     assert notes["role"] == "summary_of_older_messages"  # data in the conversation, not a word of hz
     assert notes["text"] == NOTES
-    assert [entry["text"].split()[:2] for entry in newest if entry["role"] == "user"][-1] == ["message", "12"]
+    assert [entry["text"].split()[:2] for entry in newest if entry["role"] == "user"][-1] == ["message", "8"]
     # Nothing falls between the notes and the messages that go word for word.
-    assert notes["messages"] + len(newest) - 1 == 2 * 12
+    assert notes["messages"] + len(newest) - 1 == 2 * 8
 
 
 def test_the_model_takes_the_turn_itself_after_its_summary(talk, monkeypatch):
@@ -105,7 +109,8 @@ def test_the_saved_conversation_stays_whole(talk):
     assert not any(NOTES in message.text for message in kept)
 
 
-def test_a_failed_summary_leaves_the_newest_part_alone_and_is_not_asked_for_every_time(talk):
+def test_a_failed_summary_leaves_the_newest_part_alone_and_is_not_asked_for_every_time(talk, monkeypatch):
+    monkeypatch.setattr(_turn_summary, "AGAIN_AFTER", 2)
     answer = talk.respond
     tried = []
 
@@ -120,13 +125,13 @@ def test_a_failed_summary_leaves_the_newest_part_alone_and_is_not_asked_for_ever
         assert talk.turn(number).status == "completed"
     told = talk.told()
     assert told[0] == {"role": "system", "text": "Some earlier conversation is omitted from this turn."}
-    assert told[-1]["text"].startswith("message 5")
+    assert told[-2]["text"].startswith("message 5")  # behind it stands its language
     assert len(tried) == 1
-    for number in range(6, 6 + AGAIN_AFTER):
+    for number in range(6, 8):
         talk.turn(number)
     assert len(tried) == 2
     talk.respond = answer
-    for number in range(20, 20 + AGAIN_AFTER):
+    for number in range(8, 10):
         talk.turn(number)
     assert talk.told()[0]["text"] == NOTES  # it comes back by itself
 
@@ -276,7 +281,8 @@ def test_a_summary_in_another_script_is_asked_for_as_long_as_it_can_be_kept(talk
         talk.ask(f"turn-{number}", f"{number}: {RUSSIAN}")
     [(most, instructions)] = asked
     assert 150 <= most <= ROOM // 4 // 5  # nearly every letter takes six bytes of the thousand
-    assert "First what is still open" in instructions
+    assert "what is still open; what was promised" in instructions
+    assert "in the person's own words: no cause, diagnosis or feeling they did not name" in instructions
     notes = talk.told()[0]
     assert notes["text"] == (RUSSIAN * 200)[:most].strip()  # whole, to its last word
     assert "some_messages_missing" not in notes

@@ -1,0 +1,81 @@
+"""What a person sees and answers of the alerts they asked for (ADR 0245).
+
+Only the person reads and presses here, no agent: an answer on this screen is their own press. Nothing here brings an
+alert up.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._alert_board",
+    "heinzel.modules.heinzel._alert_models",
+    "heinzel.modules.heinzel._alerts",
+    "heinzel.modules.heinzel._job_operations",
+    "heinzel.modules.heinzel._session_crud",
+]
+
+from typing import Annotated, Final
+
+from pydantic import Field
+
+from heinzel import CurrentUser, Kernel, Module, NothingDue
+from heinzel.modules.heinzel._alert_board import FOLDER
+from heinzel.modules.heinzel._alert_models import AlertRights, AlertsUp, Answer
+from heinzel.modules.heinzel._alerts import Alerts
+from heinzel.modules.heinzel._job_operations import Identity, owner_only
+from heinzel.modules.heinzel._session_crud import SessionCrud
+
+HEADS: Final = frozenset({"cli", "web", "api-private"})
+AlertIds = Annotated[list[str], Field(min_length=1, max_length=50, description="The alerts, as `alerts` names them.")]
+
+
+def register_alert_operations(module: Module) -> None:
+    """Declare the screen, its answers, the list of rights, and the minute that brings back what was put off."""
+
+    @module.operation(private=True, heads=HEADS, audience="everyday")
+    def alerts(kernel: Kernel, service: SessionCrud, current: CurrentUser) -> AlertsUp:
+        """Show the alerts on your screen now: what you asked a Heinzel to bring up at once."""
+        owner_only(current)
+        return Alerts(kernel, service).up()
+
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
+    def answer_alerts(
+        kernel: Kernel,
+        service: SessionCrud,
+        current: CurrentUser,
+        alert_ids: AlertIds,
+        answer: Annotated[Answer, Field(description="`later` brings them back in ten minutes.")],
+    ) -> AlertsUp:
+        """Take alerts off your screen, or put them off for ten minutes."""
+        owner_only(current)
+        return Alerts(kernel, service).answer(alert_ids, answer)
+
+    @module.operation(private=True, heads=HEADS, audience="everyday")
+    def alert_rights(kernel: Kernel, service: SessionCrud, current: CurrentUser, session_id: Identity) -> AlertRights:
+        """Show what a Heinzel may alert you to."""
+        owner_only(current)
+        return Alerts(kernel, service).rights(session_id)
+
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
+    def end_alert_right(
+        kernel: Kernel,
+        service: SessionCrud,
+        current: CurrentUser,
+        session_id: Identity,
+        right_id: Annotated[str, Field(max_length=60, description="The right, as `alert-rights` names it.")],
+    ) -> AlertRights:
+        """Take back that a Heinzel may alert you to something; what is on the screen for it goes, too."""
+        owner_only(current)
+        Alerts(kernel, service).end_right(session_id, right_id)
+        return Alerts(kernel, service).rights(session_id)
+
+    @module.job(schedule="* * * * *", name="alerts-later", timeout="1m")
+    def alerts_later(kernel: Kernel, service: SessionCrud) -> NothingDue | dict[str, int]:
+        """Send the notice of an alert that was put off and is due again."""
+        back = Alerts(kernel, service).come_back()
+        if back or any(kernel.settings.state_dir.glob(f"{FOLDER}/*.json")):
+            return {"back": back}
+        return NothingDue(result={"back": 0}, unless=(kernel.settings.state_dir.absolute() / FOLDER,))
+
+
+__all__ = ["register_alert_operations"]

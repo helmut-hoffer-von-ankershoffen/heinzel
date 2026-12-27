@@ -27,14 +27,6 @@ class UserTurnResolution(BaseModel):
     )
 
 
-class UserTurnStop(BaseModel):
-    """Whether the turn heard that it should end; its answer follows with what it has done."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    request_id: RequestId = Field(description="The accepted request whose answer should stop.")
-    stopping: bool = Field(description="The turn is ending now; false when it had already ended.")
-
-
 class UserTurnState(BaseModel):
     """The recorded state of one owner-bound turn; unresolved may still be running."""
 
@@ -53,13 +45,27 @@ class UserTurnState(BaseModel):
         default=None, description="The running turn, to read its steps by; absent for any other."
     )
     seconds: int | None = Field(
-        default=None, ge=0, description="How long a running turn has been at it; absent for any other."
+        default=None,
+        ge=0,
+        description="How long a running turn has been at it, or the run this message waits for; absent for others.",
     )
     step: int = Field(
         default=0, ge=0, description="The number of the step a running turn is at; zero before its first."
     )
     doing: str = Field(default="", description="What that step does, in the operation's own words.")
     stopping: bool = Field(default=False, description="The person has stopped it and it is about to end.")
+    waits_for: str | None = Field(
+        default=None,
+        description="A run of the Heinzel's own that has to end before this message is answered: the request id that "
+        "stop-chat-turn takes for it. Absent when no run is in its way.",
+    )
+    goes_on: int | None = Field(
+        default=None,
+        ge=1,
+        description="hz was cut off in this turn while it had only looked: asked for its answer again, it goes on, for "
+        "the time named here. Absent when the person has to decide.",
+    )
+    why: str = Field(default="", description="Why it got no answer, as long as hz still knows; empty otherwise.")
 
 
 class UserToolActivity(BaseModel):

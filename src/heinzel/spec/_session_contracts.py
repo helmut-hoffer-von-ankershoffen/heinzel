@@ -9,9 +9,12 @@ loading it fresh beneath an older process defines nothing else again.
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from pydantic import JsonValue
+
+if TYPE_CHECKING:
+    from heinzel.spec._run_changes import FromRun
 
 _CHAT = "heinzel.kernel.session._chat"
 _PRESENCE = "heinzel.kernel.session._presence"
@@ -52,6 +55,10 @@ class ProposedCall:
     """The arguments the agent passed, as JSON; confirming runs exactly these."""
     command: str
     """The call as a person reads it: `hz system config set org.role lead`."""
+    run: "FromRun | None" = None
+    """The run that asks for it while nobody watches, and for which place; none for a turn in a chat (ADR 0197)."""
+    instead: str = ""
+    """The proposal of the same session whose text this one has written anew; it takes that one's place."""
 
 
 @_published(_CHAT)

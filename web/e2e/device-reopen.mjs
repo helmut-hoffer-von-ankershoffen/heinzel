@@ -4,6 +4,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { appIsOpen } from "./chat-ready.mjs";
 import { explainOwnedBrowser } from "./reopen-processes.mjs";
 import { until } from "./until.mjs";
 
@@ -128,7 +129,7 @@ try {
   current = page;
   await page.goto(url);
   const failed = page.getByText(/Sign in again|Connection unavailable|Open the link/);
-  const ready = page.getByRole("contentinfo");
+  const ready = appIsOpen(page);
   await Promise.race([ready.waitFor({ timeout: 20000 }), failed.first().waitFor({ timeout: 20000 })]).catch(
     () => undefined,
   );

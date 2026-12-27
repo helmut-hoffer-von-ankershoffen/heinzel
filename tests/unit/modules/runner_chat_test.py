@@ -25,6 +25,7 @@ from heinzel import (
 )
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatMessage, ChatService, ChatSettings, ChatStore
+from heinzel.modules.system.runner.chat._gate import StoreGate
 from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
 from heinzel.modules.system.runner.chat._service import (
     CHAT_TIMEOUT,
@@ -34,7 +35,7 @@ from heinzel.modules.system.runner.chat._service import (
     server_command,
     transcript,
 )
-from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, MAX_PROPOSALS, StoreGate, now
+from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, MAX_PROPOSALS, now
 
 pytestmark = pytest.mark.unit
 
@@ -239,6 +240,32 @@ def test_the_context_seeds_the_contract_without_email_addresses():
     assert "notification ev1" in text
     assert "ana.lopez@example.org" not in text
     assert "Ana ([email]) asked for a review" in text
+
+
+def test_hz_s_own_tools_work_on_the_data_of_the_hz_that_starts_them(service, store, monkeypatch, tmp_path):
+    """An agent such as Codex hands on none of hz's variables by itself."""
+    for name in [name for name in os.environ if name.startswith("HZ_")]:
+        monkeypatch.delenv(name)
+    folders = ("HZ_CONFIG_HOME", "HZ_STATE_DIR", "HZ_DATA_DIR", "HZ_CACHE_DIR", "HZ_LOG_DIR", "HZ_CONFIG")
+    monkeypatch.chdir(tmp_path)
+
+    def given():
+        chat = service.open(parse_context("contract:weekly", None))
+        runner = Recorder(store)
+        service.send(runner, chat.id, "Hello", None)
+        return runner.calls[0]["tools"].mcp_servers["hz"].env
+
+    assert given() == {}
+    for name in folders:
+        monkeypatch.setenv(name, f"own/{name.lower()}")  # the agent starts the tools in another folder
+    monkeypatch.setenv("HZ_KEYCHAIN_NAME", "heinzel-try-out")
+    monkeypatch.setenv("HZ_SYSTEM_CREDENTIAL__BACKEND", "environment")
+    monkeypatch.setenv("HZ_CREDENTIAL_BRAVE_API_KEY", "made-up-key")
+    monkeypatch.setenv("HZ_ORG__EMAIL", "ada@larch.example")
+    assert given() == {name: str(tmp_path / "own" / name.lower()) for name in folders} | {
+        "HZ_KEYCHAIN_NAME": "heinzel-try-out",
+        "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
+    }  # neither a key nor anything about the person: it stands on a command line others can see
 
 
 def test_a_message_runs_the_runner_with_hz_tools_for_this_session_only(service, store):

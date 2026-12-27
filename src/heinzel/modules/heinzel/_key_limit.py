@@ -22,6 +22,7 @@ __lazy_modules__ = [
 
 import logging
 import secrets
+import threading
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -51,7 +52,11 @@ logger = logging.getLogger(__name__)
 MESSAGE_SETTING: Final = "heinzel.message_max_usd"
 MONTH_SETTING: Final = "heinzel.session_max_usd"
 ALL_SETTING: Final = "heinzel.all_month_max_usd"
+NEAR: Final = 0.8
+"""From this share of a limit on a turn answers with what it has; the rest is for the answer itself."""
 UNCOUNTED: Final = "hz could not keep what this answer costs, so it asks for no more"
+_ONE_AT_A_TIME: Final = threading.Lock()
+"""Looking at what was spent and writing down what comes are one step: helpers of one Heinzel ask at once."""
 
 
 class LimitReachedError(PluginModelError):
@@ -169,17 +174,40 @@ class KeyLimit:
             LimitReachedError: If a limit is reached, or hz can't keep what the request costs.
         """
         try:
-            costs = self.crud.costs()
-            self._check(costs)
-            asked = Asked(secrets.token_hex(16), first_of_month())
-            self._add_to_all(costs, asked, most)
-            self._keep(ASKED, asked, most)
+            with _ONE_AT_A_TIME:
+                costs = self.crud.costs()
+                self._check(costs)
+                asked = Asked(secrets.token_hex(16), first_of_month())
+                self._add_to_all(costs, asked, most)
+                self._keep(ASKED, asked, most)
         except LimitReachedError:
             raise
         except Exception as exc:  # noqa: BLE001 - what can't be written down is not sent
             log_event(logger, "heinzel.key_limit.uncounted", level=logging.WARNING, error=type(exc).__name__)
             raise LimitReachedError(UNCOUNTED, 'Say "Go on" to carry on from here.', None) from None
         return asked
+
+    def near(self) -> bool:
+        """Whether the turn should end with words now: most of what it may cost is gone, or one step more would pass it.
+
+        The next step costs about what the last one did. False when hz can't tell.
+        """
+        try:
+            costs = self.crud.costs()
+            events = self.crud.repository.control_read(self.session).events
+            spent = billed(events, turn=self.turn)
+            last = next((e.data.get("usd") for e in reversed(events) if e.kind == BILLED and e.turn == self.turn), None)
+            left = min(
+                costs.message_max_usd - spent,
+                costs.session_max_usd - billed(events, since=first_of_month()),
+                costs.all_month_max_usd - KeyTotal(self.crud.repository).spent(first_of_month()),
+            )
+        except Exception as exc:  # noqa: BLE001 - the limit itself holds all the same
+            log_event(logger, "heinzel.key_limit.not_told", level=logging.WARNING, error=type(exc).__name__)
+            return False
+        if not isinstance(last, int | float):
+            return False
+        return spent >= NEAR * costs.message_max_usd or last >= left
 
     def paid(self, asked: Asked, usd: float) -> None:
         """The price of a request is known; when it can't be kept, the most it can have cost goes on counting."""

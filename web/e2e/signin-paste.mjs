@@ -1,5 +1,6 @@
 // An app whose sign-in is refused (no address bar): it says what to do and signs in from the pasted link.
 import { chromium } from "playwright-core";
+import { appIsOpen } from "./chat-ready.mjs";
 
 const [url, shots] = process.argv.slice(2);
 const browser = await chromium.launch();
@@ -20,7 +21,7 @@ try {
   await page.getByText(/isn't a link with a sign-in token/).waitFor();
   await field.fill(url);
   await page.getByRole("button", { name: "Sign in again", exact: true }).click();
-  await page.getByRole("contentinfo").waitFor({ timeout: 20000 });
+  await appIsOpen(page).waitFor({ timeout: 20000 });
   await page.getByText("Sign in again").first().waitFor({ state: "hidden", timeout: 10000 });
   await page.screenshot({ path: `${shots}/signin-paste-signed-in.png` });
   console.log(JSON.stringify({ pasted: true }));

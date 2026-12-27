@@ -38,6 +38,7 @@ describe("the question", () => {
     const { container } = show({ questions: [{ ...items, kind }] });
     const card = await screen.findByRole("region", { name: `Pip wants to read your ${named}.` });
     expect(card).toHaveAccessibleDescription(`${sees} Claude Code, its AI.`);
+    expect(card).toHaveTextContent("For an hour: only reading, only in this chat.");
     expect(card).toHaveTextContent(
       "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back on the page of Pip.",
     );
@@ -53,7 +54,7 @@ describe("the question", () => {
   it("has three equal answers and none of them chosen, focused or pressed by a key elsewhere", async () => {
     const { calls } = show({ questions: [items] });
     const buttons = within(await screen.findByRole("list")).getAllByRole("button");
-    expect(buttons.map((one) => one.textContent)).toEqual(["Always", "This time", "No"]);
+    expect(buttons.map((one) => one.textContent)).toEqual(["For an hour", "Always", "No"]);
     expect(new Set(buttons.map((one) => one.className)).size).toBe(1);
     for (const one of buttons) expect(one).not.toHaveFocus();
     await userEvent.setup().keyboard("{Enter}");
@@ -62,7 +63,7 @@ describe("the question", () => {
 
   it.each([
     ["Always", "always"],
-    ["This time", "once"],
+    ["For an hour", "hour"],
     ["No", "no"],
   ])("takes %s from the keyboard, once, and goes on with hz's words", async (label, answer) => {
     const user = userEvent.setup();
@@ -99,7 +100,7 @@ describe("the question", () => {
       },
     );
     const first = await screen.findByRole("region", { name: "Pip wants to read your work items." });
-    await user.click(within(first).getByRole("button", { name: "This time" }));
+    await user.click(within(first).getByRole("button", { name: "For an hour" }));
     await waitFor(() => expect(first).not.toBeInTheDocument());
     expect(onGoOn).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "No" }));

@@ -21,8 +21,8 @@ import type { HeinzelLook } from "@/components/heinzel";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { type Segment, SegmentedControl } from "@/components/ui/segmented";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
-import { Switch } from "@/layout/SettingControls";
 import { cn } from "@/lib/utils";
 import { usePlayhead } from "@/sound/playhead";
 import {

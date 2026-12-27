@@ -7,6 +7,8 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
 const fields: [string, string, string][] = [
+  ["ai", "on_this_mac", "On this Mac"],
+  ["ai", "model_on_this_mac", "On this Mac"],
   ["ai", "daily_budget_usd", "Usage meter"],
   ["system.runner", "ask_max_usd", "Answer budget"],
   ["system.runner", "model", "Claude Code and custom command model"],
@@ -111,4 +113,28 @@ it("does not expose expert settings in everyday mode", async () => {
   renderAt("/doctor?settings=ai");
   expect(await screen.findByLabelText("ai.daily_budget_usd")).toBeInTheDocument();
   expect(screen.queryByLabelText("ai.access.plugin_model")).not.toBeInTheDocument();
+});
+
+it("says who makes the headings now, and asks again once it is switched", async () => {
+  const says = "Apple Intelligence is switched off on this Mac, so headings and topics are made by simple rules.";
+  const { calls } = mockApi({
+    ...shell,
+    "/api/system/config/show": {
+      ...config,
+      settings: [
+        {
+          ...settings[0],
+          value: true,
+          default: true,
+          json_schema: { type: "boolean", title: "On this Mac: headings and topics", "x-live": true },
+        },
+      ],
+    },
+    "/api/ai/on-this-mac": { on: true, ready: false, says, apple: null, open: null },
+  });
+  renderAt("/doctor?settings=ai");
+  const region = await screen.findByRole("region", { name: "On this Mac" });
+  expect(await within(region).findByText(says)).toBeInTheDocument();
+  expect(within(region).getByRole("switch", { name: "On this Mac: headings and topics" })).toBeChecked();
+  expect(calls.filter((call) => call.url.includes("/ai/on-this-mac"))).toHaveLength(1);
 });

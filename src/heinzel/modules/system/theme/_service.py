@@ -348,6 +348,7 @@ class ThemeService(ThemeFonts, ThemeChoice):
         zone, zone_name = _zone()
         now = utc_now()
         weather: Weather | None = None
+        outside: ThemeSignals | None = None
         sun: tuple[datetime, datetime] | None = None
         sources: list[str] = []
         for record, let in self._kernel.lets(SignalLet):
@@ -356,7 +357,7 @@ class ThemeService(ThemeFonts, ThemeChoice):
                 continue
             contributed = False
             if weather is None and published.weather is not None:
-                weather, contributed = published.weather, True
+                weather, outside, contributed = published.weather, published, True
             if sun is None and published.sunrise is not None and published.sunset is not None:
                 sun, contributed = (published.sunrise, published.sunset), True
             if contributed:
@@ -367,6 +368,8 @@ class ThemeService(ThemeFonts, ThemeChoice):
             weather=weather,
             sunrise=sunrise,
             sunset=sunset,
+            temperature=getattr(outside, "temperature", None),  # a class from before there was one (ADR 0180)
+            town=getattr(outside, "town", None),
             timezone=zone_name,
             sources=sources,
             refresh=int(REFRESH.total_seconds()),

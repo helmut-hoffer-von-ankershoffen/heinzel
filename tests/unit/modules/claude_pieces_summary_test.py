@@ -108,7 +108,7 @@ def test_the_private_notes_of_a_long_conversation_are_never_shown_as_an_answer(d
 
 
 def test_notes_cut_off_by_a_stop_never_become_the_reply(desk, claude):  # noqa: F811
-    for number in range(5):
+    for number in range(4):  # what each of them takes fits; the fifth no longer finds room for all
         ask(desk, number, [])
     assert not any("You keep the notes" in payload["system"] for payload in claude.asked)
     claude.hang_on_notes, claude.on_notes = True, threading.Event()
@@ -116,11 +116,11 @@ def test_notes_cut_off_by_a_stop_never_become_the_reply(desk, claude):  # noqa: 
     def stop():
         assert claude.on_notes.wait(scaled(10))
         with desk.current.local("cli"):
-            desk.chat.stop(desk.session, "turn-5")
+            desk.chat.stop(desk.session, "turn-4")
 
     presses = threading.Thread(target=stop)
     presses.start()
-    reply = ask(desk, 5, [])
+    reply = ask(desk, 4, [])
     presses.join()
     assert reply.ending == "stopped"
     assert not NOTES.startswith(reply.text[:20]), f"the reply kept in the conversation: {reply.text!r}"

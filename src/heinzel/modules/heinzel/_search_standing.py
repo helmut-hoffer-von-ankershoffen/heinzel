@@ -1,0 +1,93 @@
+"""Who searches the web for the person's Heinzels, how much of the month is left, and the key of the service (ADR 0226).
+
+A key goes the way of the Claude key (ADR 0159): hz hands it to the plugin, which keeps it in the keychain, and hz
+never reads one back.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._key_limit",
+    "heinzel.modules.heinzel._search_claude_code",
+    "heinzel.modules.heinzel._search_count",
+    "heinzel.modules.heinzel._search_service",
+    "heinzel.modules.heinzel._search_source",
+    "heinzel.modules.heinzel._search_ways",
+    "heinzel.modules.heinzel._user_chat",
+]
+
+from typing import TYPE_CHECKING
+
+from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._key_limit import first_of_month
+from heinzel.modules.heinzel._search_claude_code import GOES_TO
+from heinzel.modules.heinzel._search_count import SearchCount
+from heinzel.modules.heinzel._search_models import SearchStanding
+from heinzel.modules.heinzel._search_service import standing_of
+from heinzel.modules.heinzel._search_source import who_gets_it
+from heinzel.modules.heinzel._search_ways import bound, model_can, month_max
+from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.services.ai._sign_in import keep_key
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._session_crud import SessionCrud
+
+NONE: "SearchStanding" = SearchStanding(
+    service="", key=None, key_page="", says="", used=0, month_max=0, left=0, usd_each=0.0
+)
+
+
+def own_ai(kernel: Kernel | None, session: str | None = None) -> str:
+    """Whose search the AI of this Heinzel, or of a new one, brings; empty when it brings none now."""
+    if kernel is None or not kernel.provides(UserChatService):
+        return ""
+    chat = kernel.resolve(UserChatService)
+    try:
+        plugin = chat.plugin_selected(session)
+        if plugin is not None:
+            return who_gets_it(plugin.source) if model_can(plugin.source, plugin.offer) else ""
+        chat.selected(session)
+    except HeinzelError:
+        return ""
+    return GOES_TO
+
+
+def standing(kernel: Kernel, crud: "SessionCrud") -> SearchStanding:
+    """How the web search stands now, without asking anybody outside."""
+    own = own_ai(kernel)
+    other = (
+        f"The search of your Heinzels' own AI ({own}) does it." if own else "Your Heinzels can't search the web now."
+    )
+    if (source := bound(kernel)) is None:
+        return NONE.model_copy(update={"says": other})
+    service, most = standing_of(source), month_max()
+    used = SearchCount(crud.repository).used(first_of_month(), source.name)
+    left = max(0, most - used)
+    if service.key == "missing":
+        says = f"{service.name} has no key yet. {other}"
+    elif not left:
+        says = f"The {most:,} searches of this month with {service.name} are used up. {other}"
+    else:
+        says = f"{service.name} searches the web for your Heinzels."
+    return SearchStanding(
+        service=service.name,
+        key=service.key,
+        key_page=service.key_page if service.key_page.startswith("https://") else "",
+        says=says,
+        used=used,
+        month_max=most,
+        left=left if service.left is None else min(left, service.left),
+        usd_each=service.usd_each,
+    )
+
+
+def set_key(kernel: Kernel, key: str | None) -> None:
+    """Hand the bound service the key the person typed, or with None have it forget the one it keeps.
+
+    Raises:
+        HeinzelError: If there is no service, or it can't keep the key; never with the key in the message.
+    """
+    if (source := bound(kernel)) is None:
+        msg = "There is no search service to give a key to; add one first, such as Brave Search"
+        raise HeinzelError(msg)
+    keep_key(source, key)

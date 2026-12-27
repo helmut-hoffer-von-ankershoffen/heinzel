@@ -1,0 +1,22 @@
+// What a Heinzel has to do: the list on its page and above the message box.
+export const todo = {
+  "todo.label": "What {name} has to do",
+  "todo.doing": "Doing it now",
+  "todo.waiting": "Waiting for you",
+  "todo.waitingWhy": "Waiting for you: {why}",
+  "todo.stuck": "Stuck",
+  "todo.stuckWhy": "Stuck: {why}",
+  "todo.waitsFor.command": "Waits until this has run: {on}",
+  "todo.waitsFor.message": "Waits for an answer: {on}",
+  "todo.waitsFor.person": "Waits for {on}",
+  "todo.strike": "Remove: {what}",
+  "todo.strikeTitle": "Remove",
+  "todo.add": "Something for {name} to do",
+  "todo.placeholder": "Something to do",
+  "todo.addIt": "Add",
+  "todo.failed": "That did not work. {reason}",
+  "todo.unavailable": "Couldn't load the list. Reload to try.",
+  "todo.line.done": "{done} of {count} done",
+  "todo.line.now": "{done} of {count} done: {what}",
+  "todo.line.waits": "Waiting for you: {what}",
+} as const;

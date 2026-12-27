@@ -1,6 +1,6 @@
 // The API key a plugin's AI takes, with the most it may cost: one place, one press (ADR 0202).
 import { Settings2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SchemaAccessOption } from "@/api/client";
 import { useConfig, useRemoveAiKey, useSetAiKey, useSetSetting } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -62,6 +62,11 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
   const known = option.limits ? now : null;
   const busy = store.isPending || remove.isPending || save.isPending;
   const kept = option.key === "kept";
+  const secretField = useRef<HTMLInputElement>(null);
+  // A missing key is what the set-up is open for.
+  useEffect(() => {
+    if (!kept) secretField.current?.focus();
+  }, [kept]);
   const usd = (key: LimitKey) => Number((typed[key] ?? "").trim().replace(",", "."));
   const amount = (key: LimitKey) => (typed[key] === undefined ? (known?.limits[key] ?? Number.NaN) : usd(key));
   /** What is wrong with a limit, in words; one from before that nobody touches here is left alone. */
@@ -112,6 +117,7 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
       <label className="flex flex-col gap-1 text-sm">
         {t("aiAccess.setup.key")}
         <input
+          ref={secretField}
           type="password"
           autoComplete="off"
           spellCheck={false}

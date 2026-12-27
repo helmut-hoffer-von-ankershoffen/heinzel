@@ -23,6 +23,7 @@ from heinzel.modules.system.connector._models import (
 )
 from heinzel.modules.system.connector._service import ConnectorService
 from heinzel.modules.system.connector._sign_in import SignIns
+from heinzel.services.session._tool_places import SignInsNow
 
 
 def render_report(report: ConnectorReport) -> RenderableType:
@@ -39,8 +40,14 @@ def render_test(test: ConnectorTest) -> RenderableType:
     return render_test(test)
 
 
+def _now(sign_ins: SignIns) -> SignInsNow:
+    """The same sign-ins, for the list of places."""
+    return sign_ins
+
+
 module = Module("connector", "Show whether each connector is signed in and serves something, and test one live.")
 module.service(SignIns)
+module.service(SignInsNow, _now)
 module.service(ConnectorService)
 
 # Not the REST head: it has no authentication, and a test reaches the vendor as you (ADR 0047, ADR 0055).

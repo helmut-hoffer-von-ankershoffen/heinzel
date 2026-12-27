@@ -35,7 +35,7 @@ def accept(desk: Desk, request: str, text: str) -> None:  # noqa: F811 - the per
 def conversation(messages: list[ModelMessage]) -> list[dict[str, str]]:
     """What the AI was told: the conversation so far and the message it answers."""
     said = next(part.content for part in messages[0].parts if isinstance(part, UserPromptPart))
-    return json.loads(str(said))
+    return [json.loads(line) for line in str(said).split("\n")]
 
 
 def test_the_next_message_is_answered_and_the_cut_off_one_counts_as_left(cut_off):
@@ -60,12 +60,13 @@ def test_nothing_of_the_cut_off_one_is_done_again_and_the_ai_hears_that_nobody_k
     cut_off.ask("weather", "Will it rain?")
     assert len(cut_off.asked) == 1, "only the new message went to the AI"
     [sent] = cut_off.sent
-    asked, note, *_rest, newest = conversation(sent)
-    assert asked == {"role": "user", "text": "Send the invoice"}
+    _times, asked, note, *_rest, newest, language = conversation(sent)
+    assert (asked["role"], asked["text"]) == ("user", "Send the invoice")
     assert note["role"] == "system"
     for word in ("got no answer", "uncertain outcome", "not retried", "mail:send", "unless the person asks"):
         assert word in note["text"]
-    assert newest == {"role": "user", "text": "Will it rain?"}
+    assert (newest["role"], newest["text"]) == ("user", "Will it rain?")
+    assert (language["role"], "English" in language["text"]) == ("system", True)  # hz's line beside it (ADR 0203)
     # It is not launched later either: its own request stays refused.
     with pytest.raises(HeinzelError, match="set aside"):
         asyncio.run(cut_off.chat.answer(cut_off.session, "invoice"))

@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { beforeEach, expect, it } from "vitest";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, job, pip } from "@/test/jobs";
+import { ask, heinzelJobs, job, pip, unsaid } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { JobAsks } from "./JobAsks";
 import type { HeinzelAsk, HeinzelJobs, JobWhen } from "./types";
@@ -15,6 +15,7 @@ const often = (every: number, first: string | null = null, last: string | null =
   times: [],
   days: [],
   every_minutes: every,
+  but: null,
   first,
   last,
 });
@@ -23,7 +24,18 @@ const wish = (other: Partial<NonNullable<HeinzelAsk["other"]>>, more: Partial<He
   ask({
     access: null,
     why: "",
-    other: { session_id: anton, name: "Anton", job: null, job_id: null, several: false, state: null, ...other },
+    other: {
+      session_id: anton,
+      name: "Anton",
+      job: null,
+      job_id: null,
+      several: false,
+      state: null,
+      until: null,
+      itself: null,
+      job_is: null,
+      ...other,
+    },
     touches: [clock],
     ...more,
   });
@@ -164,6 +176,15 @@ it.each([
   expect(await screen.findByText("Saved")).toBeVisible();
 });
 
+it("says when a pause ends by itself, and nothing of it where it has no end", async () => {
+  const monday = "2026-03-09T00:00:00+01:00";
+  hz(wish({ state: "pause", until: monday }), null);
+  renderPage(<JobAsks sessionId={pip} look={{}} name="Pip" />);
+  const card = await screen.findByRole("region", { name: "Pause Anton?" });
+  expect(await within(card).findByText("It starts again by itself on 9 March at 00:00.")).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Pause Anton" })).toBeEnabled();
+});
+
 it("retires Anton on a red card, and brings him back with one press", async () => {
   const calls = hz(wish({ state: "retire" }), { ...did, changes: [], retired: true }, { "/api/heinzel/restore": {} });
   const card = await screen.findByRole("region", { name: "Retire Anton?" });
@@ -196,4 +217,53 @@ it("keeps the card with the new times when a pause of the same job comes beside 
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   expect(await screen.findAllByRole("region", { name: /Anton/ })).toHaveLength(2);
   expect(screen.queryByText(/changed since/i)).toBeNull();
+});
+
+it("shows a new look as two figures and in words, with the new name and what it is there for", async () => {
+  const look = {
+    ...unsaid,
+    hat: null,
+    shirt: null,
+    beard: null,
+    age: "grown",
+    build: "regular",
+    accessories: [],
+  } as const;
+  hz(
+    wish(
+      {
+        itself: {
+          name: "Tick",
+          look: { ...look, hat: "red", accessories: [] },
+          was_look: { ...look, accessories: [] },
+          looks: "a red hat",
+          role: "Tell the time. Be short.",
+        },
+      },
+      { touches: [], was_role: "Tell the time." },
+    ),
+    null,
+  );
+  const card = await screen.findByRole("region", { name: "Change Anton?" });
+  const looks = within(card).getByRole("region", { name: "Its look" });
+  expect(within(looks).getByText("a red hat")).toBeInTheDocument();
+  expect(looks.querySelectorAll("figure svg, figure img")).toHaveLength(2);
+  expect(within(card).getByRole("region", { name: "Its name" })).toHaveTextContent("Tick");
+  expect(within(card).getByRole("region", { name: /there for/i })).toHaveTextContent("Be short.");
+  expect(within(card).getByRole("button", { name: "Change Anton" })).toBeEnabled();
+  await expectAccessible(document.body);
+});
+
+it("asks for one more job with all of it, and for the end of one with its name", async () => {
+  hz(wish({ job: clock, job_id: clock.job_id, several: true, job_is: "new" }, { touches: [] }), null);
+  const more = await screen.findByRole("region", { name: "One more job for Anton?" });
+  expect(more).toHaveTextContent("Say what time it is.");
+  expect(within(more).getByRole("button", { name: "Give Anton this job" })).toBeEnabled();
+});
+
+it("names the job that would go", async () => {
+  hz(wish({ job_id: clock.job_id, several: true, job_is: "gone" }), null);
+  const gone = await screen.findByRole("region", { name: "Take a job from Anton?" });
+  expect(within(gone).getByRole("region", { name: "This job goes" })).toHaveTextContent("The time");
+  expect(within(gone).getByRole("button", { name: "Take it away" })).toBeEnabled();
 });

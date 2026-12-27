@@ -233,9 +233,10 @@ def makefile() -> str:
     text = _without_desktop_recipes(text)
     # Heinzel Notifier, the core's macOS notifier app (ADR 0043): plugins have none.
     # Likewise the macOS-specific tests: the notifier, launchd service and Finder code are the core's.
-    text = re.sub(r"(?m)^(\.PHONY:.*?) notifier\b", r"\1", text)
+    # And its small programs for the Mac (ADR 0230).
+    text = re.sub(r"(?m)^(\.PHONY:.*?) notifier mac-helpers\b", r"\1", text)
     text = re.sub(
-        r"\n(?:notifier|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
+        r"\n(?:notifier|mac-helpers|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
         r":.*?\n(?:\t.*\n)+",
         "\n",
         text,

@@ -9,9 +9,9 @@ import { api, type SchemaClaudeScan, unwrap } from "@/api/client";
 import { Loaded } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { type MessageKey, t } from "@/i18n";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
-import { Switch } from "./SettingControls";
 
 export const FROM_CLAUDE = "from-claude";
 

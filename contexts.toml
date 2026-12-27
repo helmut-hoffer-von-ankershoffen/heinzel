@@ -284,6 +284,7 @@ macos_paths = [
     "src/heinzel/services/core/_desktop_*.py",
     "src/heinzel/services/install/**",
     "src/heinzel/services/session/_session_io.py",
+    "src/heinzel/services/session/_session_lines.py",
     "src/heinzel/modules/system/notify/**",
     "src/heinzel/**/*notif*",
     "src/heinzel/modules/system/config/**",

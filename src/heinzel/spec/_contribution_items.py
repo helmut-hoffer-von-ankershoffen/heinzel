@@ -243,6 +243,14 @@ Badge = Annotated[StrictInt | Annotated[str, Field(min_length=1, max_length=MAX_
 """A count (0 shows none) or at most 4 characters."""
 
 
+type Cloth = Literal["green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose", "red", "brown", "black"]
+
+
+def _nothing(value: object) -> bool:
+    """A part nobody chose is left out, so a look from before there was one reads and hashes unchanged."""
+    return value is None
+
+
 @_published_data
 class HeinzelLook(_Data):
     """How a Heinzel looks, as the app draws it: the same choices as its own appearance, never a picture's address."""
@@ -258,8 +266,26 @@ class HeinzelLook(_Data):
         default=None, description="The colour of its shirt; none leaves it to the theme."
     )
     build: Literal["slim", "regular", "round"] = Field(default="regular", description="Its body shape.")
+    hat_kind: Literal["pointed", "bobble", "cap", "straw", "top-hat", "none"] | None = Field(
+        default=None, exclude_if=_nothing, description="The kind of its hat; none leaves the pointed one."
+    )
+    hair: Literal["blond", "ginger", "brown", "black", "grey", "white"] | None = Field(
+        default=None, exclude_if=_nothing, description="The colour of its hair and beard; none leaves it to the age."
+    )
+    hair_style: Literal["short", "long", "curls", "braids"] | None = Field(
+        default=None, exclude_if=_nothing, description="How its hair is worn; none is short."
+    )
+    pattern: Literal["plain", "stripes", "dots", "checks"] | None = Field(
+        default=None, exclude_if=_nothing, description="The pattern of its shirt; none is plain."
+    )
+    trousers: Cloth | None = Field(
+        default=None, exclude_if=_nothing, description="The colour of its trousers; none is brown."
+    )
+    boots: Cloth | None = Field(
+        default=None, exclude_if=_nothing, description="The colour of its boots; none is brown."
+    )
     accessories: list[Accessory] = Field(
-        default_factory=list[Accessory], max_length=3, description="What it wears or carries."
+        default_factory=list[Accessory], max_length=5, description="What it wears or carries."
     )
 
 

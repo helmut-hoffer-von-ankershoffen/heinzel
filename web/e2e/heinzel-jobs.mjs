@@ -28,6 +28,7 @@ const blog = {
   tell: "needs-you",
   today: false,
   thinking: null,
+  skill: "",
 };
 const talks = {
   job_id: "job-talks",
@@ -71,7 +72,7 @@ const asked = (letter, rest = {}) => ({
   ...rest,
 });
 /** What a press for a finger is looked at in, when a state is looked at as a whole. */
-const PARTS = /^(Jobs|What it may use|Changes|Waiting for|Pip asks)/;
+const PARTS = /^(What Pip does by itself|What it may look at|Changes|Waiting for|Pip asks)/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 /** The next full hour of `every` hours, counted from 06:00 UTC, which is 07:00 in Berlin in winter. */
 const nextFull = (every, more = 0, from = 6) => {
@@ -363,6 +364,12 @@ function workspace({
       return state();
     },
     "/api/heinzel/restore": session,
+    "/api/heinzel/own-schedule": (_, query) => ({
+      session_id: query.get("session_id"),
+      entries: [],
+      today: 0,
+      a_day: 48,
+    }),
     "/api/heinzel/changes": (_, query) => ({ session_id: query.get("session_id"), changes: now.changes, more: false }),
     // The press names every change that goes with it; that one and those are undone, and the Undo is a change itself.
     "/api/heinzel/undo-change": ({ session_id, change_id, also, newest }) => {
@@ -448,6 +455,8 @@ async function other(options) {
   };
   await oneRow(done, "Open Anton");
   await sound("changed");
+  // A card that has just moved up takes no press for a moment (`useSteadyCards`), and a person reads it first.
+  await page.waitForTimeout(1_000);
   await press(page.getByRole("button", { name: "Retire Berta" }));
   const retired = page.getByRole("region", { name: "Berta is retired" });
   await retired.waitFor();
@@ -495,7 +504,15 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
   const sound = async (state, part) => {
     const target = part ?? page.locator("body");
     await target.scrollIntoViewIfNeeded();
-    await page.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished.catch(() => null))));
+    // What turns while something runs never ends, so only what does end is waited for.
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((one) => one.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
+          .map((one) => one.finished.catch(() => null)),
+      ),
+    );
     shot += 1;
     if (pictures) {
       const file = `${String(shot).padStart(2, "0")}-${name}-${state}-${engine}-${width}-${mode}.png`;
@@ -528,8 +545,13 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
   return { page, context, press, sound, errors, phone };
 }
 
+const table = (page) => page.getByRole("region", { name: "What Pip does by itself" });
+/** One thing it does by itself; `open` shows all of it. */
 const rowOf = (page, title) =>
-  page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: new RegExp(`^${title}`), level: 3 }) });
+  table(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("switch", { name: title }) });
+const openRow = (press, row, title) => press(row.getByRole("button", { name: new RegExp(`^${title}`) }));
 
 /** The name of the AI and of the calendars come from questions of their own, so the last words may come a moment later. */
 async function says(card, parts) {
@@ -544,7 +566,7 @@ async function says(card, parts) {
 
 /** hz has it: the last job it was given holds this. */
 async function saved(page, hz, wanted) {
-  await page.locator("details").getByText("Saved", { exact: true }).waitFor();
+  await table(page).getByText("Saved", { exact: true }).waitFor();
   const [key, value] = Object.entries(wanted)[0];
   const until = Date.now() + scaled(10_000);
   while (JSON.stringify(hz.now.saved.at(-1)?.[key]) !== JSON.stringify(value)) {
@@ -557,74 +579,76 @@ async function saved(page, hz, wanted) {
 async function day(options) {
   const hz = workspace();
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "day", hz });
-  await page.getByText("No job yet. Pip does something only when you write to it.").waitFor();
+  await page.getByText("Nothing yet. Pip only answers when you write.").waitFor();
   assert.equal(await page.getByRole("region", { name: "Older records" }).count(), 0, "nothing old, no fold");
   await sound("empty");
-  await press(page.getByRole("button", { name: "Say what Pip is there for" }));
-  await page
-    .getByRole("textbox", { name: "What is Pip there for?" })
-    .fill("Keep my day in order, so that I can write.");
-  await press(page.getByRole("button", { name: "Save", exact: true }).first());
-  await page.getByText("Keep my day in order, so that I can write.").waitFor();
-
-  await press(page.getByRole("button", { name: "Give it a job" }));
-  const form = page.getByRole("form", { name: "Give it a job" });
-  await press(form.getByRole("button", { name: "Give it this job" }));
+  await press(page.getByRole("button", { name: "Add with a form" }));
+  const form = page.getByRole("form", { name: "Something new" });
+  await press(form.getByRole("button", { name: "Switch it on" }));
   await form.getByText("Say what it should do.").waitFor();
   const task = form.getByRole("textbox", { name: "What should Pip do?" });
   await task.fill("Look at my calendar. Tell me what today brings, and remind me of one thing I would forget.");
   await form.getByRole("combobox", { name: "When" }).selectOption("weekdays");
-  await form.getByRole("textbox", { name: /^A short name/ }).fill("Prepare my day");
+  await press(form.getByText("Short name, and how hard it thinks"));
+  await form.getByRole("textbox", { name: "Short name" }).fill("Prepare my day");
   await sound("new", form);
-  await press(form.getByRole("button", { name: "Give it this job" }));
+  await press(form.getByRole("button", { name: "Switch it on" }));
   await form.waitFor({ state: "detached" });
   const card = rowOf(page, "Prepare my day");
-  await card.getByText("Weekdays at 07:00").waitFor();
+  await card.getByText("Weekdays", { exact: false }).first().waitFor();
+  await press(page.getByRole("button", { name: "Say what Pip helps with" }));
+  await page.getByRole("textbox", { name: "Helps with" }).fill("Keep my day in order, so that I can write.");
+  await press(page.getByRole("button", { name: "Save", exact: true }));
+  await page.getByText("Keep my day in order, so that I can write.").waitFor();
 
   // From here on it saves itself, each change on its own and nothing beside it.
   await card.getByLabel("At", { exact: true }).fill("06:30");
   await saved(page, hz, {
     when: { times: ["06:30"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null, first: null, last: null },
   });
-  await card.getByText("Weekdays at 06:30").waitFor();
+  await card.getByRole("button", { name: "06:30, change the time of Prepare my day" }).waitFor();
   await card
     .getByRole("textbox", { name: "What should Pip do?" })
     .fill("Look at my calendar. Tell me what today brings, and where I have an hour for myself.");
   await saved(page, hz, {
     task: "Look at my calendar. Tell me what today brings, and where I have an hour for myself.",
   });
-  await press(card.getByRole("switch", { name: "Show its report on your Today page" }));
+  await press(card.getByRole("switch", { name: "Also show it on my Today page" }));
   await saved(page, hz, { today: true });
   assert.deepEqual(hz.now.saved.at(-1).when.times, ["06:30"]);
   await sound("job");
 
-  const may = page.getByRole("region", { name: "What it may use" });
-  await may.getByText("Not possible here yet: your mail and your documents.").waitFor();
+  await press(page.getByRole("button", { name: "Pip asks before looking at anything" }));
+  const may = page.getByRole("region", { name: "What it may look at" });
+  await may.getByText("To let Pip read your mail and your documents, connect them in Settings first.").waitFor();
   await sound("may-nothing", may);
   await press(may.getByRole("button", { name: "Let it read: your calendars" }));
-  const ask = may.getByRole("region", { name: "Let Pip use this in its jobs?" });
+  // The card stands once: in the chat, which the press opens.
+  const chat = page.getByRole("region", { name: "Chat", exact: true });
+  const ask = chat.getByRole("region", { name: "Let Pip use this in its jobs?" });
   await says(ask, [
     "Reads your calendars: Ada and Family",
     "Only reads, changes and deletes nothing",
-    "The text of your calendars goes to Claude to be read",
-    "For all of its jobs, until you take it back",
+    "The text of your calendars goes to Claude, its AI",
+    "Each time Pip works for you, until you take it back: on Pip's page, under “Pip may look at”",
   ]);
-  await sound("may-ask", may);
+  await sound("may-ask", chat);
   assert.equal(hz.now.access.may.length, 0, "nothing counts before the press on the card");
   await press(ask.getByRole("button", { name: "Allow" }));
-  await may.getByText("Pip may use this in its jobs now.").waitFor();
+  await chat.getByText("Pip may use this in its jobs now.").waitFor();
+  await press(chat.getByRole("button", { name: "Close the chat" }));
   await may.getByRole("button", { name: "Take back: Reads your calendars" }).waitFor();
   assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-c", digest: digest("c"), yes: true }]);
   await sound("may-yes", may);
 
-  await press(card.getByRole("button", { name: "Try it now" }));
-  await card.getByText("Working now").first().waitFor();
+  await press(card.getByRole("button", { name: "Do it now" }));
+  await card.getByText("At it now").first().waitFor();
   hz.finish();
   await press(card.getByText(/when you asked/).last());
   await card.getByText("the insurance card", { exact: false }).waitFor({ timeout: scaled(15_000) });
   await sound("run");
-  await press(card.getByRole("button", { name: "Pause" }));
-  await card.getByText("It runs again when you say so.").waitFor();
+  await press(card.getByRole("switch", { name: "Prepare my day" }));
+  await card.getByText("Off until you switch it on", { exact: false }).waitFor();
   await press(may.getByRole("button", { name: "Take back: Reads your calendars" }));
   await may.getByText("Taken back. Pip works on without it.").waitFor();
   await sound("paused");
@@ -633,7 +657,7 @@ async function day(options) {
   await sure.waitFor();
   await sound("remove", sure);
   await press(sure.getByRole("button", { name: "Remove" }));
-  await page.getByText("No job yet.", { exact: false }).waitFor();
+  await page.getByText("Nothing yet.", { exact: false }).waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -659,6 +683,7 @@ async function watch(options) {
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "watch", hz });
   const card = rowOf(page, blog.title);
   await card.getByText("Every day at 00:25 and 07:25").first().waitFor();
+  await openRow(press, card, blog.title);
   await page.getByText("No job starts by itself, because the background service is off.").waitFor();
   const task = card.getByRole("textbox", { name: "What should Pip do?" });
   await task.fill(`${blog.task} Leave out what I know already.`);
@@ -666,7 +691,8 @@ async function watch(options) {
   assert.deepEqual(hz.now.saved.at(-1), { ...blog, task: `${blog.task} Leave out what I know already.` });
   await press(card.getByText(/^(Today|Yesterday) at/).last());
   await card.getByText("the program that looks is not there", { exact: false }).waitFor();
-  const may = page.getByRole("region", { name: "What it may use" });
+  await press(page.getByRole("button", { name: /^Works in ~\/blog/ }));
+  const may = page.getByRole("region", { name: "What it may look at" });
   await may.getByText("Works in ~/blog and may run any command there, with your rights").waitFor();
   assert.equal(await may.getByRole("button", { name: /^Let it read/ }).count(), 0, "a folder or data, never both");
   assert.equal(await page.locator("pre").count(), 0, "no command stands anywhere");
@@ -682,6 +708,76 @@ async function watch(options) {
   await context.close();
 }
 
+/** Pip may use a place by its name: first it only looks, then it also prepares changes, each yes on a card. */
+async function place(options) {
+  const names = [
+    { place: "hz", name: "Heinzelmännchen" },
+    { place: "plugin:heinzel-weather", name: "Weather" },
+    { place: "mcp:town-library", name: "Town Library" },
+  ];
+  const hz = workspace({
+    jobs: [{ job: talks, state: "on", next_run: at(5), last_run: null }],
+    access: read("calendar"),
+  });
+  const answered = hz.answers["/api/heinzel/ask-access"];
+  hz.answers["/api/heinzel/job-places"] = () => names;
+  hz.answers["/api/heinzel/ask-access"] = ({ access }) =>
+    answered({
+      access: {
+        may: access.may.map((may) =>
+          may.kind === "tools"
+            ? {
+                ...may,
+                name: "Town Library",
+                looks: ["opening hours", "find book"],
+                prepares: may.changes ? ["reserve book"] : [],
+                stamp: digest("e"),
+                behind: "library-mcp",
+                known: ["a".repeat(32), "b".repeat(32)],
+              }
+            : may,
+        ),
+      },
+    });
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "watch",
+    name: "place",
+    hz,
+  });
+  await press(page.getByRole("button", { name: /^Pip may (look at|use)|^Pip asks before|^Works in/ }));
+  const may = page.getByRole("region", { name: "What it may look at" });
+  await press(may.getByRole("button", { name: "Let it use something else" }));
+  await may.getByRole("button", { name: "Open Connectors" }).waitFor();
+  await says(may, ["what else you connected in the Claude app are not listed"]);
+  await sound("list", may);
+  await press(may.getByRole("button", { name: "Let it look things up in Town Library" }));
+  // The card stands once: in the chat, which the press opens.
+  const chat = page.getByRole("region", { name: "Chat", exact: true });
+  const ask = chat.getByRole("region", { name: "Let Pip use this in its jobs?" });
+  await says(ask, [
+    "Looks things up in Town Library",
+    "Town Library says these only read: opening hours, find book. hz can’t check that.",
+    "Reads your calendars",
+  ]);
+  assert.equal(await ask.getByText("Only reads", { exact: false }).count(), 0, "a look-up is more than reading");
+  await press(ask.getByText("What exactly"));
+  await ask.getByText("Set up in Claude as “town-library”, and what answers is library-mcp").waitFor();
+  await sound("look", ask);
+  await press(ask.getByRole("button", { name: "Allow" }));
+  await press(chat.getByRole("button", { name: "Close the chat" }));
+  await may.getByRole("button", { name: /^Take back: Looks things up in Town Library/ }).waitFor();
+  await press(may.getByRole("button", { name: "Let it prepare changes in Town Library" }));
+  await says(ask, ["Looks things up in Town Library and prepares changes there. Each change waits for your press"]);
+  await press(ask.getByRole("button", { name: "Allow" }));
+  await press(chat.getByRole("button", { name: "Close the chat" }));
+  await may.getByText(/prepares changes there/).waitFor();
+  await sound("changes", may);
+  assert.equal(hz.now.access.may.length, 2, "one entry for each thing it may use");
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 /** Its jobs have used up their day: what that means, the one press that goes on, and how much it may be. */
 async function held(options) {
   const hz = workspace({ jobs: [{ job: talks, state: "on", next_run: at(9), last_run: run("run-1") }] });
@@ -693,8 +789,13 @@ async function held(options) {
   await press(page.getByRole("button", { name: "Go on today" }));
   await page.getByText(why).waitFor({ state: "detached" });
   assert.equal(hz.now.limit.went_on, 1);
-  const costs = page.getByRole("region", { name: "What it costs" });
-  await says(costs, ["Worth about $0.90 · your plan covers it", "about $0.86 for 20 runs", "A run that has begun is"]);
+  const costs = page.getByRole("listitem").filter({ hasText: /^Your subscription/ });
+  await press(costs.getByRole("button", { name: /^Your subscription/ }));
+  await says(costs, [
+    "Used this month, at the AI's list prices.",
+    "about $0.86 for 20 runs",
+    "A run that has begun is",
+  ]);
   assert.doesNotMatch(await costs.textContent(), /price hz doesn't know|Price not known/);
   await costs.getByRole("combobox", { name: "What its jobs may use in a day" }).selectOption("Up to $5.00");
   await page.waitForFunction(() => document.querySelector('select[id] option[value="5"]:checked'));
@@ -711,6 +812,7 @@ async function held(options) {
     asks: [asked("a", { day })],
   });
   const chat = await opened(options.browser, { ...options, view: "held", name: "held-ask", hz: said });
+  await chat.press(chat.page.getByRole("button", { name: "Answer in the chat" }));
   const card = chat.page.getByRole("region", { name: "Pip asks for another limit" });
   await says(card, [
     "Up to $8.00. Until now: Up to $1.00.",
@@ -790,7 +892,7 @@ async function change(options) {
     hz,
   });
   const card = page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
-  await card.getByText("That may hold a stranger’s words.", { exact: false }).waitFor();
+  await card.getByText("so somebody else may have had a say in it.", { exact: false }).waitFor();
   await says(card, [
     task,
     "Only the marked words are new, all others stay.",
@@ -821,7 +923,7 @@ async function role(options) {
     hz,
   });
   const card = page.getByRole("region", { name: "Pip wants to change what it is there for" });
-  await card.getByText("That may hold a stranger’s words.", { exact: false }).waitFor();
+  await card.getByText("so somebody else may have had a say in it.", { exact: false }).waitFor();
   await says(card, [words, "Until now: Looks after your blog."]);
   await sound("asks");
   await press(card.getByRole("button", { name: "Leave it as it is" }));
@@ -896,7 +998,7 @@ async function created(options) {
         "Reads your mail: Larch Mail",
         "Reads your calendars: Ada and Family",
         "Only reads, changes and deletes nothing",
-        "The text of your mail and your calendars goes to Claude to be read",
+        "The text of your mail and your calendars goes to Claude, its AI",
         "Uses a little of your Claude plan",
         "Change, pause or retire Helga at any time",
       ],
@@ -1035,7 +1137,7 @@ async function report(options) {
     await post.getByRole("button", { name: label }).waitFor();
   await sound("whole");
   await press(card.getByRole("button", { name: "Open the chat with Helga" }).last());
-  await page.getByRole("region", { name: "Chat" }).getByText("Say hello to Pip.").waitFor();
+  await page.getByRole("region", { name: "Chat" }).getByText("What can I do for you?").waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1127,7 +1229,7 @@ async function reports(options) {
 async function otherAi(options) {
   const hz = workspace({ ai: "codex" });
   const { page, context, sound, errors } = await opened(options.browser, { ...options, view: "chat", name: "ai", hz });
-  await page.getByText("Heinzels can't work through Codex yet.").waitFor();
+  await page.getByText("Pip can’t answer through Codex.").waitFor();
   const choose = page.getByRole("link", { name: "Open Settings, AI" });
   assert.match(await choose.getAttribute("href"), /[?&]settings=ai$/);
   assert.ok(await page.getByRole("textbox", { name: "Message Pip" }).isEnabled());
@@ -1224,9 +1326,18 @@ async function first(options) {
     },
   });
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "list", hz });
-  const box = page.getByRole("textbox", { name: "Say what you want done." });
+  const box = page.getByRole("textbox", { name: "What should Helmi do for you?" });
   await box.waitFor();
-  assert.equal(await page.getByRole("button").count(), 1, "nothing to choose, only to say");
+  assert.deepEqual(
+    await page.getByRole("button").allTextContents(),
+    [
+      "Send",
+      "Every morning at 7: one good thought for the day",
+      "Every Sunday at 18:00: dinners for the week, and what to buy",
+      "Every Friday at 17:00: three questions about my week",
+    ],
+    "no name and no look to choose, only to say",
+  );
   await sound("fresh");
   await box.fill(WISH);
   await press(page.getByRole("button", { name: "Send", exact: true }));
@@ -1262,7 +1373,7 @@ async function first(options) {
     }),
   });
   const later = await opened(options.browser, { ...options, view: "list", hz });
-  await later.page.getByRole("link", { name: /^Pip Next (tomorrow )?at \d\d:\d\d$/ }).waitFor();
+  await later.page.getByRole("link", { name: /^Pip Next: (today|tomorrow) at \d\d:\d\d$/ }).waitFor();
   await later.page.getByRole("link", { name: "Berta Has no job yet" }).waitFor();
   await later.page.getByRole("link", { name: "Ole Retired" }).waitFor();
   await later.page.getByRole("button", { name: /^Send to / }).waitFor();
@@ -1275,7 +1386,7 @@ async function first(options) {
 async function meet(options) {
   const hz = workspace();
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "meet", hz });
-  const box = page.getByRole("textbox", { name: "Say what you want done." });
+  const box = page.getByRole("textbox", { name: "What should Helmi do for you?" });
   await box.waitFor();
   await sound("box");
   await press(page.getByRole("button", { name: "Choose a name and a look first" }));
@@ -1315,6 +1426,7 @@ async function undo(options) {
   hz.now.changes = both;
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "undo", hz });
   const list = page.getByRole("region", { name: "Changes", exact: true });
+  await press(page.getByRole("button", { name: /^History: changed 2 times, last / }));
   await list.getByText("You want to read it before the train leaves.").first().waitFor();
   await press(list.getByText("Before and after").last());
   await sound("changes", list);
@@ -1374,6 +1486,7 @@ try {
               day,
               held,
               watch,
+              place,
               today,
               change,
               other,

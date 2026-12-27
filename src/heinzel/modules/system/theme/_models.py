@@ -130,6 +130,10 @@ class ThemeSignalsView(BaseModel):
     weather: Weather | None = Field(description="The weather now, e.g. `rain`; none when no module publishes it.")
     sunrise: datetime | None = Field(description="Today's sunrise, when a module knows it.")
     sunset: datetime | None = Field(description="Today's sunset, when a module knows it.")
+    temperature: float | None = Field(
+        default=None, description="How warm it is outside now, in degrees Celsius, when a module knows it."
+    )
+    town: str | None = Field(default=None, description="The town whose weather this is, when a module knows it.")
     timezone: str = Field(description="The time zone the daypart is in, `[org] timezone` or this machine's.")
     sources: list[str] = Field(description="The modules whose signals are known now.")
     refresh: int = Field(description="How often to ask again, in seconds.")

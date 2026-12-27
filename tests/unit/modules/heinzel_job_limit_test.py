@@ -10,7 +10,7 @@ from pydantic_ai.usage import RequestUsage
 
 from heinzel import CallIdentity, HeinzelError, JobInactive, SessionEvent, UsageEntry
 from heinzel.kernel import ProcessOutcome
-from heinzel.modules.heinzel import _job_day_tool, _job_operations, _job_runs, _job_tools
+from heinzel.modules.heinzel import _job_day_tool, _job_operations, _job_runs, _said_language
 from heinzel.modules.heinzel._job_left import RunFile
 from heinzel.modules.heinzel._job_limit import (
     LIMIT,
@@ -410,7 +410,7 @@ def test_the_usual_amount_can_be_chosen_too_and_then_it_stays(dear):
 
 
 def test_one_whose_name_can_not_be_said_is_named_as_a_sentence_goes_on(dear, monkeypatch):
-    monkeypatch.setattr(_job_tools, "profile_of", None)  # nobody can read it
+    monkeypatch.setattr(_said_language, "profile_of", None)  # nobody can read it
     monkeypatch.setattr(JobTools, "_name", lambda _self: NAMELESS)
     tools = JobTools(dear.crud, dear.session, None)
     tools.dispatch("day_limit", {"usd": 0.8})

@@ -16,6 +16,7 @@ import { httpsOnly } from "@/calendar/meetings";
 import { confirmSchedule } from "@/chat/AgentScheduleReview";
 import { useMenuBarWidgets } from "@/components/Contributions";
 import { Button } from "@/components/ui/button";
+import { MadeInMenuBar } from "@/heinzel/made/MadeInBar";
 import { t } from "@/i18n";
 import { selectionText } from "./CalendarSummary";
 import { MenuBarBoundary } from "./MenuBarBoundary";
@@ -275,6 +276,9 @@ function Page({ layout }: { layout: SectionsLayout }) {
             </section>
           </MenuBarBoundary>
         )}
+        <MenuBarBoundary name={t("made.yours")}>
+          <MadeInMenuBar />
+        </MenuBarBoundary>
       </div>
       {hasPlugins && (
         <div className="min-w-0">

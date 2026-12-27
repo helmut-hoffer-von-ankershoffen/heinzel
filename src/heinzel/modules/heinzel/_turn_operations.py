@@ -4,25 +4,36 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._chat_room",
+    "heinzel.modules.heinzel._context_operations",
+    "heinzel.modules.heinzel._next_in_line",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._stop_now",
+    "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._user_chat",
     "heinzel.modules.heinzel._user_chat_models",
+    "heinzel.modules.heinzel._why_unanswered",
 ]
 
-import asyncio
 from typing import Annotated, Literal
 
 from pydantic import Field
 
 from heinzel import CurrentUser, HeinzelError, Module
+from heinzel.modules.heinzel._chat_room import ChatRoom
+from heinzel.modules.heinzel._context_operations import register_context_operations
+from heinzel.modules.heinzel._next_in_line import hand_on
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.modules.heinzel._stop_now import StoppedTurn, run_answer
+from heinzel.modules.heinzel._taken_up import AfterTheStart, TakenUp
 from heinzel.modules.heinzel._turn_ahead import FirstAnswerOfTheLastChat
 from heinzel.modules.heinzel._turn_progress import UserTurnSteps
 from heinzel.modules.heinzel._user_chat import UserChatService
-from heinzel.modules.heinzel._user_chat_models import UserChatAnswer, UserTurnResolution, UserTurnState, UserTurnStop
+from heinzel.modules.heinzel._user_chat_models import UserChatAnswer, UserTurnResolution, UserTurnState
+from heinzel.modules.heinzel._why_unanswered import why_kept, why_unanswered
 from heinzel.services.session._first_answer import FirstAnswer
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
@@ -30,18 +41,28 @@ Identity = Annotated[SessionId, Field(description="The stable personal session i
 
 
 def register_turn_operations(module: Module) -> None:
-    """Register what a person does with one turn of their own conversation, and what gets the first one ready."""
+    """Register what a person does with one turn of their own conversation, how full it is, and what gets one ready."""
     module.service(FirstAnswer, _first_answer)
+    register_context_operations(module)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
-    def answer_chat(service: UserChatService, session_id: Identity, request_id: Request) -> UserChatAnswer:
+    def answer_chat(
+        service: UserChatService, crud: SessionCrud, room: ChatRoom, session_id: Identity, request_id: Request
+    ) -> UserChatAnswer:
         """Answer one authenticated user's accepted message; an interrupted request is never silently replayed."""
-        return asyncio.run(service.answer(session_id, request_id))
+        with why_kept(session_id, request_id):
+            answer = run_answer(service.answer(session_id, request_id))
+        hand_on(service, crud, answer)
+        room.ahead(session_id)
+        return answer
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def chat_turn_state(service: UserChatService, session_id: Identity, request_id: Request) -> UserTurnState:
         """Read the recorded turn state; unresolved may still be running."""
-        return service.turn_state(session_id, request_id)
+        state = service.turn_state(session_id, request_id)
+        if state.running or state.status not in {"pending", "unresolved"}:
+            return state
+        return state.model_copy(update={"why": why_unanswered(session_id, request_id)})
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def chat_turn_steps(
@@ -55,7 +76,7 @@ def register_turn_operations(module: Module) -> None:
         return service.steps(session_id, turn_id)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
-    def stop_chat_turn(service: UserChatService, session_id: Identity, request_id: Request) -> UserTurnStop:
+    def stop_chat_turn(service: UserChatService, session_id: Identity, request_id: Request) -> StoppedTurn:
         """Stop the answer that is being written; what it has done stays, a change that has begun is finished."""
         return service.stop(session_id, request_id)
 
@@ -83,4 +104,4 @@ def register_turn_operations(module: Module) -> None:
 
 
 def _first_answer(chat: UserChatService, crud: SessionCrud, current: CurrentUser) -> FirstAnswer:
-    return FirstAnswerOfTheLastChat(chat, crud, current)
+    return AfterTheStart(TakenUp(chat, crud, current).look, FirstAnswerOfTheLastChat(chat, crud, current).prepare)

@@ -21,6 +21,10 @@ const WORDS: Record<Ending, MessageKey> = {
   restart: "chat.ending.restart",
 };
 
+/** A stopped answer without a word or a step of its own: hz's sentence in it says what the line under it says. */
+export const nothingBeforeStop = ({ ending, steps, text }: Pick<SchemaSessionMessage, "ending" | "steps" | "text">) =>
+  ending === "stopped" && !steps && text === "You stopped this answer. Nothing was done yet.";
+
 /**
  * `limit`: the setting whose limit in dollars ended it. `onGoOn`: only under the newest message, and only while a
  * message can be sent.
@@ -30,7 +34,7 @@ export function TurnEnding({ ending, limit, onGoOn }: { ending: Ending; limit?: 
     <div data-turn-ending={ending} className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
       <span>{t(limit ? "chat.ending.limit" : (WORDS[ending] ?? "chat.ending.provider"))}</span>
       {onGoOn && (
-        <Button type="button" size="sm" className="min-h-9" onClick={onGoOn}>
+        <Button type="button" size="sm" data-pane-action className="min-h-9" onClick={onGoOn}>
           {t("chat.goOn")}
         </Button>
       )}

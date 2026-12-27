@@ -38,6 +38,9 @@ struct WorkspaceView: WebRepresentable {
     var selectedWorkspaceName: () -> String? = { nil }
     var severalWorkspaces: () -> Bool = { false }
     var machineWorkspaces: () -> [MachineWorkspace] = { [] }
+    /// Opens a Heinzel's chat in another workspace this app is signed in to; false when it can't.
+    var openChatElsewhere: (_ address: String, _ heinzel: String) -> Bool = { _, _ in false }
+    var startChat: String?
     var isEnrollmentViewCurrent: () -> Bool = { false }
     var chatRequest: HeinzelChatRequest?
     var promptComposer: NativePromptComposer?
@@ -62,7 +65,7 @@ struct WorkspaceView: WebRepresentable {
                    isWidgetWorkspaceCurrent: isWidgetWorkspaceCurrent, isMenuWorkspaceCurrent: isMenuWorkspaceCurrent,
                    selectedWorkspaceName: selectedWorkspaceName, severalWorkspaces: severalWorkspaces,
                    openWorkspaceChooser: openWorkspaceChooser,
-                   machineWorkspaces: machineWorkspaces,
+                   machineWorkspaces: machineWorkspaces, openChatElsewhere: openChatElsewhere,
                    isEnrollmentViewCurrent: isEnrollmentViewCurrent)
     }
 
@@ -98,6 +101,9 @@ struct WorkspaceView: WebRepresentable {
         )
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelShare"
+        )
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelScreenshot"
         )
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelWorkspaces"
@@ -184,7 +190,10 @@ struct WorkspaceView: WebRepresentable {
                     open: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspaces'),
                     several: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspace-several'),
                     machines: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('machines'),
-                    machine: (id, kind) => window.webkit.messageHandlers.heinzelWorkspaces.postMessage({ action: 'machine', id, kind })
+                    machine: (id, kind) => window.webkit.messageHandlers.heinzelWorkspaces.postMessage({ action: 'machine', id, kind }),
+                    chat: (address, id) => navigator.userActivation?.isActive
+                        ? window.webkit.messageHandlers.heinzelWorkspaces.postMessage({ action: 'chat', address, id })
+                        : Promise.resolve(false)
                 });
                 const audio = action => {
                     if (action === "start" && !navigator.userActivation?.isActive) return Promise.resolve(false);
@@ -199,6 +208,7 @@ struct WorkspaceView: WebRepresentable {
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
                 const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
+                const screenshot = way => window.webkit.messageHandlers.heinzelScreenshot.postMessage(way === "window" ? "window" : "area");
                 const push = request => {
                     // Whether the page registers with its paired device token: it says so itself (an action key's
                     // registration), or it has no session token, which would come first (web/src/api/token.ts).
@@ -211,8 +221,9 @@ struct WorkspaceView: WebRepresentable {
                     const share = typeof request.share === "boolean" ? { share: request.share } : {};
                     return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share });
                 };
+                // `addFiles`: this app opens its file panel for the page.
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), share, workspaceAudio: false, \(appBuildMember) \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,
@@ -233,7 +244,7 @@ struct WorkspaceView: WebRepresentable {
         context.coordinator.observeBackground(of: view, onChange: appearance)
         context.coordinator.pageEnd = PageEnd.hold(view.scrollView)
         #endif
-        view.load(URLRequest(url: endpoint.url))
+        view.load(URLRequest(url: endpoint.start(chat: startChat)))
         return view
     }
 

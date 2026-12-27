@@ -1,16 +1,18 @@
 """A Heinzel's level on its profile, its two operations, and a turn's model chosen by it (ADR 0158)."""
 
 import asyncio
+import threading
 from dataclasses import dataclass
 
 import pytest
 
 from heinzel import CurrentUser, HeinzelError, ModelOffer, UsageEntry
-from heinzel.kernel import OperationLet
+from heinzel.kernel import OperationLet, ProcessOutcome
 from heinzel.modules.heinzel._level_operations import level_view
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange, changed
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 from tests.unit.modules.user_chat_test import setup_chat
 
@@ -29,7 +31,12 @@ class HousePlugin(Plugin):
         ]
 
 
-def chat_service(crud, current, settings: Settings, plugin: Plugin | None = None):
+def signed_in(_command, **_options) -> ProcessOutcome:
+    """Claude Code, as far as a look at the level asks it: somebody is signed in."""
+    return ProcessOutcome(returncode=0, stdout='{"loggedIn": true}', stderr="")
+
+
+def chat_service(crud, current, settings: Settings, plugin: Plugin | None = None, execute=signed_in):
     return UserChatService(
         crud,
         current,
@@ -37,6 +44,7 @@ def chat_service(crud, current, settings: Settings, plugin: Plugin | None = None
         load=lambda: settings,  # type: ignore[arg-type, return-value]
         models=Models(plugin or HousePlugin()),
         usage=list[UsageEntry]().append,
+        execute=execute,
     )
 
 
@@ -206,6 +214,94 @@ def test_a_heinzel_says_before_its_turn_that_nobody_signed_in(tmp_path, monkeypa
     assert plugin.asked == 1, "every look at the page asks; the plugin is asked once in a while"
 
 
+@pytest.mark.parametrize(
+    ("status", "code", "waits"),
+    [
+        ('{"loggedIn": false}', 1, True),
+        ('{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}', 0, False),
+        ("no such command", 1, False),  # not known is no reason to hold the chat
+        (None, 0, False),  # it didn't answer in time
+    ],
+)
+def test_a_chat_on_claude_code_says_beforehand_that_nobody_signed_in(tmp_path, status, code, waits):
+    asked = []
+
+    def execute(command, **_options):
+        asked.append(command[1:])
+        if status is None:
+            raise TimeoutError
+        return ProcessOutcome(returncode=code, stdout=status, stderr="")
+
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        chat = chat_service(crud, current, Settings(access="claude-code"), execute=execute)
+        chat.which = lambda name: f"/opt/{name}"
+        view = level_view(chat, crud, session)
+    assert asked == [["auth", "status", "--json"]]
+    assert (view.runs_as is None) == waits
+    assert ("`claude auth login`" in view.problem) if waits else (view.problem is None)
+
+
+def test_the_sign_in_is_asked_once_in_a_while_and_seen_after_it(monkeypatch):
+    from heinzel.modules.heinzel import _claude_sign_in as sign_in
+
+    now, answers, asked = [100.0], [True, False], []
+    monkeypatch.setattr(sign_in, "_asked", {})
+    monkeypatch.setattr(sign_in.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(sign_in, "subscription_signed_out", lambda *_: asked.append(1) or answers[len(asked) - 1])
+    assert [sign_in.signed_out_of_claude("claude", sign_in.run_bounded) for _ in range(3)] == [True] * 3
+    now[0] += 11
+    assert not sign_in.signed_out_of_claude("claude", sign_in.run_bounded)
+    assert len(asked) == 2
+
+
+def test_a_slow_claude_code_holds_up_no_chat(monkeypatch):
+    from heinzel.modules.heinzel import _claude_sign_in as sign_in
+
+    now, asked, says, known = [100.0], [], threading.Event(), {}
+
+    def slow(*_):
+        asked.append(1)
+        assert says.wait(scaled(30))
+        return True
+
+    def chats_open() -> list[bool]:
+        return [sign_in.signed_out_of_claude("claude", sign_in.run_bounded) for _ in range(3)]
+
+    monkeypatch.setattr(sign_in, "_asked", known)
+    monkeypatch.setattr(sign_in, "WAITS", 0.01)
+    monkeypatch.setattr(sign_in, "FIRST", 0.01)
+    monkeypatch.setattr(sign_in.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(sign_in, "subscription_signed_out", slow)
+    assert chats_open() == [False] * 3, "nothing is known yet"
+    under_way = sign_in._asking["claude"]
+    says.set()
+    assert under_way.wait(scaled(30))
+    assert chats_open() == [True] * 3
+    now[0] += 11
+    says.clear()
+    assert chats_open() == [True] * 3, "the last answer counts while it asks"
+    under_way = sign_in._asking["claude"]
+    says.set()
+    assert under_way.wait(scaled(30))
+    assert len(asked) == 2
+
+
+def test_the_first_answer_is_waited_for_though_it_is_slow(monkeypatch):
+    from heinzel.modules.heinzel import _claude_sign_in as sign_in
+
+    says = threading.Event()
+    monkeypatch.setattr(sign_in, "_asked", {})
+    monkeypatch.setattr(sign_in, "WAITS", 0.01)
+    monkeypatch.setattr(sign_in, "FIRST", scaled(30))
+    monkeypatch.setattr(sign_in, "subscription_signed_out", lambda *_: says.wait(scaled(30)))
+    later = threading.Timer(0.2, says.set)
+    later.start()
+    assert sign_in.signed_out_of_claude("claude", sign_in.run_bounded), "no page would ask again"
+    later.join()
+
+
 def test_a_level_change_during_a_turn_is_seen_without_calling_the_plugin(tmp_path):
     current = CurrentUser(tmp_path / "identity")
     with current.local("cli"):
@@ -289,7 +385,7 @@ def test_the_operations_read_and_set_the_level(tmp_path, make_kernel):
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = chat_service(crud, current, Settings())
-        before = operations["level"](chat, crud, session)
+        before = operations["level"](chat, crud, kernel, session)
         after = operations["set-level"](chat, crud, session, "lvl-1", 1, level="high", provider="acme")
         again = operations["set-level"](chat, crud, session, "lvl-1", 1, level="high", provider="acme")
     assert (before.level, before.profile_revision) == ("auto", 1)

@@ -97,7 +97,7 @@ def test_unaccepted_turn_never_previews_set(connected, monkeypatch):
     def forbidden(*_args):
         pytest.fail("A turn without an accepted message must not preview the set")
 
-    monkeypatch.setattr("heinzel.modules.heinzel._interactive_turn.read_set_tool_preview", forbidden)
+    monkeypatch.setattr("heinzel.modules.heinzel._turn_dispatch.read_set_tool_preview", forbidden)
     with pytest.raises(HeinzelError, match="No accepted message"):
         asyncio.run(
             InteractiveTurn(crud).run(

@@ -15,7 +15,14 @@ export type WorkspacePanel = {
   about?: About | null;
 };
 
-type Props = { panels: WorkspacePanel[]; active: string; onSelect: (id: string) => void; flowing?: boolean };
+type Props = {
+  panels: WorkspacePanel[];
+  active: string;
+  onSelect: (id: string) => void;
+  flowing?: boolean;
+  /** The shown panel has the whole screen and its own way back: no tabs above it. */
+  alone?: boolean;
+};
 
 /** Reveal a tab horizontally without moving the workspace's vertical scroll position. */
 function revealTab(tab: HTMLButtonElement | undefined) {
@@ -27,7 +34,7 @@ function revealTab(tab: HTMLButtonElement | undefined) {
   else if (box.right > bounds.right) list.scrollLeft += box.right - bounds.right;
 }
 
-export function WorkspacePanels({ panels, active, onSelect, flowing = false }: Props) {
+export function WorkspacePanels({ panels, active, onSelect, flowing = false, alone = false }: Props) {
   const prefix = useId();
   const tabs = useRef(new Map<string, HTMLButtonElement>());
   const previous = useRef<string | undefined>(undefined);
@@ -50,8 +57,12 @@ export function WorkspacePanels({ panels, active, onSelect, flowing = false }: P
   }, [selected, panels]);
   return (
     <>
+      {/* Out of sight but there: a finger that pulls the chat up by this row would lose hold of it. */}
       {(tabbed || about) && (
-        <div className="workspace-tabs flex min-w-0 shrink-0 items-center border-b border-border px-2 py-1">
+        <div
+          hidden={alone}
+          className="workspace-tabs flex min-w-0 shrink-0 items-center border-b border-border px-2 py-1"
+        >
           {tabbed ? (
             <div
               role="tablist"
@@ -115,8 +126,8 @@ export function WorkspacePanels({ panels, active, onSelect, flowing = false }: P
           key={panel.id}
           role="tabpanel"
           id={`${prefix}-${panel.id}`}
-          aria-labelledby={panels.length > 1 ? `${prefix}-${panel.id}-tab` : undefined}
-          aria-label={panels.length === 1 ? panel.title : undefined}
+          aria-labelledby={tabbed && !alone ? `${prefix}-${panel.id}-tab` : undefined}
+          aria-label={tabbed && !alone ? undefined : panel.title}
           hidden={panel.id !== selected}
           className={cn(
             // Clip, not scroll: a page or contributed panel wider than the column stays put instead of panning sideways.

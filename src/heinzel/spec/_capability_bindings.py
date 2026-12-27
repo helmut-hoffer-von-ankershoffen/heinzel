@@ -145,6 +145,24 @@ class CapabilitySettings(ModuleSettings):
         ),
         json_schema_extra=_options("team-graph"),
     )
+    web_search: str | None = Field(
+        default=None,
+        title="Web search",
+        description=(
+            "Who searches the web for your Heinzels, such as Brave Search. Without a service, or without its key, the "
+            "search of their own AI does it."
+        ),
+        json_schema_extra=_options("web-search"),
+    )
+    local_model: str | None = Field(
+        default=None,
+        title="Model on this Mac",
+        description=(
+            "The open model that runs on this computer, such as the one of the plugin On this Mac. Without one, or "
+            "until it is downloaded, Apple's model or simple rules do its work."
+        ),
+        json_schema_extra=_options("local-model"),
+    )
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
@@ -155,10 +173,12 @@ class CapabilitySettings(ModuleSettings):
             "code_host",
             "directory",
             "documents",
+            "local_model",
             "mail",
             "meetings",
             "team_graph",
             "tracker",
+            "web_search",
         }
     )
 

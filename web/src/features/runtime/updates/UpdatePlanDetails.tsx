@@ -4,9 +4,9 @@
 // a reason a person can act on. Never a paragraph per plugin.
 import { useId } from "react";
 import type { SchemaPluginPlan, SchemaUpdatePlan } from "@/api/client";
+import { Switch } from "@/components/ui/switch";
 import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { type MessageKey, t } from "@/i18n";
-import { Switch } from "@/layout/SettingControls";
 import { type Target, target as targetOf } from "./updateTarget";
 
 /** A plugin that stays or is asked again: its name and what happens to it, in the words of the command line's plan. */

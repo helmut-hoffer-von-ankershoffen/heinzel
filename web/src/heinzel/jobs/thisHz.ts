@@ -46,14 +46,15 @@ export function useNoticePlace(): string | null {
   return t("jobs.place.on", { places: together([computer, ...phones]) });
 }
 
-const useChosenAi = () =>
+/** The AI hz uses where nothing else is chosen, and who pays for it. */
+export const useChosenAi = () =>
   useQuery({ queryKey: keys.ai.models, queryFn: () => unwrap(api.GET("/ai/models")), retry: false }).data;
 
-/** Who gets the text a Heinzel reads: "Claude", another AI by its name, or words that are true of any. */
+/** Who gets the text a Heinzel reads: "Claude, its AI", another one by its name, or words that are true of any. */
 export function useReader(): string {
   const used = useChosenAi();
   if (!used?.access) return t("data.someAi");
-  return used.access === CLAUDE_CODE ? "Claude" : used.title;
+  return t("data.itsAi", { ai: used.access === CLAUDE_CODE ? "Claude" : used.title });
 }
 
 /** Whose AI a new Heinzel works with, and what that costs; null when no AI is chosen or hz can't tell. */

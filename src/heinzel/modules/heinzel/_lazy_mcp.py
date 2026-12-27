@@ -6,7 +6,8 @@ import contextlib
 import json
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
-from heinzel.kernel import ChatToolError, FoundMcpServers, FoundTool, Kernel, found_tools, untrusted
+from heinzel import HeinzelError
+from heinzel.kernel import ChatToolError, FoundMcpDiagnostic, FoundMcpServers, FoundTool, Kernel, found_tools, untrusted
 from heinzel.modules.heinzel._data_rights import known_to
 from heinzel.services.session._data_heard import note_stranger
 from heinzel.spec._private_data import DataRights
@@ -27,12 +28,23 @@ def _valid_offset(offset: object) -> TypeGuard[int]:
 class ExternalTools:
     """A turn-bound directory and gateway; actual calls still follow the found-tool policy."""
 
-    def __init__(self, kernel: Kernel, actions: str, *, attended: bool, rights: DataRights | None = None) -> None:
-        self.kernel, self.actions, self.attended, self.rights = kernel, actions, attended, rights
+    def __init__(
+        self,
+        kernel: Kernel,
+        actions: str,
+        *,
+        attended: bool,
+        rights: DataRights | None = None,
+        off: frozenset[str] = frozenset(),
+    ) -> None:
+        """`off` names the servers the person switched off for this chat."""
+        self.kernel, self.actions, self.attended, self.rights, self.off = kernel, actions, attended, rights, off
         self.observe: Callable[[str, list[FoundTool]], None] | None = None
+        self._looked: tuple[list[FoundTool], list[str] | None] | None = None
 
     def _names(self) -> list[str]:
-        return self.kernel.resolve(FoundMcpServers).names()
+        """Every server this chat may use; whoever looks for one asks here."""
+        return [name for name in self.kernel.resolve(FoundMcpServers).names() if name not in self.off]
 
     @staticmethod
     def _page(items: list[Any], offset: int) -> str:
@@ -47,6 +59,43 @@ class ExternalTools:
         if not _valid_offset(offset):
             return OFFSET_ERROR
         return self._page(self._names(), offset)
+
+    def names(self) -> list[str]:
+        """The namespaces of the enabled servers, without starting them."""
+        return self._names()
+
+    def look(self) -> list[FoundMcpDiagnostic] | None:
+        """Read what hz knows of the servers for the turn that begins now; how each of them is."""
+        service = self.kernel.resolve(FoundMcpServers)
+        with service.one_look():
+            tools = self.every()
+            self._looked = tools, self._names() if tools else None
+            return service.diagnostics()
+
+    def learn(self) -> None:
+        """Have the servers hz has not listed asked beside this turn; until then the gateway has them."""
+        with contextlib.suppress(HeinzelError):
+            self.kernel.resolve(FoundMcpServers).look_beside()
+
+    def begins(self) -> "tuple[list[FoundTool], Callable[[], list[str]]]":
+        """The tools and the servers a turn begins with: read just before, or now; a later turn reads them anew."""
+        if self._looked is None:
+            self.look()
+        tools, names = self._looked or ([], None)
+        self._looked = None
+        return tools, self._names if names is None else lambda: names
+
+    def every(self) -> list[FoundTool]:
+        """Every enabled server's tools, from what hz knows of them; nothing of it reaches the model by itself.
+
+        No server is started for it: one hz has not listed yet stays behind the gateway, which asks it when needed.
+        None with a provider that can't say what it knows without asking the servers: those stay behind the gateway.
+        """
+        if not self.kernel.resolve(FoundMcpServers).diagnostics() or not (names := set(self._names())):
+            return []
+        rights = known_to(found_tools, self.rights)
+        found = found_tools(self.kernel, self.actions, attended=self.attended, asks=False, **rights)
+        return [tool for tool in found if tool.found.namespace in names]
 
     def _tools(self, server: object) -> list[FoundTool]:
         if not isinstance(server, str) or server not in self._names():

@@ -1,8 +1,20 @@
 // "Surprise me" for the first start (canvas boards 17 and 17b): a new look from the choices the drawing already has
-// (age, build, beard, hat and shirt colour, accessories), never the one you have now, and a new suggested name while
+// (age, build, beard, hair, hat, shirt, trousers, boots, accessories), never the one you have now, and a new suggested name while
 // the name is still the suggestion. Pure functions with the random source passed in, so tests can pin it.
 import type { SchemaHeinzelAppearance } from "@/api/client";
-import { ACCESSORIES, AGES, BEARDS, BUILDS, HATS, SHIRTS } from "@/components/heinzel";
+import {
+  ACCESSORIES,
+  AGES,
+  BEARDS,
+  BUILDS,
+  CLOTHES,
+  HAIR_STYLES,
+  HAIRS,
+  HAT_KINDS,
+  HATS,
+  PATTERNS,
+  SHIRTS,
+} from "@/components/heinzel";
 
 export type Look = SchemaHeinzelAppearance;
 export type Random = () => number;
@@ -23,6 +35,15 @@ function pick<T>(items: readonly T[], random: Random): T {
   return items[Math.min(items.length - 1, Math.floor(random() * items.length))] as T;
 }
 
+const LATER = ["hat_kind", "hair", "hair_style", "pattern", "trousers", "boots"] as const;
+/** What is drawn where nobody chose; the others have a colour of their own then. */
+const USUAL: Partial<Record<(typeof LATER)[number], string>> = {
+  hat_kind: "pointed",
+  hair_style: "short",
+  pattern: "plain",
+};
+const keys = <Key extends string>(palette: Record<Key, unknown>) => Object.keys(palette) as Key[];
+
 /** Whether two looks draw the same figure (an absent choice and a null one are the same). */
 export function sameLook(a: Look, b: Look): boolean {
   const accessories = (look: Look) => ACCESSORIES.filter((item) => look.accessories?.includes(item)).join(",");
@@ -32,8 +53,21 @@ export function sameLook(a: Look, b: Look): boolean {
     (a.beard ?? null) === (b.beard ?? null) &&
     (a.hat ?? null) === (b.hat ?? null) &&
     (a.shirt ?? null) === (b.shirt ?? null) &&
+    LATER.every((part) => (a[part] ?? USUAL[part]) === (b[part] ?? USUAL[part])) &&
     accessories(a) === accessories(b)
   );
+}
+
+/** A hat and a shirt for a new Heinzel in colours nobody wears yet, while there are any; the rest is for you to choose. */
+export function freshColours(others: readonly Partial<Look>[], random: Random = Math.random): Look {
+  const free = <Key extends string>(all: Key[], taken: (Key | null | undefined)[]) => {
+    const left = all.filter((one) => !taken.includes(one));
+    return pick(left.length > 0 ? left : all, random);
+  };
+  // One without a choice of its own wears the theme's red and green.
+  const hat = free(keys(HATS), [...others.map((look) => look.hat ?? "red")]);
+  const shirt = free(keys(SHIRTS), [...others.map((look) => look.shirt ?? "green")]);
+  return { ...START_LOOK, hat, shirt };
 }
 
 function roll(random: Random): Look {
@@ -43,7 +77,14 @@ function roll(random: Random): Look {
     beard: pick(BEARDS, random),
     hat: pick(Object.keys(HATS) as (keyof typeof HATS)[], random),
     shirt: pick(Object.keys(SHIRTS) as (keyof typeof SHIRTS)[], random),
-    accessories: ACCESSORIES.filter(() => random() < 0.25),
+    // Most stay a Heinzelmännchen with a pointed hat and brown boots; now and then one is something special.
+    hat_kind: random() < 0.6 ? "pointed" : pick(HAT_KINDS, random),
+    hair: random() < 0.5 ? null : pick(keys(HAIRS), random),
+    hair_style: pick(HAIR_STYLES, random),
+    pattern: random() < 0.5 ? "plain" : pick(PATTERNS, random),
+    trousers: random() < 0.5 ? null : pick(keys(CLOTHES), random),
+    boots: random() < 0.5 ? null : pick(keys(CLOTHES), random),
+    accessories: ACCESSORIES.filter(() => random() < 0.15),
   };
 }
 
@@ -73,4 +114,27 @@ export function surprise(current: Meeting, random: Random = Math.random): Meetin
   if (!untouched) return { ...current, look };
   const name = surpriseName(current.suggested, random);
   return { name, suggested: name, look };
+}
+
+const nth = <T>(items: readonly T[], place: number): T => items[place % items.length] as T;
+
+/**
+ * Who a new Heinzel would be: the first suggested name nobody here has, with a look that always goes with that name. It
+ * is no throw of dice, so when hz's answer was lost, asking again asks for the same one.
+ */
+export function newcomer(taken: readonly string[]): { name: string; look: Look } {
+  const free = SUGGESTED_NAMES.findIndex((name) => !taken.includes(name));
+  if (free === 0) return { name: SUGGESTED_NAMES[0], look: START_LOOK };
+  const at = free > 0 ? free : taken.length;
+  return {
+    name: free > 0 ? nth(SUGGESTED_NAMES, free) : `${nth(SUGGESTED_NAMES, at)} ${taken.length + 1}`,
+    look: {
+      age: nth(["old", "grown", "young", "grown"] as const, at),
+      build: nth(BUILDS, at),
+      beard: nth(BEARDS, at),
+      hat: nth(Object.keys(HATS) as (keyof typeof HATS)[], at),
+      shirt: nth(Object.keys(SHIRTS) as (keyof typeof SHIRTS)[], at + 6),
+      accessories: at % 3 === 0 ? ["scarf"] : [],
+    },
+  };
 }

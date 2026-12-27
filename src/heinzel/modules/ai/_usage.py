@@ -52,8 +52,25 @@ class AiSettings(ModuleSettings):
         "keeps its own cap.",
         json_schema_extra={"x-unit": "usd"},
     )
+    on_this_mac: bool = Field(
+        default=True,
+        title="On this Mac: headings and topics",
+        description="Headings, topics and moods are worked out on this computer, by a small model. It costs nothing, "
+        "and with Apple's model or hz's own plugin no text leaves this Mac. Switched off, simple rules do it.",
+        json_schema_extra={"x-live": True},  # the service is built anew when it changes
+    )
+    model_on_this_mac: Literal["auto", "apple", "open"] = Field(
+        default="auto",
+        title="Which model on this Mac",
+        description="The better one is the small open model once it is downloaded, until then Apple's. Fix one, and "
+        "simple rules do the work while it isn't there.",
+        json_schema_extra={
+            "x-live": True,
+            "x-labels": {"auto": "The better one", "apple": "Apple's model", "open": "Small open model"},
+        },
+    )
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"daily_budget_usd"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"daily_budget_usd", "model_on_this_mac", "on_this_mac"})
 
 
 class UsageRow(BaseModel):

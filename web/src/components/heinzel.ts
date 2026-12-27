@@ -35,6 +35,26 @@ export const HATS = {
   purple: "#8E5BD8",
   slate: "#64748B",
 } as const;
+/** What trousers and boots come in; without a choice they are brown, as they always were. */
+export const CLOTHES = { ...SHIRTS, red: "#E8572A", brown: "#8D6248", black: "#3A3D44" } as const;
+export type Cloth = keyof typeof CLOTHES;
+/** Hair, brows and beard have one colour; without a choice the age sets it. */
+export const HAIRS = {
+  blond: { hair: "#EDB22F", brow: "#B9801C", light: "#F6C95A" },
+  ginger: { hair: "#D9622B", brow: "#9C3F14", light: "#EE8B58" },
+  brown: { hair: "#8B5A2B", brow: "#5E3A17", light: "#B07A45" },
+  black: { hair: "#35302F", brow: "#1A1718", light: "#5F5755" },
+  grey: { hair: "#9AA0A6", brow: "#6B7076", light: "#C3C8CC" },
+  white: { hair: "#ECEAE3", brow: "#B5AE9E", light: "#FFFFFF" },
+} as const;
+export type Hair = keyof typeof HAIRS;
+export const HAIR_STYLES = ["short", "long", "curls", "braids"] as const;
+export type HairStyle = (typeof HAIR_STYLES)[number];
+/** Kinds of hat, all in the hat's colour; a straw hat has it as its band. A baby has none, whatever is asked. */
+export const HAT_KINDS = ["pointed", "bobble", "cap", "straw", "top-hat", "none"] as const;
+export type HatKind = (typeof HAT_KINDS)[number];
+export const PATTERNS = ["plain", "stripes", "dots", "checks"] as const;
+export type Pattern = (typeof PATTERNS)[number];
 export type Shirt = keyof typeof SHIRTS;
 export type Hat = keyof typeof HATS;
 
@@ -62,19 +82,31 @@ export const STATES = [
 ] as const;
 export type HeinzelState = (typeof STATES)[number];
 /**
+ * How a Heinzelmännchen feels, worked out by hz from what really happened (ADR 0221). A state is what it does, a mood
+ * is how it is: the pose and the badge follow the state, the face follows the mood, and one at rest shows its mood
+ * with all of itself. Without a mood the drawing is as it always was.
+ *
+ * Each has a shape of its own that a tiny slot still shows, never a colour alone: both hands up, teeth, a closed smile,
+ * eyes to the ceiling above a small flat mouth, white eyes that look aside, a hat that hangs, a raised hand with a lifebuoy, closed eyes.
+ */
+export const MOODS = ["overjoyed", "happy", "calm", "bored", "restless", "down", "needs-help", "asleep"] as const;
+export type Mood = (typeof MOODS)[number];
+/**
  * What a Heinzelmännchen can wear or carry beyond its five choices, in the order they are layered. A closed set:
  * adding one is a code change, never something a plugin invents. Every age and build wears all of them. A baby too:
  * baby sunglasses and a baby umbrella are real and cute, the drawing scales them with the head, and a baby's cap-less
  * head leaves the umbrella and the scarf nothing to collide with.
  */
-export const ACCESSORIES = ["umbrella", "sunglasses", "scarf"] as const;
+export const ACCESSORIES = ["umbrella", "sunglasses", "glasses", "scarf", "feather"] as const;
 export type Accessory = (typeof ACCESSORIES)[number];
 
 /** How a screen reader hears each accessory, appended to the avatar's name when it has one. */
 export const ACCESSORY_LABEL: Record<Accessory, string> = {
   umbrella: "with an umbrella",
   sunglasses: "wearing sunglasses",
+  glasses: "wearing glasses",
   scarf: "wearing a scarf",
+  feather: "with a feather",
 };
 
 export function isAccessory(value: unknown): value is Accessory {
@@ -140,9 +172,16 @@ export type HeinzelLook = {
   age?: Age;
   beard?: Beard;
   hat?: Hat;
+  hat_kind?: HatKind;
+  hair?: Hair;
+  hair_style?: HairStyle;
   shirt?: Shirt;
+  pattern?: Pattern;
+  trousers?: Cloth;
+  boots?: Cloth;
   build?: Build;
   state?: HeinzelState;
+  mood?: Mood;
   /** Accessories to layer on, data only; unknown names are ignored (parseAccessories). */
   accessories?: readonly Accessory[];
   theme?: ThemeLook;
@@ -164,6 +203,9 @@ const BY_AGE: Record<Age, AgeLook> = {
   grown: { tip: -90, hair: "#B5651D", brow: "#7A3F12", light: "#CF8640", eye: 22, beard: "short" },
   old: { tip: -216, hair: "#ECEAE3", brow: "#B5AE9E", light: "#FFFFFF", eye: 20, beard: "long" },
 };
+
+/** The beard an age starts with, which a Heinzel wears until somebody chooses another. */
+export const bornBeard = (age: Age): Beard => BY_AGE[age].beard;
 
 type BuildLook = { head: number; shoulder: number; belly: number; hem: number };
 
@@ -277,10 +319,27 @@ function signs(age: Age, state: HeinzelState): Shape[] {
   }
 }
 
+/** A lifebuoy: it asks for help, and that is all right. */
+function lifebuoy(age: Age): Shape[] {
+  const [red, x, y] = ["#D9534F", 440, 84];
+  const band = (dx: number, dy: number) =>
+    line(`M${x + dx * 26} ${y + dy * 26} L${x + dx * 50} ${y + dy * 50}`, red, 24);
+  return badge(age, red, [
+    circle(x, y, 50, WHITE),
+    band(0.71, 0.71),
+    band(-0.71, 0.71),
+    band(0.71, -0.71),
+    band(-0.71, -0.71),
+    circle(x, y, 22, red),
+    circle(x, y, 17, WHITE),
+  ]);
+}
+
 const FRAME = "#2B2B38";
 const LENS = "#171722";
 const GLINT = "#9AA5CE";
 const CANOPY_COLOUR = "#2F80ED";
+const STRAW = "#E3BC62";
 const POLE = "#5D4037";
 const SCARF = "#C0392B";
 const SCARF_STRIPE = "#F3E5C8";
@@ -309,6 +368,33 @@ function sunglasses(): Shape {
     line("M170 296 L188 268", GLINT, 6),
     line("M278 296 L296 268", GLINT, 6),
   ]);
+}
+
+/** Glasses to read with: two thin rims, so the eyes stay to be seen. */
+function glasses(): Shape {
+  const rim = (cx: number) =>
+    line(`M${cx - 38} 276 A38 38 0 1 0 ${cx + 38} 276 A38 38 0 1 0 ${cx - 38} 276 Z`, FRAME, 8);
+  return layer("glasses", [
+    rim(202),
+    rim(310),
+    line("M240 270 Q256 260 272 270", FRAME, 8),
+    line("M164 270 L108 256", FRAME, 7),
+    line("M348 270 L404 256", FRAME, 7),
+  ]);
+}
+
+/** A feather behind the hat's band, or in the hair; never in the colour of the hat it stands on. */
+function feather(hat: string, small: boolean): Shape {
+  const colour = [HATS.green, HATS.teal].some((each) => each === hat) ? BUCKLE : HATS.green;
+  return layer(
+    "feather",
+    [
+      path("M358 164 C346 96 372 26 436 -8 C452 58 432 126 376 168 Z", colour),
+      path("M358 164 C346 96 372 26 436 -8 C410 50 388 104 370 166 Z", mix(colour, 0.35)),
+      line("M362 178 C376 116 398 62 430 6", mix(colour, -0.4), 6),
+    ],
+    small ? "translate(40 60) scale(0.85)" : undefined,
+  );
 }
 
 /** The umbrella, held in the right hand and tilted over the head; drawn behind the head and arm, so the cap shows under it. */
@@ -380,6 +466,165 @@ function cap(tip: number, colour: string): Shape[] {
   ];
 }
 
+/** A hat of another kind than the pointed one, between the brow and the tip its age gives it. */
+function otherHat(kind: Exclude<HatKind, "pointed" | "none">, tip: number, colour: string): Shape[] {
+  const [dark, light] = [mix(colour, -0.18), mix(colour, 0.55)];
+  switch (kind) {
+    case "bobble":
+      return [
+        circle(256, 28, 36, light),
+        path("M92 178 C92 78 166 26 256 26 C346 26 420 78 420 178 Z", colour),
+        line("M180 134 C186 94 200 66 216 48", dark, 9),
+        line("M256 130 V44", dark, 9),
+        line("M332 134 C326 94 312 66 296 48", dark, 9),
+        path(
+          "M84 176 C150 128 362 128 428 176 C434 200 418 214 400 206 C340 180 172 180 112 206 C94 214 78 200 84 176 Z",
+          light,
+        ),
+      ];
+    case "cap":
+      return [
+        path("M94 184 C94 82 168 34 256 34 C344 34 418 82 418 184 Z", colour),
+        line("M256 38 C238 78 232 120 232 160", dark, 7),
+        circle(256, 34, 11, dark),
+        path("M196 172 C290 138 424 146 486 190 C492 206 474 214 456 208 C376 186 286 184 208 200 Z", dark),
+      ];
+    case "straw":
+      return [
+        path("M122 176 C118 82 158 40 256 40 C354 40 394 82 390 176 Z", STRAW),
+        path("M121 140 C170 118 342 118 391 140 L390 178 C340 156 172 156 122 178 Z", colour),
+        path(
+          "M22 182 C60 140 452 140 490 182 C494 208 470 214 446 206 C350 178 162 178 66 206 C42 214 18 208 22 182 Z",
+          STRAW,
+        ),
+        line("M60 188 C150 162 362 162 452 188", mix(STRAW, -0.2), 5),
+      ];
+    case "top-hat": {
+      const top = Math.max(tip, -120);
+      return [
+        path(`M134 176 L120 ${top + 10} Q256 ${top - 26} 392 ${top + 10} L378 176 Z`, colour),
+        path(`M120 ${top + 10} Q256 ${top - 26} 392 ${top + 10} Q256 ${top + 42} 120 ${top + 10} Z`, mix(colour, 0.2)),
+        path("M131 132 Q256 108 381 132 L378 178 Q256 152 134 178 Z", dark),
+        path(
+          "M52 180 C110 138 402 138 460 180 C466 204 444 212 424 204 C340 178 172 178 88 204 C68 212 46 204 52 180 Z",
+          colour,
+        ),
+      ];
+    }
+  }
+}
+
+/** Hair that comes down, drawn behind the head: the face, the ears and the beard are in front of it. */
+function longHair(style: HairStyle, colour: string): Shape[] {
+  const both = (cx: number, cy: number, r: number, fill = colour) => [
+    circle(cx, cy, r, fill),
+    circle(512 - cx, cy, r, fill),
+  ];
+  switch (style) {
+    case "long":
+      return [
+        path(
+          "M256 60 C120 60 78 150 80 236 C74 330 44 400 62 470 C96 500 158 490 178 440 H334 C354 490 416 500 450 470 " +
+            "C468 400 438 330 432 236 C434 150 392 60 256 60 Z",
+          colour,
+        ),
+        line("M84 330 C78 390 74 420 86 462", mix(colour, -0.2), 8),
+        line("M428 330 C434 390 438 420 426 462", mix(colour, -0.2), 8),
+      ];
+    case "curls":
+      return [
+        ...both(118, 118, 46),
+        ...both(88, 180, 44),
+        ...both(84, 306, 40),
+        ...both(96, 366, 42),
+        ...both(80, 336, 12, mix(colour, -0.2)),
+        ...both(76, 186, 12, mix(colour, -0.2)),
+        ...both(184, 80, 44),
+        circle(256, 68, 42, colour),
+      ];
+    case "braids":
+      return [
+        ...both(88, 316, 34),
+        ...both(74, 366, 32),
+        ...both(66, 416, 30),
+        ...both(62, 460, 26),
+        ...both(60, 520, 22),
+        ...both(61, 490, 13, HATS.red),
+      ];
+    default:
+      return [];
+  }
+}
+
+/** How far the shirt reaches from its middle at a height, from the shoulder (0) to the hem (1). */
+function shirtEdge(b: BuildLook, at: number): [number, number] {
+  const [p, q] = [at, 1 - at];
+  const mixed = (one: number, two: number, three: number, four: number) =>
+    q ** 3 * one + 3 * q * q * p * two + 3 * q * p * p * three + p ** 3 * four;
+  return [mixed(b.shoulder, b.belly, b.belly, b.hem) - 1, mixed(500, 560, 640, 690)];
+}
+
+/** A shirt's pattern, inside its outline and under the belt, the collar and the arms. */
+function patternOf(pattern: Pattern, b: BuildLook, colour: string): Shape[] {
+  const ink = mix(colour, 0.5);
+  const band = (from: number, to: number): Shape => {
+    const edge = [from, (from + to) / 2, to].map((at) => shirtEdge(b, at));
+    const right = edge.map(([x, y]) => `${(256 + x).toFixed(1)} ${y.toFixed(1)}`);
+    const left = edge.map(([x, y]) => `${(256 - x).toFixed(1)} ${y.toFixed(1)}`).reverse();
+    return path(`M${[...right, ...left].join(" L")} Z`, ink);
+  };
+  switch (pattern) {
+    case "stripes":
+      return [band(0.06, 0.18), band(0.3, 0.41), band(0.53, 0.64), band(0.8, 0.92)];
+    case "checks": {
+      const narrow = Math.min(b.shoulder, b.hem) - 8;
+      const across = [-0.78, -0.26, 0.26, 0.78].map((at) => Math.round(256 + at * narrow));
+      return [
+        band(0.12, 0.17),
+        band(0.38, 0.43),
+        band(0.86, 0.91),
+        ...across.map((x) => line(`M${x} 500 V682`, ink, 7)),
+      ];
+    }
+    case "dots":
+      return [0.1, 0.27, 0.44, 0.88].flatMap((at, row) => {
+        const [half, y] = shirtEdge(b, at);
+        return [-3, -2, -1, 0, 1, 2, 3]
+          .map((column) => (column + (row % 2) / 2) * 46)
+          .filter((x) => Math.abs(x) + 12 < half)
+          .map((x) => circle(256 + x, Math.round(y), 9, ink));
+      });
+    default:
+      return [];
+  }
+}
+
+/** Where a hanging cap bends, in the head's own coordinates. */
+const bend = (tip: number) => 172 - (172 - tip) * 0.62;
+
+/** The same cap with its tip hanging down at the side. */
+function hangingCap(tip: number, colour: string): Shape[] {
+  const [rise, top] = [172 - tip, bend(tip)];
+  const [x, y] = [Math.min(470, 372 + rise * 0.3), Math.min(212, top + rise * 0.62)];
+  const [crown, , , brim] = cap(tip, colour) as [Shape, Shape, Shape, Shape];
+  return [
+    crown,
+    path(
+      `M100 172 C106 ${top + rise * 0.22} 168 ${top} 256 ${top} C350 ${top} ${x - 4} ${top + rise * 0.14} ${x + 16} ${y} ` +
+        `C${x + 18} ${y + 26} ${x - 22} ${y + 30} ${x - 26} ${y + 4} C${x - 40} ${y - rise * 0.2} 392 ${top + rise * 0.36} ` +
+        `364 ${top + rise * 0.36} C392 ${172 - rise * 0.16} 406 ${172 - rise * 0.08} 412 172 Z`,
+      colour,
+    ),
+    path(
+      `M${x - 26} ${y + 4} C${x - 40} ${y - rise * 0.2} 392 ${top + rise * 0.36} 364 ${top + rise * 0.36} ` +
+        `C352 ${top + rise * 0.3} 330 ${top + rise * 0.22} 300 ${top + rise * 0.2} C360 ${top + rise * 0.14} ${x - 24} ` +
+        `${top + rise * 0.26} ${x - 26} ${y + 4} Z`,
+      mix(colour, -0.15),
+    ),
+    brim,
+  ];
+}
+
 function beardShape(beard: Exclude<Beard, "none">, colour: string): Shape {
   const { bottom: b, half: w } = BEARD_SIZE[beard];
   const [l, r, mid] = [256 - w, 256 + w, 242 + (b - 242) * 0.55];
@@ -415,11 +660,105 @@ function mouth(state: HeinzelState, bearded: boolean, light: string): Shape[] {
     state === "blocked"
       ? line("M226 354 Q256 336 286 354", MOUTH, 10)
       : path(state === "done" ? "M214 334 C222 382 290 382 298 334 Z" : "M222 336 C230 368 282 368 290 336 Z", MOUTH);
-  const moustache = path(
+  return [lips, moustache(light)];
+}
+
+function moustache(light: string): Shape {
+  return path(
     "M256 308 C236 298 202 302 192 322 C212 336 240 328 256 316 C272 328 300 336 320 322 C310 302 276 298 256 308 Z",
     light,
   );
-  return [lips, moustache];
+}
+
+const TONGUE = "#E8746A";
+
+/** The brows of a mood, each side drawn from the outside in. */
+function moodBrows(mood: Mood, colour: string, width: number): Shape[] {
+  switch (mood) {
+    case "overjoyed":
+      return [line("M172 226 Q202 196 230 218", colour, width), line("M282 218 Q310 196 340 226", colour, width)];
+    case "restless": // one up, one flat: it wonders how much longer
+      return [line("M174 218 Q200 192 228 210", colour, width), line("M286 230 L336 228", colour, width)];
+    case "bored": // soft and a little raised, as one looks up
+      return [line("M176 224 Q202 210 228 222", colour, width), line("M284 222 Q310 210 336 224", colour, width)];
+    case "down": // up in the middle, soft
+      return [line("M172 244 Q198 238 222 216", colour, width), line("M290 216 Q314 238 340 244", colour, width)];
+    case "needs-help":
+      return [line("M172 222 Q196 206 224 196", colour, width), line("M288 196 Q316 206 340 222", colour, width)];
+    default:
+      return [line("M178 232 Q202 216 226 230", colour, width), line("M286 230 Q310 216 334 232", colour, width)];
+  }
+}
+
+function moodEyes(mood: Mood, size: number): Shape[] {
+  const both = (draw: (x: number) => Shape[]) => [...draw(202), ...draw(310)];
+  switch (mood) {
+    case "overjoyed":
+      return both((x) => [line(`M${x - 28} 286 Q${x} 240 ${x + 28} 286`, INK, 17)]);
+    case "restless":
+      return both((x) => [
+        circle(x, 274, size + 13, INK),
+        circle(x, 274, size + 7, WHITE),
+        circle(x + 14, 272, size * 0.68, INK),
+      ]);
+    case "bored": // to the ceiling, the lower lids a little up
+      return both((x) => {
+        const round = size + 9;
+        const half = Math.round(Math.sqrt(round ** 2 - 11 ** 2));
+        const eye = `M${x - half} 285 A${round} ${round} 0 1 1 ${x + half} 285 Z`;
+        return [path(eye, WHITE), circle(x + 3, 265, size * 0.66, INK), line(eye, INK, 6)];
+      });
+    case "down": // open and soft, looking down a little: sad for a moment, never sulking
+      return both((x) => [
+        circle(x, 284, size + 1, INK),
+        circle(x - size * 0.34, 294, size * 0.36, WHITE),
+        circle(x + size * 0.36, 276, size * 0.2, WHITE),
+      ]);
+    case "needs-help":
+      return both((x) => [
+        circle(x, 274, size + 6, INK),
+        circle(x + 9, 262, (size + 6) * 0.38, WHITE),
+        circle(x - 8, 284, (size + 6) * 0.2, WHITE),
+      ]);
+    default:
+      return eyes("idle", mood === "happy" ? size + 3 : size);
+  }
+}
+
+/** The mouth of a mood; with a beard it sits lower, under the moustache. */
+function moodMouth(mood: Mood, bearded: boolean, light: string): Shape[] {
+  const y = bearded ? 14 : 0;
+  const lips = (): Shape[] => {
+    switch (mood) {
+      case "overjoyed":
+        return [
+          path(`M184 ${314 + y} C190 ${420 + y} 322 ${420 + y} 328 ${314 + y} Z`, MOUTH),
+          path(`M218 ${376 + y} Q256 ${350 + y} 294 ${376 + y} Q256 ${404 + y} 218 ${376 + y} Z`, TONGUE),
+          path(`M196 ${314 + y} H316 L310 ${336 + y} H202 Z`, WHITE),
+        ];
+      case "happy":
+        return [
+          path(`M188 ${318 + y} C196 ${392 + y} 316 ${392 + y} 324 ${318 + y} Z`, MOUTH),
+          path(`M198 ${318 + y} H314 L308 ${342 + y} H204 Z`, WHITE),
+        ];
+      case "bored":
+        return [line(`M238 ${350 + y} H276`, MOUTH, 15)];
+      case "restless":
+        return [line(`M226 ${354 + y} Q244 ${340 + y} 258 ${352 + y} T292 ${344 + y}`, MOUTH, 15)];
+      case "down":
+        return [line(`M226 ${360 + y} Q256 ${338 + y} 286 ${360 + y}`, MOUTH, 16)];
+      case "needs-help":
+        return [
+          path(
+            `M256 ${326 + y} C284 ${326 + y} 290 ${382 + y} 256 ${382 + y} C222 ${382 + y} 228 ${326 + y} 256 ${326 + y} Z`,
+            MOUTH,
+          ),
+        ];
+      default:
+        return [line(`M222 ${342 + y} Q256 ${366 + y} 290 ${342 + y}`, MOUTH, 15)];
+    }
+  };
+  return bearded ? [...lips(), moustache(light)] : lips();
 }
 
 /** The head in the face's own 512 coordinates (centre 256,236, radius 158): ears, face, hair, beard, cap, features. */
@@ -428,13 +767,29 @@ function head(
   beard: Beard,
   hat: string,
   state: HeinzelState,
-  glasses: boolean,
+  worn: readonly Accessory[],
   snow: boolean,
+  { hat_kind = "pointed", hair, hair_style = "short" }: Pick<HeinzelLook, "hat_kind" | "hair" | "hair_style">,
   asset?: Shape,
+  mood?: Mood,
 ): Shape[] {
-  const look = BY_AGE[age];
+  const look = { ...BY_AGE[age], ...(hair ? HAIRS[hair] : {}) };
+  const dark = worn.includes("sunglasses");
   const brow = age === "old" ? 14 : 10;
+  const bearded = beard !== "none";
+  // A theme's own hat layer is drawn for the hat that stands.
+  const [pointed, bare] = [hat_kind === "pointed", hat_kind === "none" || look.tip === null];
+  const hangs = mood === "down" && !asset && pointed;
+  const tip = look.tip === null ? 0 : hangs ? bend(look.tip) : look.tip;
+  const hatShapes = (): Shape[] => {
+    if (look.tip === null || hat_kind === "none") return [];
+    if (hat_kind === "pointed") return hangs ? hangingCap(look.tip, hat) : cap(look.tip, hat);
+    const shapes = otherHat(hat_kind, look.tip, hat);
+    // One that can't hang slips to the side.
+    return mood === "down" ? [group("rotate(9 256 176)", shapes)] : shapes;
+  };
   return [
+    ...longHair(hair_style, look.hair),
     path("M112 226 C82 222 54 230 46 248 C40 264 58 280 86 286 C98 288 108 288 114 286 Z", FACE),
     path("M400 226 C430 222 458 230 466 248 C472 264 454 280 426 286 C414 288 404 288 398 286 Z", FACE),
     path("M108 240 C88 238 70 244 66 254 C64 264 76 272 94 274 C100 275 106 275 110 274 Z", EAR),
@@ -445,30 +800,35 @@ function head(
         "Q256 226 210 182 Q170 218 150 174 C126 186 106 210 96 246 Z",
       look.hair,
     ),
-    ...(beard === "none" ? [] : [beardShape(beard, look.hair)]),
+    ...(bearded ? [beardShape(beard, look.hair)] : []),
     ...(look.tip === null
       ? []
       : tag("hat", [
-          ...cap(look.tip, hat),
-          ...(asset ? [asset] : []),
-          ...(snow
+          ...hatShapes(),
+          ...(asset && pointed ? [asset] : []),
+          ...(snow && pointed
             ? [
                 path(
-                  `M228 ${look.tip + 22} Q264 ${look.tip - 11} 302 ${look.tip + 3} L310 ${look.tip + 22} Q266 ${look.tip + 17} 234 ${look.tip + 38} Z`,
+                  `M228 ${tip + 22} Q264 ${tip - 11} 302 ${tip + 3} L310 ${tip + 22} Q266 ${tip + 17} 234 ${tip + 38} Z`,
                   WHITE,
                 ),
               ]
             : []),
         ])),
+    ...(worn.includes("feather") ? tag("hat", [feather(bare ? "" : hat, look.tip === null)]) : []),
     circle(160, 318, 24, CHEEK),
     circle(352, 318, 24, CHEEK),
     // Brows: soft and raised; worried when blocked.
-    ...(state === "blocked"
-      ? [line("M176 230 L224 214", look.brow, 11), line("M288 214 L336 230", look.brow, 11)]
-      : [line("M178 232 Q202 216 226 230", look.brow, brow), line("M286 230 Q310 216 334 232", look.brow, brow)]),
-    ...tag("eyes", eyes(state, look.eye)),
-    ...(glasses ? [sunglasses()] : []),
-    ...mouth(state, beard !== "none", look.light),
+    ...(mood
+      ? moodBrows(mood, look.brow, brow + 2)
+      : state === "blocked"
+        ? [line("M176 230 L224 214", look.brow, 11), line("M288 214 L336 230", look.brow, 11)]
+        : [line("M178 232 Q202 216 226 230", look.brow, brow), line("M286 230 Q310 216 334 232", look.brow, brow)]),
+    // Behind sunglasses the wide eyes of a mood would show above the rim; the brows and the mouth say it there.
+    ...tag("eyes", mood && !dark ? moodEyes(mood, look.eye) : eyes(state, look.eye)),
+    ...(worn.includes("glasses") ? [glasses()] : []),
+    ...(dark ? [sunglasses()] : []),
+    ...(mood ? moodMouth(mood, bearded, look.light) : mouth(state, bearded, look.light)),
     ...(snow ? [circle(118, 140, 9, WHITE), circle(394, 105, 7, WHITE), circle(370, 360, 6, WHITE)] : []),
   ];
 }
@@ -484,6 +844,38 @@ function arm(shoulder: number, x: number, y: number, sleeve: string): Shape[] {
     ),
     circle(x, y + 8, 24, FACE),
   ];
+}
+
+/** An arm held up beside the head, its hand above the ear and inside the bust of this age. */
+function raised(age: Age, shoulder: number, sleeve: string): Shape[] {
+  const out = shoulder < 256 ? -1 : 1;
+  const [x, y] = [256 + out * Math.min(176, BUST[age][2] / 2 - 34), 262];
+  return [
+    path(
+      `M${shoulder - out * 26} 486 C${shoulder + out * 34} 470 ${x + out * 22} 380 ${x + out * 20} ${y + 8} ` +
+        `L${x - out * 18} ${y + 8} C${x - out * 18} 370 ${shoulder + out * 10} 420 ${shoulder - out * 40} 462 Z`,
+      sleeve,
+    ),
+    circle(x, y, 32, FACE),
+  ];
+}
+
+/** The arms of one at rest, by its mood: both up, one up for help, together in front, or down. */
+function moodArms(age: Age, mood: Mood, sleeve: string, build: BuildLook, holding: boolean): Shape[] {
+  const [left, right] = [256 - build.shoulder, 256 + build.shoulder];
+  const pole = arm(right, GRIP.x, GRIP.y, sleeve);
+  switch (mood) {
+    case "overjoyed":
+      return [...raised(age, left, sleeve), ...(holding ? pole : raised(age, right, sleeve))];
+    case "needs-help": // the left one, so that the badge at the right stays free
+      return [...raised(age, left, sleeve), ...(holding ? pole : arm(right, 256 + build.belly + 12, 640, sleeve))];
+    case "bored": // the chin in a hand
+      return arms("thinking", sleeve, build, holding);
+    case "restless":
+      return [...arm(left, 230, 590, sleeve), ...(holding ? pole : arm(right, 282, 590, sleeve))];
+    default:
+      return arms("idle", sleeve, build, holding);
+  }
 }
 
 /** The arms for a state: down, holding a tray, a hand raised or at the chin, or together in a little bow. */
@@ -565,23 +957,23 @@ function arms(state: HeinzelState, sleeve: string, build: BuildLook, holding: bo
   }
 }
 
-function legs(sitting: boolean, hem: number): Shape[] {
+function legs(sitting: boolean, hem: number, trousers: string, boots: string): Shape[] {
   const leg = Math.round(hem * 0.7);
   if (sitting)
     return [
       path(
         `M${256 - leg - 20} 680 H${256 + leg + 20} V744 Q${256 + leg + 20} 760 ${256 + leg + 4} 760 H${256 - leg - 4} ` +
           `Q${256 - leg - 20} 760 ${256 - leg - 20} 744 Z`,
-        TROUSERS,
+        trousers,
       ),
-      path(`M${256 - leg - 30} 800 Q${256 - leg - 30} 756 ${256 - leg + 14} 756 H248 V800 Z`, BOOTS),
-      path(`M${256 + leg + 30} 800 Q${256 + leg + 30} 756 ${256 + leg - 14} 756 H264 V800 Z`, BOOTS),
+      path(`M${256 - leg - 30} 800 Q${256 - leg - 30} 756 ${256 - leg + 14} 756 H248 V800 Z`, boots),
+      path(`M${256 + leg + 30} 800 Q${256 + leg + 30} 756 ${256 + leg - 14} 756 H264 V800 Z`, boots),
     ];
   return [
-    path(`M${256 - leg} 680 H250 V804 H${256 - leg + 6} Z`, TROUSERS),
-    path(`M${256 + leg} 680 H262 V804 H${256 + leg - 6} Z`, TROUSERS),
-    path(`M${256 - leg - 22} 846 Q${256 - leg - 22} 800 ${256 - leg + 16} 800 H250 V846 Z`, BOOTS),
-    path(`M${256 + leg + 22} 846 Q${256 + leg + 22} 800 ${256 + leg - 16} 800 H262 V846 Z`, BOOTS),
+    path(`M${256 - leg} 680 H250 V804 H${256 - leg + 6} Z`, trousers),
+    path(`M${256 + leg} 680 H262 V804 H${256 + leg - 6} Z`, trousers),
+    path(`M${256 - leg - 22} 846 Q${256 - leg - 22} 800 ${256 - leg + 16} 800 H250 V846 Z`, boots),
+    path(`M${256 + leg + 22} 846 Q${256 + leg + 22} 800 ${256 + leg - 16} 800 H262 V846 Z`, boots),
   ];
 }
 
@@ -607,17 +999,30 @@ const FACE_OF: Partial<Record<HeinzelState, HeinzelState>> = {
   dozing: "asleep",
 };
 
+/** The states that leave the face to the mood; the others say something with it themselves. */
+const SHOWS_MOOD: readonly HeinzelState[] = ["idle", "dozing", "working", "hammering", "waiting", "watching", "paused"];
+
 /** The whole Heinzelmännchen on the 512 by 860 canvas, back to front; the top 512 square is its bust. */
 export function heinzelShapes({
   age = "grown",
   beard,
   hat,
+  hat_kind,
+  hair,
+  hair_style,
   shirt,
+  pattern = "plain",
+  trousers,
+  boots,
   build = "regular",
-  state = "idle",
+  state: does = "idle",
+  mood: feels,
   accessories,
   theme,
 }: HeinzelLook = {}): Shape[] {
+  const rests = does === "idle" || does === "dozing";
+  const state = rests && feels === "asleep" ? "asleep" : does;
+  const mood = feels !== "asleep" && SHOWS_MOOD.includes(state) ? feels : undefined;
   const snow = theme?.decorations?.includes("snow") ?? false;
   const worn = parseAccessories([...(accessories ?? []), ...(snow ? ["scarf"] : [])]);
   const holding = worn.includes("umbrella");
@@ -629,31 +1034,34 @@ export function heinzelShapes({
   const [bl, br, hl, hr] = [256 - b.belly, 256 + b.belly, 256 - b.hem, 256 + b.hem];
   const scale = 0.75;
   const face = FACE_OF[state] ?? state;
-  const bow = state === "done" ? 18 : 0;
+  const bow = state === "done" ? 18 : rests && mood === "down" ? 12 : 0;
   const outfit = assetLayer(theme, `outfit-${age}`);
   const hatAsset = assetLayer(theme, `hat-${age}`, true);
   return [
-    ...legs(state === "asleep", b.hem),
+    ...legs(state === "asleep", b.hem, trousers ? CLOTHES[trousers] : TROUSERS, boots ? CLOTHES[boots] : BOOTS),
     path(
       `M${sl} 500 C${sl} 472 ${256 - b.shoulder * 0.5} 462 256 462 C${256 + b.shoulder * 0.5} 462 ${sr} 472 ${sr} 500 ` +
         `C${br} 560 ${br} 640 ${hr} 690 Q256 708 ${hl} 690 C${bl} 640 ${bl} 560 ${sl} 500 Z`,
       colour,
     ),
+    ...patternOf(pattern, b, colour),
     path("M200 466 C216 506 296 506 312 466 C290 476 222 476 200 466 Z", mix(colour, 0.25)),
     path(`M${bl + 6} 622 H${br - 6} V648 H${bl + 6} Z`, BELT),
     path("M238 618 H274 V652 H238 Z M248 628 V642 H264 V628 Z", BUCKLE),
     ...(worn.includes("umbrella") ? [umbrella(age)] : []),
-    ...arms(state, mix(colour, -0.08), b, holding),
+    ...(rests && mood
+      ? moodArms(age, mood, mix(colour, -0.08), b, holding)
+      : arms(state, mix(colour, -0.08), b, holding)),
     {
       kind: "group",
       transform: `matrix(${+(scale * b.head).toFixed(4)} 0 0 ${scale} ${+(256 - 256 * scale * b.head).toFixed(2)} ${
         350 - 236 * scale + bow
       })`,
-      children: head(age, chin, capColour, face, worn.includes("sunglasses"), snow, hatAsset),
+      children: head(age, chin, capColour, face, worn, snow, { hat_kind, hair, hair_style }, hatAsset, mood),
     },
     ...(outfit ? [group(`translate(256 0) scale(${b.shoulder / 108} 1) translate(-256 0)`, [outfit])] : []),
     ...(worn.includes("scarf") ? [scarf(b, theme?.palette?.scarf)] : []),
-    ...signs(age, state),
+    ...(rests && mood === "needs-help" ? lifebuoy(age) : signs(age, state)),
   ];
 }
 

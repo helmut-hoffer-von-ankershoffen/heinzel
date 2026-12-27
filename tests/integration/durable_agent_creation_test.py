@@ -7,11 +7,12 @@ run says nothing about how a real model interprets a sentence or whether a real 
 import asyncio
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal
+from heinzel.modules.heinzel import _go_on
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
@@ -329,7 +330,11 @@ def test_a_changed_source_account_voids_the_reviewed_schedule(make_kernel, tmp_p
     assert state["reads"] == 0
 
 
-def test_cancelled_turn_survives_reload_and_restart_without_replay_until_the_owner_sets_it_aside(make_kernel, tmp_path):
+def test_cancelled_turn_survives_reload_and_restart_without_replay_until_the_owner_sets_it_aside(
+    make_kernel, tmp_path, monkeypatch
+):
+    # One that had only looked goes on by itself for a while (ADR 0157, turn_goes_on_test); this one is too old for it.
+    monkeypatch.setattr(_go_on, "WITHIN", timedelta(0))
     kernel = make_kernel(builtins=True)
     current = kernel.resolve(CurrentUser)
     crud = kernel.resolve(SessionCrud)

@@ -3,6 +3,7 @@
 import { ArrowRight, Undo2 } from "lucide-react";
 import { useId } from "react";
 import { useNavigate } from "react-router";
+import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
@@ -12,12 +13,12 @@ import { type HeinzelChange, useHeinzelChanges } from "./changes";
 import { JobParts, Part } from "./JobAsk";
 import { reasonOf } from "./JobAsks";
 import { CARD, CardHead, QuestionCard, type QuestionProps } from "./QuestionCard";
-import { useBringBack } from "./queries";
+import { useBringBack, useHeinzelJobs } from "./queries";
 import { Saved } from "./Saved";
 import type { Answered, HeinzelAsk, HeinzelJob } from "./types";
 import { UndoChange } from "./UndoChange";
-import { inSentence, timeWords, whenWords } from "./when";
-import { seen } from "./words";
+import { inSentence, momentWords, timeWords, whenWords } from "./when";
+import { lines, seen } from "./words";
 
 type Other = NonNullable<HeinzelAsk["other"]>;
 
@@ -29,10 +30,45 @@ const onlyWhen = (job: HeinzelJob, was: HeinzelJob) =>
 /** Whom a card is about; one of several jobs by its name, for “Anton” alone does not say which one. */
 const whom = (name: string, title: string | undefined) => (title ? t("other.of", { name, title: seen(title) }) : name);
 
+/** Its name, its look and what it is there for, as they would be; the look as two figures, for that says it best. */
+function ItselfParts({
+  itself,
+  name,
+  wasRole,
+}: {
+  itself: NonNullable<Other["itself"]>;
+  name: string;
+  wasRole: string;
+}) {
+  const figures = itself.look && itself.was_look ? { now: itself.was_look, after: itself.look } : null;
+  return (
+    <>
+      {itself.name && <Part label={t("other.name")} now={seen(itself.name)} before={seen(name)} />}
+      {figures && (
+        <section aria-label={t("other.look")} className="flex min-w-0 flex-col gap-2">
+          <div className="flex items-end gap-6">
+            {(["now", "after"] as const).map((when) => (
+              <figure key={when} className="flex flex-col items-center gap-1">
+                <HeinzelAvatar {...appearanceLook(figures[when])} className="h-24 w-auto" />
+                <figcaption className="text-xs text-muted-foreground">{t(`other.look.${when}`)}</figcaption>
+              </figure>
+            ))}
+          </div>
+          {itself.looks && <p className="[overflow-wrap:anywhere]">{itself.looks}</p>}
+        </section>
+      )}
+      {itself.role && (
+        <Part label={t("changes.part.role")} now={lines(itself.role)} before={wasRole ? lines(wasRole) : null} />
+      )}
+    </>
+  );
+}
+
 export function OtherAsk({ other, ...question }: QuestionProps & { other: Other }) {
   const { was, touches, look, problem } = question.ask;
   const name = seen(other.name);
-  const { job, state } = other;
+  const { job, state, itself, job_is: comes } = other;
+  const zone = useHeinzelJobs(question.ask.session_id).data?.zone;
   const who = whom(name, other.several ? touches[0]?.title : undefined);
   const time = job && was && onlyWhen(job, was) && !state ? inSentence(whenWords(job.when)) : null;
   return (
@@ -42,9 +78,11 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
       asks={
         time
           ? t("other.asks.when", { name: who, when: time })
-          : t(state ? `other.asks.${state}` : "other.asks", { name: who })
+          : t(comes ? `other.asks.${comes}` : state ? `other.asks.${state}` : "other.asks", {
+              name: comes ? name : who,
+            })
       }
-      yes={t(state && !job ? `other.yes.${state}` : "other.yes", { name })}
+      yes={t(comes ? `other.yes.${comes}` : state && !job ? `other.yes.${state}` : "other.yes", { name })}
       no={t("other.no")}
       final={state === "retire"}
       unable={problem !== null}
@@ -55,17 +93,20 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
         <p className="text-muted-foreground [overflow-wrap:anywhere]">
           {t("other.was", { when: inSentence(whenWords(was.when)) })}
         </p>
+      ) : itself ? (
+        <ItselfParts itself={itself} name={other.name} wasRole={question.ask.was_role} />
       ) : job ? (
         <JobParts job={job} was={was} />
       ) : (
         touches.length > 0 && (
           <Part
-            label={t(state === "resume" ? "other.goes" : "other.stops")}
-            now={touches.map((each) => timeWords(each, touches.length === 1)).join("\n")}
+            label={t(comes === "gone" ? "other.goesAway" : state === "resume" ? "other.goes" : "other.stops")}
+            now={touches.map((each) => timeWords(each, touches.length === 1 && comes !== "gone")).join("\n")}
             before={null}
           />
         )
       )}
+      {other.until && !problem && <p>{t("other.until", { when: momentWords(other.until, zone) })}</p>}
       {state === "retire" && !problem && <p>{t("other.retireKeeps", { name })}</p>}
     </QuestionCard>
   );
@@ -109,7 +150,7 @@ export function ChangedOther({
     </Button>
   );
   return (
-    <section aria-labelledby={title} className={cn(CARD, "border-border")}>
+    <section data-outcome="" aria-labelledby={title} className={cn(CARD, "border-border")}>
       <CardHead id={title} look={look ?? {}}>
         {retired
           ? t(back.isSuccess ? "other.back" : "other.retired", { name })

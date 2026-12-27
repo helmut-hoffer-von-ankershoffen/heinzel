@@ -36,7 +36,7 @@ opening and stopping the workspace.
 You should see:
 
 ```text
-hz keeps your profile and answers on this machine only, readable by you alone. ...
+hz keeps your profile and answers on this machine, readable by you alone; your Heinzels' jobs tell your name to your AI. ...
 Joining checkout:
   done   clone https://github.com/acme-example/hz-team-checkout.git with your own access
   to do  make it your team in your user configuration ([team])

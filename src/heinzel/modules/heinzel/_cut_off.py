@@ -22,9 +22,9 @@ _BYTES: Final = 3
 """A token is so many bytes of a text at least, taken over a whole conversation."""
 _PER_SECOND: Final = 100
 """A model writes hardly more tokens than this in a second."""
-_FAMILY: Final = "claude-{}-5-5"
+_FAMILY: Final = {name: f"claude-{name}-5-5" for name in ("opus", "sonnet", "haiku")} | {"fable": "claude-fable-5-2"}
 _DEAREST: Final = "opus"
-"""The family whose price is taken when nobody knows the model."""
+"""The family whose price is taken when nobody knows the model: Claude Code takes Fable for nobody who didn't say so."""
 
 
 def _messages(stdout: str) -> dict[object, tuple[str | None, ClaudeUse]]:
@@ -50,7 +50,9 @@ def used(stdout: str, sent: int, seconds: float, alias: str | None, *, stopped: 
     `stopped`: hz ended it. Without a word of its end the count is the most it can have been.
     """
     if results(stdout):
-        return use_of(stdout)
+        use = use_of(stdout)
+        at_once = max((each.all_input for _, each in _messages(stdout).values()), default=0)
+        return replace(use, at_once=at_once) if use is not None else None
     return _until_cut(stdout, sent, seconds, alias) if stopped or _messages(stdout) else None
 
 
@@ -78,7 +80,7 @@ def _worth(use: ClaudeUse, alias: str | None) -> float | None:
         cache_write_1h_tokens=use.cache_write_tokens,  # Claude Code keeps it for an hour, which costs more
         output_tokens=use.output_tokens,
     )
-    for name in filter(None, [use.model, _FAMILY.format(alias) if alias else None, _FAMILY.format(_DEAREST)]):
+    for name in filter(None, [use.model, _FAMILY.get(alias or ""), _FAMILY[_DEAREST]]):
         with contextlib.suppress(LookupError, ValueError):
             answer = ModelResponse(parts=[], usage=usage, model_name=name, provider_name="anthropic")
             return round(float(answer.cost().total_price), 6)

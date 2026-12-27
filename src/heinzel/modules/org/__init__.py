@@ -776,7 +776,7 @@ def sync(
 @module.setup(required=True, phase="identity")
 def setup(settings: OrgSettings, prompter: Prompter, editor: ConfigEditor) -> None:
     """Tell hz who you are; what your gh and gws logins and this machine say is found, the rest is asked once."""
-    prompter.say("Your profile is kept on this machine only; nothing goes into a repository.")
+    prompter.say("Kept on this machine, never in a repository. Your Heinzels' jobs tell your name to your AI.")
     path = ask_profile(settings, prompter, editor)
     prompter.say(
         f"Saved to {path}. `hz org show` shows it; correct one part with e.g. `hz system config set org.role engineer`."

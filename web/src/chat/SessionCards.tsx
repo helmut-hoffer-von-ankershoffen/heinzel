@@ -7,6 +7,7 @@ import type { DurableChat } from "@/chat/DurableSession";
 import { HeinzelActions } from "@/chat/HeinzelActions";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
+import { SearchQuestion } from "@/chat/SearchQuestion";
 import { result } from "@/chat/sessionQuery";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
     agentChatQuery,
     agentChatUnavailable,
     agentPending,
+    anew,
     approvalChat,
     approvalChatId,
     approvalQuery,
@@ -64,9 +66,11 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
     checkInShown,
     client,
     closeCheckIn,
+    composerInput,
     daemonReadinessMessage,
     daemonStatus,
     decideSchedule,
+    draft,
     forgetApprovalChat,
     heinzelName,
     intentNotice,
@@ -90,6 +94,7 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
     scheduleError,
     scheduleErrorMessage,
     send,
+    sendBlocked,
     sessionId,
     setBusy,
     setError,
@@ -100,6 +105,7 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
     storageError,
     uncertainAgentActions,
     uncertainApprovalActions,
+    updateComposer,
   } = chat;
   return (
     <>
@@ -193,18 +199,40 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
             />
           )),
         )}
-      <DataQuestions
-        sessionId={sessionId}
-        name={query.data?.name}
-        newest={newestKey}
-        // An own message that is not settled yet comes first: going on would take its place.
-        busy={busy || pending !== null}
-        onGoOn={(request) => void send({ ...request, accepted: true })}
-      />
-      <div ref={cards} className="empty:hidden">
+      {/* All that waits for the person: `useCardInView` brings what is new in here into view. */}
+      <div ref={cards} className="space-y-3 empty:hidden">
+        <DataQuestions
+          sessionId={sessionId}
+          name={query.data?.name}
+          look={look}
+          newest={newestKey}
+          // An own message that is not settled yet comes first: going on would take its place.
+          busy={busy || pending !== null}
+          onGoOn={(request) => void send({ ...request, accepted: true })}
+        />
+        <SearchQuestion
+          sessionId={sessionId}
+          name={query.data?.name}
+          look={look}
+          newest={newestKey}
+          busy={busy || pending !== null}
+          onGoOn={(request) => void send({ ...request, accepted: true })}
+        />
         <JobAsks sessionId={sessionId} name={heinzelName} look={look} refresh={newestKey} />
+        <HeinzelActions
+          sessionId={sessionId}
+          name={query.data?.name}
+          look={look}
+          refresh={newestKey}
+          onTell={(words) => {
+            // What stands in the field already is never written over.
+            const before = draft.trimEnd();
+            if (!draft.endsWith(words)) updateComposer({ text: before ? `${before}\n${words}` : words });
+            requestAnimationFrame(() => composerInput.current?.focus());
+          }}
+          onSay={sendBlocked || busy || pending !== null ? undefined : (words) => void send(anew(words))}
+        />
       </div>
-      <HeinzelActions sessionId={sessionId} name={query.data?.name} refresh={newestKey} />
       {pendingAgentActions.length > 0 && (
         <ol className="space-y-2">
           {pendingAgentActions.map((action) => {

@@ -5,8 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 import { api, unwrap } from "@/api/client";
 import { useSetSetting } from "@/api/queries";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
-import { Switch } from "@/layout/SettingControls";
 import { inWords } from "@/layout/settingsSections";
 
 export const SELF_CHAT_KEY = ["system", "notify", "chat"];

@@ -13,9 +13,10 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 from heinzel.services.core._logging import log_event
-from heinzel.spec._capability_types import CAPABILITIES, NO_ADAPTER, Mode, Requirement
+from heinzel.spec._capability_types import CAPABILITIES, NO_ADAPTER, Mode, Requirement, declared_unsupported
 from heinzel.spec._config import ModuleSettings
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._lets import ProviderLet
 
 logger = logging.getLogger("heinzel.kernel._kernel")  # the kernel's events, under the kernel's logger
 
@@ -107,3 +108,16 @@ def own_adapters(
             log_event(logger, "kernel.requirement.skipped", level=logging.WARNING, qualname=module, problem=problem)
             errors[module] = f"Setting skipped: {problem}"
     return found
+
+
+def missing_methods(let: ProviderLet) -> list[str]:
+    """Methods of its declared modes a class-based adapter doesn't define; a factory's result is checked when built."""
+    if not isinstance(let.factory, type):
+        return []
+    capability = CAPABILITIES[let.capability]
+    unsupported = declared_unsupported(let.factory, capability)
+    return [
+        name
+        for name, mode in capability.methods.items()
+        if mode in let.modes and name not in unsupported and not callable(getattr(let.factory, name, None))
+    ]

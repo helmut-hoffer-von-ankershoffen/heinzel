@@ -4,11 +4,14 @@ import { type ComponentPropsWithoutRef, type RefObject, useLayoutEffect, useRef,
 import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
-import { watchViewport } from "@/lib/viewport";
+import { viewportBounds, watchViewport } from "@/lib/viewport";
 
 type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
   anchor: RefObject<HTMLElement | null>;
-  side?: "above" | "below";
+  /** `right`: beside it, as a second menu stands beside the first. */
+  side?: "above" | "below" | "right";
+  /** `start`: its left edge at the anchor's, for a menu above a button at the left. */
+  align?: "start";
   /** Closes it. Without it the list belongs to a field, which keeps the focus and the keys. */
   onClose?: () => void;
   /** Where the focus goes as it opens: the pane, its first control, or none while it is only a preview. */
@@ -19,6 +22,7 @@ type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
 export function AnchoredPopover({
   anchor,
   side = "below",
+  align,
   onClose,
   into,
   contentRef,
@@ -33,9 +37,11 @@ export function AnchoredPopover({
       const target = anchor.current?.getBoundingClientRect();
       const box = pane.current?.getBoundingClientRect();
       if (!target || !box) return;
-      const maxHeight = popoverHeight(target);
+      const maxHeight = side === "right" ? viewportBounds().height - 16 : popoverHeight(target);
+      const { left, top, bottom } = target;
+      const from = align === "start" ? { left, top, bottom, right: left + box.width } : target;
       const next = {
-        ...placePopover(target, { width: box.width, height: Math.min(box.height, maxHeight) }, side),
+        ...placePopover(from, { width: box.width, height: Math.min(box.height, maxHeight) }, side),
         maxHeight,
       };
       const element = pane.current;
@@ -65,7 +71,7 @@ export function AnchoredPopover({
       unwatch();
       window.removeEventListener("scroll", update, true);
     };
-  }, [anchor, side]);
+  }, [anchor, side, align]);
   usePaneFocus({
     open: Boolean(onClose),
     shown: positioned,

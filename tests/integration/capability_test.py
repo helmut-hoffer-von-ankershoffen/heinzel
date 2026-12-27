@@ -142,10 +142,12 @@ def test_capability_list_shows_bindings_adapters_and_the_matrix(kernel):
         "code-host": None,
         "directory": "one-on-ones",
         "documents": "notes",
+        "local-model": None,
         "mail": None,
         "meetings": None,
         "team-graph": "hz-graph",
         "tracker": None,
+        "web-search": None,
     }
     how = {c["name"]: c["how"] for c in report["capabilities"]}
     assert (how["tracker"], how["documents"]) == ("unbound", "configured")
@@ -245,6 +247,30 @@ def test_doctor_lists_only_the_core_s_own_requirements_when_no_plugin_declares_o
         },
         {
             "name": "mail:read for mail new",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text mail",
+            "fix": "",
+        },
+        {
+            "name": "mail:read for mail show",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text mail",
+            "fix": "",
+        },
+        {
+            "name": "mail:read for mail whom",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text mail",
+            "fix": "",
+        },
+        {
+            "name": "mail:read,write for mail post-answer",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text mail",
+            "fix": "",
+        },
+        {
+            "name": "mail:read for mail answer-in-sent",
             "status": "up",
             "detail": "optional: not connected; to use it: hz system plugin search --text mail",
             "fix": "",
@@ -518,6 +544,10 @@ def test_capability_list_shows_the_new_capabilities_with_their_adapters(prepared
         ("document read", "documents:read", None),
         ("document search", "documents:read", None),
         ("mail new", "mail:read", None),
+        ("mail show", "mail:read", None),
+        ("mail whom", "mail:read", None),
+        ("mail post-answer", "mail:read,write", None),
+        ("mail answer-in-sent", "mail:read", None),
         ("org coming", "calendar:read", "agenda"),
         ("org calendars", "calendar:read", "agenda"),
         ("org agenda", "calendar:read", "agenda"),

@@ -159,6 +159,11 @@ class SignInProgress(BaseModel):
     url: str = Field(description="The vendor's consent page, an https address.")
     code: str = Field(default="", description="A code to type on that page, for a device sign-in; empty if none.")
     finish_on: FinishOn = Field(description="`host` when the page must be opened on the machine hz runs on.")
+    asks: str = Field(
+        default="",
+        description="What the person has to know before the page opens, such as who sends them to whose page. Then hz "
+        "does not open it by itself; empty if nothing.",
+    )
 
     @field_validator("url")
     @classmethod
@@ -169,7 +174,7 @@ class SignInProgress(BaseModel):
             msg = "A consent page must be one https address"
             raise ValueError(msg) from None
 
-    @field_validator("code")
+    @field_validator("code", "asks")
     @classmethod
     def _code(cls, value: str) -> str:
         return _plain(value)

@@ -1,6 +1,7 @@
 // What a Heinzel may use, on its page: a plain list, a card before anything new counts, one press to take it back.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation } from "react-router";
 import { expect, it } from "vitest";
 import { dataRights } from "@/test/dataRights";
 import { posted, renderPage } from "@/test/heinzelPage";
@@ -8,6 +9,8 @@ import { ask, heinzelJobs, pip, reads } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { AccessSection } from "./AccessSection";
 import type { Access, HeinzelJobs } from "./types";
+
+const Where = () => <span data-testid="where">{useLocation().search}</span>;
 
 /** hz as it keeps what a Heinzel may use: a question replaces the one before, and only a yes changes it. */
 function show(more: Partial<HeinzelJobs> = {}, retired = false, asked: (wanted: Access) => Access = (one) => one) {
@@ -32,12 +35,17 @@ function show(more: Partial<HeinzelJobs> = {}, retired = false, asked: (wanted: 
       return now;
     },
   });
-  const page = renderPage(<AccessSection sessionId={pip} name="Pip" look={{}} retired={retired} />);
+  const page = renderPage(
+    <>
+      <AccessSection sessionId={pip} name="Pip" retired={retired} />
+      <Where />
+    </>,
+  );
   return { ...api, ...page, access: () => now.access };
 }
 const CALENDARS = "Ada and Family. Switched off, so not read: Club";
 const rows = async () =>
-  within(await screen.findByRole("list", { name: /^In its jobs/ }))
+  within(await screen.findByRole("list", { name: "When Pip works by itself" }))
     .getAllByRole("listitem")
     .map((row) => row.textContent);
 
@@ -49,8 +57,8 @@ it("lists what it reads and what it could read here, each with one press", async
     "Your mailLet it read",
     "Your issuesLet it read",
   ]);
-  expect(screen.getByText("Not possible here yet: your documents.")).toBeVisible();
-  expect(await screen.findByText("It asks you when it needs something of yours.")).toBeVisible();
+  expect(screen.getByText("To let Pip read your documents, connect them in Settings first.")).toBeVisible();
+  expect(await screen.findByText("Pip asks you first, every time.")).toBeVisible();
   await expectAccessible(container);
 });
 
@@ -65,26 +73,23 @@ it("says under each what it reads from, and what keeps it from being read", asyn
   await screen.findByText(CALENDARS);
   expect(await rows()).toEqual([`Reads your mail${problem}Take back`, `Reads your calendars${CALENDARS}Take back`]);
   // What it has not and could not have is no row with a reason of its own.
-  expect(screen.getByText("Not possible here yet: your issues and your documents.")).toBeVisible();
+  expect(
+    screen.getByText("To let Pip read your issues and your documents, connect them in Settings first."),
+  ).toBeVisible();
   expect(screen.getByRole("button", { name: "Open Settings" })).toBeVisible();
 });
 
-it("shows the card before anything new counts, for all it may use then", async () => {
+it("asks in its chat before anything new counts, for all it may use then", async () => {
   const { calls, access } = show({ access: reads("calendar") });
   await userEvent.click(await screen.findByRole("button", { name: "Let it read: your issues" }));
-  const card = await screen.findByRole("region", { name: "Let Pip use this in its jobs?" });
-  expect(within(card).getByRole("list", { name: "New" })).toHaveTextContent("Reads your issues");
-  expect(within(card).getByRole("list", { name: "It may use already" })).toHaveTextContent("Reads your calendars");
-  expect(access()).toEqual(reads("calendar"));
+  await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(`?chat=${pip}`));
   expect(await posted(calls, "/heinzel/ask-access")[0]?.json()).toEqual({
     session_id: pip,
     access: reads("calendar", "work-items"),
   });
-  await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
-  await waitFor(() => expect(access()).toEqual(reads("calendar", "work-items")));
-  await waitFor(async () =>
-    expect(await rows()).toEqual([`Reads your calendars${CALENDARS}Take back`, "Reads your issuesTake back"]),
-  );
+  expect(access()).toEqual(reads("calendar"));
+  // The card stands once, in the chat.
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
 });
 
 it("takes one thing back with one press and keeps the other", async () => {

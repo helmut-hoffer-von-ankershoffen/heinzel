@@ -15,11 +15,12 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, cast
 
+from heinzel.heads.web._between import visiting
 from heinzel.heads.web._resume import accept, offer
 from heinzel.heads.web._self_heal import change_left, heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
 from heinzel.heads.web._sign_ins import Handed, SignIns
-from heinzel.kernel import HeinzelError, installation_mutation_pending
+from heinzel.kernel import FoundMcpServers, HeinzelError, installation_mutation_pending
 from heinzel.kernel._logging import log_event
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._error_kind import broke
@@ -85,6 +86,7 @@ def _publish(
     Then it prepares for the first message.
     """
     publication.publish(announce, browser=browser)
+    _share_servers(kernel)
     if supervised is not None and publication.control is not None:
         # An update restarted this server under the launcher the old code wrote: migrate it now.
         _head().migrate_own_launcher(kernel, supervised)
@@ -145,6 +147,8 @@ class _Handover:
         self.sign_ins: SignIns | None = None
         """The sign-in links with who holds them, handed on beside the token; set by `serve`."""
         self.sock, self.token, self.bridge, self.execute, self.pending = sock, token, bridge, execute, pending
+        self.let_go: Callable[[], None] = lambda: None
+        """Ends what this process runs beside itself: the next one keeps its number and knows nothing of it."""
         self.fd: int | None = None
         self.taken = threading.Lock()  # one replacement: the finished shutdown's, or the deadline's
 
@@ -162,6 +166,8 @@ class _Handover:
     def take_over(self) -> None:
         """Replace this process with `hz` run again, resuming the socket and the token."""
         with self.taken:  # a successful exec never returns, so the other path never gets past here
+            with contextlib.suppress(Exception):  # what goes wrong there keeps no new version from starting
+                self.let_go()
             self._replace()
 
     def _replace(self) -> None:
@@ -187,6 +193,23 @@ class _Handover:
         except BaseException:
             web.os.close(reader)
             raise
+
+
+def _share_servers(kernel: "HeadKernel") -> None:
+    """Hold the person's MCP servers here, for the chats and for every run of a job (ADR 0162).
+
+    One hz has never seen is asked beside what it offers, so that no question has to start it for that (ADR 0215).
+    """
+    if kernel.provides(FoundMcpServers):
+        servers = kernel.resolve(FoundMcpServers)
+        servers.share()
+        threading.Thread(target=servers.look_beside, name="mcp-found-lists", daemon=True).start()
+
+
+def _end_servers(kernel: "HeadKernel") -> None:
+    """End the MCP servers this process runs: one that ignores the end of its input would go on with its keys."""
+    if kernel.provides(FoundMcpServers):
+        kernel.resolve(FoundMcpServers).stop_all()
 
 
 def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
@@ -236,7 +259,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             supervised is not None and installation_mutation_pending(Path(web.sys.prefix), kernel.settings.state_dir)
         ),
     )
-    handover.sign_ins = sign_ins
+    handover.sign_ins, handover.let_go = sign_ins, lambda: _end_servers(kernel)
 
     def restart() -> None:
         _start_check.require()  # whoever asked: never into an hz that doesn't start
@@ -297,8 +320,8 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         if server.started:
             _publish(publication, kernel, supervised, announce=announce, browser=browser)
 
-    web.threading.Thread(target=when_started, daemon=True).start()
     updater: AutoUpdater = app.state.auto_update
+    web.threading.Thread(target=updater.holding(when_started, "what waited for the start"), daemon=True).start()
     updater.start()
     try:
         # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
@@ -306,6 +329,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling),
             healing(lambda: heal_command(kernel), lambda: bool(server.started), lambda: change_left(kernel)),
             web.ending_unused(kernel, web.device_access(devices, tokens), sign_ins),
+            visiting(kernel, lambda: bool(server.started)),
         ):
             server.run(sockets=[sock])
     finally:

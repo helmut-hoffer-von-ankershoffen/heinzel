@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -637,9 +638,13 @@ def test_a_found_tool_s_change_is_proposed_as_the_heinzel_audited_and_recorded(k
 
 
 def _service(tools_kernel, seen: dict) -> UserChatService:
-    repository = SimpleNamespace(control_read=lambda _session: SimpleNamespace(events=[]), principal_id="u-owner")
-    service = UserChatService(SimpleNamespace(repository=repository), None, None, tools_kernel=tools_kernel)  # type: ignore[arg-type]
-    service.plugin_selected = lambda _session=None, _job=None: object()  # type: ignore[method-assign]
+    repository = SimpleNamespace(
+        control_read=lambda _session: SimpleNamespace(events=[]), principal_id="u-owner", search_storage_id="here"
+    )
+    crud = SimpleNamespace(repository=repository, clock=lambda: datetime.now(UTC))
+    service = UserChatService(crud, None, None, tools_kernel=tools_kernel)  # type: ignore[arg-type]
+    chosen = SimpleNamespace(source=None)
+    service.plugin_selected = lambda _session=None, _job=None, _wanted=None: chosen  # type: ignore[method-assign]
 
     async def plugin_model(*_args):
         return object(), lambda: True, None, object()
@@ -695,6 +700,7 @@ def test_an_approved_schedule_and_the_connected_chat_ask_for_the_person_s_data(m
         raise LookupError
 
     monkeypatch.setattr(service, "dispatch", dispatch)
+    service.current = SimpleNamespace(context=lambda: SimpleNamespace(authentication="cli"))  # type: ignore[assignment]
     schedules = AutonomousSchedules(None, service)  # type: ignore[arg-type]
     binding = SimpleNamespace(max_requests=4, timeout_seconds=60, connected_grant=None, notification_policy=None)
     binding.contract_sha256 = binding.request_id = "r"

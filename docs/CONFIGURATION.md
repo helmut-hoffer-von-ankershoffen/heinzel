@@ -72,12 +72,16 @@ does not inherit it.
 | `meetings` | `HZ_CAPABILITIES__MEETINGS` | `None` | The connector for meeting summaries, such as Zoom. Never read from a project's hz.toml. |
 | `tracker` | `HZ_CAPABILITIES__TRACKER` | `None` | The connector for issues, such as GitHub or Jira. Never read from a project's hz.toml. |
 | `team_graph` | `HZ_CAPABILITIES__TEAM_GRAPH` | `'hz-graph'` | What draws your team's graph: the built-in graph of your team's contracts and telemetry (the default), or one a plugin brings. Never read from a project's hz.toml. |
+| `web_search` | `HZ_CAPABILITIES__WEB_SEARCH` | `None` | Who searches the web for your Heinzels, such as Brave Search. Without a service, or without its key, the search of their own AI does it. Never read from a project's hz.toml. |
+| `local_model` | `HZ_CAPABILITIES__LOCAL_MODEL` | `None` | The open model that runs on this computer, such as the one of the plugin On this Mac. Without one, or until it is downloaded, Apple's model or simple rules do its work. Never read from a project's hz.toml. |
 
 ## `[ai]`
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `daily_budget_usd` | `HZ_AI__DAILY_BUDGET_USD` | `5.0` | What you mean to spend on AI a day, in US dollars: the footer's meter fills against it and turns amber at 75% and red at 100%. What a subscription covers doesn't count. Nothing is stopped by it; each run keeps its own cap. Never read from a project's hz.toml. |
+| `on_this_mac` | `HZ_AI__ON_THIS_MAC` | `True` | Headings, topics and moods are worked out on this computer, by a small model. It costs nothing, and with Apple's model or hz's own plugin no text leaves this Mac. Switched off, simple rules do it. Never read from a project's hz.toml. |
+| `model_on_this_mac` | `HZ_AI__MODEL_ON_THIS_MAC` | `'auto'` | The better one is the small open model once it is downloaded, until then Apple's. Fix one, and simple rules do the work while it isn't there. Choices: auto, apple, open. Never read from a project's hz.toml. |
 
 ## `[ai.access]`
 
@@ -118,11 +122,14 @@ does not inherit it.
 | `session_max_usd` | `HZ_HEINZEL__SESSION_MAX_USD` | `10.0` | The most one Heinzel may cost in US dollars in a calendar month when a key pays for each answer: its chat and its jobs together. Then it says so and asks the AI nothing more until next month, or until you raise this. What a plan covers doesn't count. Never read from a project's hz.toml. |
 | `message_max_usd` | `HZ_HEINZEL__MESSAGE_MAX_USD` | `1.0` | The most one answer of a Heinzel may cost in US dollars when a key pays for it, also in a run of a job. Then it stops and says so; it may pass this by its last step. Never read from a project's hz.toml. |
 | `jobs_day_max_usd` | `HZ_HEINZEL__JOBS_DAY_MAX_USD` | `1.0` | The most the jobs of one Heinzel may use in a day in US dollars at list prices, on a plan too, unless you choose another amount on its page. Then none of them starts by itself until tomorrow, or until you raise this. One that has begun is finished, so a day may pass this a little; Try it now still works. Never read from a project's hz.toml. |
+| `searches_month_max` | `HZ_HEINZEL__SEARCHES_MONTH_MAX` | `1000` | How often all your Heinzels together may ask your search service, such as Brave Search, in a calendar month on this computer. After that the search of their own AI does it until next month, or until you raise this. Never read from a project's hz.toml. |
+| `searches_ask_first` | `HZ_HEINZEL__SEARCHES_ASK_FIRST` | `False` | The words of a search go to your search service, such as Brave Search, or to the company of the Heinzel's AI. Switched off, a topic from your mail or calendar can be among them; a number, an address or a key that you did not type still waits for your yes. A job and a helper always ask. Never read from a project's hz.toml. |
 | `subscription_budget_mode` | `HZ_HEINZEL__SUBSCRIPTION_BUDGET_MODE` | `'plan-unknown'` | Subscription plans use provider limits and report unknown dollar cost; USD caps govern APIs. With a dollar cap, every turn must stay under the dollar limit, so subscription turns are blocked for now. Choices: usd-cap, plan-unknown. Never read from a project's hz.toml. |
 | `chat_requests` | `HZ_HEINZEL__CHAT_REQUESTS` | `40` | How often a Heinzel may ask its AI while it works on one message of yours. The last step is kept for its answer: what is done and what is left. Never read from a project's hz.toml. |
 | `chat_minutes` | `HZ_HEINZEL__CHAT_MINUTES` | `10` | How long a Heinzel may work on one message of yours. The last minute is kept for its answer. Never read from a project's hz.toml. |
 | `chat_history_kb` | `HZ_HEINZEL__CHAT_HISTORY_KB` | `48` | How much of the conversation so far goes to the AI word for word with each message, in kilobytes. The saved conversation always stays complete. Never read from a project's hz.toml. |
 | `retention_days` | `HZ_HEINZEL__RETENTION_DAYS` | `90` | How long drafts and the inputs they were made from are kept, counted from when they were made; 0 keeps them forever. Receipts are always kept, with a hash of the draft instead of its text. Never read from a project's hz.toml. |
+| `shared_folder` | `HZ_HEINZEL__SHARED_FOLDER` | `None` | The folder all your Heinzels share with you: their notes, a page about each of them, and the files they make. Empty: Heinzel in your home folder. What is there already is not moved. Never read from a project's hz.toml. |
 
 ## `[org]`
 
@@ -134,7 +141,7 @@ does not inherit it.
 | `working_hours` | `HZ_ORG__WORKING_HOURS` | `(9, 18)` | When your working day starts and ends. In the environment, write them as 09-18. Example: "09-18". Never read from a project's hz.toml. |
 | `github` | `HZ_ORG__GITHUB` | `None` | Your GitHub login, needed to approve and own contracts in a team. Example: "mira". Never read from a project's hz.toml. |
 | `coding_agent` | `HZ_ORG__CODING_AGENT` | `None` | The coding agent you write drafts with. Choices: claude-code, command, none. Never read from a project's hz.toml. |
-| `name` | `HZ_ORG__NAME` | `None` | Your name, from your Google or GitHub sign-in. It stays on this computer, never in a repository. Never read from a project's hz.toml. |
+| `name` | `HZ_ORG__NAME` | `None` | Your name, from your Google or GitHub sign-in. hz keeps it on this computer, never in a repository. The jobs of your Heinzels tell it to your AI, so that it knows you in what it reads. Never read from a project's hz.toml. |
 | `email` | `HZ_ORG__EMAIL` | `None` | Your work email, from your Google sign-in. It stays on this computer, never in a repository. Example: "mira@example.com". Never read from a project's hz.toml. |
 
 ## `[org.countdown]`

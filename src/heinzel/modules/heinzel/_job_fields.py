@@ -3,13 +3,20 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._job_day", "heinzel.modules.heinzel._job_times"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_day",
+    "heinzel.modules.heinzel._job_models",
+    "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._one_day",
+]
 
-from typing import TYPE_CHECKING, Any, Final, get_args
+from typing import TYPE_CHECKING, Any, Final, cast, get_args
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_day import Thinking
+from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._one_day import apart
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -19,8 +26,23 @@ if TYPE_CHECKING:
 
     from heinzel.modules.heinzel._job_models import HeinzelJob
 
-_LATER: Final = frozenset({"first", "last", "thinking", "day"})
+_LATER: Final = frozenset(
+    {
+        "first",
+        "last",
+        "but",
+        "thinking",
+        "day",
+        "until",
+        "itself",
+        "job_is",
+        "heard",
+        "skill",
+    }
+)
 """Fields that came after a release: they are stored when they say something, and only then."""
+BESIDE: Final = ("thinking", "skill")
+"""Those that stand beside the words of a job in its record."""
 
 
 def as_stored(model: BaseModel, without: "Collection[str]" = ()) -> "JsonValue":
@@ -39,23 +61,38 @@ def as_stored(model: BaseModel, without: "Collection[str]" = ()) -> "JsonValue":
 
 
 def beside(job: "HeinzelJob") -> "dict[str, JsonValue]":
-    """What stands beside the words of a job in its record: a level somebody chose (ADR 0203).
+    """What stands beside the words of a job in its record: its level (ADR 0203), skill (ADR 0237) and other days.
 
-    An hz of before there were any reads the job without it, and chooses for itself.
+    An hz of before there were any reads the job without them, and chooses for itself.
     """
-    level = getattr(job, "thinking", None)  # an hz in memory may hold a job from before there were any
-    return {"thinking": level} if level is not None else {}
+    said: dict[str, JsonValue] = {name: getattr(job, name, None) for name in BESIDE}  # one in memory may be from before
+    said["but"] = [{"day": f"{day}", "at": [*clocks]} for day, clocks in apart(job.when).items()] or None
+    return {name: value for name, value in said.items() if value is not None}
+
+
+def words_alone(job: "HeinzelJob") -> "JsonValue":
+    """The words of a job without what stands `beside` them."""
+    stored = cast("dict[str, Any]", as_stored(job, without=BESIDE))
+    stored["when"].pop("but", None)
+    return stored
 
 
 def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, JsonValue]") -> "JsonValue":
-    """The words of a job with the level that stands beside them.
+    """The words of a job with the level, the skill and the days that stand beside them.
 
     `job`: how this process knows one; one that began before an update has no such field, and there hz chooses.
     """
-    level = record.get("thinking")
-    if isinstance(stored, dict) and level in get_args(Thinking) and "thinking" in job.model_fields:
-        return {**stored, "thinking": level}
-    return stored
+    if not isinstance(stored, dict):
+        return stored
+    said: dict[str, JsonValue] = {}
+    if (level := record.get("thinking")) in get_args(Thinking) and "thinking" in job.model_fields:
+        said["thinking"] = level
+    if isinstance(skill := record.get("skill"), str) and "skill" in job.model_fields:
+        said["skill"] = skill
+    when, days = stored.get("when"), record.get("but")
+    if isinstance(when, dict) and days and "but" in JobWhen.model_fields:
+        said["when"] = {**when, "but": days}
+    return {**stored, **said}
 
 
 class ChangedMeanwhileError(HeinzelError):

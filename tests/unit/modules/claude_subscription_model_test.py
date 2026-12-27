@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
-from pydantic_ai import Agent
+from pydantic_ai import Agent, Tool
 from pydantic_ai.exceptions import OutputRetriesExceeded
 from pydantic_ai.messages import (
     ModelRequest,
@@ -24,7 +24,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.usage import RequestUsage
+from pydantic_ai.usage import RequestUsage, UsageLimits
 
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
@@ -36,7 +36,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
     _run_cancelable,
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
-from heinzel.modules.heinzel._engine import build_agent
+from heinzel.modules.heinzel._engine import LONGEST_ANSWER, build_agent
 from heinzel.services.core._claude_wire import answering
 from heinzel.testing import scaled
 from tests._fake_claude import request_of
@@ -217,13 +217,25 @@ def test_closed_result_rejects_what_names_no_tool_or_has_extra_fields(tmp_path):
             asyncio.run(model.request([ModelRequest(parts=[UserPromptPart(content="private")])], None, parameters()))
 
 
-def _answering(wire, sent=None, *, beside=()):
-    """A CLI that answers `wire`; in the same breath it took the answers in `beside`."""
+def _answering(wire, sent=None, *, beside=(), alone=()):
+    """A CLI that answers `wire`; in the same breath it took the answers in `beside`.
+
+    In each message of `alone` before that, the model called tools by itself, and Claude Code said there are none.
+    """
     asked = [{"type": "tool_use", "id": n, "name": "StructuredOutput", "input": each} for n, each in enumerate(beside)]
     taken = [{"type": "tool_result", "tool_use_id": n} for n in range(len(beside))]
     before = [{"type": kind, "message": {"content": parts}} for kind, parts in (("assistant", asked), ("user", taken))]
+    tried = []
+    for turn, calls in enumerate(alone):
+        numbers = [f"m{turn}-{n}" for n in range(len(calls))]
+        parts = [
+            {"type": "tool_use", "id": n, "name": c[0], "input": c[1]} for n, c in zip(numbers, calls, strict=True)
+        ]
+        told = [{"type": "tool_result", "tool_use_id": n, "is_error": True, "content": "No such tool"} for n in numbers]
+        tried += [{"type": "assistant", "message": {"id": f"m{turn}", "content": [part]}} for part in parts]
+        tried += [{"type": "user", "message": {"content": told}}]
     result = {"type": "result", "subtype": "success", "is_error": False, "structured_output": wire}
-    printed = "\n".join(json.dumps(line) for line in ([*before, result] if beside else [result]))
+    printed = "\n".join(json.dumps(line) for line in [*tried, *(before if beside else []), result])
 
     def fake(command, *, input=None, **_kwargs):  # noqa: A002 - the runner's keyword
         from heinzel.modules.system.runner._process import Outcome
@@ -252,9 +264,104 @@ def test_a_tool_the_model_names_itself_is_that_same_call_of_use_tool(tmp_path, n
     assert (part.tool_name, part.args) == ("use_tool", {"name": name, "arguments": CLOCK})
 
 
+PAPERS = "mcp__PubMed__search_articles"
+SLEEP = {"query": "sleep and memory"}
+
+
+@pytest.mark.parametrize(
+    ("offered", "asked", "goes_to"),
+    [
+        ([PAPERS], {"name": PAPERS, "arguments": SLEEP}, (PAPERS, SLEEP)),
+        ([PAPERS], {"name": PAPERS}, (PAPERS, {})),
+        (["file_make"], {"name": "mcp__hz__file_make", "arguments": SLEEP}, ("file_make", SLEEP)),
+        # What this request does not list stays a call of `use_tool`, and the host refuses it: nobody offered it.
+        ([], {"name": PAPERS, "arguments": SLEEP}, ("use_tool", {"name": PAPERS, "arguments": SLEEP})),
+        ([PAPERS], {"name": "Bash", "arguments": SLEEP}, ("use_tool", {"name": "Bash", "arguments": SLEEP})),
+        ([PAPERS], {"name": PAPERS, "arguments": "x"}, ("use_tool", {"name": PAPERS, "arguments": "x"})),
+        ([PAPERS], {"name": "use_tool", "arguments": SLEEP}, ("use_tool", {"name": "use_tool", "arguments": SLEEP})),
+    ],
+)
+def test_a_listed_tool_that_the_model_calls_through_use_tool_is_called_itself(tmp_path, offered, asked, goes_to):
+    policy = admission()
+    wire = {"kind": "tool", "name": "use_tool", "arguments": asked, "text": None}
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+    tools = [ToolDefinition(name=name) for name in ["use_tool", *offered]]
+    may = ModelRequestParameters(function_tools=tools, allow_text_output=True)
+    [part] = asyncio.run(model.request([ModelRequest(parts=[UserPromptPart(content="private")])], None, may)).parts
+    assert (part.tool_name, part.args) == goes_to
+
+
+CANT = {"kind": "text", "name": None, "arguments": None, "text": "There is no such tool."}
+PAPER = "mcp__PubMed__get_article"
+ONE, TWO = (PAPERS, SLEEP), (PAPER, {"id": "1"})
+
+
+@pytest.mark.parametrize(
+    ("wire", "alone", "said"),
+    [
+        (CANT, [[("PubMed.search_articles", SLEEP)]], {"tried": ["PubMed.search_articles"]}),
+        (CANT, [[ONE, TWO], [ONE]], {"tried": [PAPERS, PAPER]}),
+        ({"kind": "tool", "name": PAPER, "arguments": TWO[1], "text": None}, [[ONE]], None),  # it found the way
+        (CANT, [[("Bash", {"command": "ls"})]], None),
+        (CANT, [[("mcp__weather__now", {})]], None),
+        (CANT, [], None),
+    ],
+)
+def test_an_answer_says_which_listed_tools_its_model_called_in_vain(tmp_path, wire, alone, said):
+    policy = admission()
+    fake = _answering(wire, beside=[wire], alone=alone)
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    listed = [ToolDefinition(name=name) for name in (PAPERS, PAPER)]
+    may = ModelRequestParameters(function_tools=listed, allow_text_output=True)
+    response = asyncio.run(model.request([ModelRequest(parts=[UserPromptPart(content="private")])], None, may))
+    assert response.provider_details == said
+
+
+def _turn_with_a_tool(tmp_path, steps, limits=None):
+    """The report of a turn that has the tool `add`, what it called, and how often Claude Code was asked.
+
+    Each of `steps` is what Claude Code answers and what its model called by itself before that.
+    """
+    policy, asked, done = admission(max_requests=6, max_output_bytes=128 * 1024), [], []
+
+    def fake(command, **more):
+        wire, alone = steps[min(len(asked), len(steps) - 1)]
+        return _answering(wire, asked, beside=[wire], alone=alone)(command, **more)
+
+    def add(one: int) -> str:
+        done.append(one)
+        return str(one)
+
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    agent = build_agent(model, "Be brief.", tools=[Tool(add)])
+    return asyncio.run(agent.run("private", deps=None, usage_limits=limits)).output.report, done, len(asked)
+
+
+ALONE = [[("add", {"one": 1})]]
+ADDS = {"kind": "tool", "name": "add", "arguments": {"one": 1}, "text": None}
+
+
+def test_a_model_that_took_a_tool_for_missing_is_asked_once_more(tmp_path):
+    steps = [(CANT, ALONE), (ADDS, []), ({**CANT, "text": "It is 1."}, [])]
+    assert _turn_with_a_tool(tmp_path, steps) == ("It is 1.", [1], 3)
+
+
+def test_a_model_that_decides_against_a_tool_is_not_overruled_nor_asked_again(tmp_path):
+    asks = {**CANT, "text": "Shall I add it?"}
+    assert _turn_with_a_tool(tmp_path, [(CANT, ALONE), (asks, [])]) == ("Shall I add it?", [], 2)
+    assert _turn_with_a_tool(tmp_path, [(CANT, ALONE), (asks, ALONE)]) == ("Shall I add it?", [], 2)
+
+
+@pytest.mark.parametrize(("most", "requests"), [(1, 1), (2, 2)])
+def test_the_last_request_of_a_turn_is_not_spent_on_asking_again(tmp_path, most, requests):
+    steps = [(CANT, ALONE), ({**CANT, "text": "I could not look."}, [])]
+    said, _, asked = _turn_with_a_tool(tmp_path, steps, UsageLimits(request_limit=most))
+    assert (said, asked) == ((CANT if most == 1 else steps[1][0])["text"], requests)
+
+
 def _turn(tmp_path, wires):
     """What a turn answers when Claude Code gives these answers, and the last thing it hears before each next one."""
-    policy, sent = admission(max_requests=6), []
+    policy, sent = admission(max_requests=6, max_output_bytes=128 * 1024), []
 
     def fake(command, **more):
         return _answering(wires[min(len(sent), len(wires) - 1)], sent)(command, **more)
@@ -297,20 +404,19 @@ def test_an_answer_that_begins_with_a_json_example_is_an_answer_in_words(tmp_pat
     assert _turn(tmp_path, [{"kind": "text", "name": None, "arguments": None, "text": text}]) == (text, [])
 
 
-@pytest.mark.parametrize("letters", [2000, 2001, 8000])
+@pytest.mark.parametrize("letters", [2001, 8001, LONGEST_ANSWER])
 def test_a_long_answer_in_words_takes_one_request_and_is_read_whole(tmp_path, letters):
-    """The person reads the summary before the report, and has read these very words while they were written."""
-    text = "The gate is green. " * 500
-    policy = admission(max_requests=6)
+    """The person has read these very words while they were written."""
+    text = "The gate is green. " * 5000
+    policy = admission(max_requests=6, max_output_bytes=128 * 1024)
     wire = {"kind": "text", "name": None, "arguments": None, "text": text[:letters]}
     model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
     said = asyncio.run(build_agent(model, "Be brief.").run("private", deps=None)).output
-    assert (said.summary or said.report) == text[:letters]
-    assert len(said.report) <= 2000
+    assert said.report == text[:letters]
 
 
-def test_an_answer_too_long_for_a_summary_goes_back_to_the_model(tmp_path):
-    long = {"kind": "text", "name": None, "arguments": None, "text": "x" * 8001}
+def test_an_answer_too_long_for_any_field_goes_back_to_the_model(tmp_path):
+    long = {"kind": "text", "name": None, "arguments": None, "text": "x" * (LONGEST_ANSWER + 1)}
     said, heard = _turn(tmp_path, [long, _report("Shorter")])
     assert (said, len(heard)) == ("Shorter", 1)
 
@@ -1146,7 +1252,7 @@ def test_requests_the_bridge_cannot_carry_are_refused_before_any_process(tmp_pat
     executable = fake_cli(tmp_path)
     twice = ModelRequestParameters(function_tools=[ToolDefinition(name="a"), ToolDefinition(name="a")])
     image = [ModelRequest(parts=[UserPromptPart(content=[ImageUrl(url="https://example.com/a.png")])])]
-    huge = [ModelRequest(parts=[UserPromptPart(content="x" * (257 * 1024))])]
+    huge = [ModelRequest(parts=[UserPromptPart(content="x" * (513 * 1024))])]
     for messages, params, reason in (
         (_message(), twice, "refused"),
         (image, parameters(), "refused"),
