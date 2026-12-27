@@ -113,6 +113,15 @@ def pytest_configure_nowhere(config: pytest.Config) -> None:
         os.environ[name] = str(place / name.lower())
 
 
+@pytest.hookimpl(specname="pytest_sessionfinish")
+def pytest_sessionfinish_saves_coverage(session: pytest.Session) -> None:
+    """A worker saves what it measured before it reports its end. Coverage saves on its own only when the process
+    exits, and pytest-xdist kills a worker that takes longer than 10 s for that: every test green, its lines lost."""
+    coverage = sys.modules.get("coverage")
+    if hasattr(session.config, "workerinput") and coverage and (measuring := coverage.Coverage.current()):
+        measuring.save()
+
+
 def _home_variables(item: pytest.Item) -> tuple[str, ...]:
     """What the guard checks: HOME and the HZ directories; e2e lanes keep their HOME, so only the HZ ones there."""
     return OWN_DIRECTORIES if item.get_closest_marker("e2e") is not None else ("HOME", *OWN_DIRECTORIES)

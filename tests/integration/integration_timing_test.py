@@ -63,3 +63,39 @@ def test_xdist_timing_is_emitted_for_a_failed_session_without_replacing_its_resu
     ), result.stdout
     assert "INTEGRATION session exit=2 wall_seconds=" in result.stdout
     assert ("session-timeout: 1e-06 sec exceeded" if session_timeout else "1 failed, 1 passed") in result.stdout
+
+
+def test_what_a_worker_measured_is_saved_before_the_session_ends_not_at_its_exit(tmp_path):
+    """pytest-xdist kills a worker that needs over 10 s to exit; its lines were lost with every test green."""
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    for harness in ("conftest.py", "_e2e_schedule.py", "integration_lanes.py"):
+        shutil.copyfile(Path(__file__).resolve().parents[1] / harness, tests / harness)
+    with (tests / "conftest.py").open("a") as plugin:  # the worker goes at its exit, before coverage's own exit hook
+        plugin.write(
+            "\nimport atexit\ndef pytest_sessionstart(session):\n"
+            "    if hasattr(session.config, 'workerinput'):\n        atexit.register(os._exit, 0)\n"
+        )
+    (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n    integration: integration\n")
+    (tmp_path / ".coveragerc").write_text("[run]\nsource = .\nbranch = true\nparallel = true\npatch = subprocess\n")
+    (tests / "test_probe.py").write_text(
+        "import pytest\npytestmark = pytest.mark.integration\ndef test_pass():\n    ran_in_the_worker = True\n"
+    )
+
+    def run(*arguments):
+        return subprocess.run(
+            [sys.executable, "-m", "coverage", *arguments],
+            cwd=tmp_path,
+            env={"HOME": str(tmp_path), "PATH": os.defpath, "LANG": "C", "PYTHONDONTWRITEBYTECODE": "1", "CI": "true"},
+            capture_output=True,
+            text=True,
+            timeout=process_hang(),
+            check=False,
+        )
+
+    session = run("run", "-m", "pytest", "-m", "(integration) and not perf", "-n", "1", "-q")
+    assert session.returncode == 0, session.stdout + session.stderr
+    combined = run("combine")
+    assert combined.returncode == 0, combined.stdout + combined.stderr
+    report = run("report", "--include=tests/test_probe.py", "--fail-under=100")
+    assert report.returncode == 0, report.stdout + report.stderr
