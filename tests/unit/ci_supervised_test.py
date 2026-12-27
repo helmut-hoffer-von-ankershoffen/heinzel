@@ -27,7 +27,7 @@ def test_a_mac_with_cores_to_spare_runs_as_many_browser_tests_side_by_side_as_li
         assert workers(cpus, system.lower()) == expected
 
 
-@pytest.mark.parametrize("suite", ["", "cli", "supervised", "web-1", "web-2", "web-3", "web-4"])
+@pytest.mark.parametrize("suite", ["", "cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5"])
 def test_all_e2e_lanes_keep_workers_and_deadlines_and_readme_runs_only_once(suite):
     commands = lane_commands(suite)
     assert len(commands) == (2 if suite in {"", "cli"} else 1)
@@ -52,7 +52,7 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
     jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
     e2e = jobs["e2e"]
     assert set(e2e["strategy"]["matrix"]) == {"os", "suite", "exclude"}  # exclude: the main lanes
-    assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
+    assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5"]
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]  # the Mac lanes run in the Mac jobs below
     assert e2e["if"] == (
         "needs.changes.outputs.full_ci == 'true' && "

@@ -27,12 +27,12 @@ browser, the native Mac app, release acceptance) and its limits.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
-- A run uses at most five Mac jobs: `macOS tests` (integration sessions 1 and 3, `macos_specific`; a pull request's
-  selected tests), `macOS unit and integration tests` (unit, integration sessions 2 and 4; only when the whole Mac suite
-  runs), `macOS web end-to-end` (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`, `web-2`,
-  `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build). A job's `if` is the union of
-  its parts, each step tests its own part, and a failed part does not stop the next. The matrices `setup`, `test`, `e2e`
-  and `electron` are Linux only.
+- A run uses at most six Mac jobs: `macOS tests` (integration sessions 1 and 3, `macos_specific`; a pull request's
+  selected tests), `macOS unit and integration tests` (half of the unit tests, integration sessions 2 and 4) and `macOS
+  unit tests` (the other half), both only when the whole Mac suite runs, `macOS web end-to-end` (`web-1`, `web-3`,
+  `web-5`), `macOS supervised and web end-to-end` (`supervised`, `web-2`, `web-4`) and `macOS apps and CLI end-to-end`
+  (`cli`, Notifier, Apple build). A job's `if` is the union of its parts, each step tests its own part, and a failed
+  part does not stop the next. The matrices `setup`, `test`, `e2e` and `electron` are Linux only.
 - The `macos_specific` tests are unit and integration tests too, so when the whole Mac suite runs its sessions run them,
   and the step of that name only launches the built Notifier (`MACOS_ONLY=e2e`). Otherwise it runs all of them.
 - A Mac job of an ordinary pull request ends at once, red, when a Linux test of its run has already failed

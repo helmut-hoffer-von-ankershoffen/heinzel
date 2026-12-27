@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -136,8 +137,16 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path: Path) -> World:
-    return World(tmp_path / "claude")
+def world(tmp_path: Path) -> Iterator[World]:
+    """What a press leaves behind while a maker is slow ends with its test: the next one changes the environment."""
+    before = set(threading.enumerate())
+    made = World(tmp_path / "claude")
+    yield made
+    made.hold.set()
+    left = [thread for thread in threading.enumerate() if thread not in before]
+    for thread in left:
+        thread.join(process_hang())
+    assert not [thread for thread in left if thread.is_alive()]
 
 
 def test_a_long_refusal_of_a_server_does_not_hold_up_hz(world, monkeypatch):

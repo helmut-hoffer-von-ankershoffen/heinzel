@@ -150,7 +150,8 @@ describe("the line of what it does", () => {
     await tell("text", { text: "All" });
     expect(line()).toHaveTextContent(/Writing the answer · step 1/);
     await tell("result");
-    expect(await panel.findByText("All are read.")).toBeInTheDocument();
+    // The saved answer takes the place of the one that was being written: what stands there then counts.
+    await waitFor(() => expect(panel.getByText("All are read.")).toBeInTheDocument());
     await waitFor(() => expect(line()).toBeNull());
     // The steps stay with the answer, in plain words; the exact record is one more click away.
     expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();

@@ -50,6 +50,7 @@
         "End-to-end web-2 (ubuntu-24.04)",
         "End-to-end web-3 (ubuntu-24.04)",
         "End-to-end web-4 (ubuntu-24.04)",
+        "End-to-end web-5 (ubuntu-24.04)",
         "Lint, contracts and types",
         "Main batch admission",
         "Optional source plugins",
@@ -74,6 +75,7 @@
         "macOS supervised and web end-to-end",
         "macOS tests",
         "macOS unit and integration tests",
+        "macOS unit tests",
         "macOS web end-to-end",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)"
@@ -130,6 +132,7 @@
         "End-to-end web-2 (ubuntu-24.04)",
         "End-to-end web-3 (ubuntu-24.04)",
         "End-to-end web-4 (ubuntu-24.04)",
+        "End-to-end web-5 (ubuntu-24.04)",
         "Lint, contracts and types",
         "Main batch admission",
         "Optional source plugins",
@@ -152,6 +155,7 @@
         "macOS supervised and web end-to-end",
         "macOS tests",
         "macOS unit and integration tests",
+        "macOS unit tests",
         "macOS web end-to-end",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)"
@@ -163,6 +167,7 @@
     "macOS supervised and web end-to-end",
     "macOS tests",
     "macOS unit and integration tests",
+    "macOS unit tests",
     "macOS web end-to-end"
   ],
   "focused_base_push_jobs": [
@@ -179,6 +184,7 @@
     "End-to-end web-2 (ubuntu-24.04)",
     "End-to-end web-3 (ubuntu-24.04)",
     "End-to-end web-4 (ubuntu-24.04)",
+    "End-to-end web-5 (ubuntu-24.04)",
     "Lint, contracts and types",
     "Performance tests",
     "Test (ubuntu-24.04, Python 3.15, integration-1)",
@@ -223,6 +229,7 @@
         "macOS supervised and web end-to-end",
         "macOS tests",
         "macOS unit and integration tests",
+        "macOS unit tests",
         "macOS web end-to-end",
         "make setup (${{ matrix.os }})"
       ],
@@ -281,6 +288,7 @@
         "macOS supervised and web end-to-end",
         "macOS tests",
         "macOS unit and integration tests",
+        "macOS unit tests",
         "macOS web end-to-end",
         "make setup (${{ matrix.os }})"
       ],

@@ -13,8 +13,10 @@ __lazy_modules__ = [
 ]
 
 import contextlib
+import fcntl
 import json
 import math
+import os
 import sqlite3
 from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -43,6 +45,8 @@ from heinzel.services.core._private_control import private_write
 
 _VERSION: Final = 4
 """Another number makes every index anew."""
+_WAIT: Final = 20.0
+"""So many seconds a look waits for somebody else who has the index."""
 _SCHEMA: Final = """
 CREATE TABLE notes(
   id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, changed INTEGER NOT NULL, size INTEGER NOT NULL,
@@ -192,29 +196,61 @@ class NoteIndex:
             db.close()
 
     def _fresh(self) -> sqlite3.Connection:
-        for last in (False, True):
+        """The index as the files are now; a damaged one is made anew, for it holds nothing that is not in a file.
+
+        Raises:
+            FolderGoneError: If the folder can't be read.
+            HeinzelError: If somebody else has the index for too long, or it can't be made.
+        """
+        damaged: int | None = None
+        for _ in range(2):
             db: sqlite3.Connection | None = None
             try:
                 self._file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                db = sqlite3.connect(self._file, timeout=20, isolation_level=None)
-                _set_up(db)
+                with self._one_at_a_time():
+                    if damaged is not None and self._which() == damaged:  # else somebody made it anew meanwhile
+                        for ending in ("", "-wal", "-shm"):
+                            self._file.with_name(self._file.name + ending).unlink(missing_ok=True)
+                    db = sqlite3.connect(self._file, timeout=_WAIT, isolation_level=None)
+                    damaged = self._which()
+                    _set_up(db)
                 self._catch_up(db)
             except FolderGoneError:
                 if db is not None:
                     db.close()
                 raise
-            except (sqlite3.DatabaseError, OSError):
+            except (sqlite3.DatabaseError, OSError) as exc:
                 if db is not None:
                     db.close()
-                if last:
-                    break
-                # It holds nothing that is not in a file, so a damaged one is made anew.
-                for ending in ("", "-wal", "-shm"):
-                    self._file.with_name(self._file.name + ending).unlink(missing_ok=True)
+                if _in_use(exc):
+                    msg = "The index of the notes is in use; try again"
+                    raise HeinzelError(msg) from None
             else:
                 return db
         msg = "The index of the notes can't be made; check the free space on this computer"
         raise HeinzelError(msg)
+
+    def _which(self) -> int | None:
+        """The number of the file that is there now; another one has another number."""
+        with contextlib.suppress(FileNotFoundError):
+            return self._file.stat().st_ino
+        return None
+
+    @contextlib.contextmanager
+    def _one_at_a_time(self) -> Generator[None]:
+        """Open the index, set it up, make it anew or begin its folder while nobody else does, in any process.
+
+        SQLite does not wait where two set a new one up, and to delete it under another one can end that whole process.
+
+        Yields:
+            Nothing, while nobody else opens it. It takes a moment: the notes are read into it afterwards.
+        """
+        descriptor = os.open(self._file.with_name("index.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
 
     def _catch_up(self, db: sqlite3.Connection) -> None:
         """Read what is different in the folder since the last look.
@@ -222,20 +258,8 @@ class NoteIndex:
         Raises:
             FolderGoneError: If the folder is not there or can't be read, which never means that all notes are gone.
         """
-        began, here = self._file.with_name("folder"), f"{self._folder.root}\n{self._folder.own}"
-        said = began.read_text(encoding="utf-8") if began.exists() else ""
-        root, _, own = said.partition("\n")
-        same = root == str(self._folder.root)
-        if same and not own and not self._folder.is_there():
-            own = self._began_as()
-        if same and own and own != self._folder.own:
-            self._folder.take_over(own)
-        if not self._folder.is_there():
-            if same:
-                raise FolderGoneError(self._folder.root)
-            self._folder.begin()
-        if said != here:
-            private_write(began, here)
+        with self._one_at_a_time():
+            self._know_the_folder()
         try:
             there = {each.path: each for each in self._folder.files()}
         except OSError:
@@ -252,6 +276,27 @@ class NoteIndex:
             for each in news:
                 self._add(db, each)
             _one_id_each(db, self._folder.own)
+
+    def _know_the_folder(self) -> None:
+        """Remember which folder this is, and go on in it when the workspace got another name.
+
+        Raises:
+            FolderGoneError: If it was there and is not now.
+        """
+        began, here = self._file.with_name("folder"), f"{self._folder.root}\n{self._folder.own}"
+        said = began.read_text(encoding="utf-8") if began.exists() else ""
+        root, _, own = said.partition("\n")
+        same = root == str(self._folder.root)
+        if same and not own and not self._folder.is_there():
+            own = self._began_as()
+        if same and own and own != self._folder.own:
+            self._folder.take_over(own)
+        if not self._folder.is_there():
+            if same:
+                raise FolderGoneError(self._folder.root)
+            self._folder.begin()
+        if said != here:
+            private_write(began, here)
 
     def _began_as(self) -> str:
         """The folder an early hz began here, which kept no name: only notes written here have versions.
@@ -335,6 +380,11 @@ class NoteIndex:
                 flat(f"{text}\n{beside}\n{months_in(text)} {months_in(beside)}"),
             ),
         )
+
+
+def _in_use(exc: Exception) -> bool:
+    """Whether somebody else has the index, which says nothing against it."""
+    return getattr(exc, "sqlite_errorcode", sqlite3.SQLITE_OK) & 0xFF in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
 
 
 def _set_up(db: sqlite3.Connection) -> None:

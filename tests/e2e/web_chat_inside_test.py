@@ -18,8 +18,9 @@ REPO = Path(__file__).resolve().parents[2]
 @pytest.mark.e2e_early
 @pytest.mark.skipif(sys.platform == "darwin" and "CI" in os.environ, reason="runs in the Linux browser lanes")
 @pytest.mark.timeout(1500)
+@pytest.mark.parametrize("width", [390, 820, 1280])  # one after another they took ten minutes, a lane's whole session
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
-def test_a_person_looks_inside_a_chat(engine):
+def test_a_person_looks_inside_a_chat(engine, width):
     run = [sys.executable, str(REPO / "scripts" / "web_build.py"), "exec"]
     subprocess.run(
         [*run, "playwright-core", "install", "chromium", "webkit"],
@@ -29,7 +30,7 @@ def test_a_person_looks_inside_a_chat(engine):
         timeout=scaled(600),
     )
     result = subprocess.run(
-        [*run, "node", "e2e/chat-inside.mjs", ",".join(f"{engine}-{width}" for width in (390, 820, 1280))],
+        [*run, "node", "e2e/chat-inside.mjs", f"{engine}-{width}"],
         cwd=REPO,
         capture_output=True,
         text=True,
@@ -37,6 +38,6 @@ def test_a_person_looks_inside_a_chat(engine):
         timeout=scaled(780),
     )
     assert result.returncode == 0, result.stderr
-    assert set(json.loads(result.stdout.strip().splitlines()[-1])) == {
-        f"{engine} {width} {mode}" for width in (390, 820, 1280) for mode in ("light", "dark")
-    }
+    assert json.loads(result.stdout.strip().splitlines()[-1]) == [
+        f"{engine} {width} {mode}" for mode in ("light", "dark")
+    ]

@@ -426,12 +426,26 @@ function updatePreview(latest) {
   return `event: result\ndata: ${JSON.stringify({ data })}\n\n`;
 }
 
+/**
+ * The footer has stood the same for a second. While a page loads, its items come one by one, and one that stood in the
+ * bar moves to More: its open pane closes with that, so a tap before then opens a pane that is gone when it is measured.
+ */
+async function footerRests(page) {
+  await page.waitForFunction(() => {
+    const parts = [...document.querySelectorAll("[data-footer-part]")];
+    const stands = parts.map((part) => `${part.dataset.footerPart}:${part.dataset.footerHidden ?? "bar"}`).join(" ");
+    if (stands !== window.__footerStands) {
+      window.__footerStands = stands;
+      window.__footerSince = performance.now();
+    }
+    return stands !== "" && !stands.includes(":measuring") && performance.now() - window.__footerSince >= 1000;
+  });
+}
+
 async function footerPane(page, id, label, ready) {
   if (ready) {
     await ready;
-    await page.waitForFunction(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
-    );
+    await footerRests(page);
   }
   const pane = await openFooterPane(page, id, label, "tap");
   await assertOneActionRow(pane, `${id} pane`);

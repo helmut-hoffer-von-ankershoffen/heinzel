@@ -325,3 +325,18 @@ it("lets a retired Heinzel's jobs be read and changes nothing of them", async ()
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByRole("button", { name: /Add with|time|Remove|Do it now/ })).toBeNull();
 });
+
+it("reads the end of a run also when the list of jobs heard of it first", async () => {
+  let reads = 0;
+  show(heinzelJobs({ jobs: [view()] }), {
+    "/api/heinzel/job-runs": () => {
+      reads += 1;
+      return [reads === 1 ? run({ outcome: "running", seconds: null, report: "" }) : run()];
+    },
+  });
+  await task();
+  const said = within(screen.getByRole("region", { name: "What Pip said" }));
+  expect(await said.findByText("It is working now.")).toBeVisible();
+  expect(await said.findByText(/The blog is well\./, undefined, { timeout: 5_000 })).toBeVisible();
+  expect(said.queryByText("It is working now.")).toBeNull();
+});

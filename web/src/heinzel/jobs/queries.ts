@@ -266,7 +266,7 @@ export function useTryJob(sessionId: string) {
   });
 }
 
-/** The latest runs of a job, newest first. */
+/** The latest runs of a job, newest first; read again until none works, for the list of jobs may hear of the end first. */
 export const useJobRuns = (sessionId: string, jobId: string, working: boolean) =>
   useQuery({
     queryKey: keys.heinzel.jobRuns.job(sessionId, jobId),
@@ -275,7 +275,8 @@ export const useJobRuns = (sessionId: string, jobId: string, working: boolean) =
         api.GET("/heinzel/job-runs", { params: { query: { session_id: sessionId, job_id: jobId, limit: 10 } } }),
       )) as JobRun[],
     retry: false,
-    refetchInterval: working ? WORKING_MS : false,
+    refetchInterval: ({ state }) =>
+      working || state.data?.some((run) => run.outcome === "running") ? WORKING_MS : false,
     meta: HEARTBEAT,
   });
 

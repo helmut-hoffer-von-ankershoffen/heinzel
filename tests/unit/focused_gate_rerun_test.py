@@ -30,6 +30,8 @@ SPLIT = {
 ADDED = {
     "Plugins in the browser": "Public contract consumers",
     "macOS unit and integration tests": "macOS tests",
+    "macOS unit tests": "macOS tests",
+    "End-to-end web-5 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
 }
 """No jobs of the recorded run, and the recorded one beside which each runs today."""
 
@@ -37,9 +39,9 @@ ADDED = {
 def as_today(listing):
     """The recorded job listing as today's workflow makes it, each added job with its own ID: a job that was split is
     several, and the added ones run beside theirs."""
-    for name, beside in ADDED.items():
+    for number, (name, beside) in enumerate(ADDED.items(), 1):
         its = next(job for job in listing["jobs"] if job["name"] == beside)
-        listing["jobs"].append(deepcopy(its) | {"name": name, "id": its["id"] * 10 + 1})
+        listing["jobs"].append(deepcopy(its) | {"name": name, "id": its["id"] * 10 + number})
         listing["total_count"] += 1
     for name, count in SPLIT.items():
         whole = next(job for job in listing["jobs"] if job["name"] == name)

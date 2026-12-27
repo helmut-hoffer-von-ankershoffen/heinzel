@@ -758,6 +758,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Plugin template": full and not site and not apple,
         "macOS tests": full and ((tested and upgrade) or mac_specific),
         "macOS unit and integration tests": tested and upgrade and not selected.get("mac_affected", False),
+        "macOS unit tests": tested and upgrade and not selected.get("mac_affected", False),
         "macOS web end-to-end": False,  # main, the nightly and candidates only
         "macOS supervised and web end-to-end": False,  # the same
         "macOS apps and CLI end-to-end": full and (mac_apple or selected["notifier"]),
@@ -932,15 +933,16 @@ _NOTIFIER_BUILD_STEPS = {
 }
 _RECOVERY_STEPS = {
     "macOS unit and integration tests": {
-        "Unit tests (4 workers, stop at the first failure)",
+        "Unit tests, first half (4 workers, stop at the first failure)",
         "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)",
     },
+    "macOS unit tests": {"Unit tests, second half (4 workers, stop at the first failure)"},
     "macOS tests": {
         "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
         "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
     "macOS web end-to-end": {"Install browser runtimes and host dependencies"}
-    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3)},
+    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5)},
     "macOS supervised and web end-to-end": {
         "Install browser runtimes and host dependencies",
         "Run make test-e2e SUITE=supervised",

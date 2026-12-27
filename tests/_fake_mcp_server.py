@@ -12,6 +12,7 @@ says that it did not work. `FAKE_MCP_DEAF` makes it read nothing more after a `s
 holds the names of more tools; after each call the server says that its list changed when it holds others than before.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -73,6 +74,11 @@ def ended(name: object, text: str) -> dict[str, object]:
     return {"content": [{"type": "text", "text": text}], **refused}
 
 
+def given() -> str:
+    """The fingerprint of what hz gave this server in `FAKE_SECRET`: the log says which it was, never what it was."""
+    return hashlib.sha256(os.environ.get("FAKE_SECRET", "").encode()).hexdigest()
+
+
 def list_them(ident: object) -> None:
     while os.environ.get("FAKE_MCP_CHATTY"):
         send({"jsonrpc": "2.0", "method": "notifications/message", "params": {"data": "still here"}})
@@ -86,7 +92,7 @@ def list_them(ident: object) -> None:
 
 
 def call(ident: object, name: object, arguments: object) -> None:
-    log({"pid": os.getpid(), "call": name, "arguments": arguments, "secret": os.environ.get("FAKE_SECRET")})
+    log({"pid": os.getpid(), "call": name, "arguments": arguments, "given": given()})
     if name == "slow":
         while os.environ.get("FAKE_MCP_DEAF"):
             time.sleep(1)

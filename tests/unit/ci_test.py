@@ -53,20 +53,21 @@ def _workflow(filename: str) -> dict:
 
 
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
-    lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)'"
+    lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)' '$(E2E_WEB_5)'"
     recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
     allocation = printed("-f", "Makefile", "-f", "-", "show-browser-allocation", stdin=recipe + "\n")
-    browser, first, second, third, fourth = [set(line.split()) for line in allocation.splitlines()]
+    browser, first, second, third, fourth, fifth = [set(line.split()) for line in allocation.splitlines()]
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
-    assert journey not in first | second | third | fourth
+    assert journey not in first | second | third | fourth | fifth
     assert "tests/e2e/ui_service_test.py" not in browser
-    assert first.isdisjoint(second | third | fourth)
-    assert second.isdisjoint(third | fourth)
-    assert third.isdisjoint(fourth)
-    assert first | second | third | fourth == browser
+    assert first.isdisjoint(second | third | fourth | fifth)
+    assert second.isdisjoint(third | fourth | fifth)
+    assert third.isdisjoint(fourth | fifth)
+    assert fourth.isdisjoint(fifth)
+    assert first | second | third | fourth | fifth == browser
     assert "tests/e2e/web_ui_test.py" in first  # cut by measured time: tests/unit/ci_e2e_lanes_test.py
-    assert all((first, second, third, fourth))
+    assert all((first, second, third, fourth, fifth))
 
 
 _SANDBOX_SCRIPT = REPO / "desktop" / "ci" / "restore_linux_sandbox.py"
@@ -1837,7 +1838,7 @@ def test_plugin_ci_has_no_core_only_jobs_and_every_need_exists():
     assert '"os":"macos-latest","python":"3.15"' in jobs["test"]["strategy"]["matrix"]["include"]
 
 
-MAC_JOBS = ("macos-tests", "macos-units", "macos-web", "macos-supervised", "macos-apps")
+MAC_JOBS = ("macos-tests", "macos-units", "macos-units-second", "macos-web", "macos-supervised", "macos-apps")
 
 
 def _mac_flag(name: str, flag: str, event: str, outputs: dict[str, str]) -> bool:
@@ -1854,7 +1855,7 @@ def _mac_runs(name: str, event: str, outputs: dict[str, str]) -> bool:
     return _evaluate_job_if(_ci_jobs()[name]["if"], event, {"changes": base | outputs}, None)
 
 
-def test_no_matrix_is_throttled_the_mac_work_is_five_jobs():
+def test_no_matrix_is_throttled_the_mac_work_is_six_jobs():
     jobs = _ci_jobs()
     assert not any("max-parallel" in job.get("strategy", {}) for job in jobs.values())
     assert [name for name in jobs if name.startswith("macos-") and name not in ("macos-main", "macos-smoke")] == list(
@@ -1869,14 +1870,14 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], TEST_CELLS, False)
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
     suites = e2e["strategy"]["matrix"]["suite"]
-    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
+    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5"]
     runs = [step.get("run", "") for name in MAC_JOBS for step in jobs[name]["steps"]]
     assert sorted(run for run in runs if run.startswith("make test-e2e")) == sorted(
         f"make test-e2e SUITE={suite}" for suite in suites
     )
-    # The unit tests and each integration session once, in two jobs (ci_macos_tests_split_test.py runs the recipes).
+    # The unit tests and each integration session once, in three jobs (ci_macos_tests_split_test.py runs the recipes).
     parallel = [s["env"] for name in MAC_JOBS for s in jobs[name]["steps"] if s.get("run") == "make test-parallel"]
-    assert [env["TEST_LEVELS"] for env in parallel] == ["integration", "unit", "integration"]
+    assert [env["TEST_LEVELS"] for env in parallel] == ["integration", "unit-1", "integration", "unit-2"]
     assert [env["INTEGRATION_SESSIONS"] for env in parallel if "INTEGRATION_SESSIONS" in env] == ["1 3", "2 4"]
     assert {env.get("INTEGRATION_SHARDS", "4") for env in parallel} == {"4"}
 
@@ -1929,6 +1930,7 @@ def test_mac_unit_and_integration_run_by_event_and_ci_ok_waits_for_changes(event
     outputs = {"full_ci": str(full_ci).lower(), "lane": "linux" if event == "push" else "all"}
     assert _mac_runs("macos-tests", event, outputs) is runs
     assert _mac_runs("macos-units", event, outputs) is runs
+    assert _mac_runs("macos-units-second", event, outputs) is runs
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "-m '($(if $(UNIT_LANE),unit,$(TEST_LEVELS))) and not perf'" in recipe
     assert "--session-timeout=420" in recipe  # integration shards retained their existing cap
@@ -3141,6 +3143,7 @@ DIRECT_REQUIRED = [
     "template",
     "macos-tests",
     "macos-units",
+    "macos-units-second",
     "electron",
     "build",
     "core-wheel",
@@ -3440,12 +3443,13 @@ def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
     assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "true"})
     assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "false", "full_matrix": "true"})
     assert _mac_runs("macos-tests", "workflow_dispatch", {**quiet, "macos_full": "false", "lane": "macos"})
-    for name in ("macos-units", "macos-web", "macos-supervised", "macos-apps"):
+    for name in ("macos-units", "macos-units-second", "macos-web", "macos-supervised", "macos-apps"):
         assert not _mac_runs(name, "pull_request", {**quiet, "macos_full": "true"}), name
-    # The unit tests follow the upgrade lane, and only the whole suite needs the second job.
-    assert _mac_runs("macos-units", "pull_request", {**quiet, "upgrade": "true"})
-    assert not _mac_runs("macos-units", "pull_request", {**quiet, "upgrade": "true", "mac_affected": "true"})
-    assert _mac_runs("macos-units", "workflow_dispatch", {**quiet, "lane": "macos"})
+    # The unit tests follow the upgrade lane, and only the whole suite needs their two jobs.
+    for name in ("macos-units", "macos-units-second"):
+        assert _mac_runs(name, "pull_request", {**quiet, "upgrade": "true"})
+        assert not _mac_runs(name, "pull_request", {**quiet, "upgrade": "true", "mac_affected": "true"})
+        assert _mac_runs(name, "workflow_dispatch", {**quiet, "lane": "macos"})
 
 
 def test_the_full_step_selects_every_ordinary_pr(tmp_path):
@@ -4145,7 +4149,7 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
         if name == "ci-ok" or _evaluate_job_if(job.get("if", "True"), "pull_request", outputs, _passed)
     }
     if release_only == "false":
-        assert {"e2e", "macos-tests", "macos-units", "macos-web", "macos-supervised", "electron", "coverage"} <= runs
+        assert {"e2e", *MAC_JOBS, "electron", "coverage"} <= runs
         return
     assert runs == FOCUSED_RELEASE_RUNS | {"ci-ok"}
     success = {name for name, state in candidate.focused_jobs("pull_request").items() if state == "success"}

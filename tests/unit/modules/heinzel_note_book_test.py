@@ -1,18 +1,24 @@
 """The notes of a person as files: written, renamed, deleted, brought back, and found again (ADR 0218)."""
 
+import contextlib
 import os
+import sqlite3
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal, Settings
-from heinzel.modules.heinzel import _note_book
+from heinzel.modules.heinzel import _note_book, _note_index
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._note_book import Change, ChangedMeanwhileError, NoteBook, ThereAlreadyError
 from heinzel.modules.heinzel._note_index import FolderGoneError
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_text import words_of
 from heinzel.modules.heinzel._shared_space import shared_folder
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -325,6 +331,89 @@ def test_a_damaged_index_is_made_anew(book):
     for ending in ("-wal", "-shm"):
         (book.own / f"index.sqlite{ending}").unlink(missing_ok=True)
     assert found(book, "nuts") == ["Nele"]
+
+
+def test_an_index_in_use_is_not_taken_for_a_damaged_one(book, monkeypatch):
+    """Whoever deletes it under another one who has it open can end hz: the memory that one reads is gone."""
+    book.make(HELMI, "Nele", "Nuts")
+    file = book.own / "index.sqlite"
+    file.unlink()
+    monkeypatch.setattr(_note_index, "_WAIT", 0.05)
+    with contextlib.closing(sqlite3.connect(file, isolation_level=None)) as other:
+        other.execute("CREATE TABLE theirs(x)")
+        other.execute("BEGIN")
+        other.execute("SELECT * FROM theirs").fetchall()
+        before = file.stat().st_ino
+        with pytest.raises(HeinzelError, match="in use; try again"):
+            found(book, "nuts")
+        assert file.stat().st_ino == before
+    assert found(book, "nuts") == ["Nele"]
+
+
+def test_those_who_open_the_index_at_once_do_it_one_after_the_other(book, monkeypatch):
+    book.make(HELMI, "Nele", "Nuts")
+    (book.own / "index.sqlite").unlink()
+    inside, most, begin = [], [], threading.Barrier(4)
+    set_up = _note_index._set_up
+
+    def slowly(db):
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(scaled(0.02))
+        set_up(db)
+        inside.pop()
+
+    def looks():
+        begin.wait(process_hang())
+        with book.index.looking() as look:
+            return [note.title for note in look.all()]
+
+    monkeypatch.setattr(_note_index, "_set_up", slowly)
+    with ThreadPoolExecutor(4) as pool:
+        titles = [each.result(process_hang()) for each in [pool.submit(looks) for _ in range(4)]]
+    assert titles == [["Nele"]] * 4
+    assert most == [1] * 4
+
+
+def test_of_those_who_look_first_one_remembers_which_folder_it_is(book, monkeypatch):
+    book.make(HELMI, "Nele", "Nuts")
+    (book.own / "folder").unlink()
+    wrote, begin = [], threading.Barrier(4)
+    write = _note_index.private_write
+
+    def slowly(path, text):
+        wrote.append(path.name)
+        time.sleep(scaled(0.05))
+        write(path, text)
+
+    def looks():
+        begin.wait(process_hang())
+        with book.index.looking() as look:
+            return len(list(look.all()))
+
+    monkeypatch.setattr(_note_index, "private_write", slowly)
+    with ThreadPoolExecutor(4) as pool:
+        assert [each.result(process_hang()) for each in [pool.submit(looks) for _ in range(4)]] == [1] * 4
+    assert wrote == ["folder"]
+
+
+def test_an_index_that_somebody_made_anew_meanwhile_stays(book, monkeypatch):
+    book.make(HELMI, "Nele", "Nuts")
+    file, made = book.own / "index.sqlite", []
+    set_up = _note_index._set_up
+
+    def damaged_once(db):
+        if not made:
+            file.with_name("new").write_bytes(b"")
+            file.with_name("new").replace(file)
+            made.append(file.stat().st_ino)
+            msg = "database disk image is malformed"
+            raise sqlite3.DatabaseError(msg)
+        set_up(db)
+
+    monkeypatch.setattr(_note_index, "_set_up", damaged_once)
+    assert found(book, "nuts") == ["Nele"]
+    assert made == [file.stat().st_ino]
 
 
 def test_somebody_else_who_writes_for_too_long(book, monkeypatch):

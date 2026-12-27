@@ -73,6 +73,7 @@
     "End-to-end web-2 (ubuntu-24.04)": "e2e",
     "End-to-end web-3 (ubuntu-24.04)": "e2e",
     "End-to-end web-4 (ubuntu-24.04)": "e2e",
+    "End-to-end web-5 (ubuntu-24.04)": "e2e",
     "Focused tests (${{ matrix.lane }})": "focused-tests",
     "Lint, contracts and types": "lint",
     "Main batch admission": "admission",
@@ -109,6 +110,7 @@
     "macOS supervised and web end-to-end": "macos-supervised",
     "macOS tests": "macos-tests",
     "macOS unit and integration tests": "macos-units",
+    "macOS unit tests": "macos-units-second",
     "macOS web end-to-end": "macos-web",
     "make setup (ubuntu-24.04)": "setup",
     "make setup (ubuntu-24.04-arm)": "setup"
@@ -283,6 +285,17 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-4"
     ],
+    "End-to-end web-5 (ubuntu-24.04)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Use Ubuntu's primary archive for browser dependencies",
+      "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-5"
+    ],
     "Lint, contracts and types": [
       "Require the confidential terms",
       "Run make lint",
@@ -385,15 +398,20 @@
     "macOS unit and integration tests": [
       "Install what the tests need, and no more",
       "Prepare the Debug Mac app outside the timed integration sessions",
-      "Unit tests (4 workers, stop at the first failure)",
+      "Unit tests, first half (4 workers, stop at the first failure)",
       "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)"
+    ],
+    "macOS unit tests": [
+      "Install what the tests need, and no more",
+      "Unit tests, second half (4 workers, stop at the first failure)"
     ],
     "macOS web end-to-end": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-1",
-      "Run make test-e2e SUITE=web-3"
+      "Run make test-e2e SUITE=web-3",
+      "Run make test-e2e SUITE=web-5"
     ],
     "make setup (ubuntu-24.04)": [
       "Run make setup",
@@ -428,5 +446,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "92e769f8b28c63593b808f21a302b1020e86362156faf611e5b377d5c03ad201"
+  "workflow_sha256": "aa4301f040e8f01bf144b114bcad258cbeb72097e19b0bb08985dfa0443bf1ac"
 }

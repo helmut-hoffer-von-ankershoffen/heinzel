@@ -449,6 +449,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=0,
         help="Run one lane of the unit level (CI's unit-1 to unit-3); 0 runs all.",
     )
+    parser.addoption(
+        "--unit-shards",
+        type=int,
+        choices=(integration_lanes.MAC_UNIT_LANES, integration_lanes.UNIT_LANES),
+        default=integration_lanes.UNIT_LANES,
+        help="Into how many lanes --unit-lane cuts the level: 3 (CI's Linux Test jobs), or 2 (CI's Mac jobs).",
+    )
 
 
 def _level_layout(config: pytest.Config) -> bool:
@@ -487,9 +494,9 @@ def integration_half(relative: str, shards: int = 2) -> int:
 
 
 @functools.cache
-def _unit_partition() -> dict[str, int]:
+def _unit_partition(shards: int) -> dict[str, int]:
     costs = integration_lanes.read_costs(integration_lanes.UNIT_COSTS)["linux"]
-    return integration_lanes.lanes(integration_lanes.unit_files(_ROOT), costs, integration_lanes.UNIT_LANES)
+    return integration_lanes.lanes(integration_lanes.unit_files(_ROOT), costs, shards)
 
 
 def _outside_unit_lane(collection_path: Path, config: pytest.Config, lane: int) -> bool | None:
@@ -503,7 +510,11 @@ def _outside_unit_lane(collection_path: Path, config: pytest.Config, lane: int) 
         return None
     if level != "unit":
         return True
-    return True if _unit_partition()[collection_path.relative_to(_ROOT / "tests").as_posix()] != lane else None
+    shards = config.getoption("unit_shards")
+    if lane > shards:
+        message = f"--unit-lane={lane}: the level is cut into {shards} lanes"
+        raise pytest.UsageError(message)
+    return True if _unit_partition(shards)[collection_path.relative_to(_ROOT / "tests").as_posix()] != lane else None
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:

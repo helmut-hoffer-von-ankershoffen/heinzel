@@ -1,6 +1,6 @@
 """The browser E2E lanes follow the measured time per file, on Linux and on hosted macOS (tests/fixtures/ci).
 
-On Linux the four lanes cost the same (linux_e2e_files.toml): a pull request waits for the slowest one.
+On Linux the five lanes cost the same (linux_e2e_files.toml): a pull request waits for the slowest one.
 The 0.9.78 candidate's macOS web-2 lane hit its 750 s session budget after a split estimated from summed test time:
 each lane's estimate from the measured macOS seconds (macos_e2e_files.toml) stays at or below `share` of that budget.
 """
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[2]
 MEASURED = tomllib.loads((REPO / "tests/fixtures/ci/macos_e2e_files.toml").read_text(encoding="utf-8"))
 LINUX = tomllib.loads((REPO / "tests/fixtures/ci/linux_e2e_files.toml").read_text(encoding="utf-8"))
-WEB_LANES = ("web-1", "web-2", "web-3", "web-4")
+WEB_LANES = ("web-1", "web-2", "web-3", "web-4", "web-5")
 
 
 def _lane(suite: str) -> tuple[list[str], list[str], int]:

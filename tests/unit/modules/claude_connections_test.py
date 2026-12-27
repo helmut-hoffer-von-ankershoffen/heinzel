@@ -4,6 +4,7 @@ A fake stdio server (`tests/_fake_mcp_server.py`) in a fake home directory; a ti
 """
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -147,7 +148,8 @@ def test_one_connection_per_server_and_the_secret_reaches_only_the_server(connec
     connections.call("code-user:words", "lookup", {"word": "b"})
     starts = [e for e in entries(log) if "start" in e]
     assert len(starts) == 1
-    assert {e["secret"] for e in entries(log) if "call" in e} == {SECRET}  # expanded from the environment
+    given = hashlib.sha256(SECRET.encode()).hexdigest()
+    assert {e["given"] for e in entries(log) if "call" in e} == {given}  # expanded from the environment
 
 
 def test_listing_one_namespace_never_starts_the_other(home, store, log):

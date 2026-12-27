@@ -64,14 +64,14 @@ class _Pinned(http.client.HTTPSConnection):
     """An https connection to an address looked up before, that still checks the name of the server."""
 
     def __init__(self, host: str, port: int, address: str, seconds: float) -> None:
-        self._tls = ssl.create_default_context()
-        self._tls.minimum_version = ssl.TLSVersion.TLSv1_2
-        super().__init__(host, port, timeout=seconds, context=self._tls)
+        super().__init__(host, port, timeout=seconds)
         self._address = address
 
     def connect(self) -> None:
         raw = socket.create_connection((self._address, self.port), self.timeout)
-        self.sock = self._tls.wrap_socket(raw, server_hostname=self.host)
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.sock = context.wrap_socket(raw, server_hostname=self.host)
 
 
 class Ask:

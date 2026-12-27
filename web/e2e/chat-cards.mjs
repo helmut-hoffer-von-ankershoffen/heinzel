@@ -1150,6 +1150,11 @@ assert(address && typeof address !== "string");
 const base = `http://127.0.0.1:${address.port}`;
 const chosen = ([name]) => name.startsWith(wanted);
 const shown = Object.entries(states).filter(chosen);
+/** `looks` or `presses` does that part alone; without it both are done. */
+const part = process.argv[3];
+assert.ok([undefined, "looks", "presses"].includes(part), `no part ${part}`);
+const [looks, presses] = [part !== "presses", part !== "looks"];
+let pressedAll = 0;
 const found = [];
 const began = Date.now();
 try {
@@ -1167,7 +1172,7 @@ try {
         for (const mode of pictures
           ? ["light", "dark"]
           : [(engine === "chromium") === (width === 390) ? "light" : "dark"])
-          for (const [name, state] of shown) {
+          for (const [name, state] of looks ? shown : []) {
             try {
               const seen = await walk({ browser, engine, width, mode }, name, state);
               for (const [kind, list] of Object.entries(seen))
@@ -1184,9 +1189,11 @@ try {
         const phone = { browser, engine, width: 390, mode: "light" };
         const pressed = [];
         // Each press has a page of its own, which takes long: without pictures one engine does them.
-        for (const [name, state] of pictures || engine === "chromium" ? shown : [])
+        for (const [name, state] of presses && (pictures || engine === "chromium") ? shown : [])
           await pressAll(phone, name, state, pressed).catch((error) => found.push(`PRESS ${engine} ${error.message}`));
+        pressedAll += pressed.length;
         console.error(`${engine}: pressed ${pressed.length}\n${process.env.HZ_CARDS_LIST ? pressed.join("\n") : ""}`);
+        if (!looks) continue;
         const desk = { browser, engine, width: 1280, mode: "dark" };
         for (const [name, text] of Object.entries({ WEEK, RICH, DRAFT, CURVE, BARS, LIST, CODE }).filter(chosen))
           for (const where of [phone, desk])
@@ -1210,4 +1217,4 @@ try {
 console.error(`${Math.round((Date.now() - began) / 1000)} s`);
 const all = [...new Set(found)];
 assert.equal(all.length, 0, `\n${all.join("\n")}`); // each one in full
-console.log(JSON.stringify({ states: shown.length }));
+console.log(JSON.stringify({ states: shown.length, pressed: pressedAll }));

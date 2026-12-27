@@ -2,15 +2,15 @@
 
 CI runs the integration level as INTEGRATION_LANES sessions (integration-1 to integration-4), each under its own 420 s
 cap: on Linux one job each, side by side; on the Mac two in each of two jobs (1 and 3 beside the macOS-only tests, 2
-and 4 after the unit tests). The Coverage tests job runs it as two parts, lanes 1+2 and lanes 3+4.
+and 4 after half of the unit tests). The Coverage tests job runs it as two parts, lanes 1+2 and lanes 3+4.
 tests/integration/lane_costs.toml holds every file's measured worker-seconds per platform (scripts/lane_costs.py writes
 it from JUnit reports), and the files go heaviest first to the cheapest lane (longest processing time first), so every
 lane costs about the same no matter which unrelated file a pull request adds. Standard library only:
 scripts/lane_costs.py imports it without the test environment.
 
 The Linux Test jobs run the unit level as UNIT_LANES sessions (unit-1 to unit-3) cut the same way, by
-tests/unit/lane_costs.toml; the Mac runs it as one. A unit test file is small and there are hundreds, so a new one needs
-no measured cost: it counts as the median.
+tests/unit/lane_costs.toml; the Mac runs it as MAC_UNIT_LANES, one in each of two jobs. A unit test file is small and
+there are hundreds, so a new one needs no measured cost: it counts as the median.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ UNIT_COSTS = ROOT / "tests" / "unit" / "lane_costs.toml"
 PLATFORMS = ("linux", "macos")
 INTEGRATION_LANES = 4
 UNIT_LANES = 3
+MAC_UNIT_LANES = 2
 
 # Keep these integration files' existing node IDs and unit-scoped fixtures until they can move together.
 LEGACY_FILES = frozenset(
