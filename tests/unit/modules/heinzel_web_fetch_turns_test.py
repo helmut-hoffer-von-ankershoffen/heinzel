@@ -136,17 +136,18 @@ def test_after_a_page_a_new_role_waits_on_a_card(house):
 
 def test_after_a_mail_an_address_it_made_waits_and_one_press_opens_that_one_alone(house, web):
     after_mail(house)
-    says(house, "Look that up.", "asked", fetch(f"{SITE}/?who=ada"))
+    says(house, "Look that up.", "asked", fetch(f"{SITE}/?who=otto"))
     assert web == []
     question = card(house)
-    assert (question.kind, question.words, question.goes_to) == ("page", f"{SITE}/?who=ada", "trains.fixture.net")
+    assert (question.kind, question.words, question.goes_to) == ("page", f"{SITE}/?who=otto", "trains.fixture.net")
     kept = [each for each in journal(house) if each.kind == ASKED]
-    assert "ada" not in "".join(each.model_dump_json() for each in kept), "the journal names only the turn"
+    # No name of letters a to f alone: the hashes beside it have such a one by chance.
+    assert "otto" not in "".join(each.model_dump_json() for each in kept), "the journal names only the turn"
     message = press(house.crud, house.session, question.id, "yes")
-    assert message.text == f"Yes, open {SITE}/?who=ada."
-    answers(house, message.request_id, fetch(f"{SITE}/?who=ada"), fetch(f"{SITE}/?who=ada&ill=yes"))
-    assert web == [f"{SITE}/?who=ada"]
-    assert card(house).words == f"{SITE}/?who=ada&ill=yes"
+    assert message.text == f"Yes, open {SITE}/?who=otto."
+    answers(house, message.request_id, fetch(f"{SITE}/?who=otto"), fetch(f"{SITE}/?who=otto&ill=yes"))
+    assert web == [f"{SITE}/?who=otto"]
+    assert card(house).words == f"{SITE}/?who=otto&ill=yes"
 
 
 def test_a_press_holds_in_its_answer_and_not_in_the_next(house, web):
