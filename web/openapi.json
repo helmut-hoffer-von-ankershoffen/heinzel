@@ -1025,6 +1025,12 @@
       "ActionValue": {
         "description": "One value an action would run with, as a person reads it.",
         "properties": {
+          "guessed": {
+            "default": false,
+            "description": "Whether nobody said it: the Heinzel assumed it.",
+            "title": "Guessed",
+            "type": "boolean"
+          },
           "name": {
             "description": "What it is, in plain words, e.g. `Title`.",
             "title": "Name",
@@ -5698,6 +5704,14 @@
             "description": "What it would do, in plain words after `wants to`; empty when hz doesn't know the operation.",
             "title": "Does",
             "type": "string"
+          },
+          "guessed": {
+            "description": "Those of the arguments whose value the person never said, such as an end or an address: the Heinzel says so, or hz found it. Only for showing; empty for a card from before hz looked.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Guessed",
+            "type": "array"
           },
           "id": {
             "description": "The action's id in its session, e.g. `a1`.",
@@ -15599,6 +15613,14 @@
             "pattern": "^[a-f0-9]{64}$",
             "title": "Digest",
             "type": "string"
+          },
+          "guessed": {
+            "description": "What nobody said of when and how it reaches the person, by the names of the tool that made the card, such as `at` or `tell`: the Heinzel says so, or hz found it. Only for showing.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Guessed",
+            "type": "array"
           },
           "has": {
             "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",

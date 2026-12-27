@@ -70,6 +70,7 @@ from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
+from heinzel.services.session._guessed import BESIDES_AN_ASK, REACHES, guesses
 from heinzel.spec._model import BaseModel
 from heinzel.spec._unseen import show_unseen, without_unseen
 
@@ -171,8 +172,7 @@ class Done:
 
 def _asked(ask: HeinzelAsk) -> dict[str, Any]:
     """What makes two questions the same one: not when it was asked, nor how things stand beside it."""
-    besides = {"ask_id", "asked_at", "has", "was", "was_role", "problem", "look", "touches", "digest"}
-    return ask.model_dump(exclude=besides)
+    return ask.model_dump(exclude=BESIDES_AN_ASK)
 
 
 class JobJournal:
@@ -528,6 +528,7 @@ class JobJournal:
                     "asked_at": datetime.now(UTC),
                     "was": was,
                     "was_role": now.role if isinstance(asked, HeinzelRole) else "",
+                    **guesses(HeinzelAsk, REACHES),
                 }
             )
             for open_ in now.asks:

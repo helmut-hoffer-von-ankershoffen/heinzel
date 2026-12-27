@@ -48,6 +48,7 @@ from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.modules.heinzel._waiting_texts import REPLIES, WaitingTexts
 from heinzel.services.session._data_guard import DRAFTS, kinds_behind
+from heinzel.services.session._guessed import GUESSED, SAYS, SCHEMA, Heard, calling_with, hearing, with_guesses
 from heinzel.spec._agent_write_policy import declared_agent_writes
 from heinzel.spec._private_data import DataRights
 from heinzel.spec._run_changes import Card, CardState
@@ -65,7 +66,7 @@ REFUSED = "Error: "
 """How the policy hands a refusal or a failure to the model (`direct_result`)."""
 PROPOSED: Final = "Not run"
 """How the answer to a change begins that waits for the person (`services/session/_chat_policy.py`)."""
-WAITS: Final = "It waits for their press."
+WAITS: Final = f"It waits for their press. {SAYS}"
 """What the model reads of a tool whose every call is a card."""
 ENDING: Final = f"{REFUSED}this turn is ending; nothing was done."
 """What a call hears that came after the turn was stopped; nobody reads it but the turn's own record."""
@@ -190,12 +191,20 @@ class TurnToolbox:
         own = (name for tool in self.tools if tool.read_only for name in (tool.name, f"mcp__hz__{tool.name}"))
         return frozenset(own) | self._more_reads
 
-    def pydantic_tools(self, *, pictures: bool, record: Callable[..., None], work: TurnWork | None = None) -> list[Any]:
+    def pydantic_tools(
+        self,
+        *,
+        pictures: bool,
+        record: Callable[..., None],
+        work: TurnWork | None = None,
+        heard: Heard | None = None,
+    ) -> list[Any]:
         """The tools for the turn's agent; `record(call, name, status)` hears requested, then how it ended.
 
         `call` numbers the turn's direct calls from 1; `name` is the activity name (`activity_name`), never the
         arguments. `pictures` False gives a model that takes text only (the Claude Code subscription) a
         screenshot's caption. `work` is told of every call, so a turn that ends begins none and waits for a change.
+        `heard`: what the person said and what was read, so that a card can mark what nobody said.
         """
         places = self._places()
         found = places.found if places is not None else []
@@ -218,7 +227,8 @@ class TurnToolbox:
             in_the_record()
             started = time.monotonic()
             try:
-                result = run()
+                with hearing(heard) as asked:
+                    result = run()
             except BaseException:
                 if wanted():
                     record(call, shown, "failed", *said)  # a bug past the policy: the call still has its end
@@ -226,6 +236,8 @@ class TurnToolbox:
             finally:
                 self._after(name, (time.monotonic() - started) * 1000)
             how = self._ended(call, name, result, reads)
+            if heard is not None and what_it_did(self, name, {}, str(result)) == "read":
+                heard.read(result, asked)
             if wanted():
                 record(call, shown, how, *said)
             return result
@@ -285,6 +297,7 @@ class TurnToolbox:
             "name": {"type": "string", "description": "An exact tool name from tools."},
             "offset": {"type": "integer", "minimum": 0, "description": "Page or schema offset; start at zero."},
             "arguments": {"type": "object", "description": "Arguments matching the tool's schema."},
+            GUESSED: SCHEMA,
         }
         specs: list[tuple[str, str, tuple[str, ...], tuple[str, ...], Callable[..., str]]] = [
             (
@@ -310,8 +323,8 @@ class TurnToolbox:
             ),
             (
                 "call",
-                "Call a listed external tool; writes still require the person's confirmation.",
-                ("server", "name", "arguments"),
+                f"Call a listed external tool; writes still require the person's confirmation. {SAYS}",
+                ("server", "name", "arguments", GUESSED),
                 ("server", "name", "arguments"),
                 external.call,
             ),
@@ -320,11 +333,13 @@ class TurnToolbox:
 
         def wrap(name: str, function: Callable[..., str], params: tuple[str, ...]) -> Callable[..., object]:
             def invoke(**kwargs: object) -> object:
-                arguments = {key: kwargs.get(key, 0 if key == "offset" else None) for key in params}
+                arguments = {key: kwargs.get(key, 0 if key == "offset" else None) for key in params if key != GUESSED}
+                given = kwargs.get("arguments")
 
                 def run() -> str:
                     try:
-                        return function(**arguments)
+                        with calling_with({**given, GUESSED: kwargs.get(GUESSED)} if isinstance(given, dict) else {}):
+                            return function(**arguments)
                     except Exception:  # noqa: BLE001 - server errors may contain paths or credentials
                         return "Error: external MCP tools are unavailable."
 
@@ -351,8 +366,10 @@ def _mark(own: TurnTool, tool: "Tool[Any]") -> None:
     """
     tool.sequential = not own.read_only  # looks run side by side; anything else runs alone, in the order it was asked
     if isinstance(own, ChatTool) and own.kind == "operation" and not own.read_only:
-        waits = "direct" not in declared_agent_writes(own.item.operation)
-        tool.description = f"{tool.description} {WAITS}" if waits else tool.description
+        if "direct" in declared_agent_writes(own.item.operation):
+            return
+        tool.description = f"{tool.description} {WAITS}"
+        tool.function_schema.json_schema = with_guesses(tool.function_schema.json_schema)
 
 
 def _of_the_playbooks(tool: ChatTool) -> bool:

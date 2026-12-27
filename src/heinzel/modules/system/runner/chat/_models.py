@@ -111,6 +111,11 @@ class ChatAction(BaseModel):
         default=None, description="The text it would send to somebody, as it goes out; null when it sends none."
     )
     arguments: dict[str, JsonValue] = Field(default_factory=dict, description="The arguments it runs with.")
+    guessed: list[str] = Field(
+        default_factory=list[str],
+        description="Those of the arguments whose value the person never said, such as an end or an address: the "
+        "Heinzel says so, or hz found it. Only for showing; empty for a card from before hz looked.",
+    )
     status: Literal["pending", "running", "done", "failed", "declined", "uncertain"] = Field(
         default="pending",
         description="`pending` until confirmed, declined, or reconciled after an interrupted confirmation; `uncertain` "

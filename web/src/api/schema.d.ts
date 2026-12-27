@@ -8993,6 +8993,12 @@ export interface components {
          */
         ActionValue: {
             /**
+             * Guessed
+             * @description Whether nobody said it: the Heinzel assumed it.
+             * @default false
+             */
+            guessed: boolean;
+            /**
              * Name
              * @description What it is, in plain words, e.g. `Title`.
              */
@@ -11650,6 +11656,11 @@ export interface components {
              * @default
              */
             does: string;
+            /**
+             * Guessed
+             * @description Those of the arguments whose value the person never said, such as an end or an address: the Heinzel says so, or hz found it. Only for showing; empty for a card from before hz looked.
+             */
+            guessed?: string[];
             /**
              * Id
              * @description The action's id in its session, e.g. `a1`.
@@ -17422,6 +17433,11 @@ export interface components {
              * @description What the press must name.
              */
             digest: string;
+            /**
+             * Guessed
+             * @description What nobody said of when and how it reaches the person, by the names of the tool that made the card, such as `at` or `tell`: the Heinzel says so, or hz found it. Only for showing.
+             */
+            guessed?: string[];
             /** @description What it may use today, to show what is new. */
             has?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
             /**

@@ -220,7 +220,7 @@ def test_a_tool_whose_every_call_is_a_card_says_so(kernel, owner):
     box = turn_toolbox(kernel, HEINZEL, owner, attended=True)
     assert box is not None
     tools = {tool.name: tool.tool_def for tool in box.pydantic_tools(pictures=False, record=lambda *_: None)}
-    waits = {name for name, tool in tools.items() if (tool.description or "").endswith("It waits for their press.")}
+    waits = {name for name, tool in tools.items() if "It waits for their press." in (tool.description or "")}
     assert waits & {"mcp__hz__desk_look", "mcp__hz__desk_publish", "mcp__hz__desk_pin"} == {"mcp__hz__desk_publish"}
     assert "mcp__hz__system_doctor" not in waits
 

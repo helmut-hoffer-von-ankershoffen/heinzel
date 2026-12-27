@@ -50,6 +50,7 @@ from heinzel.services.session._chat_writes import (
 )
 from heinzel.services.session._data_guard import DRAFTS, keep_in, kinds_behind, read_data
 from heinzel.services.session._data_heard import note_answer, note_failure, note_stranger
+from heinzel.services.session._guessed import called_with, guesses
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
 from heinzel.services.session._tool_passing import nobody_to_ask, of_run, offered, sealed, unmistakable
@@ -210,7 +211,7 @@ class ChatTool:
                     return self._read(user, checked)
                 return self._write(user, checked)
 
-        return _guarded(self.name, decide)
+        return called_with(arguments, lambda: _guarded(self.name, decide))
 
     def arguments(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
         """The call's arguments checked against the tool's own parameters, with their defaults, as MCP passes them.
@@ -401,7 +402,7 @@ class ChatTool:
             tool=self.name,
             arguments=jsonable,
             command=command or _tool_presentation.whole_command(words, item.parameters, jsonable),
-            **of_run(self.run),
+            **of_run(self.run) | guesses(ProposedCall, jsonable),
         )
         # The local read identity, as for a read: a Heinzel's actions chat is the owner's, and checks who asks.
         try:
@@ -516,7 +517,7 @@ class FoundTool:
         Raises:
             ChatToolError: If the call is refused or fails; the message holds no email address.
         """
-        return _guarded(self.name, lambda: self._decide(arguments))
+        return called_with(arguments, lambda: _guarded(self.name, lambda: self._decide(arguments)))
 
     def _decide(self, arguments: Mapping[str, Any]) -> str:
         jsonable = to_jsonable_python(dict(arguments), fallback=str)
@@ -578,7 +579,7 @@ class FoundTool:
             tool=self.name,
             arguments=jsonable,
             command=command,
-            **of_run(self.run),
+            **of_run(self.run) | guesses(ProposedCall, jsonable),
         )
         with self.user.local_read(AUTHENTICATION) if self.user is not None else contextlib.nullcontext():
             action = self.gate.propose(call)
