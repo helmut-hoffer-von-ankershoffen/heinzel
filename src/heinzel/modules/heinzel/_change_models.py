@@ -137,6 +137,17 @@ class ChangedElsewhere(BaseModel):
     )
 
 
+class UndoHere(BaseModel):
+    """One Undo button under an answer, after somebody else's words were in this chat (ADR 0220)."""
+
+    turn_id: str = Field(description="The turn of this chat whose answer it stands under.")
+    session_id: SessionId = Field(description="The Heinzel it is about.")
+    label: str = Field(description="What it takes back, in hz's own words.")
+    will_be: str = Field(description="What a press brings back.")
+    done: str = Field(default="", description="What stands there after the press; empty for no more than “Undone”.")
+    digest: str = Field(pattern=r"^[0-9a-f]{64}$", description="What the press names, so that it does what was shown.")
+
+
 class HeinzelChanges(BaseModel):
     """What changed about a Heinzel, the newest first. What it may use is not among it, and no Undo gives that back."""
 
@@ -146,4 +157,7 @@ class HeinzelChanges(BaseModel):
     elsewhere: list[ChangedElsewhere] = Field(
         default_factory=list[ChangedElsewhere],
         description="What its latest answers did with other Heinzels, the newest first.",
+    )
+    offered: list[UndoHere] = Field(
+        default_factory=list[UndoHere], description="The Undo button hz put under an answer of this chat, if any."
     )

@@ -4650,6 +4650,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/undo-offered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Press the Undo button under an answer; refused when it says something else by now.
+         * @description Press the Undo button under an answer; refused when it says something else by now.
+         */
+        post: operations["heinzel_undo_offered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/web-search-standing": {
         parameters: {
             query?: never;
@@ -18013,6 +18033,11 @@ export interface components {
              * @default false
              */
             more: boolean;
+            /**
+             * Offered
+             * @description The Undo button hz put under an answer of this chat, if any.
+             */
+            offered?: components["schemas"]["UndoHere"][];
             /**
              * Session Id
              * @description The Heinzel.
@@ -31605,6 +31630,43 @@ export interface components {
             requests: number;
         };
         /**
+         * UndoHere
+         * @description One Undo button under an answer, after somebody else's words were in this chat (ADR 0220).
+         */
+        UndoHere: {
+            /**
+             * Digest
+             * @description What the press names, so that it does what was shown.
+             */
+            digest: string;
+            /**
+             * Done
+             * @description What stands there after the press; empty for no more than “Undone”.
+             * @default
+             */
+            done: string;
+            /**
+             * Label
+             * @description What it takes back, in hz's own words.
+             */
+            label: string;
+            /**
+             * Session Id
+             * @description The Heinzel it is about.
+             */
+            session_id: string;
+            /**
+             * Turn Id
+             * @description The turn of this chat whose answer it stands under.
+             */
+            turn_id: string;
+            /**
+             * Will Be
+             * @description What a press brings back.
+             */
+            will_be: string;
+        };
+        /**
          * UndoOffer
          * @description What one press on Undo would do.
          */
@@ -35736,6 +35798,24 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_undo_offered_Input */
+        heinzel_undo_offered_Input: {
+            /**
+             * Digest
+             * @description As `changes` gave it with the button.
+             */
+            digest: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+            /**
+             * Turn Id
+             * @description The answer the button is under.
+             */
+            turn_id: string;
+        };
         /** heinzel_workspace_accept_Input */
         heinzel_workspace_accept_Input: {
             /**
@@ -36836,6 +36916,7 @@ export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnSearches = components['schemas']['TurnSearches'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
 export type SchemaTurnUse = components['schemas']['TurnUse'];
+export type SchemaUndoHere = components['schemas']['UndoHere'];
 export type SchemaUndoOffer = components['schemas']['UndoOffer'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
@@ -37005,6 +37086,7 @@ export type SchemaHeinzelTopicFollowInput = components['schemas']['heinzel_topic
 export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_write_Input'];
 export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
+export type SchemaHeinzelUndoOfferedInput = components['schemas']['heinzel_undo_offered_Input'];
 export type SchemaHeinzelWorkspaceAcceptInput = components['schemas']['heinzel_workspace_accept_Input'];
 export type SchemaHeinzelWorkspaceCodeReadInput = components['schemas']['heinzel_workspace_code_read_Input'];
 export type SchemaHeinzelWorkspaceCutInput = components['schemas']['heinzel_workspace_cut_Input'];
@@ -44291,6 +44373,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DreamNights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_undo_offered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_undo_offered_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelChanges"];
                 };
             };
             /** @description Validation Error */

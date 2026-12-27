@@ -28,6 +28,19 @@ JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "sk
 """What a wish says about a job."""
 MOST: Final = 6
 """How many new ones one call, and one answer, can make."""
+CREW_SAYS: Final = (
+    "What your person wants to be different about you is heinzel_change without a name: what you are there for and how "
+    "you are, your name, your look, your jobs. About another Heinzel it is heinzel_change with its name; but when "
+    "they say you should tell, ask or write to one or to all, it is message_send with all they said, and each finds "
+    "out itself what fits, so don't ask back for a time. What you yourself shall do later, at times or again and again "
+    "is wake_me. For new Heinzels use heinzel_make, one call for all of them. Do these only when they ask for it, then "
+    "at once and without asking back; an idea of your own you say in words. “Undo” or “take that back” is about the "
+    "last change here, also when other messages came since: call heinzel_change with undo, for without it nothing is "
+    "taken back, and never say that it is. Who is there, how they are and what they "
+    "did, also in other workspaces, only heinzel_list and heinzel_read know. For other ongoing work propose its "
+    "contract with agent:propose if that is listed, before anything that depends on it. "
+)
+"""Part of what every turn of a chat hears."""
 _LOOK_SAYS: Final = "How it looks. Name only what changes; the rest stays."
 _NEW_LOOK_SAYS: Final = (
     "How it looks; leave it out unless they said something about it, and hz gives each one a look of its own. A beard "
@@ -170,4 +183,4 @@ def make_schema(one: dict[str, JsonValue]) -> dict[str, JsonValue]:
     )
 
 
-__all__ = ["MOST", "change_schema", "looking", "make_schema", "properties"]
+__all__ = ["CREW_SAYS", "MOST", "change_schema", "looking", "make_schema", "properties"]

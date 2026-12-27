@@ -1063,6 +1063,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `topics-of`: List the topics a Heinzel follows and...
 * `undo-change`: Take one change back; the old words, times...
 * `undo-dream`: Take back one thing a night did; the note...
+* `undo-offered`: Press the Undo button under an answer;...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 * `web-search-standing`: Show who searches the web for your...
 * `web-searches`: Show what this Heinzel looked up in the...
@@ -4073,6 +4074,28 @@ $ hz heinzel undo-dream [OPTIONS] {session_id} {night} {number}
 * `session_id <str>`: [required]
 * `night <str>`: The night, as `dreams` names it.  [required]
 * `number <int>`: The change, as `dreams` numbers it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel undo-offered`
+
+Press the Undo button under an answer; refused when it says something else by now.
+
+**Usage**:
+
+```console
+$ hz heinzel undo-offered [OPTIONS] {session_id} {turn_id} {digest}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `turn_id <str>`: The answer the button is under.  [required]
+* `digest <str>`: As `changes` gave it with the button.  [required]
 
 **Options**:
 

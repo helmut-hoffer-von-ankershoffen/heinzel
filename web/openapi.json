@@ -16316,6 +16316,14 @@
             "title": "More",
             "type": "boolean"
           },
+          "offered": {
+            "description": "The Undo button hz put under an answer of this chat, if any.",
+            "items": {
+              "$ref": "#/components/schemas/UndoHere"
+            },
+            "title": "Offered",
+            "type": "array"
+          },
           "session_id": {
             "description": "The Heinzel.",
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
@@ -39421,6 +39429,53 @@
         "title": "TurnUse",
         "type": "object"
       },
+      "UndoHere": {
+        "description": "One Undo button under an answer, after somebody else's words were in this chat (ADR 0220).",
+        "properties": {
+          "digest": {
+            "description": "What the press names, so that it does what was shown.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "done": {
+            "default": "",
+            "description": "What stands there after the press; empty for no more than “Undone”.",
+            "title": "Done",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it takes back, in hz's own words.",
+            "title": "Label",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel it is about.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "The turn of this chat whose answer it stands under.",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "will_be": {
+            "description": "What a press brings back.",
+            "title": "Will Be",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn_id",
+          "session_id",
+          "label",
+          "will_be",
+          "digest"
+        ],
+        "title": "UndoHere",
+        "type": "object"
+      },
       "UndoOffer": {
         "description": "What one press on Undo would do.",
         "properties": {
@@ -46926,6 +46981,37 @@
           "number"
         ],
         "title": "heinzel_undo_dream_Input",
+        "type": "object"
+      },
+      "heinzel_undo_offered_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "As `changes` gave it with the button.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "The answer the button is under.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "digest"
+        ],
+        "title": "heinzel_undo_offered_Input",
         "type": "object"
       },
       "heinzel_workspace_accept_Input": {
@@ -58626,6 +58712,48 @@
           }
         },
         "summary": "Take back one thing a night did; the note is as it was, and what went into it is back.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/undo-offered": {
+      "post": {
+        "description": "Press the Undo button under an answer; refused when it says something else by now.",
+        "operationId": "heinzel_undo_offered",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_undo_offered_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Press the Undo button under an answer; refused when it says something else by now.",
         "tags": [
           "heinzel"
         ]
