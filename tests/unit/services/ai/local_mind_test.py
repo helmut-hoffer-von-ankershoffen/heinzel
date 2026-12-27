@@ -326,6 +326,15 @@ def test_a_program_that_dies_is_an_answer_and_starts_again(program):
     assert program.ask("ask", seconds=10, text="back")["text"] == "back"
 
 
+@pytest.mark.parametrize("said", ['{"id": [1]}', '{"id": {}}', '{"id": "1"}', '{"id": true}', "[]", "half a li"])
+def test_a_line_that_is_none_of_ours_ends_the_program_and_who_waits_is_told(said):
+    odd = MindProgram(
+        lambda: [sys.executable, "-c", f"import time; input(); print({said!r}, flush=True); time.sleep(60)"]
+    )
+    assert odd.ask("state", seconds=10) == {"problem": "ended"}
+    assert not odd.running
+
+
 def test_a_program_that_is_not_there_is_an_answer():
     assert MindProgram(lambda: ["/nowhere/heinzel-mind"]).ask("state", seconds=1) == {"problem": "no-program"}
 
