@@ -71,6 +71,20 @@ def test_an_answer_beside_a_change_goes_out_only_when_it_is_known_what_became_of
     assert len(boxes.journal.standing(boxes.ids["Karl"]).asks) == 1
 
 
+@pytest.mark.parametrize("named", [True, False])
+def test_an_answer_sent_before_the_change_became_a_card_is_followed_by_that_it_waits(boxes, named):
+    """“Done” went out in an earlier step than the change: whoever asked has to hear what is so."""
+
+    def karl(heard: Heard):
+        if heard.request == 0:
+            return answer(heard, DONE) if named else ("message_send", {"text": DONE, "to": ["Helmi"]})
+        return CHANGE if heard.request == 1 else "Told Helmi."
+
+    boxes.minds["Karl"] = karl
+    assert asked(boxes, outside=True) == [DONE, WAITS]
+    assert len(boxes.journal.standing(boxes.ids["Karl"]).asks) == 1
+
+
 def test_an_answer_behind_a_change_that_counts_goes_out_at_once(boxes):
     boxes.minds["Karl"] = lambda heard: [CHANGE, answer(heard, DONE)] if heard.request == 0 else "Told Helmi."
     assert asked(boxes, outside=False) == [DONE]
