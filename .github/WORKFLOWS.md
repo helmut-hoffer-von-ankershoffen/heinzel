@@ -38,6 +38,9 @@ browser, the native Mac app, release acceptance) and its limits.
 - A Mac job of an ordinary pull request ends at once, red, when a Linux test of its run has already failed
   (`scripts/linux_refused.py`): the run is refused and its fix starts a new one. An outage does not count, and a Mac job
   that somebody repeats by itself runs. `batch/*`, `release/*` and `integrate/*` pull requests and main run in full.
+- A Linux job checks out one commit. One that reads history fetches main's and its own with `scripts/fetch_history.py`,
+  `--tags` where it reads tags: no `fetch-depth: 0`, which brings every branch (330 MiB instead of 40). The script limits
+  each try and repeats one that fails or gets no answer once, which the job's page says. The secret scan takes all.
 - Job caps follow the measured p95 in `tests/fixtures/ci/macos_sessions.toml` (`tests/unit/ci_macos_budget_test.py`).
 
 ## What runs when

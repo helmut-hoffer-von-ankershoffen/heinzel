@@ -497,6 +497,16 @@ def _without_browser_image(text: str) -> str:
     return text.replace(" In the\n        # browser image nothing is downloaded: 3 min.", "")
 
 
+def _with_full_checkouts(text: str) -> str:
+    """Core fetches only the history a job reads (scripts/fetch_history.py); a plugin's small repository comes whole."""
+    return re.sub(
+        r"(?m)^(        with:\n)(          persist-credentials: false\n)      - name: Fetch the history\n"
+        r"(?:        if: [^\n]*\n)?        run: python3 -I scripts/fetch_history\.py[^\n]*?( #[^\n]*)?\n",
+        lambda match: f"{match[1]}          fetch-depth: 0{match[3] or ''}\n{match[2]}",
+        text,
+    )
+
+
 def ci_workflow() -> str:
     """The CI workflow without the template job; the build check looks for the plugin package."""
     text = _without_focused_admission(
@@ -639,7 +649,7 @@ def ci_workflow() -> str:
         ),
         text,
     )
-    text = _with_hosted_macos_matrices(text).replace("    needs: []\n", "")
+    text = _with_full_checkouts(_with_hosted_macos_matrices(text)).replace("    needs: []\n", "")
     text = re.sub(r"\n# Ordinary changes and main baselines.*?\n(?=jobs:)", "\n", text, flags=re.DOTALL)
     return _plugin_coverage(text).replace(", template, build]", ", build]").replace(", changes,", ",")
 
