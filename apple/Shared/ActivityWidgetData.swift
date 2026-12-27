@@ -178,6 +178,8 @@ struct ActivityWidgetData: Codable, Equatable {
     static let pinnedKind = "HeinzelPinned"
     static let rosterKind = "HeinzelRoster"
     static let musicChatKind = "HeinzelMusicChat"
+    /// The widget "From my Heinzels" (HeinzelCard.swift).
+    static let cardsKind = "HeinzelCards"
     static let freshness: TimeInterval = 300
     @MainActor private(set) static var invalidation = 0
     private static var group: String? {
@@ -198,6 +200,10 @@ struct ActivityWidgetData: Codable, Equatable {
     }
     private static var catalog: ActivityCatalog? { catalogURL.flatMap(ActivityCatalog.init(url:)) }
     static func sharedCatalogURL() -> URL? { catalogURL }
+    /// Where the widget "From my Heinzels" keeps its cards. Kept here, so that ending a pairing ends them too.
+    static func sharedCards() -> URL? {
+        catalogURL?.deletingLastPathComponent().appendingPathComponent("heinzel-cards", isDirectory: true)
+    }
     static func backgroundCatalog() -> ActivityCatalog? { catalog }
     static func refreshToken() -> Data? { catalogURL.flatMap(ActivityCatalog.refreshToken(url:)) }
     static func legacyRefreshToken() -> Data? { catalogURL.flatMap(ActivityCatalog.legacyRefreshToken(url:)) }
@@ -255,6 +261,7 @@ struct ActivityWidgetData: Codable, Equatable {
     static func reload() {
         NotificationCenter.default.post(name: changed, object: nil)
         for kind in [kind, pinnedKind, rosterKind, musicChatKind] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+        WidgetCenter.shared.reloadTimelines(ofKind: cardsKind)
     }
 
     static func requestedDetails(scope: String) -> [String] {
@@ -315,6 +322,7 @@ struct ActivityWidgetData: Codable, Equatable {
 
     @MainActor static func didInvalidate() {
         invalidation &+= 1
+        if let cards = sharedCards() { try? FileManager.default.removeItem(at: cards) }
         defaults?.removeObject(forKey: detailsKey)
         defaults?.removeObject(forKey: "activitySnapshot")
     }
