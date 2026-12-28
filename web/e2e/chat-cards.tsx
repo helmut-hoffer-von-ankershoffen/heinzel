@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
 import { DurableSession } from "../src/chat/DurableSession";
 import { ThemeTokens } from "../src/layout/ThemeTokens";
+import { steadyPress } from "../src/lib/steadyPress";
 import "../src/index.css";
 
 sessionStorage.setItem("hz.token", "fixture-session");
@@ -12,6 +13,11 @@ const params = new URLSearchParams(location.search);
 const dark = params.get("mode") === "dark";
 document.documentElement.classList.toggle("dark", dark);
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
+// As the app does (`main.tsx`), for the walk that presses while another card comes: `?steady`.
+if (params.has("steady")) steadyPress();
+/** hz has something new: the script of a walk says when the chat reads it. */
+const client = queryClient();
+Object.assign(window, { reread: () => client.invalidateQueries() });
 
 /** Where a link of the chat led, for the journey script: the page has a router of its own. */
 function Where() {
@@ -23,7 +29,7 @@ function Where() {
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
-  <Providers client={queryClient()}>
+  <Providers client={client}>
     <MemoryRouter initialEntries={["/heinzel"]}>
       <ThemeTokens />
       <Where />

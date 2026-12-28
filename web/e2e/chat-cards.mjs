@@ -1087,10 +1087,11 @@ async function stays({ browser, engine, width, mode }) {
   await stands("when the chat is opened");
   for (const [at, words] of ["What is for dinner?", "And tomorrow?"].entries()) {
     await page.evaluate(() => delete window.writes);
-    await arrives(page, { sends: words, events: [{ event: "turn", data: { turn: "t9" } }] });
+    const turn = `t9-${at}`; // hz names each turn after its own message
+    await arrives(page, { sends: words, events: [{ event: "turn", data: { turn } }] });
     await yes.waitFor({ state: "detached" });
     const said = `Soup, number ${at + 1}.`;
-    const whole = record({ ...pips(2, said), id: `soup-${at}`, turn_id: "t9", at: new Date().toISOString() });
+    const whole = record({ ...pips(2, said), id: `soup-${at}`, turn_id: turn, at: new Date().toISOString() });
     await page.evaluate((data) => window.writes({ event: "result", data: { data } }), whole);
     await page.getByText(said).waitFor();
     await stands(`after “${words}”`);

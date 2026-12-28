@@ -10,7 +10,7 @@ import pytest
 from heinzel import Config, CurrentUser, Module, Progress
 from heinzel.kernel import FoundMcpServers
 from heinzel.modules.ai import dummy
-from heinzel.modules.heinzel import _direct_tools, _lazy_mcp
+from heinzel.modules.heinzel import _direct_tools, _lazy_mcp, _next_in_line
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_operations import KernelPluginModels
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -19,6 +19,7 @@ from heinzel.modules.system.claude._connections import FoundConnections
 from heinzel.modules.system.claude._scan import Scanner
 from heinzel.modules.system.claude._switch import SwitchStore
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.services.core import _held_work
 from heinzel.testing import scaled
 from tests.integration.chat_test import AUTH, web_client
 from tests.unit.modules.claude_connections_test import configure, server
@@ -247,3 +248,42 @@ def test_attended_chat_observes_all_cached_servers_in_one_scan(make_kernel, tmp_
         assert events[-1][1]["data"]["message"]["text"] == "42"
     finally:
         connections.stop_all()
+
+
+@pytest.mark.parametrize("when_busy", ["follow_up", "steer"])
+def test_what_waits_is_answered_though_the_page_asked_once_and_left(make_kernel, tmp_path, monkeypatch, when_busy):
+    monkeypatch.setattr(_next_in_line, "PAGE_ASKS", 0.0)
+    config = Config(files=(), data={"capabilities": {"ai_access": "dummy"}})
+    kernel = make_kernel(builtins=True, config=config)
+    crud, current = kernel.resolve(SessionCrud), kernel.resolve(CurrentUser)
+    service = UserChatService(
+        crud,
+        current,
+        RunnerSnapshotService(),
+        load=lambda: config,
+        models=KernelPluginModels(kernel),
+        tools_kernel=kernel,
+    )
+    kernel.bind(UserChatService, service)
+    client = web_client(kernel, tmp_path)
+    session = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new"}).json()["session_id"]
+    for request in ("first", "second", "third"):
+        body = {"session_id": session, "request_id": request, "message": "What is the answer?", "when_busy": when_busy}
+        assert client.post("/api/heinzel/chat", headers=AUTH, json=body).is_success
+    with client.stream(
+        "POST", "/api/stream/heinzel/answer-chat", headers=AUTH, json={"session_id": session, "request_id": "first"}
+    ) as response:
+        assert response.status_code == 200
+
+    def unanswered():
+        return [each for each in ("second", "third") if replies(session, each) != "completed"]
+
+    def replies(session_id, request):
+        with current.local("cli"):
+            return service.turn_state(session_id, request).status
+
+    until = time.monotonic() + scaled(30)
+    while unanswered() and time.monotonic() < until:
+        time.sleep(0.05)  # unscaled: the pause between two looks
+    assert unanswered() == []
+    _held_work.wait()

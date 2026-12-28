@@ -36,7 +36,7 @@ from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
 from heinzel.modules.heinzel._job_times import changed, next_time
-from heinzel.modules.heinzel._one_day import ONE_DAY, SaidDay
+from heinzel.modules.heinzel._one_day import ONE_DAY, SaidDay, refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._own_ask import ask_for_wake, open_own_asks
 from heinzel.modules.heinzel._own_end import Endings, named_end, refuse_to_end
 from heinzel.modules.heinzel._own_entries import entries_of
@@ -378,6 +378,7 @@ class OwnTools:
         read: Callable[[], str] = lambda: "something from outside",
         hears_all: bool = True,
         repeats: Callable[[], None] = lambda: None,
+        words: str = "",
     ) -> None:
         """`of`: in a run, which job or entry it is of; None in a chat its person watches.
 
@@ -388,6 +389,7 @@ class OwnTools:
         """
         self._crud, self._session, self._kernel, self._of = crud, session, kernel, of
         self._turn, self._heard, self._theirs, self._read = turn, heard, theirs, read
+        self._words = words
         self._asked = dict[str, float]()
         """What the model was asked about in this turn, and when: a second call after it has read that is meant."""
         self._dropped: str = ""
@@ -548,6 +550,8 @@ class OwnTools:
         now, each = datetime.now(UTC), self._mine(said)
         if said.do == "resume" and not each.entry.rests(now):
             return "It is not paused."
+        if said.do == "pause" and said.paused_until:
+            refuse_a_pause_for_one_day(self._words)
         when, heard, alone = said.when(each.entry.when, now), self._heard(), self._alone
         until = moment(said.paused_until, now) if said.paused_until else None
         if not self._watched:

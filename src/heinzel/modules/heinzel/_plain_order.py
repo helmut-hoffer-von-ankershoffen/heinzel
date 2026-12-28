@@ -34,6 +34,11 @@ _AGAIN: Final = (
     "rest without you. If no tool can do it, say so. Leave your "
     "earlier answers alone, and never mention this note."
 )
+_NOBODY_ASKED: Final = (
+    "Your person has not seen this answer. They told you to ask the others, and nobody was asked yet: the list is hz's "
+    "record, no answer of theirs. Write to them with message_send now, then tell what each one answers. Never mention "
+    "this note."
+)
 _OPENERS: Final = r"(?:please|bitte|and|und|then|dann|ok(?:ay)?|so|also|now|jetzt|oh|hey|hi|hello|hallo)"
 _BEFORE: Final = (
     rf"(?:{_OPENERS}[,!]?\s+|(?!{_OPENERS}[,!])[A-ZÄÖÜ]\w+[,!]\s+|"
@@ -96,6 +101,11 @@ _PASSED_ON: Final = re.compile(
     re.IGNORECASE,
 )
 """Something for somebody else to hear: they find out themselves what is missing, so no question about it is right."""
+_ASK_THEM: Final = re.compile(
+    rf"^\W*{_BEFORE}(?:ask|frage?)\s+(?:everybody|everyone|them|all|the\s+others|alle|die\s+anderen|jeden)\b",
+    re.IGNORECASE,
+)
+"""“Ask everybody how they are”: only a message to them does that."""
 _WHOM: Final = re.compile(
     r"\b(?:whom?|wen|wem|(?:which|welche\w*)(?!\s+(?:time|day|hour|(?:uhr)?zeit|stunde|tag)\b))\b", re.IGNORECASE
 )
@@ -152,6 +162,7 @@ class PlainOrder(AbstractCapability[TurnDeps]):
     """Records that hz asked once more."""
     _called: bool = field(default=False, init=False)
     _asked: bool = field(default=False, init=False)
+    _tools: set[str] = field(default_factory=set[str], init=False)
 
     async def after_tool_execute(
         self,
@@ -163,8 +174,9 @@ class PlainOrder(AbstractCapability[TurnDeps]):
         result: Any,  # noqa: ANN401 - Pydantic's own word for what a tool gives back
     ) -> Any:  # noqa: ANN401 - as above
         """Remember that the turn called something: a card, a refusal or what it read may be why it asks."""
-        del ctx, call, tool_def, args
+        del ctx, tool_def, args
         self._called = True
+        self._tools.add(call.tool_name.rsplit("__", 1)[-1])
         return result
 
     async def after_output_validate(self, ctx: "RunContext[TurnDeps]", *, output_context: object, output: Any) -> Any:  # noqa: ANN401 - the keyword names and types are fixed by Pydantic's public protocol
@@ -174,13 +186,27 @@ class PlainOrder(AbstractCapability[TurnDeps]):
             ModelRetry: If it does; the model hears that the order is a yes.
         """
         del output_context
-        if ctx.partial_output or self._called or self._asked or ctx.retry or not isinstance(output, Outcome):
+        if ctx.partial_output or self._asked or ctx.retry or not isinstance(output, Outcome):
             return output
-        if orders(self.wish) and leaves_it_undone(answer_of(dict(output)), self.wish) and not self.stranger():
+        if self._only_read_the_list() and not self.stranger():
+            self._asked = True
+            self.again()
+            raise ModelRetry(_NOBODY_ASKED)
+        if (
+            not self._called
+            and orders(self.wish)
+            and leaves_it_undone(answer_of(dict(output)), self.wish)
+            and not self.stranger()
+        ):
             self._asked = True
             self.again()
             raise ModelRetry(_AGAIN)
         return output
+
+    def _only_read_the_list(self) -> bool:
+        """Whether the person had the others asked, and the turn read the list and wrote to nobody."""
+        told = any(_ASK_THEM.search(each) for each in _SENTENCE.findall(self.wish.strip()))
+        return told and "heinzel_list" in self._tools and "message_send" not in self._tools
 
 
 __all__ = ["ASKED_AGAIN", "PlainOrder", "leaves_it_undone", "orders", "wants_a_yes"]
