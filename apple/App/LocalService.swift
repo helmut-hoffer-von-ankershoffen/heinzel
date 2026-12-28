@@ -190,6 +190,39 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         return environment
     }
 
+    /// Whether `endpoint` is this Mac's own service, the one the app attached to.
+    func isLocal(_ endpoint: Endpoint) -> Bool {
+        endpoint.origin.scheme == "http" && endpoint.origin == localSession?.origin
+    }
+
+    /// Runs one command of this Mac's hz. `input` goes to its standard input and nowhere else; what the command says on
+    /// stderr is dropped, so that nothing of either can reach a log. Nil when hz can't be run or takes too long.
+    func command(_ arguments: [String], input: Data? = nil) async -> (status: Int32, output: Data)? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        guard let executable = try? attached?.executable ?? resolveExecutable(home: home) else { return nil }
+        let child = Process()
+        let stdin = Pipe(), stdout = Pipe()
+        child.executableURL = URL(fileURLWithPath: executable)
+        child.arguments = arguments
+        child.standardInput = input == nil ? FileHandle.nullDevice : stdin
+        child.standardOutput = stdout
+        child.standardError = FileHandle.nullDevice
+        child.environment = attached?.environment ?? cliEnvironment(home: home)
+        do { try child.run() } catch { return nil }
+        if let input {
+            // A command that ended before it read must not end the app with SIGPIPE.
+            _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            try? stdin.fileHandleForWriting.write(contentsOf: input)
+            try? stdin.fileHandleForWriting.close()
+        }
+        let reader = stdout.fileHandleForReading
+        let limit = Task { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled { child.interrupt() } }
+        defer { limit.cancel() }
+        let output = await Task.detached { (try? reader.readToEnd()) ?? Data() }.value
+        await Task.detached { child.waitUntilExit() }.value
+        return child.terminationReason == .exit ? (child.terminationStatus, output) : nil
+    }
+
     private func resolveExecutable(home: URL) throws -> String {
         if Bundle.main.object(forInfoDictionaryKey: "HeinzelManagedInstall") as? String == "YES" {
             let binding = try installation ?? ManagedInstallation(home: home)

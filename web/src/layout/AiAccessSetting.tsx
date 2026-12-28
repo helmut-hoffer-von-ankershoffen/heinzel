@@ -31,6 +31,8 @@ import { Button } from "@/components/ui/button";
 import { ApplySteps, applyWithSteps } from "@/features/runtime/lifecycle/applySteps";
 import { RestartApplyError, type RestartObservation } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
+import { limitsIn } from "@/layout/aiLimits";
+import { SharedKeyOffer } from "@/layout/KeyOnMyMacs";
 import { PluginKey } from "@/layout/PluginKey";
 import {
   acknowledgePluginRestart,
@@ -173,6 +175,7 @@ function Option({ option, busy, testing, result, onSelect, onTest, onSetUp }: Op
           {option.fix && <p className="mt-0.5 font-mono [overflow-wrap:anywhere]">{option.fix}</p>}
         </details>
       )}
+      <KeyFromAnotherMac option={option} />
       <PaneActions>
         {settable && (
           <PaneAction key="setup" icon={Settings2} onClick={onSetUp}>
@@ -187,6 +190,12 @@ function Option({ option, busy, testing, result, onSelect, onTest, onSetUp }: Op
       </PaneActions>
     </div>
   );
+}
+
+/** On the card, a key that another Mac shares, with the limits it would run at here (ADR 0212). */
+function KeyFromAnotherMac({ option }: { option: SchemaAccessOption }) {
+  const known = limitsIn(useConfig().data?.settings);
+  return known && option.limits ? <SharedKeyOffer option={option} limits={known.limits} /> : null;
 }
 
 function TestResult({ result }: { result: SchemaAccessTestReport }) {

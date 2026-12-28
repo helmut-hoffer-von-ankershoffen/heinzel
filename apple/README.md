@@ -125,6 +125,13 @@ the Mac verifiers require both. Nothing is pushed until the workspace switches o
 Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
 the Developer ID profiles with `scripts/apple_devid_profiles.py`.
 
+### One AI key on several Macs
+
+`App/SharedKeys.swift` hands an AI's key to the person's other Macs through iCloud Keychain (ADR 0212). It needs the
+iCloud-capable Mac app: `App/MacCloudSignIn.entitlements` adds the Keychain group `team.heinzel.ai-key`, the Mac verifiers
+require it, and no extension, iPhone app or Heinzel Dev has it. `tests/SharedKeysTests.swift` runs it on made-up Macs;
+real ones need a signed build on each and a made-up key.
+
 ### Share extension provisioning (Send to Heinzel)
 
 `scripts/apple_push_profiles.py OUT --only team.heinzel.apple.share` registers the App ID, switches App Groups on and

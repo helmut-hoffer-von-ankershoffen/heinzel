@@ -50,4 +50,5 @@
     <key>HeinzelWidgetKeychainGroup</key><string>$(AppIdentifierPrefix)team.heinzel.widget</string>
     <key>HeinzelPushEnabled</key><string>$(HEINZEL_PUSH)</string>
     <key>HeinzelPushKeychainGroup</key><string>$(AppIdentifierPrefix)team.heinzel.push</string>
+    <key>HeinzelKeyKeychainGroup</key><string>$(AppIdentifierPrefix)team.heinzel.ai-key</string>
 </dict></plist>

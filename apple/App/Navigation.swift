@@ -93,6 +93,40 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     /// Runs a countdown button the page asked for (`late`, `extend`, `ended`, `gonext`); set by the app at start.
     static var attentionAct: (@MainActor (String, String?, Int?) -> Void)?
 
+    /// The key of an AI on all of the person's Macs (ADR 0212), and which workspace is this Mac's own; set at start, in
+    /// a build that is signed for it.
+    static var sharedKeys: (keys: SharedKeys, isLocal: (Endpoint) -> Bool)?
+
+    /// One request of the page about a shared key: facts, a press, or the act that press is for. Never answers a key.
+    private func sharedKey(_ body: Any, at revision: Int) async -> (Any?, String?) {
+        guard let shared = Self.sharedKeys, shared.isLocal(endpoint), isSelected(), revision == documentRevision,
+              case .idle = provisionalLoad, let request = body as? [String: Any],
+              let action = request["action"] as? String, let option = request["option"] as? String else {
+            return (nil, SharedKeyProblem.build.rawValue)
+        }
+        let keys = shared.keys
+        let press = (request["press"] as? String).flatMap(UUID.init(uuidString:))
+        do {
+            switch action {
+            case "facts": break
+            case "press":
+                guard let act = (request["act"] as? String).flatMap(SharedKeyPress.Act.init(rawValue:)),
+                      let press = keys.pressed(act, option: option) else { throw SharedKeyProblem.press }
+                return (press.uuidString, nil)
+            case "share": try await keys.share(option: option, typed: request["key"] as? String, press: press)
+            case "take": try await keys.take(option: option, press: press)
+            case "back": try await keys.takeBack(option: option, everywhere: false, press: press)
+            case "everywhere": try await keys.takeBack(option: option, everywhere: true, press: press)
+            default: throw SharedKeyProblem.build
+            }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            return (String(decoding: try encoder.encode(await keys.facts(option: option)), as: UTF8.self), nil)
+        } catch {
+            return (nil, (error as? SharedKeyProblem ?? .cloud).rawValue)
+        }
+    }
+
     /// Tells the workspace's page about the countdown (`heinzel:panel { countdown }`) so its sidebar can show the strip.
     func sendPanel(_ detail: [String: Any]) {
         guard isSelected(), let workspace, let script = MenuBarPageScript.dispatch(detail) else { return }
@@ -744,6 +778,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return
             }
         }
+        #if os(macOS)
+        // Each act on a shared key needs the person's own press: it is taken here, and the act that follows names it.
+        if message.name == "heinzelKeys", (message.body as? [String: Any])?["action"] as? String == "press" {
+            guard case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil,
+                  externalLinks.consumeActivation() else {
+                replyHandler(nil, SharedKeyProblem.press.rawValue)
+                return
+            }
+        }
+        #endif
         if message.name == "heinzelAlbum", message.body as? String != "status" {
             guard case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil,
                   externalLinks.consumeActivation() else {
@@ -1036,6 +1080,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                   let used = await IntegratedBrowser.inUse(for: endpoint) else { return (nil, "Not available") }
             return (used, nil)
         }
+        if message.name == "heinzelKeys" { return await sharedKey(message.body, at: revision) }
         if message.name == "heinzelAttention" {
             // A card's button in the app's calendar sidebar: the act is one the countdown offers, run by the Mac's model.
             let body = message.body
@@ -1334,6 +1379,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         observeWindow(nil)
         NotificationCenter.default.removeObserver(self, name: WorkspaceMenuRequest.notification, object: nil)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelWindow", contentWorld: .page)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelKeys", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelDrag", contentWorld: .defaultClient)
         #else
         backgroundObservation?.invalidate()

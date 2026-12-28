@@ -1,0 +1,496 @@
+import Foundation
+import Synchronization
+
+/// Two and three made-up Macs that share one made-up iCloud Keychain: every key here is invented, no real keychain is
+/// opened and no hz is started. The driver (tests/integration/apple_shared_keys_test.py) compiles it with
+/// `apple/App/SharedKeys.swift` alone.
+@main
+struct SharedKeysTests {
+    static let option = "keyed-models"
+    static let first = "made-up-key-one-for-a-trial"
+    static let second = "made-up-key-two-for-a-trial"
+
+    /// iCloud Keychain: what one Mac writes, all of them read. It can refuse a write or a removal, or keep a
+    /// key back.
+    final class Cloud: SharedKeyStore {
+        struct Content {
+            var facts: [String: Data] = [:]
+            var keys: [String: Data] = [:]
+            var failing: String?
+            /// What can't be removed for now.
+            var stuck: String?
+            var arriving = false
+            var keyReads = 0
+        }
+        let content = Mutex(Content())
+
+        func all(_ shelf: SharedKeyShelf) throws -> [String: Data] {
+            content.withLock { shelf == .facts ? $0.facts : $0.keys.mapValues { _ in Data() } }
+        }
+        func read(_ account: String, _ shelf: SharedKeyShelf) throws -> Data? {
+            content.withLock {
+                if shelf == .facts { return $0.facts[account] }
+                $0.keyReads += 1
+                return $0.arriving ? nil : $0.keys[account]
+            }
+        }
+        func write(_ account: String, _ data: Data, _ shelf: SharedKeyShelf) throws {
+            try content.withLock {
+                if let failing = $0.failing, account.hasPrefix(failing) { throw SharedKeyProblem.cloud }
+                if shelf == .facts { $0.facts[account] = data } else { $0.keys[account] = data }
+            }
+        }
+        func remove(_ account: String, _ shelf: SharedKeyShelf) throws {
+            try content.withLock {
+                if let stuck = $0.stuck, account.hasPrefix(stuck) { throw SharedKeyProblem.cloud }
+                if shelf == .facts { $0.facts[account] = nil } else { $0.keys[account] = nil }
+            }
+        }
+        var facts: String { content.withLock { $0.facts.map { $0.key + String(decoding: $0.value, as: UTF8.self) }.joined() } }
+        var keys: [String] { content.withLock { $0.keys.values.map { String(decoding: $0, as: UTF8.self) } } }
+    }
+
+    final class Login: SharedKeyLogin {
+        struct Content {
+            var key: String?
+            var written: Date?
+            var questions = 0
+            var refuses = false
+        }
+        let content = Mutex(Content())
+
+        func written(_ place: SharedKeyPlace) -> Date? { content.withLock { $0.written } }
+        func key(_ place: SharedKeyPlace) throws -> Data {
+            try content.withLock {
+                $0.questions += 1
+                if $0.refuses { throw SharedKeyProblem.refused }
+                guard let key = $0.key else { throw SharedKeyProblem.type }
+                return Data(key.utf8)
+            }
+        }
+        func put(_ key: String?, at date: Date) { content.withLock { $0.key = key; $0.written = key == nil ? nil : date } }
+        var key: String? { content.withLock { $0.key } }
+        var questions: Int { content.withLock { $0.questions } }
+    }
+
+    @MainActor static var clock = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    @MainActor final class Mac {
+        let login = Login()
+        var hz: [[String]] = []
+        var hzFails = false
+        /// hz does what it is asked and says that it failed, as when two removals meet.
+        var hzMeetsAnother = false
+        var keychain = true
+        /// Called when hz is about to keep a key, before it does.
+        var keeps: (() -> Void)?
+        private(set) var keys: SharedKeys!
+
+        init(_ name: String, _ cloud: Cloud) {
+            keys = SharedKeys(store: cloud, login: login, machine: .init(id: "id-of-\(name)", name: name),
+                              now: { SharedKeysTests.clock }) { [unowned self] arguments, input in
+                hz.append(arguments)
+                if arguments.contains("key-place") {
+                    let place = SharedKeyPlace(option: option, title: "Keyed models", service: "keyed", name: "api-key", keychain: keychain)
+                    return (0, try! JSONEncoder().encode(place))
+                }
+                precondition(arguments.suffix(3) == ["api-key", "--service", "keyed"], "only this Mac's own hz names the credential")
+                if input != nil { keeps?() }
+                if hzFails { return (1, Data()) }
+                SharedKeysTests.clock += 1
+                login.put(input.map { String(decoding: $0, as: UTF8.self) }, at: SharedKeysTests.clock)
+                return (hzMeetsAnother ? 1 : 0, Data())
+            }
+        }
+
+        func facts() async -> SharedKeys.Facts { try! await keys.facts(option: option) }
+        /// Nobody presses twice in one second.
+        func press(_ act: SharedKeyPress.Act) -> UUID {
+            SharedKeysTests.clock += SharedKeyPress.apart
+            return keys.pressed(act, option: option)!
+        }
+        func share(_ typed: String? = nil) async throws {
+            try await keys.share(option: option, typed: typed, press: press(.share))
+        }
+        func take() async throws { try await keys.take(option: option, press: press(.take)) }
+        func back(everywhere: Bool) async throws {
+            try await keys.takeBack(option: option, everywhere: everywhere, press: press(everywhere ? .everywhere : .back))
+        }
+    }
+
+    @MainActor static func problem(_ act: () async throws -> Void) async -> SharedKeyProblem? {
+        do { try await act(); return nil } catch { return error as? SharedKeyProblem }
+    }
+
+    @MainActor static func states(_ mac: Mac) async -> [String] {
+        await mac.facts().copies.map { "\($0.name) \($0.state.rawValue)\($0.here ? " here" : "")" }
+    }
+
+    static func main() async {
+        await onePressOnEachMac()
+        await aNewerKey()
+        await takenBackEverywhere()
+        await takenBackButKeptHere()
+        await aFailureWhileTakingBackKeepsTheKeyHere()
+        await aFailureWhileTakingBackEverywhere()
+        await anotherKeyIsNeverRemoved()
+        await anAppThatEndedWhileItTookAKey()
+        await hzKeptItAndSaidNo()
+        await onlyTheLoginKeychain()
+        await hzLooksElsewhereSince()
+        await aTypedKeyIsTheSameOnEachMac()
+        await aRefusalChangesNothing()
+        await aFailureLeavesNothingBehind()
+        await onlyTheOwnPressCounts()
+        await onlyOwnCredential()
+        print("ok")
+    }
+
+    @MainActor static func onePressOnEachMac() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        clock += 60
+        let before = await air.facts()
+        precondition(before.offer == nil && before.here && before.copies.isEmpty)
+        precondition(air.login.questions == 0, "looking asks nobody for a password")
+        try! await air.share()
+        precondition(air.login.questions == 1)
+        let here = await air.facts()
+        precondition(here.offer?.mine == true && here.offer?.used == true && here.offer?.newer == false)
+        let there = await mini.facts()
+        precondition(there.offer?.from == "Air" && there.offer?.at == clock && there.offer?.newer == true && !there.here)
+        precondition(mini.login.key == nil, "nothing arrives without the press on that Mac")
+        precondition(cloud.content.withLock { $0.keyReads } == 0, "no look at the list loads a key")
+        try! await mini.take()
+        precondition(mini.login.key == first)
+        let after = await mini.facts()
+        precondition(after.offer?.used == true && after.offer?.newer == false)
+        let list = await states(air)
+        precondition(list == ["Air uses here", "Mini uses"], "\(list)")
+        // Where the key is, and where it never is.
+        precondition(cloud.keys == [first] && !cloud.facts.contains(first))
+        precondition(!(air.hz + mini.hz).joined().contains { $0.contains(first) }, "never in an argument")
+        let told = String(decoding: try! JSONEncoder().encode(await air.facts()), as: UTF8.self)
+        precondition(!told.contains(first) && !told.contains("api-key"), "the page gets facts")
+    }
+
+    @MainActor static func aNewerKey() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share()
+        try! await mini.take()
+        clock += 3600
+        air.login.put(second, at: clock) // hz kept the typed key first
+        clock += 1
+        try! await air.share(" \(second)\n")
+        precondition(air.login.questions == 1, "a typed key needs no question")
+        precondition(cloud.keys == [second], "the older key doesn't stay in iCloud")
+        let there = await mini.facts()
+        precondition(there.offer?.newer == true && there.offer?.used == false && there.here)
+        precondition(mini.login.key == first, "it goes on with the old one until the press")
+        let between = await states(air)
+        precondition(between == ["Air uses here", "Mini older"], "\(between)")
+        try! await mini.take()
+        precondition(mini.login.key == second)
+        // A key typed on the Mini later is newer than the shared one: it is not offered over it.
+        clock += 3600
+        mini.login.put("typed-on-the-mini", at: clock)
+        let own = await mini.facts()
+        precondition(own.offer?.newer == false && own.offer?.used == false)
+        let list = await states(air)
+        precondition(list == ["Air uses here", "Mini own"], "\(list)")
+    }
+
+    @MainActor static func takenBackEverywhere() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud), pro = Mac("Pro", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share()
+        try! await mini.take()
+        clock += 60
+        air.login.put(second, at: clock)
+        try! await air.share(second)
+        try! await pro.take() // the Mini still works with the older key
+        clock += 3600
+        try! await air.back(everywhere: true)
+        let asked = clock
+        precondition(air.login.key == nil && cloud.keys.isEmpty)
+        let first = await states(air)
+        precondition(first == ["Air gone here", "Mini waits", "Pro waits"], "\(first)")
+        let waiting = await air.facts().copies.first { $0.name == "Mini" }
+        precondition(waiting!.at.timeIntervalSince(asked) >= -2, "since when it waits")
+        // The Mini slept; its hz fails at the first look and works at the second.
+        clock += 86400
+        mini.hzFails = true
+        await mini.keys.settle()
+        precondition(mini.login.key != nil)
+        let still = await states(air)
+        precondition(still.contains("Mini waits"))
+        mini.hzFails = false
+        await mini.keys.settle()
+        precondition(mini.login.key == nil)
+        let second = await states(air)
+        precondition(second == ["Air gone here", "Mini gone", "Pro waits"], "\(second)")
+        let late = await problem { try await mini.take() }
+        precondition(late == .ended, "nothing is left to take")
+        await pro.keys.settle()
+        let third = await states(air)
+        precondition(third == ["Air gone here", "Mini gone", "Pro gone"], "\(third)")
+        // A new key later finds nobody still waiting.
+        clock += 60
+        air.login.put("made-up-key-three", at: clock)
+        clock += 1
+        try! await air.share("made-up-key-three")
+        try! await mini.take()
+        await mini.keys.settle()
+        precondition(mini.login.key == "made-up-key-three")
+    }
+
+    @MainActor static func takenBackButKeptHere() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share()
+        try! await mini.take()
+        try! await air.back(everywhere: false)
+        await air.keys.settle()
+        mini.hzMeetsAnother = true
+        await mini.keys.settle()
+        precondition(air.login.key == first && mini.login.key == nil && cloud.keys.isEmpty)
+        let list = await states(air)
+        precondition(list == ["Air own here", "Mini gone"], "\(list)")
+    }
+
+    /// The dialog said that this Mac keeps the key: so it does, wherever iCloud Keychain stopped answering. The page looks
+    /// again at once, and that look removes keys that were taken back.
+    @MainActor static func aFailureWhileTakingBackKeepsTheKeyHere() async {
+        for (part, write) in [("mac:", true), ("end:", true), ("key:", false), ("offer:", false)] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            air.login.put(first, at: clock)
+            try! await air.share()
+            try! await mini.take()
+            cloud.content.withLock { if write { $0.failing = part } else { $0.stuck = part } }
+            let failed = await problem { try await air.back(everywhere: false) }
+            precondition(failed == .cloud, part)
+            let during = await air.facts()
+            precondition(air.login.key == first && during.here, "\(part) this Mac keeps the key")
+            cloud.content.withLock { $0.failing = nil; $0.stuck = nil }
+            clock += 300
+            await air.keys.settle()
+            precondition(air.login.key == first, "\(part) also at a later look")
+            if write {
+                // Nothing was taken back yet, the list says so, and the same button still does it.
+                let list = await states(air)
+                let offer = await air.facts().offer
+                precondition(list == ["Air uses here", "Mini uses"] && offer?.used == true, "\(part) \(list)")
+                try! await air.back(everywhere: false)
+            }
+            let list = await states(air)
+            precondition(list == ["Air own here", "Mini waits"], "\(part) \(list)")
+            precondition(cloud.keys.isEmpty, "\(part) no key stays in iCloud with no button to remove it")
+            await mini.keys.settle()
+            await air.keys.settle()
+            precondition(air.login.key == first && mini.login.key == nil, part)
+        }
+    }
+
+    /// Taken back everywhere, this Mac's copy goes too, at the next look at the latest, and none stays in iCloud.
+    @MainActor static func aFailureWhileTakingBackEverywhere() async {
+        for part in ["key:", "offer:"] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            air.login.put(first, at: clock)
+            try! await air.share()
+            try! await mini.take()
+            cloud.content.withLock { $0.stuck = part }
+            let failed = await problem { try await air.back(everywhere: true) }
+            precondition(failed == .cloud, part)
+            cloud.content.withLock { $0.stuck = nil }
+            // Any Mac that looks clears it, also one that is not in the list.
+            await Mac("Pro", cloud).keys.settle()
+            precondition(cloud.keys.isEmpty, "\(part) no key stays in iCloud with no button to remove it")
+            await air.keys.settle()
+            let list = await states(air)
+            precondition(air.login.key == nil && list == ["Air gone here", "Mini waits"], "\(part) \(list)")
+        }
+    }
+
+    @MainActor static func anotherKeyIsNeverRemoved() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share()
+        try! await mini.take()
+        clock += 60
+        mini.login.put("typed-on-the-mini", at: clock)
+        try! await air.back(everywhere: true)
+        await mini.keys.settle()
+        precondition(mini.login.key == "typed-on-the-mini")
+        let list = await states(air)
+        precondition(list == ["Air gone here", "Mini own"], "\(list)")
+        // A Mac that never took it is not touched, and not named.
+        let pro = Mac("Pro", cloud)
+        pro.login.put("typed-on-the-pro", at: clock)
+        await pro.keys.settle()
+        precondition(pro.login.key == "typed-on-the-pro")
+    }
+
+    /// It noted that it takes the key, and hz kept it or not: the time of the keychain's entry tells which.
+    @MainActor static func anAppThatEndedWhileItTookAKey() async {
+        for kept in [false, true] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            mini.login.put(second, at: clock)
+            clock += 60
+            air.login.put(first, at: clock)
+            clock += 60
+            try! await air.share()
+            clock += 60
+            var noted: [String: Data] = [:]
+            let old = mini.login.written(.init(option: option, title: "", service: "", name: "", keychain: true))!
+            mini.keeps = { noted = cloud.content.withLock { $0.facts } }
+            try! await mini.take()
+            cloud.content.withLock { $0.facts = noted } // as the app left it when it ended
+            if !kept { mini.login.put(second, at: old) }
+            clock += 60
+            try! await air.back(everywhere: true)
+            await mini.keys.settle()
+            precondition(mini.login.key == (kept ? nil : second), "kept: \(kept)")
+            let list = await states(mini)
+            precondition(list == [kept ? "Mini gone here" : "Mini own here", "Air gone"], "\(list)")
+        }
+    }
+
+    @MainActor static func aRefusalChangesNothing() async {
+        let cloud = Cloud(), air = Mac("Air", cloud)
+        air.login.put(first, at: clock)
+        air.login.content.withLock { $0.refuses = true }
+        let no = await problem { try await air.share() }
+        precondition(no == .refused && cloud.keys.isEmpty && cloud.facts.isEmpty && air.login.key == first)
+        air.login.put(nil, at: clock)
+        let none = await problem { try await air.share() }
+        precondition(none == .type)
+    }
+
+    /// hz kept the key and then ended badly, or after the app stopped waiting: the Mac has it, so it is in the list.
+    @MainActor static func hzKeptItAndSaidNo() async {
+        for own in [nil, second] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            mini.login.put(own, at: clock)
+            clock += 60
+            air.login.put(first, at: clock)
+            try! await air.share()
+            mini.hzMeetsAnother = true
+            try! await mini.take()
+            mini.hzMeetsAnother = false
+            let list = await states(air)
+            precondition(mini.login.key == first && list == ["Air uses here", "Mini uses"], "\(list)")
+            try! await air.back(everywhere: true)
+            await mini.keys.settle()
+            precondition(mini.login.key == nil)
+        }
+    }
+
+    /// Where hz keeps its keys outside the login keychain, the app knows no time of writing: nothing goes there or comes
+    /// from there, and a key typed there stays.
+    @MainActor static func onlyTheLoginKeychain() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        mini.keychain = false
+        for typed in [nil, second] {
+            let no = await problem { try await mini.share(typed) }
+            precondition(no == .elsewhere && mini.login.questions == 0 && cloud.facts.isEmpty && cloud.keys.isEmpty)
+        }
+        air.login.put(first, at: clock)
+        try! await air.share()
+        let there = await mini.facts()
+        precondition(there.offer?.newer == false && !there.readable, "it isn't offered")
+        let taken = await problem { try await mini.take() }
+        let list = await states(air)
+        precondition(taken == .elsewhere && mini.login.key == nil && list == ["Air uses here"], "\(list)")
+    }
+
+    /// The key was taken into the login keychain, and hz was told to keep keys elsewhere afterwards.
+    @MainActor static func hzLooksElsewhereSince() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share()
+        try! await mini.take()
+        clock += 3600
+        mini.keychain = false
+        try! await air.back(everywhere: true)
+        await mini.keys.settle()
+        let list = await states(air)
+        precondition(list == ["Air gone here", "Mini waits"], "\(list)")
+        precondition(!mini.hz.contains { $0.contains("remove") }, "hz would have removed another key")
+    }
+
+    @MainActor static func aTypedKeyIsTheSameOnEachMac() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share(" \(first.prefix(9))\n  \(first.dropFirst(9))\t")
+        try! await mini.take()
+        precondition(mini.login.key == first)
+    }
+
+    @MainActor static func aFailureLeavesNothingBehind() async {
+        for part in ["key:", "mac:", "offer:"] {
+            let cloud = Cloud(), air = Mac("Air", cloud)
+            air.login.put(first, at: clock)
+            cloud.content.withLock { $0.failing = part }
+            let failed = await problem { try await air.share() }
+            precondition(failed == .cloud && cloud.keys.isEmpty && cloud.facts.isEmpty, part)
+        }
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share()
+        cloud.content.withLock { $0.arriving = true }
+        let early = await problem { try await mini.take() }
+        precondition(early == .arriving && mini.login.key == nil)
+        cloud.content.withLock { $0.arriving = false }
+        mini.hzFails = true
+        let failed = await problem { try await mini.take() }
+        let list = await states(air)
+        precondition(failed == .hz && list == ["Air uses here"], "\(list)")
+        // Where the list can't be written, the key isn't taken: no copy without a line about it.
+        mini.hzFails = false
+        cloud.content.withLock { $0.failing = "mac:" }
+        let unlisted = await problem { try await mini.take() }
+        precondition(unlisted == .cloud && mini.login.key == nil)
+    }
+
+    @MainActor static func onlyTheOwnPressCounts() async {
+        let cloud = Cloud(), air = Mac("Air", cloud)
+        air.login.put(first, at: clock)
+        let none = await problem { try await air.keys.share(option: option, typed: nil, press: nil) }
+        let made = await problem { try await air.keys.share(option: option, typed: nil, press: UUID()) }
+        let other = await problem {
+            try await air.keys.share(option: option, typed: nil, press: air.keys.pressed(.take, option: option))
+        }
+        let elsewhere = await problem {
+            try await air.keys.share(option: option, typed: nil, press: air.keys.pressed(.share, option: "another"))
+        }
+        let press = air.keys.pressed(.share, option: option)
+        clock += SharedKeyPress.lasts
+        let late = await problem { try await air.keys.share(option: option, typed: nil, press: press) }
+        precondition([none, made, other, elsewhere, late].allSatisfy { $0 == .press })
+        precondition(air.login.questions == 0 && cloud.facts.isEmpty)
+        let once = air.keys.pressed(.share, option: option)
+        precondition(air.keys.pressed(.everywhere, option: option) == nil, "one click is one press")
+        try! await air.keys.share(option: option, typed: nil, press: once)
+        let twice = await problem { try await air.keys.share(option: option, typed: nil, press: once) }
+        precondition(twice == .press)
+    }
+
+    /// What this Mac's hz answers is checked too, and an option's name can't become an argument.
+    @MainActor static func onlyOwnCredential() async {
+        for (asked, answer) in [
+            ("--help", nil), ("Keyed", nil), ("a b", nil),
+            (option, SharedKeyPlace(option: "another", title: "", service: "keyed", name: "api-key", keychain: true)),
+            (option, SharedKeyPlace(option: option, title: "", service: "--all", name: "api-key", keychain: true)),
+            (option, SharedKeyPlace(option: option, title: "", service: "keyed", name: "../x", keychain: true)),
+        ] as [(String, SharedKeyPlace?)] {
+            var runs = 0
+            let keys = SharedKeys(store: Cloud(), login: Login(), machine: .init(id: "id", name: "Air")) { _, _ in
+                runs += 1
+                return (0, try! JSONEncoder().encode(answer))
+            }
+            let refused = await problem { _ = try await keys.facts(option: asked) }
+            precondition(refused == .hz && runs == (answer == nil ? 0 : 1), asked)
+        }
+    }
+}

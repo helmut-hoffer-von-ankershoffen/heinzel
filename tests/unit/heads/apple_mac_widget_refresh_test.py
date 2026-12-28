@@ -76,11 +76,10 @@ def _cloud_app(environment: str, authorized_environment: str | None = None):
     now = datetime.now(UTC)
     team = "ABCDEFGHIJ"
     identity = f"{team}.{guard.APP}"
-    push = f"{team}.{guard.PUSH_GROUP}"
     signed = {
         guard.APP_ID: identity,
         guard.GROUPS: [f"{team}.team.heinzel.apple.activity"],
-        guard.KEYCHAIN: [identity, push],
+        guard.KEYCHAIN: [identity, f"{team}.{guard.PUSH_GROUP}", f"{team}.{guard.KEY_GROUP}"],
         guard.APS: environment,
         "com.apple.security.device.audio-input": True,
         "com.apple.security.device.camera": True,
@@ -119,6 +118,37 @@ def test_push_environment_matches_the_distribution(distribution, environment, ac
     else:
         with pytest.raises(guard.ConfigurationError, match="push environment"):
             guard.verify_metadata(guard.APP, team, distribution=distribution, **arguments)
+
+
+@pytest.mark.parametrize("side", ["signed", "authorized"])
+def test_the_mac_app_needs_the_group_of_the_shared_keys(side):
+    """Without it the app can't reach the keys the person's Macs share, and would offer it all the same (ADR 0212)."""
+    team, arguments = _cloud_app("production")
+    own = [f"{team}.{guard.APP}", f"{team}.{guard.PUSH_GROUP}"]
+    if side == "signed":
+        arguments["signed"][guard.KEYCHAIN] = own
+    else:
+        arguments["profile"]["Entitlements"][guard.KEYCHAIN] = own
+    with pytest.raises(guard.ConfigurationError, match="Keychain group"):
+        guard.verify_metadata(guard.APP, team, **arguments)
+
+
+def test_the_widget_has_a_keychain_group_only_for_widget_refresh():
+    """A widget in the group of the shared keys could read them; they are the Mac app's alone (ADR 0212)."""
+    team, arguments = _cloud_app("production")
+    identity = f"{team}.{guard.WIDGET}"
+    arguments["info"] = {"CFBundleIdentifier": guard.WIDGET}
+    arguments["profile"]["Entitlements"][guard.APP_ID] = identity
+    arguments["signed"] = {
+        guard.APP_ID: identity,
+        guard.GROUPS: [f"{team}.team.heinzel.apple.activity"],
+        "com.apple.security.app-sandbox": True,
+    }
+    guard.verify_metadata(guard.WIDGET, team, **arguments)
+    for group in (f"{team}.{guard.KEY_GROUP}", identity, f"{team}.*"):
+        arguments["signed"][guard.KEYCHAIN] = [group]
+        with pytest.raises(guard.ConfigurationError, match="Keychain group"):
+            guard.verify_metadata(guard.WIDGET, team, **arguments)
 
 
 def test_the_release_check_defaults_to_production_and_profile_must_agree():

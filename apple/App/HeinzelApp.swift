@@ -675,6 +675,26 @@ private enum MacAlerts {
 private enum MacAppStartup {
     private static var wired = false
     private static var windowWired = false
+    private static var keyKeeper: Task<Void, Never>?
+
+    /// An AI's key on all of the person's Macs (ADR 0212). A key that was taken back on another Mac leaves this one also
+    /// when nobody sits at it: the app looks once it reached hz, when it comes to the front, and every five minutes.
+    private static func shareKeys(_ service: LocalService) {
+        guard let cloud = SharedKeyCloud.current(Bundle.main.infoDictionary), let machine = SharedKeys.Machine.this else { return }
+        let keys = SharedKeys(store: cloud, login: SharedKeyLoginKeychain(), machine: machine) { [weak service] arguments, input in
+            await service?.command(arguments, input: input)
+        }
+        Navigation.sharedKeys = (keys, { [weak service] in service?.isLocal($0) == true })
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in if service.localSession != nil { await keys.settle() } }
+        }
+        keyKeeper = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: service.localSession == nil ? .seconds(15) : .seconds(300))
+                if service.localSession != nil { await keys.settle() }
+            }
+        }
+    }
 
     static func run(menu: MacStatusMenu, service: LocalService, openWorkspace: (@MainActor () -> Void)? = nil,
                     openQuickChat: (@MainActor () -> Void)? = nil) {
@@ -705,6 +725,7 @@ private enum MacAppStartup {
                 Task { await menu.countdown.run(act, id: id, rev: rev); page.send(["refresh": "meetings"]) }
             }
             Navigation.attentionAct = { act, id, rev in Task { await menu.countdown.run(act, id: id, rev: rev) } }
+            shareKeys(service)
         }
         if let openWorkspace, !windowWired {
             windowWired = true

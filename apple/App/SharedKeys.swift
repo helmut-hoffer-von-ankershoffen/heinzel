@@ -1,0 +1,558 @@
+#if os(macOS)
+import CryptoKit
+import Foundation
+import Security
+
+/// An AI's API key on all Macs of one person, through iCloud Keychain (ADR 0212). The key lies only there and in each
+/// Mac's own login keychain. It passes from one to the other inside this signed app and over the standard input of
+/// `hz system credential set`: never to a page (beyond the one it was typed into), a port, an argument, a file or a
+/// log. What a page gets are facts: from which Mac, when, and which Macs hold a copy.
+///
+/// Every Mac writes only its own facts, so two of them never overwrite each other. A key that is taken back stays named
+/// as ended, without a value: a Mac that slept meanwhile still finds that out.
+
+/// Where hz keeps the key of one AI, as `hz ai access key-place` answers: never what a page or another Mac says.
+struct SharedKeyPlace: Codable, Equatable, Sendable {
+    let option: String
+    let title: String
+    let service: String
+    let name: String
+    /// Whether it is in this Mac's own keychain, where the app can ask for it.
+    let keychain: Bool
+}
+
+/// The key the Macs may take now, without the key.
+struct SharedKeyOffer: Codable, Equatable, Sendable {
+    let key: UUID
+    let option: String
+    let mac: String
+    let from: String
+    let at: Date
+}
+
+/// A key that was taken back: every Mac that took it removes its copy.
+struct SharedKeyEnd: Codable, Equatable, Sendable {
+    let key: UUID
+    let option: String
+    let from: String
+    let at: Date
+}
+
+/// What one Mac says about its own copy.
+struct SharedKeyCopy: Codable, Equatable, Sendable {
+    enum State: String, Codable, Sendable {
+        /// It works with the shared key.
+        case uses
+        /// It removed its copy after the key was taken back.
+        case gone
+        /// Another key was typed there since; that one is not touched.
+        case own
+    }
+
+    let mac: String
+    let name: String
+    let option: String
+    let key: UUID
+    var state: State
+    var at: Date
+    /// When this Mac's keychain entry was last written: a later time means that another key is there now.
+    var written: Date?
+}
+
+/// The two shelves in iCloud Keychain: facts are read all the time, a key only at a press.
+enum SharedKeyShelf: String, Sendable {
+    case facts = "team.heinzel.ai-key.facts.v1"
+    case keys = "team.heinzel.ai-key.keys.v1"
+}
+
+protocol SharedKeyStore: Sendable {
+    func all(_ shelf: SharedKeyShelf) throws -> [String: Data]
+    func read(_ account: String, _ shelf: SharedKeyShelf) throws -> Data?
+    func write(_ account: String, _ data: Data, _ shelf: SharedKeyShelf) throws
+    func remove(_ account: String, _ shelf: SharedKeyShelf) throws
+}
+
+/// This Mac's login keychain, where hz keeps the key.
+protocol SharedKeyLogin: Sendable {
+    /// When the entry was last written; nil without one. macOS asks nothing for this.
+    func written(_ place: SharedKeyPlace) -> Date?
+    /// The key itself: macOS asks for the login password first, because hz wrote the entry and not this app.
+    func key(_ place: SharedKeyPlace) throws -> Data
+}
+
+enum SharedKeyProblem: String, Error, Equatable, Sendable {
+    /// This app's build can't use iCloud Keychain.
+    case build
+    /// iCloud Keychain didn't answer or didn't take it.
+    case cloud
+    /// macOS's question was answered with no.
+    case refused
+    /// There is no key on this Mac to hand on: type it here once.
+    case type
+    /// hz keeps this Mac's keys outside the login keychain: there the app can't tell whose key it is, nor remove it.
+    case elsewhere
+    /// The other Mac's key hasn't arrived here yet.
+    case arriving
+    /// It was taken back, or replaced, before the press.
+    case ended
+    /// hz on this Mac didn't take or remove it.
+    case hz
+    /// Not the person's own press, or an old one.
+    case press
+}
+
+/// One press of the person, good for one act, once, for a short time.
+struct SharedKeyPress {
+    enum Act: String { case share, take, back, everywhere }
+    static let lasts: TimeInterval = 60
+    /// One click reaches the app twice, as it goes down and as it is done: the second is no press of its own.
+    static let apart: TimeInterval = 1
+
+    private var open: [UUID: (act: Act, option: String, at: Date)] = [:]
+    private var last: Date?
+
+    mutating func pressed(_ act: Act, option: String, at now: Date) -> UUID? {
+        if let last, (0..<Self.apart).contains(now.timeIntervalSince(last)) { return nil }
+        last = now
+        open = open.filter { now.timeIntervalSince($0.value.at) < Self.lasts }
+        let id = UUID()
+        open[id] = (act, option, now)
+        return id
+    }
+
+    mutating func take(_ id: UUID?, _ act: Act, option: String, at now: Date) -> Bool {
+        guard let id, let found = open.removeValue(forKey: id) else { return false }
+        let age = now.timeIntervalSince(found.at)
+        return found.act == act && found.option == option && age >= 0 && age < Self.lasts
+    }
+}
+
+@MainActor
+final class SharedKeys {
+    struct Machine: Sendable {
+        let id: String
+        let name: String
+    }
+
+    /// Runs the installed hz with arguments and, for a key, its standard input; nil when it can't be run.
+    typealias Run = (_ arguments: [String], _ input: Data?) async -> (status: Int32, output: Data)?
+
+    private let store: any SharedKeyStore
+    private let login: any SharedKeyLogin
+    private let machine: Machine
+    private let run: Run
+    private let now: () -> Date
+    private var places: [String: (place: SharedKeyPlace, at: Date)] = [:]
+    private var press = SharedKeyPress()
+    private var settling = false
+
+    init(store: any SharedKeyStore, login: any SharedKeyLogin, machine: Machine, now: @escaping () -> Date = { .now },
+         run: @escaping Run) {
+        self.store = store
+        self.login = login
+        self.machine = machine
+        self.now = now
+        self.run = run
+    }
+
+    // MARK: what the page is told
+
+    /// Facts only: no key, no credential's name.
+    struct Facts: Codable, Equatable {
+        struct Offer: Codable, Equatable {
+            let from: String
+            let at: Date
+            /// This Mac shared it.
+            let mine: Bool
+            /// This Mac works with it.
+            let used: Bool
+            /// It was shared after the key this Mac has was written, so it is offered here.
+            let newer: Bool
+        }
+
+        struct Copy: Codable, Equatable {
+            enum State: String, Codable {
+                case uses
+                /// It still works with a key from before the one offered now.
+                case older
+                /// Its key was taken back, and it hasn't removed its copy yet.
+                case waits
+                case gone, own
+            }
+            let name: String
+            let here: Bool
+            let state: State
+            let at: Date
+        }
+
+        var offer: Offer?
+        var copies: [Copy]
+        /// Whether hz keeps the key in this Mac's login keychain; else no key is shared from here or taken.
+        var readable: Bool
+        /// Whether a key is in this Mac's keychain.
+        var here: Bool
+    }
+
+    func facts(option: String) async throws -> Facts {
+        let place = try await place(option)
+        await settle(option: option)
+        let shelf = try Shelf(store.all(.facts), option: option)
+        let written = place.keychain ? login.written(place) : nil
+        let mine = shelf.copies[machine.id]
+        let offer = shelf.current.map { offer in
+            let used = mine?.key == offer.key && mine?.state == .uses
+            let older = written.map { $0 < offer.at } ?? true
+            return Facts.Offer(from: offer.from, at: offer.at, mine: offer.mac == machine.id, used: used,
+                               newer: place.keychain && !used && older)
+        }
+        return Facts(
+            offer: offer,
+            copies: shelf.copies.values.map { copy in
+                let ended = copy.state == .uses ? shelf.ends[copy.key] : nil
+                let state: Facts.Copy.State = switch copy.state {
+                case .gone: .gone
+                case .own: .own
+                case .uses: ended != nil ? .waits : copy.key == shelf.current?.key ? .uses : .older
+                }
+                return .init(name: copy.name, here: copy.mac == machine.id, state: state, at: ended?.at ?? copy.at)
+            }.sorted { ($0.here ? 0 : 1, $0.name, $0.at) < ($1.here ? 0 : 1, $1.name, $1.at) },
+            readable: place.keychain, here: written != nil
+        )
+    }
+
+    // MARK: the person's presses
+
+    func pressed(_ act: SharedKeyPress.Act, option: String) -> UUID? { press.pressed(act, option: option, at: now()) }
+
+    /// Offers this Mac's key to the others: the one just typed, else the kept one, for which macOS asks.
+    func share(option: String, typed: String?, press id: UUID?) async throws {
+        guard press.take(id, .share, option: option, at: now()) else { throw SharedKeyProblem.press }
+        let place = try await place(option)
+        guard place.keychain else { throw SharedKeyProblem.elsewhere }
+        var key: Data
+        if let typed {
+            // Copied from a page, it may have a break in it: hz takes that out too, and every Mac gets the same key.
+            key = Data(typed.filter { !$0.isWhitespace }.utf8)
+        } else {
+            guard login.written(place) != nil else { throw SharedKeyProblem.type }
+            let login = login
+            key = try await Task.detached { try login.key(place) }.value
+        }
+        defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
+        guard !key.isEmpty, key.count <= 4096 else { throw SharedKeyProblem.type }
+        let offer = SharedKeyOffer(key: UUID(), option: option, mac: machine.id, from: machine.name, at: now())
+        let account = Shelf.keyAccount(option, offer.key)
+        let before = try Shelf(store.all(.facts), option: option)
+        do {
+            try store.write(account, key, .keys)
+            try write(copy(of: offer.key, option: option, written: login.written(place)))
+            try store.write(Shelf.offerAccount(option), encoded(offer), .facts)
+        } catch {
+            // Nothing half done: without the offer no other Mac sees the key, and it doesn't stay behind either.
+            try? store.remove(account, .keys)
+            if let mine = before.copies[machine.id] { try? write(mine) } else {
+                try? store.remove(Shelf.copyAccount(option, machine.id), .facts)
+            }
+            throw SharedKeyProblem.cloud
+        }
+        try? dropKeys(option) { $0 != Shelf.keyAccount(option, offer.key) }
+    }
+
+    /// Takes the offered key for this Mac's hz.
+    func take(option: String, press id: UUID?) async throws {
+        guard press.take(id, .take, option: option, at: now()) else { throw SharedKeyProblem.press }
+        let place = try await place(option)
+        guard place.keychain else { throw SharedKeyProblem.elsewhere }
+        let shelf = try Shelf(store.all(.facts), option: option)
+        guard let offer = shelf.current else { throw SharedKeyProblem.ended }
+        guard var key = try store.read(Shelf.keyAccount(option, offer.key), .keys) else { throw SharedKeyProblem.arriving }
+        defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
+        // The other Macs learn of the copy before it is there, so that none is ever missing on their list.
+        let before = login.written(place)
+        try write(copy(of: offer.key, option: option, written: nil))
+        let set = await run(["system", "credential", "set", place.name, "--service", place.service], key)
+        let written = login.written(place)
+        // The keychain itself says whether the key is there: hz may keep it and then end badly, or too late.
+        guard set?.status == 0 || (written != nil && written != before) else {
+            if let mine = shelf.copies[machine.id] { try? write(mine) } else {
+                try? store.remove(Shelf.copyAccount(option, machine.id), .facts)
+            }
+            throw SharedKeyProblem.hz
+        }
+        try write(copy(of: offer.key, option: option, written: written))
+        await settle(option: option) // taken back while it was being taken
+    }
+
+    /// Takes the key back from the other Macs. This one keeps it as its own key; `everywhere` removes it here too.
+    func takeBack(option: String, everywhere: Bool, press id: UUID?) async throws {
+        guard press.take(id, everywhere ? .everywhere : .back, option: option, at: now()) else { throw SharedKeyProblem.press }
+        let shelf = try Shelf(store.all(.facts), option: option)
+        // Every key a Mac still works with, also an older one than the one offered now.
+        var keys = Set(shelf.copies.values.filter { $0.state == .uses }.map(\.key))
+        if let offer = shelf.offer { keys.insert(offer.key) }
+        var mine = shelf.copies[machine.id]
+        // First of all this Mac's copy becomes its own: a look after a failure below, or after the app ended there,
+        // removes the copy of an ended key, and this one stays.
+        if !everywhere, var own = mine, own.state == .uses {
+            own.state = .own
+            own.at = now()
+            try write(own)
+        }
+        do {
+            for key in keys where shelf.ends[key] == nil {
+                try store.write(Shelf.endAccount(option, key),
+                                encoded(SharedKeyEnd(key: key, option: option, from: machine.name, at: now())), .facts)
+            }
+        } catch {
+            // This Mac's key is still shared then: its line says so again, and the page offers to take it back.
+            if !everywhere, let mine, let left = try? Shelf(store.all(.facts), option: option), left.ends[mine.key] == nil {
+                try? write(mine)
+            }
+            throw error
+        }
+        try dropKeys(option) { _ in true }
+        try store.remove(Shelf.offerAccount(option), .facts)
+        guard everywhere else { return }
+        try await removeHere(option: option)
+        mine?.state = .gone
+        mine?.written = nil
+        mine?.at = now()
+        if let mine { try write(mine) }
+    }
+
+    // MARK: what happened meanwhile
+
+    /// Removes this Mac's copy of every key that was taken back. Runs at start, when the app comes to the front, and
+    /// every few minutes; it needs no press, because the press was made on the Mac that took the key back.
+    func settle() async {
+        guard !settling, let facts = try? store.all(.facts) else { return }
+        settling = true
+        defer { settling = false }
+        for option in Shelf.options(in: facts) { await settle(option: option) }
+    }
+
+    /// Also says what became of this Mac's copy meanwhile, as when another key was typed or it was removed in a terminal.
+    private func settle(option: String) async {
+        guard let shelf = try? Shelf(store.all(.facts), option: option) else { return }
+        if !shelf.ends.isEmpty {
+            // Taking it back may have failed before the key itself was gone from iCloud Keychain.
+            let ended = Set(shelf.ends.keys.map { Shelf.keyAccount(option, $0) })
+            try? dropKeys(option) { ended.contains($0) }
+        }
+        guard var mine = shelf.copies[machine.id],
+              mine.state == .uses, let place = try? await place(option) else { return }
+        let written = login.written(place)
+        if written == nil {
+            mine.state = .gone
+        } else if let before = mine.written, written != before {
+            mine.state = .own // not the shared key: it stays, whatever becomes of that one
+        } else if mine.written == nil, let written, written.addingTimeInterval(2) < mine.at {
+            mine.state = .own // the app ended before hz kept the shared key: this entry was there already
+        } else if shelf.ends[mine.key] != nil {
+            guard place.keychain else { return } // hz looks elsewhere now and would remove another key: this one waits
+            do { try await removeHere(option: option) } catch { return } // tried again at the next look
+            mine.state = .gone
+        } else { return }
+        mine.at = now()
+        mine.written = nil
+        try? write(mine)
+    }
+
+    private func removeHere(option: String) async throws {
+        let place = try await place(option)
+        let removed = await run(["system", "credential", "remove", place.name, "--service", place.service], nil)
+        // The keychain itself says whether it is gone: hz fails when it was removed a moment before.
+        guard place.keychain ? login.written(place) == nil : removed?.status == 0 else { throw SharedKeyProblem.hz }
+    }
+
+    // MARK: helpers
+
+    /// For how long hz's answer holds: an update of a plugin may name another credential.
+    private static let placeLasts: TimeInterval = 300
+
+    /// Which credential the option has, from this Mac's own hz.
+    private func place(_ option: String) async throws -> SharedKeyPlace {
+        if let known = places[option], (0..<Self.placeLasts).contains(now().timeIntervalSince(known.at)) { return known.place }
+        guard option.wholeMatch(of: /[a-z0-9][a-z0-9-]{0,63}/) != nil,
+              let answer = await run(["ai", "access", "key-place", option, "--json"], nil), answer.status == 0,
+              let place = try? JSONDecoder().decode(SharedKeyPlace.self, from: answer.output), place.option == option,
+              place.service.wholeMatch(of: /[a-z0-9][a-z0-9_.-]{0,127}/) != nil,
+              place.name.wholeMatch(of: /[a-z0-9][a-z0-9_.-]{0,127}/) != nil else { throw SharedKeyProblem.hz }
+        places[option] = (place, now())
+        return place
+    }
+
+    private func copy(of key: UUID, option: String, written: Date?) -> SharedKeyCopy {
+        SharedKeyCopy(mac: machine.id, name: machine.name, option: option, key: key, state: .uses, at: now(), written: written)
+    }
+
+    private func write(_ copy: SharedKeyCopy) throws {
+        try store.write(Shelf.copyAccount(copy.option, copy.mac), encoded(copy), .facts)
+    }
+
+    private func encoded(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
+
+    /// Removes the option's keys from iCloud Keychain that `dropped` names by their account.
+    private func dropKeys(_ option: String, where dropped: (String) -> Bool) throws {
+        for account in try store.all(.keys).keys where account.hasPrefix(Shelf.keyPrefix(option)) && dropped(account) {
+            try store.remove(account, .keys)
+        }
+    }
+
+    /// The facts of one AI, sorted. What can't be read is skipped: another version of the app may write more.
+    private struct Shelf {
+        var offer: SharedKeyOffer?
+        var ends: [UUID: SharedKeyEnd] = [:]
+        var copies: [String: SharedKeyCopy] = [:]
+
+        /// The offer unless it was taken back: two Macs may write in the same minute, and the end counts.
+        var current: SharedKeyOffer? { offer.flatMap { ends[$0.key] == nil ? $0 : nil } }
+
+        init(_ facts: [String: Data], option: String) throws {
+            let decoder = JSONDecoder()
+            for (account, data) in facts {
+                if account == Self.offerAccount(option) {
+                    offer = try? decoder.decode(SharedKeyOffer.self, from: data)
+                } else if account.hasPrefix("end:\(option):"), let end = try? decoder.decode(SharedKeyEnd.self, from: data) {
+                    ends[end.key] = end
+                } else if account.hasPrefix("mac:\(option):"), let copy = try? decoder.decode(SharedKeyCopy.self, from: data) {
+                    copies[copy.mac] = copy
+                }
+            }
+        }
+
+        static func options(in facts: [String: Data]) -> Set<String> {
+            Set(facts.keys.compactMap { account in
+                let parts = account.split(separator: ":")
+                return parts.count == 3 && parts[0] == "mac" ? String(parts[1]) : nil
+            })
+        }
+
+        static func offerAccount(_ option: String) -> String { "offer:\(option)" }
+        static func endAccount(_ option: String, _ key: UUID) -> String { "end:\(option):\(key.uuidString)" }
+        static func copyAccount(_ option: String, _ mac: String) -> String { "mac:\(option):\(mac)" }
+        static func keyPrefix(_ option: String) -> String { "key:\(option):" }
+        static func keyAccount(_ option: String, _ key: UUID) -> String { keyPrefix(option) + key.uuidString }
+    }
+}
+
+// MARK: the keychains
+
+/// iCloud Keychain, in a group of its own that only the signed Mac app has: not the iPhone app, a widget or hz.
+struct SharedKeyCloud: SharedKeyStore {
+    let group: String
+
+    /// The store of this build; nil when it isn't signed for iCloud Keychain.
+    static func current(_ info: [String: Any]?) -> SharedKeyCloud? {
+        guard info?["HeinzelCloudSignIn"] as? String == "YES", let group = info?["HeinzelKeyKeychainGroup"] as? String,
+              group.wholeMatch(of: /[A-Z0-9]{10}\.team\.heinzel\.ai-key/) != nil else { return nil }
+        return SharedKeyCloud(group: group)
+    }
+
+    private func query(_ shelf: SharedKeyShelf, _ account: String? = nil) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: shelf.rawValue,
+            kSecAttrAccessGroup as String: group, kSecAttrSynchronizable as String: true,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        if let account { query[kSecAttrAccount as String] = account }
+        return query
+    }
+
+    /// The facts by account; of the keys only the accounts, so that no look at the list ever loads one.
+    func all(_ shelf: SharedKeyShelf) throws -> [String: Data] {
+        var query = query(shelf)
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        query[kSecReturnAttributes as String] = true
+        if shelf == .facts { query[kSecReturnData as String] = true }
+        var result: CFTypeRef?
+        switch SecItemCopyMatching(query as CFDictionary, &result) {
+        case errSecItemNotFound: return [:]
+        case errSecSuccess: break
+        case errSecMissingEntitlement: throw SharedKeyProblem.build
+        default: throw SharedKeyProblem.cloud
+        }
+        guard let items = result as? [[String: Any]] else { throw SharedKeyProblem.cloud }
+        return items.reduce(into: [:]) { found, item in
+            guard let account = item[kSecAttrAccount as String] as? String else { return }
+            found[account] = item[kSecValueData as String] as? Data ?? Data()
+        }
+    }
+
+    func read(_ account: String, _ shelf: SharedKeyShelf) throws -> Data? {
+        var query = query(shelf, account)
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        switch SecItemCopyMatching(query as CFDictionary, &result) {
+        case errSecSuccess: return result as? Data
+        case errSecItemNotFound: return nil
+        case errSecMissingEntitlement: throw SharedKeyProblem.build
+        default: throw SharedKeyProblem.cloud
+        }
+    }
+
+    func write(_ account: String, _ data: Data, _ shelf: SharedKeyShelf) throws {
+        // A key only while the Mac is unlocked; the facts also after a restart, so that a Mac nobody sits at removes
+        // a key that was taken back.
+        let accessible = shelf == .keys ? kSecAttrAccessibleWhenUnlocked : kSecAttrAccessibleAfterFirstUnlock
+        let values: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: accessible]
+        let query = query(shelf, account)
+        var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(values) { _, new in new } as CFDictionary, nil)
+        }
+        if status == errSecMissingEntitlement { throw SharedKeyProblem.build }
+        guard status == errSecSuccess else { throw SharedKeyProblem.cloud }
+    }
+
+    func remove(_ account: String, _ shelf: SharedKeyShelf) throws {
+        let status = SecItemDelete(query(shelf, account) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw SharedKeyProblem.cloud }
+    }
+}
+
+/// This Mac's login keychain, where hz's Python keeps credentials under `heinzel/<service>`.
+struct SharedKeyLoginKeychain: SharedKeyLogin {
+    private func query(_ place: SharedKeyPlace) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "heinzel/\(place.service)",
+         kSecAttrAccount as String: place.name, kSecMatchLimit as String: kSecMatchLimitOne]
+    }
+
+    func written(_ place: SharedKeyPlace) -> Date? {
+        var query = query(place)
+        query[kSecReturnAttributes as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let item = result as? [String: Any] else { return nil }
+        return item[kSecAttrModificationDate as String] as? Date
+    }
+
+    func key(_ place: SharedKeyPlace) throws -> Data {
+        var query = query(place)
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        switch SecItemCopyMatching(query as CFDictionary, &result) {
+        case errSecSuccess:
+            guard let data = result as? Data else { throw SharedKeyProblem.type }
+            return data
+        case errSecItemNotFound: throw SharedKeyProblem.type
+        default: throw SharedKeyProblem.refused
+        }
+    }
+}
+
+extension SharedKeys.Machine {
+    /// This Mac: its hardware's id behind a hash, so that a restored or copied home folder is not taken for it.
+    static var this: Self? {
+        var id = uuid_t(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        var wait = timespec(tv_sec: 1, tv_nsec: 0)
+        let found = withUnsafeMutablePointer(to: &id) { pointer in
+            pointer.withMemoryRebound(to: UInt8.self, capacity: 16) { gethostuuid($0, &wait) }
+        }
+        guard found == 0 else { return nil }
+        let digest = SHA256.hash(data: Data("heinzel-shared-key:\(UUID(uuid: id).uuidString)".utf8))
+        let name = Host.current().localizedName ?? "Mac"
+        return Self(id: digest.prefix(12).map { String(format: "%02x", $0) }.joined(), name: String(name.prefix(64)))
+    }
+}
+#endif

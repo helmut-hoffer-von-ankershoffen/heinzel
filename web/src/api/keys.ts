@@ -16,6 +16,8 @@ export const keys = {
       all: ["ai", "access"],
       key: ["ai", "access", "key"],
       list: ["ai", "access", "list"],
+      /** What the Mac app says of a key on the person's Macs: under `all`, so it is asked again after a key changed. */
+      shared: (option: string) => ["ai", "access", "shared", option] as const,
     },
     models: ["ai", "models"],
     usage: (period: string) => ["ai", "usage", period] as const,

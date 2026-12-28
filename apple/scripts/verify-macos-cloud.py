@@ -20,6 +20,7 @@ GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
 APS = "com.apple.developer.aps-environment"
 PUSH_GROUP = "team.heinzel.push"
+KEY_GROUP = "team.heinzel.ai-key"  # the Mac app alone (ADR 0212)
 UTC = timezone.utc  # noqa: UP017 - Apple system Python may predate datetime.UTC
 Plist = dict[str, object]
 
@@ -118,13 +119,10 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
         if bundle_id == WIDGET:
             _require(signed.get("com.apple.security.network.client") is True, "widget network access differs")
     if bundle_id == APP:
-        push = f"{prefix}.{PUSH_GROUP}"
+        own = [expected_id, f"{prefix}.{PUSH_GROUP}", f"{prefix}.{KEY_GROUP}"]
         _require(
             widget_refresh
-            or (
-                signed.get(KEYCHAIN) == [expected_id, push]
-                and all(_allows_group(authorized.get(KEYCHAIN), group) for group in (expected_id, push))
-            ),
+            or (signed.get(KEYCHAIN) == own and all(_allows_group(authorized.get(KEYCHAIN), group) for group in own)),
             "signed or authorized Keychain group differs",
         )
         # Production for every Developer ID release; development only for an Apple Development local build.
@@ -145,6 +143,8 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
         _require(signed.get("com.apple.security.network.client") is True, "signed share network access differs")
     else:
         _require(signed.get("com.apple.security.app-sandbox") is True, "signed widget sandbox differs")
+        # Without widget refresh it needs no Keychain at all; the keys the Macs share are the app's alone (ADR 0212).
+        _require(widget_refresh or KEYCHAIN not in signed, "signed widget has a Keychain group")
 
 
 def _verify_bundle(
