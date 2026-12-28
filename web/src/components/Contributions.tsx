@@ -85,7 +85,7 @@ import { FooterItem, stateOf } from "@/components/FooterItem";
 import { FooterPart } from "@/components/FooterLayout";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { HeinzelFace } from "@/components/HeinzelFace";
-import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
+import { HideFailed, HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { MACHINE_ENTRY, MachineGallery, MachineNote, type RemoteEntry } from "@/components/MachineGallery";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneChrome, PaneLeave, PaneTitle } from "@/components/PaneActions";
@@ -1321,11 +1321,12 @@ function WidgetCard({
   updatedAt: number;
   run: (effect: Effect) => void;
   ask?: AskHeinzel | null;
-  /** Settled once it is off Today. */
-  onHide: (id: string) => Promise<void>;
+  /** Settled once it is off Today; refused, it rejects, and the card stays. */
+  onHide: (id: string, title: string) => Promise<void>;
 }) {
   const current = useEntry("widgets", entry, updatedAt);
-  const follows = useFollows(() => onHide(current.id));
+  // `title` is set below, before anything can be pulled.
+  const follows = useFollows(() => onHide(current.id, title));
   const choice = useViewChoice(current);
   const widget = current.widget;
   if (!widget) return null;
@@ -1367,7 +1368,7 @@ function WidgetCard({
             {chat?.label ?? t("today.openDetail", { title })}
           </PaneAction>
         )}
-        <PaneAction ghost icon={X} onClick={() => void onHide(current.id)}>
+        <PaneAction ghost icon={X} onClick={() => void onHide(current.id, title).catch(() => {})}>
           {t("today.hide", { title })}
         </PaneAction>
       </PaneChrome>
@@ -1420,10 +1421,21 @@ export function TodayWidgets({ ask }: { ask?: AskHeinzel | null }) {
   const { run, dialog } = useEffectRunner();
   const { hide, restore } = useWidgetVisibility();
   const [undo, setUndo] = useState<string | null>(null);
-  const onHide = (id: string) => hide(id).then(() => setUndo(id));
+  const [refused, setRefused] = useState<string | null>(null);
+  const onHide = (id: string, title: string) => {
+    setRefused(null);
+    return hide(id).then(
+      () => setUndo(id),
+      (error: unknown) => {
+        setUndo(null);
+        setRefused(title);
+        throw error;
+      },
+    );
+  };
   // One card per contribution id, whatever the list repeats.
   const unique = [...new Map(entries.map((entry) => [entry.id, entry])).values()];
-  if (!unique.length && !undo) return null;
+  if (!unique.length && !undo && !refused) return null;
   return (
     <>
       {unique.map((entry) => (
@@ -1442,6 +1454,7 @@ export function TodayWidgets({ ask }: { ask?: AskHeinzel | null }) {
           />,
           document.body,
         )}
+      {refused && createPortal(<HideFailed title={refused} onDone={() => setRefused(null)} />, document.body)}
     </>
   );
 }

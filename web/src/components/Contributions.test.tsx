@@ -631,6 +631,21 @@ describe("Contributions", () => {
     expect(await screen.findByText("2/3")).toBeInTheDocument();
   });
 
+  it("says in one line that a card could not be hidden, and keeps the card", async () => {
+    mockApi({
+      ...answers,
+      "/api/system/ui/widgets": widgets,
+      "/api/system/ui/hide": Response.json({ error: "read-only settings" }, { status: 500 }),
+    });
+    const user = userEvent.setup();
+    renderAt("/");
+    const card = (await screen.findByText("2/3")).closest("li") as HTMLElement;
+    await user.click(within(card).getByRole("button", { name: "Hide Zones at work now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("hz could not hide “Zones at work now”.");
+    expect(screen.getByText("2/3")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
   it("lists hidden widgets on Today with a count, restores one or all, and goes away when none is hidden", async () => {
     const { calls } = stateful();
     const user = userEvent.setup();
