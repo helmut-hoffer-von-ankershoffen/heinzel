@@ -193,15 +193,19 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         load(chat: ready)
     }
 
+    private var chatOpening: Task<Void, Never>?
+
     /// A page that is up goes to the chat in place (ADR 0170), with what it already knows; loading it anew is for a page
     /// that does not know the contract, or has no answer in time.
     private func load(chat request: HeinzelChatRequest) {
         guard let workspace, chatDestination(for: request) != nil else { return }
         let revision = documentRevision
-        Task { [weak self, weak workspace] in
+        // Of two taps while the page loads, the later one counts: the earlier must not land after it.
+        chatOpening?.cancel()
+        chatOpening = Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
             if await openInPlace(request, in: workspace) { return }
-            guard self.workspace === workspace, revision == documentRevision, let again = chatDestination(for: request),
+            guard !Task.isCancelled, self.workspace === workspace, revision == documentRevision, let again = chatDestination(for: request),
                   workspace.url != again else { return }
             workspace.load(URLRequest(url: again))
         }
@@ -210,7 +214,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private func openInPlace(_ request: HeinzelChatRequest, in view: WKWebView) async -> Bool {
         let envelope: [String: Any] = ["v": 1, "id": request.request.uuidString.lowercased(), "action": "open-chat",
                                        "args": ["heinzel": request.id]]
-        for _ in 0..<15 {
+        for _ in 0..<15 where !Task.isCancelled {
             let answer = try? await view.callAsyncJavaScript("""
                 const contract = window.heinzelNativeContract;
                 if (!contract) return "not-ready";

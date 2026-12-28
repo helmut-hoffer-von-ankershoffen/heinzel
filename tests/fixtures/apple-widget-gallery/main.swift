@@ -147,10 +147,13 @@
         print("PASS: no words of a chat on the Lock Screen or in StandBy")
         // The same state, once of now and once not renewed for an hour: a card that looks the same hides its age.
         func ages(_ name: String, _ family: WidgetFamily, _ size: CGSize, container: Bool = true, _ card: (ActivityEntry) -> some View) {
-            let looks = [true, false].map { fresh in
-                pixels(card(ActivityEntry(date: now, activity: entry(5, age: 3600).activity, fresh: fresh)), family, size, container: container)
+            // With two who wait and with nobody: a card may draw its time only beside them.
+            for calm in [false, true] {
+                let looks = [true, false].map { fresh in
+                    pixels(card(ActivityEntry(date: now, activity: entry(5, age: 3600, calm: calm).activity, fresh: fresh)), family, size, container: container)
+                }
+                precondition(looks[0] != looks[1], "FAIL no age on \(name)\(calm ? ", nobody waits" : "")")
             }
-            precondition(looks[0] != looks[1], "FAIL no age on \(name)")
         }
         for (family, size) in open { ages("\(family) near anybody", family, size, container: false) { ActivityWidgetView(entry: $0) } }
         for (letter, family) in letters { ages("list-\(letter)", family, size(family)) { HeinzelRosterView(entry: $0).paperWidget() } }

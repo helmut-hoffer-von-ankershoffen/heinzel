@@ -1422,6 +1422,8 @@ struct ConnectionView: View {
     @State private var chatRequest: HeinzelChatRequest?
     @State private var showPromptComposer = false
     @State private var dismissingPromptComposer = false
+    /// The Heinzel a tapped link names, until the workspace is known that can say whether it is here.
+    @State private var tappedRecipient: (scope: String, id: String)?
     @State private var disconnectedPromptComposer = NativePromptComposer()
     private var promptComposer: NativePromptComposer {
         guard let scope = widgetWorkspaceScope else { return disconnectedPromptComposer }
@@ -1991,9 +1993,10 @@ struct ConnectionView: View {
             if endpoint != nil { choosingWorkspace = false }
             // Before the sheet shows: its field takes the keyboard as it appears.
             promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
+            tappedRecipient = nil
             if case .write(let scope, let id) = shortcut {
-                let here = scope == widgetWorkspaceScope && ActivityWidgetData.find(scope: scope, id: id) != nil
-                promptComposer.address(here ? id : nil)
+                tappedRecipient = (scope, id)
+                addressTappedRecipient()
             } else if let last = lastCorrespondent {
                 promptComposer.address(last)
             }
@@ -2025,6 +2028,13 @@ struct ConnectionView: View {
         guard let scope = widgetWorkspaceScope, let snapshot = ActivityWidgetData.read(),
               snapshot.workspaceScope == scope else { return nil }
         return snapshot
+    }
+
+    private func addressTappedRecipient() {
+        guard let tapped = tappedRecipient, let scope = widgetWorkspaceScope else { return }
+        tappedRecipient = nil
+        let here = tapped.scope == scope && ActivityWidgetData.find(scope: scope, id: tapped.id) != nil
+        promptComposer.address(here ? tapped.id : nil)
     }
 
     private var lastCorrespondent: String? { currentWidgetSnapshot.flatMap { WidgetChatPanel.correspondent($0.roster)?.id } }
@@ -2297,7 +2307,8 @@ struct ConnectionView: View {
                 widgetRefreshRevision += 1
                 while !Task.isCancelled {
                     promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
-                    promptComposer.addressIfOpen(lastCorrespondent)
+                    addressTappedRecipient()
+                    if tappedRecipient == nil { promptComposer.addressIfOpen(lastCorrespondent) }
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 }
             }

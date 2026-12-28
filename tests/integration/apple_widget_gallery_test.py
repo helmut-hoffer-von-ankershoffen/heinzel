@@ -60,3 +60,15 @@ def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) 
     for name, links in opens.items():
         if name.endswith(("a-nobody", "i-never-set-up", "j-loading")):
             assert not [link for link in links if SCOPE in link], name
+
+
+def test_a_mac_widget_that_asks_no_hz_keeps_a_state_for_a_day_at_most(tmp_path: Path) -> None:
+    probe = "import sys; from pathlib import Path; from tests.apple_widget_gallery import GALLERY, build; "
+    probe += "print(build(Path(sys.argv[1]), GALLERY / 'oldest.swift', mac=True, seconds=float(sys.argv[2])))"
+    command = [sys.executable, "-c", probe, str(tmp_path), str(scaled(200))]
+    made = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=scaled(220))
+    assert made.returncode == 0, made.stdout[-3000:] + made.stderr[-3000:]
+    program = made.stdout.strip().splitlines()[-1]
+    done = subprocess.run([program], capture_output=True, text=True, check=False, timeout=scaled(60))
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert "PASS: no widget keeps a state longer than a day" in done.stdout

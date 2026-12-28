@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import Config, CurrentUser
+from heinzel import Config, CurrentUser, HeinzelError, OperationLet
 from heinzel.heads import web
 from heinzel.modules.heinzel._job_models import DayAsk, HeinzelAsk
 from heinzel.modules.heinzel._job_tools import JobTools
@@ -117,6 +117,15 @@ def test_only_the_person_reads_the_lines(phone):
     unknown = "hz-" + "0" * 26
     both = client.get(path, headers=device, params={"session_ids": [unknown, session_id]})
     assert [line["session_id"] for line in both.json()] == [unknown, session_id], "a damaged chat takes no other's away"
+
+
+@pytest.mark.parametrize("head", ["mcp-stdio", "self-chat", "daemon"])
+def test_no_agent_reads_the_lines(kernel, head):
+    last_words = next(let for _, let in kernel.lets(OperationLet) if let.name == "last-words")
+    with kernel.resolve(CurrentUser).local("cli"):
+        assert kernel.invoke(last_words, session_ids=[]) == []
+    with kernel.resolve(CurrentUser).local(head), pytest.raises(HeinzelError, match="Only you read"):
+        kernel.invoke(last_words, session_ids=[])
 
 
 def test_the_line_is_the_latest_message_and_a_report_stays_in_the_chat(phone, kernel):

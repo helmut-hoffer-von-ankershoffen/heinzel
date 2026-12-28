@@ -297,6 +297,8 @@ struct ActivityWidgetData: Codable, Equatable {
 
     var expiresAt: Date { updatedAt.addingTimeInterval(Self.freshness) }
     var shownUntil: Date { updatedAt.addingTimeInterval(Self.longestShown) }
+    /// Nil once the state is too old to be shown.
+    func shown(at date: Date) -> Self? { date < shownUntil ? self : nil }
 
     func visibleInStatusMenu(scope: String?, at date: Date) -> Bool {
         guard let scope else { return false }

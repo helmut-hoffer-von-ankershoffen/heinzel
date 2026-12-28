@@ -342,8 +342,9 @@ private struct ActivityProvider: TimelineProvider, Sendable {
         }
     }
 
-    @MainActor private func timeline(access: WidgetTimelineAccess) -> Timeline<ActivityEntry> {
-        let observed = WidgetTimelineRefresh.shared.snapshot(access: access)
+    @MainActor func timeline(access: WidgetTimelineAccess,
+                             read: () -> ActivityWidgetData? = ActivityWidgetData.read) -> Timeline<ActivityEntry> {
+        let observed = WidgetTimelineRefresh.shared.snapshot(access: access, read: read)
         let date = Date.now
         let snapshot = access.mayDisplay(at: date) ? observed : nil
         var signedOut = false
@@ -355,7 +356,7 @@ private struct ActivityProvider: TimelineProvider, Sendable {
             // From then on with its time, until it is a day old.
             entries.append(ActivityEntry(date: activity.expiresAt, activity: activity, fresh: false))
         }
-        if let expiry = access.permitExpiry, expiry > date, !entries.contains(where: { $0.date == expiry }) {
+        if let expiry = access.ends(snapshot), expiry > date, !entries.contains(where: { $0.date == expiry }) {
             entries.append(ActivityEntry(date: expiry, activity: nil, fresh: false))
             entries.sort { $0.date < $1.date }
         }
@@ -363,8 +364,8 @@ private struct ActivityProvider: TimelineProvider, Sendable {
         return Timeline(entries: entries, policy: policy)
     }
 
-    private func current(at date: Date) -> ActivityEntry {
-        let snapshot = ActivityWidgetData.read()
+    func current(at date: Date, read: () -> ActivityWidgetData? = ActivityWidgetData.read) -> ActivityEntry {
+        let snapshot = read()?.shown(at: date)
         let fresh = snapshot.map { $0.expiresAt > date } == true
         return ActivityEntry(date: date, activity: snapshot, fresh: fresh)
     }
@@ -708,18 +709,19 @@ private struct WaitingOnLockScreen: View {
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
-                if waiting.isEmpty {
-                    CrewMark(width: 40, height: 40)
-                } else {
-                    VStack(spacing: -1) {
+                VStack(spacing: -1) {
+                    if waiting.isEmpty {
+                        // Smaller once it has to say its time below.
+                        CrewMark(width: AsOf.time(entry) == nil ? 40 : 30, height: AsOf.time(entry) == nil ? 40 : 30)
+                    } else {
                         Image(systemName: "bell.fill").font(.caption)
                         Text("\(waiting.count)").font(.title2.weight(.semibold)).monospacedDigit()
-                        if let time = AsOf.time(entry) {
-                            Text(time).font(.caption2).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 8)
-                        }
                     }
-                    .widgetAccentable()
+                    if let time = AsOf.time(entry) {
+                        Text(time).font(.caption2).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 8)
+                    }
                 }
+                .widgetAccentable()
             }
         default:
             VStack(alignment: .leading, spacing: 1) {
@@ -812,7 +814,7 @@ private struct PinnedHeinzelProvider: AppIntentTimelineProvider, Sendable {
             return PinnedHeinzelEntry(date: date, heinzel: previewHeinzels(at: date).first, fresh: true,
                                       workspaceScope: nil, updatedAt: date, configured: true)
         }
-        let snapshot = WidgetCredentialStore.enrollmentEnabled ? nil : ActivityWidgetData.read()
+        let snapshot = WidgetCredentialStore.enrollmentEnabled ? nil : ActivityWidgetData.read()?.shown(at: date)
         return entry(for: configuration, from: snapshot, at: date)
     }
 
@@ -825,9 +827,9 @@ private struct PinnedHeinzelProvider: AppIntentTimelineProvider, Sendable {
         return Timeline(entries: plan.entries, policy: policy)
     }
 
-    @MainActor private func timelinePlan(identifier: String?, configured: Bool,
-                                         access: WidgetTimelineAccess) -> PinnedTimelinePlan {
-        let observed = WidgetTimelineRefresh.shared.snapshot(access: access)
+    @MainActor func timelinePlan(identifier: String?, configured: Bool, access: WidgetTimelineAccess,
+                                 read: () -> ActivityWidgetData? = ActivityWidgetData.read) -> PinnedTimelinePlan {
+        let observed = WidgetTimelineRefresh.shared.snapshot(access: access, read: read)
         let date = Date.now
         let snapshot = access.mayDisplay(at: date) ? observed : nil
         let current = entry(identifier: identifier, configured: configured, from: snapshot, at: date)
@@ -842,7 +844,7 @@ private struct PinnedHeinzelProvider: AppIntentTimelineProvider, Sendable {
             }
             entries.append(entry(identifier: identifier, configured: configured, from: snapshot, at: expiry))
         }
-        if let expiry = access.permitExpiry, expiry > date, !entries.contains(where: { $0.date == expiry }) {
+        if let expiry = access.ends(snapshot), expiry > date, !entries.contains(where: { $0.date == expiry }) {
             entries.append(entry(identifier: identifier, configured: configured, from: nil, at: expiry))
             entries.sort { $0.date < $1.date }
         }

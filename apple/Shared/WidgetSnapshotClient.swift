@@ -200,6 +200,12 @@ enum WidgetTimelineAccess: Sendable {
         }
     }
 
+    /// When a timeline that shows `shown` must be empty again.
+    func ends(_ shown: ActivityWidgetData?) -> Date? {
+        if case .localOnly = self { return shown?.shownUntil }
+        return permitExpiry
+    }
+
     var refreshEnabled: Bool {
         if case .localOnly = self { return false }
         return true
@@ -232,7 +238,8 @@ final class WidgetTimelineRefresh {
                   read: () -> ActivityWidgetData? = ActivityWidgetData.read,
                   clock: () -> Date = { .now }) -> ActivityWidgetData? {
         switch access {
-        case .localOnly: return read()
+        // Nobody asks hz for these widgets: the age of what the app stored is all that ends it.
+        case .localOnly: return read()?.shown(at: clock())
         case .hidden: return nil
         case .permitted(let activation, let expiry):
             let key = key(for: activation)
