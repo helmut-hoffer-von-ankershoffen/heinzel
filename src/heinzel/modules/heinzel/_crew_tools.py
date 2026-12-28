@@ -29,6 +29,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._undo_button",
+    "heinzel.modules.heinzel._what_holds",
 ]
 
 import contextlib
@@ -90,6 +91,7 @@ from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
+from heinzel.modules.heinzel._what_holds import what_holds
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -289,6 +291,9 @@ class CrewTools(NoteTools):
         more["what_you_sense"] = sensed(self._journal.crud, self._session, one.events)
         if (thinks := or_none(self._talk.stands)) is not None:
             more["you_think_here"] = thinks
+        more["set_for_you"] = what_holds(
+            self._kernel, self._journal.crud, self._session, one.events, hears_all=self._hears_all
+        )
         return json.dumps(heard.said | more, ensure_ascii=False)
 
     def _marked(self, heard: Heard) -> str:

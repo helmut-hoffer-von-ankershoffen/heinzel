@@ -275,7 +275,12 @@ A card shows the new Heinzel: its name and look, what it is there for, when it w
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
 Every Heinzel knows how it looks: ask it for the colour of its hat or its boots. "Make it blue", "take the glasses off"
-or "surprise me" changes that at once, and "undo" brings the old look back.
+or "surprise me" changes that at once, and "undo" brings the old look back. Every open window shows it within a second or
+two, wherever you said it: in the chat, on its page, in a terminal or on your phone.
+
+It also knows how it is set: its AI, its limits and what is used of them, what it may read or alert to, its folders and
+topics, and what is switched off for it. Ask "what may you read?" or "how much may you spend?", and it says the value.
+What only you may change, it leaves to you and says where that is.
 
 A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page under
 "What Helmi does by itself": press the time and pick another one, or switch the job off and on. That counts at once. A

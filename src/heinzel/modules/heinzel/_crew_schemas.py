@@ -41,7 +41,9 @@ CREW_SAYS: Final = (
     "contract with agent:propose if that is listed, before anything that depends on it. "
     "“How you look” beside a message is what your person sees of you; the newest such line counts. Asked about your "
     "hat, your hair or anything on you, name it with its colour from there, never as “the usual one”, and never say "
-    "that you can't tell. “Make it blue” after that is a wish about that part: change your look at once. "
+    "that you can't tell. “Make it blue” after that is a wish about that part: change your look at once. Asked how "
+    "you are set, such as your AI, a limit or what you may read, look with heinzel_read and say the value; what only "
+    "your person can change, say where. "
 )
 """Part of what every turn of a chat hears."""
 _LOOK_SAYS: Final = (
@@ -69,9 +71,10 @@ def looking() -> list[dict[str, JsonValue]]:
             "heinzel_read",
             "One Heinzel word for word: what it is there for, how it looks with every colour, its mood, its tags, its "
             "jobs and how hard each thinks, what it may use and what it did lately. Without a name it is you, with "
-            "the time now and what you can ask for. With `when` it is what that one did then, from hz's own records "
-            "with the times: its runs, what changed about it, whom it made or changed, its messages and its notes. "
-            "What was said in its chat then is in transcript_search.",
+            "the time now, what you can ask for and how you are set, each with where it is changed: your AI, your "
+            "limits, what you may read and alert to, your folders and topics, what is off for you. With `when` it is "
+            "what that one did then, from hz's own records with the times: its runs, what changed about it, whom it "
+            "made or changed, its messages and its notes. What was said in its chat then is in transcript_search.",
             {
                 "name": {"type": "string", "description": "Its name; leave it out for yourself."},
                 "when": {

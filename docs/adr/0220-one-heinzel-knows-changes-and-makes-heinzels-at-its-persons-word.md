@@ -58,13 +58,21 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
    turn that is told it. Of one in another workspace only its messages are known here, and the answer says so.
 3. **It knows itself.** Before each answer a chat hears its own name, what it is there for and its jobs, and "nothing
    yet" where there is nothing. `heinzel_read` without a name adds what it may use, how hard it thinks here,
-   and its latest runs with their reports.
+   and its latest runs with their reports. It adds how it is set, each part with the value now and the place where the
+   person changes it: its AI, the limits and what is used of them, the data it may read without asking and until when,
+   its folders, its topics, what it may alert to, whether notifications are on, what is switched off for it, who speaks
+   for the calendar, and when the talk is summed up. Reading is all that is: no value there is a yes, and a part that
+   can't be read says so instead of a guess.
    How it looks it knows without a tool. Beside the first message of a talk hz says every part as the person sees it, "a
    red pointed hat, brown trousers", also the parts nobody chose, each of those with a star; and again only once it is
    different, so that the talk before a question stays as it was
    ([ADR 0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md)). The red of a hat nobody chose stands in
    the drawing alone, so a test reads `heinzel.ts` and holds hz's words to it. Where the app's theme draws the hat or
    the shirt otherwise, that is what it hears, and that the theme has a picture of its own.
+   Whoever changes one, a chat, its page, a terminal, a phone or another Heinzel, touches the file that tells the
+   background service of new jobs ([ADR 0194](0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md)). The web server
+   looks at it every second and says "something changed", and nothing else, on the notice stream of every open window,
+   which then reads anew what it shows. No second connection is needed, and the word holds nothing about anybody.
 4. **Nothing is private between the Heinzels of one person.** `heinzel_read` tells all of another one. Whose words they
    are stays known all the same: a report of a run that could read anything marks the turn that hears it, so what comes
    after it waits on a card. The list of all holds only what nobody else can have written (names, contract, times, and
