@@ -149,18 +149,36 @@ class Places:
         """
         raise NotImplementedError
 
-    def tell(self, asker: "Asker", credential: str, word: Word, fix: Fix | None, *, guest: bool = False) -> bool:
+    def tell(  # noqa: PLR0913 - which device, and what it says
+        self,
+        asker: "Asker",
+        credential: str,
+        word: Word,
+        fix: Fix | None,
+        *,
+        guest: bool = False,
+        pressed: bool = False,
+    ) -> bool:
         """Keep what a device says of its place, in place of what it said before; whether it is wanted at all.
 
         `guest`: its person said that this workspace is another one's, so it counts for their own questions alone.
+        `pressed`: the person pressed “Use where I am” for it, which brings back what they had forgotten.
 
         Raises:
             NotImplementedError: Always, here; the subclass keeps it.
         """
         raise NotImplementedError
 
-    def tell_workspace(self, fix: Fix | None) -> None:
-        """Keep where the Heinzel app on this very Mac says that the Mac is; None forgets it.
+    def wants_workspace(self) -> bool:
+        """Whether the Heinzel app on this very Mac may measure where the Mac is; it asks each time before it does.
+
+        Raises:
+            NotImplementedError: Always, here; the subclass knows.
+        """
+        raise NotImplementedError
+
+    def tell_workspace(self, fix: Fix | None) -> bool:
+        """Keep where the Heinzel app on this very Mac says that the Mac is; None forgets it. Whether it is wanted.
 
         Raises:
             NotImplementedError: Always, here; the subclass keeps it.
@@ -195,6 +213,8 @@ class Asker:
     """The minutes from UTC on its clock when it wrote."""
     at: datetime | None = None
     """When it wrote."""
+    outside: bool = False
+    """Whether an agent that is no Heinzel wrote it: then no place of the person goes into the answer."""
 
 
 type Asks = Asker | Callable[[], Asker | None] | None
@@ -238,6 +258,7 @@ def asker_of(said: Mapping[str, object], at: datetime) -> Asker:
         device=device if isinstance(device, str) else "",
         minutes=minutes if isinstance(minutes, int) else None,
         at=at,
+        outside=said.get("sent_by") not in {None, "heinzel"},
     )
 
 

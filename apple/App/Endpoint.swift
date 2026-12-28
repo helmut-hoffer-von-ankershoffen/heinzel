@@ -122,6 +122,9 @@ struct Endpoint: Equatable {
 
     /// The service this app attached to on this Mac: only `loopback` admits http, and only for 127.0.0.1.
     var isThisMac: Bool { origin.scheme == "http" && origin.host == "127.0.0.1" }
+    /// By what `WhereIAm` knows this workspace: this Mac's own hz stays the same one when its port changes.
+    var placeName: String { isThisMac ? Self.thisMac : origin.absoluteString }
+    static let thisMac = "this-mac"
 
     func displayAddress(observedIP: String? = nil) -> String {
         let host = observedIP ?? origin.host(percentEncoded: false) ?? origin.absoluteString
@@ -412,16 +415,18 @@ struct Endpoint: Equatable {
     }
 
     /// Hands this Mac's own hz where the Mac is, and nobody else's. `secret`: what the app gave its last attach; only
-    /// a proof made from it is sent (`proof_of` in Core).
-    func tellPlace(_ body: Data, secret: String) async throws {
+    /// a proof made from it is sent (`proof_of` in Core). `device`: the headers that name this app as its page does, for
+    /// the person's switch there counts here too. Whether hz wants to know it.
+    func tellPlace(_ body: Data, secret: String, device: [String: String]) async throws -> Bool {
+        struct Answer: Decodable { let know: Bool }
         guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
         let proof = HMAC<SHA256>.authenticationCode(for: Data("heinzel-place-v1\n".utf8) + body, using: .init(data: Data(secret.utf8)))
-        let (_, status) = try await readAuthenticatedAPI(
-            "api/_web/place", method: "POST", body: body,
-            headers: ["X-Heinzel-Proof": proof.map { String(format: "%02x", $0) }.joined()]
-        )
+        var headers = device
+        headers["X-Heinzel-Proof"] = proof.map { String(format: "%02x", $0) }.joined()
+        let (answer, status) = try await readAuthenticatedAPI("api/_web/place", method: "POST", body: body, headers: headers)
         if status == 401 { throw ConnectionError.authentication }
         guard status == 200 else { throw ConnectionError.unverifiedWorkspace }
+        return try JSONDecoder().decode(Answer.self, from: answer).know
     }
 
     /// Asks this Mac's hz to replace the app and open it again behind what is in front; hz refuses while it is busy.

@@ -2,6 +2,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
+import { tellTheApp } from "@/place/device";
 import { splash, unreachableError } from "@/splash/store";
 import { ApiError, api, authorityMiddleware, unwrap } from "./client";
 import { keys } from "./keys";
@@ -413,6 +414,7 @@ export const useChangePlaces = () => {
     onSuccess: (now) => {
       client.setQueryData(keys.system.place, now);
       askAgainForThePlace(client);
+      tellTheApp();
     },
   });
 };

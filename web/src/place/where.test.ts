@@ -10,10 +10,10 @@ type AppWindow = Window & { heinzelDesktop?: unknown };
 
 const spot = { latitude: 38.72231, longitude: -9.13934, accuracy: 30 };
 const bodies: unknown[] = [];
-const answers = (status = 200) =>
+const answers = (status = 200, said = "{}") =>
   sent.mockImplementation(async (request: Request) => {
     bodies.push(await request.json());
-    return new Response("{}", { status });
+    return new Response(said, { status });
   });
 
 beforeEach(() => {
@@ -83,6 +83,43 @@ describe("telling hz where this device is", () => {
     switchedOff.set(true);
     expect(await tellWhere()).toBeNull();
     expect(measure).not.toHaveBeenCalled();
+  });
+
+  it("measures nothing more once hz says that it was switched off or forgotten, until a press", async () => {
+    answers(200, '{"know": false}');
+    expect(await tellWhere()).toBe("given");
+    expect(bodies.at(-1)).not.toHaveProperty("pressed");
+    expect(await tellWhere()).toBeNull();
+    expect(measure).toHaveBeenCalledTimes(1);
+    answers(200, '{"know": true}');
+    switchedOff.set(false); // as the button does
+    expect(await tellWhere({ ask: true })).toBe("given");
+    expect(bodies.at(-1)).toMatchObject({ word: "given", pressed: true });
+    expect(await tellWhere()).toBe("given");
+  });
+
+  it("measures at the press and tells hz only after the switch is on again", async () => {
+    let on = () => {};
+    const after = new Promise<void>((resolve) => {
+      on = resolve;
+    });
+    const told = tellWhere({ ask: true, after });
+    expect(measure).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(sent).not.toHaveBeenCalled();
+    on();
+    expect(await told).toBe("given");
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the app know after a press, so that it says anew where the workspace is", async () => {
+    const changed = vi.fn(() => expect(sent).toHaveBeenCalledTimes(1));
+    const now = vi.fn().mockResolvedValue({ word: "given", place: { ...spot, at: AT } });
+    (window as AppWindow).heinzelDesktop = { clientFlavor: "native", place: { id: "from-the-app-0001", now, changed } };
+    await tellWhere({ ask: true });
+    expect(changed).toHaveBeenCalledTimes(1);
+    await tellWhere();
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it("lets the app answer, and never asks the browser inside an app", async () => {

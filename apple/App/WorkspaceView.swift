@@ -222,11 +222,12 @@ struct WorkspaceView: WebRepresentable {
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
                 // Where this device is (`web/src/place`): the app asks and decides, and a question needs a press.
                 const place = Object.freeze({
-                    id: \(Self.javascriptString(WhereIAm.shared.id(for: endpoint.origin.absoluteString))),
+                    id: \(Self.javascriptString(WhereIAm.shared.id(for: endpoint.placeName))),
                     now: ask => window.webkit.messageHandlers.heinzelPlace.postMessage(
                         ask === true && navigator.userActivation?.isActive ? "ask" : "now"),
                     settings: () => navigator.userActivation?.isActive
-                        ? window.webkit.messageHandlers.heinzelPlace.postMessage("settings") : Promise.resolve(false)
+                        ? window.webkit.messageHandlers.heinzelPlace.postMessage("settings") : Promise.resolve(false),
+                    changed: () => window.webkit.messageHandlers.heinzelPlace.postMessage("changed")
                 });
                 const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
                 const screenshot = way => window.webkit.messageHandlers.heinzelScreenshot.postMessage(way === "window" ? "window" : "area");

@@ -56,6 +56,7 @@ class Said(BaseModel):
     word: Word = Field(description="`given`, or why there is none.")
     place: Fix | None = Field(default=None, description="The place, with `given`.")
     guest: bool = Field(default=False, description="This workspace is not the person's own: for their questions alone.")
+    pressed: bool = Field(default=False, description="The person has just pressed “Use where I am” for it.")
 
 
 def proof_of(secret: str, body: bytes) -> str:
@@ -154,7 +155,7 @@ def add_place(app: FastAPI, kernel: "HeadKernel", secret: Callable[[], str | Non
         asker, said = asker_from(request), _said(await _body(request))
         if said is None or asker is None or not asker.device:
             return _answer(422, error="This is no place.")
-        tell = partial(service.tell, guest=said.guest)
+        tell = partial(service.tell, guest=said.guest, pressed=said.pressed)
         know = await run_in_threadpool(tell, asker, _credential(request), said.word, said.place)
         if request.headers.get(TOUCHED) == "1":  # who presses “Use where I am” uses this device
             await run_in_threadpool(partial(service.heard, asker, _credential(request), touched=True))
@@ -169,9 +170,10 @@ def add_place(app: FastAPI, kernel: "HeadKernel", secret: Callable[[], str | Non
             return _answer(404, error="Not found")
         if (said := _said(body)) is None:
             return _answer(422, error="This is no place.")
-        if said.word in {"given", "off", "denied"}:
-            await run_in_threadpool(service.tell_workspace, said.place)
-        return _answer(200, know=True)
+        # `unknown` is how the app asks before it measures: one that isn't wanted any more doesn't, and keeps nothing.
+        tells = said.word in {"given", "off", "denied"}
+        tell = partial(service.tell_workspace, said.place) if tells else service.wants_workspace
+        return _answer(200, know=await run_in_threadpool(tell))
 
 
 def forget_unpaired(kernel: "HeadKernel", device: str) -> None:

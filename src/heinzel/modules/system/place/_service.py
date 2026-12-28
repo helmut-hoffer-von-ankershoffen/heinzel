@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import ValidationError
 
 from heinzel import Config, HeinzelError, ModuleSettings, Settings
-from heinzel.modules.system.place._kept import Device, Known, PlaceFiles
+from heinzel.modules.system.place._kept import WORKSPACE, Device, Known, PlaceFiles, Switches
 from heinzel.modules.system.place._models import PlaceDevice, PlaceSaid, PlaceSettings, PlacesView, WorkspaceTown
 from heinzel.modules.system.place._towns import ROUGH, Town, Towns
 from heinzel.services.ai._callers import caller_or_none
@@ -52,7 +52,7 @@ _WHY: Final = {
     "insecure": "this address is not secure, so the browser gives no place",
 }
 _NOT_TOLD: Final = "not told to other programs"
-_NOBODY_SAID: Final = "the Heinzel app on that Mac hasn't said it, and no town is set by hand"
+_FORGOTTEN: Final = "it was forgotten; “Use where I am” tells it again"
 _POINT: Final = re.compile(r"\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*")
 _LOCALTIME: Final = Path("/etc/localtime")
 _SEEN_AGAIN: Final = 60
@@ -80,12 +80,13 @@ class PlaceService(Places):
     # What the Heinzels, the weather and every page ask ----------------------------------------------------------------
 
     def both(self) -> BothPlaces:
-        """Both places for whoever asks; an outside agent hears only the workspace's, where that is open."""
-        if _from_outside():
-            return BothPlaces(
-                workspace=self._workspace()[0] if self._is_open() else None, why="not told to other programs"
-            )
+        """Both places for whoever asks; an outside agent hears only the workspace's, where that is open.
+
+        So does a Heinzel that answers a message of one: what it finds out goes into that answer.
+        """
         now, asker, known = self.clock(), who_asks(), self._files.known(self.clock())
+        if _from_outside() or (asker is not None and asker.outside):
+            return BothPlaces(workspace=self._workspace(known)[0] if self._is_open() else None, why=_NOT_TOLD)
         if asker is None and _at_this_mac():
             workspace, there = self._workspace(known)
             if there is not None or workspace is not None:
@@ -93,7 +94,7 @@ class PlaceService(Places):
         key = self._whose(known, asker)
         device = known.devices.get(key)
         person = self._place(device.fix, now, device, device.zone) if device and device.fix else None
-        if person is None or not self._knows(key):
+        if person is None or not self._files.switches().wants(key):
             return BothPlaces(why=self._why(key, device, asker), workspace=self._workspace(known)[0])
         workspace, there = self._workspace(known)
         if person.age == "last":
@@ -133,21 +134,48 @@ class PlaceService(Places):
             if touched:
                 device.used = now
 
-    def tell(self, asker: Asker, credential: str, word: Word, fix: Fix | None, *, guest: bool = False) -> bool:
-        """Keep what a device says of its place, in place of what it said before; whether it is wanted at all."""
-        if not (wanted := self._knows(asker.device)):
-            word, fix = "off", None
+    def tell(  # noqa: PLR0913 - which device, and what it says
+        self,
+        asker: Asker,
+        credential: str,
+        word: Word,
+        fix: Fix | None,
+        *,
+        guest: bool = False,
+        pressed: bool = False,
+    ) -> bool:
+        """Keep what a device says of its place, in place of what it said before; whether it is wanted at all.
+
+        `pressed`: the person pressed “Use where I am” for it, which brings back what they had forgotten.
+        """
+        if pressed:
+            self._bring_back(asker.device)
         with self._files.change(self.clock()) as known:
+            # Looked at under the lock: what is switched off meanwhile must not be written down after all.
+            if not (wanted := self._files.switches().wants(asker.device)):
+                word, fix = "off", None
             device = self._device(known, asker, credential)
             device.word, device.guest = "" if word == "given" else word, guest
             if word != "unknown":  # it couldn't measure: the last place stays, with its time
                 device.fix = self._now_at_most(fix, device.zone) if word == "given" else None
         return wanted
 
-    def tell_workspace(self, fix: Fix | None) -> None:
-        """Keep where the Heinzel app on this very Mac says that the Mac is; None forgets it."""
+    def wants_workspace(self) -> bool:
+        """Whether the app that asks may measure where this Mac is; it asks each time before it does."""
+        said_by = _device_that_asks()
+        if self._files.known(self.clock()).workspace_from != said_by:
+            with self._files.change(self.clock()) as known:  # so that its switch and its press count for this place
+                known.workspace_from = said_by
+        return self._files.switches().wants_workspace(said_by)
+
+    def tell_workspace(self, fix: Fix | None) -> bool:
+        """Keep where the Heinzel app on this very Mac says that the Mac is; None forgets it. Whether it is wanted."""
+        said_by = _device_that_asks()
         with self._files.change(self.clock()) as known:
-            known.workspace = self._now_at_most(fix, self.zone_name())
+            wanted = self._files.switches().wants_workspace(said_by)
+            known.workspace_from = said_by
+            known.workspace = self._now_at_most(fix, self.zone_name()) if wanted else None
+        return wanted
 
     def unpaired(self, credential: str) -> None:
         """Forget every device that came with a pairing that has ended."""
@@ -161,6 +189,7 @@ class PlaceService(Places):
         """Both places in words, for the person."""
         now, asker, both = self.clock(), who_asks(), self.both()
         known, switches = self._files.known(now), self._files.switches()
+        why_not = self._why_no_workspace(known, switches)
         devices = [
             PlaceDevice(
                 id=key,
@@ -174,7 +203,7 @@ class PlaceService(Places):
         ]
         return PlacesView(
             you=self._said(both.person, both.last, both.why, self.person_clock(), now),
-            workspace=self._said(both.workspace, None, self._why_no_workspace(), self.workspace_clock(), now),
+            workspace=self._said(both.workspace, None, why_not, self.workspace_clock(), now),
             together=both.together,
             same_time=self.same_time(now),
             devices=sorted(devices, key=lambda each: each.used or datetime.min.replace(tzinfo=UTC), reverse=True),
@@ -185,8 +214,10 @@ class PlaceService(Places):
     def switch(self, *, know: bool | None, jobs: bool | None, device: str | None = None) -> PlacesView:
         """Change the switches of one device, the asking one when none is named.
 
+        Off forgets its place, and that of the workspace where the app on this device says it.
+
         Raises:
-            HeinzelError: If hz knows no such device.
+            HeinzelError: If hz knows no such device, or its files can't be written.
         """
         key = self._named(device)
         with self._files.switch() as switches:
@@ -199,15 +230,15 @@ class PlaceService(Places):
         return self.view()
 
     def forget(self, device: str | None = None) -> PlacesView:
-        """Forget the place of a device, or of the workspace.
+        """Forget the place of a device, or of the workspace, until “Use where I am” is pressed there again.
 
         Raises:
-            HeinzelError: If hz knows no such device.
+            HeinzelError: If hz knows no such device, or its files can't be written.
         """
-        if device == "workspace":
-            self.tell_workspace(None)
-        else:
-            self._forget_place(self._named(device))
+        key = WORKSPACE if device == WORKSPACE else self._named(device)
+        with self._files.switch() as switches:
+            switches.forgotten[key] = True
+        self._forget_place(key)
         return self.view()
 
     def tell_others(self, *, tell: bool) -> PlacesView:
@@ -246,7 +277,11 @@ class PlaceService(Places):
             return "" if asker is None or not asker.device else "this device has not said it"
         kind = _ON.get(device.screen, "a device").partition(" ")[2]
         this = f"{'this' if asker is not None and asker.device else 'the'} {kind}"
-        word = "off" if not self._knows(key) else device.word
+        if not self._knows(key):
+            return _WHY["off"].format(this=this)
+        if self._files.switches().waits(key):
+            return _FORGOTTEN
+        word = device.word
         if not word and device.fix is not None:
             return f"{this} could only measure it very roughly"
         return _WHY[word].format(this=this) if word in _WHY else "this device has not said it"
@@ -263,8 +298,9 @@ class PlaceService(Places):
 
     def _workspace(self, known: Known | None = None) -> tuple[Place | None, tuple[float, float] | None]:
         """Measured while that is new; else set by hand; else the last one measured. With the point it is at."""
-        now = self.clock()
-        fix = (known or self._files.known(now)).workspace
+        now, switches = self.clock(), self._files.switches()
+        known = known or self._files.known(now)
+        fix = known.workspace if switches.wants_workspace(known.workspace_from) else None
         measured = self._place(fix, now, None, self.zone_name()) if fix is not None else None
         by_hand = self._by_hand() if measured is None or measured.age == "last" else None
         if by_hand is not None:
@@ -287,9 +323,13 @@ class PlaceService(Places):
         town = self.towns.named(said)
         return _town(town, on="a Mac") if town is not None else None
 
-    def _why_no_workspace(self) -> str:
+    def _why_no_workspace(self, known: Known, switches: Switches) -> str:
         said = self._settings(PlaceSettings, SECTION).workspace.strip()
         if not said or self._by_hand() is not None:
+            if not switches.knows(known.workspace_from):
+                return "“Know where I am” is off in the Heinzel app on that Mac"
+            if not switches.wants_workspace(known.workspace_from):
+                return "it was forgotten; “Use where I am” in the Heinzel app on that Mac tells it again"
             return "the Heinzel app on that Mac says it"
         return f"hz doesn't find “{said}”. A point such as 38.72,-9.14 always works"
 
@@ -328,8 +368,18 @@ class PlaceService(Places):
             raise HeinzelError(msg)
         return key
 
+    def _bring_back(self, key: str) -> None:
+        """The person pressed for this device, and so for the workspace where its app says that place."""
+        again = [key, *([WORKSPACE] if self._files.known(self.clock()).workspace_from == key else [])]
+        if any(map(self._files.switches().waits, again)):
+            with self._files.switch() as switches:
+                switches.forgotten |= dict.fromkeys(again, False)
+
     def _forget_place(self, key: str) -> None:
-        with self._files.change(self.clock()) as known:
+        """Take it out of the file; what one Mac measured for its person and for the workspace goes together."""
+        with self._files.change(self.clock(), forgets=True) as known:
+            if key in {WORKSPACE, known.workspace_from}:
+                known.workspace = None
             if (device := known.devices.get(key)) is not None:
                 device.fix = None
 
@@ -354,6 +404,11 @@ def _town(town: Town, *, near: bool = False, **more: object) -> Place:
 def _nameless(point: tuple[float, float], **more: object) -> Place:
     """Only one decimal, some ten kilometres: nobody hears more of where the person is than a town would say."""
     return Place.model_validate({"latitude": round(point[0], 1), "longitude": round(point[1], 1)} | more)
+
+
+def _device_that_asks() -> str:
+    asker = who_asks()
+    return asker.device if asker is not None else ""
 
 
 def _from_outside() -> bool:

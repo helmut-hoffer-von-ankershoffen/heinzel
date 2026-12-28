@@ -12,6 +12,8 @@ type AppPlace = {
   id?: string;
   now?: (ask: boolean) => Promise<unknown>;
   settings?: () => Promise<unknown>;
+  /** A switch or a place changed at hz: the app on the workspace's own Mac asks it anew whether it may measure. */
+  changed?: () => Promise<unknown>;
 };
 type AppWindow = Window & { heinzelDesktop?: { clientFlavor?: string; place?: AppPlace } };
 
@@ -71,10 +73,14 @@ const mark = (key: string) => ({
   },
 });
 
-/** Whether the person switched “Know where I am” off here. Kept here too: hz may know the page by a new key. */
+/** Whether nothing is measured here until a press: “Know where I am” is off, or the place was forgotten. Kept here
+ *  too: hz may know the page by a new key. */
 export const switchedOff = mark(OFF);
 /** Whether hz has a place from here, so that a no that comes later must reach it. */
 export const gaveOne = mark(GAVE);
+
+/** Tell the app, if this is one, that hz may want another thing of it than before. */
+export const tellTheApp = (): void => void appPlace()?.changed?.();
 
 let touchedAt = Number.NEGATIVE_INFINITY;
 export function noteTouch(now: number = Date.now()): void {

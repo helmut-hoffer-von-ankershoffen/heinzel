@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._this_workspace",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -45,6 +46,7 @@ from heinzel.modules.heinzel._note_text import (
 from heinzel.modules.heinzel._note_versions import Kept, Versions
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
 from heinzel.modules.heinzel._this_workspace import workspace_name
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._private_control import private_directory
 from heinzel.spec._unseen import without_unseen
 
@@ -207,7 +209,7 @@ class NoteBook:
             gone = self.deleted(note)
             when = ""
             if gone is not None and gone.head.away is not None:
-                at, by = gone.head.away.astimezone(), gone.head.away_by or "your person"
+                at, by = theirs(gone.head.away), gone.head.away_by or "your person"
                 when = f" any more: {by} deleted it on {at:%d %B %Y at %H:%M}. It is in the trash and can come back"
             elif gone is not None:
                 when = " any more: it lies in the trash and can come back"

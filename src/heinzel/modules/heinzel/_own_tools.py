@@ -219,7 +219,8 @@ class Wake(BaseModel):
         weeks = weeks if weeks != 1 and not (month and self.every_weeks is None) else None
         off = self.not_on if self.not_on is not None else before.not_on if before is not None else []
         if passed := [day for day in self.not_on or [] if day < now.astimezone().date()]:
-            msg = f"{passed[0]} in not_on has passed; it is {now.astimezone():%Y-%m-%dT%H:%M} now"
+            here = f"{now.astimezone():%Y-%m-%dT%H:%M}"
+            msg = f"{passed[0]} in not_on has passed; it is {here} now by the workspace's clock"
             raise HeinzelError(msg)
         begins = before.starts if before is not None else None
         if before is not None and before.every_weeks != weeks and begins is not None and begins <= now.date():

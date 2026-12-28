@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_language",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 from collections.abc import Callable
@@ -35,6 +36,7 @@ from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level
 from heinzel.modules.heinzel._turn_pace import TurnPace
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._private_data import DataKind, DataRead
 
 if TYPE_CHECKING:
@@ -273,8 +275,8 @@ def places_of(access: Access) -> tuple[MayTools, ...]:
 
 
 def clock_words(moment: datetime) -> str:
-    """HH:MM on the clock of the workspace."""
-    return f"{moment.astimezone():%H:%M}"
+    """HH:MM on the clock of the person, who reads it in the chat and in the notice."""
+    return f"{theirs(moment):%H:%M}"
 
 
 def line_of(job: HeinzelJob, run: JobRun) -> str:

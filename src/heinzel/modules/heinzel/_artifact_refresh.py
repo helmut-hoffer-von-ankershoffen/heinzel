@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._native_repeat",
     "heinzel.modules.heinzel._notice_identity",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._typed_words",
     "heinzel.modules.heinzel._with_sound",
 ]
@@ -55,6 +56,7 @@ from heinzel.modules.heinzel._native_memory import forget_cards
 from heinzel.modules.heinzel._native_repeat import as_it_goes_on
 from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import outside_a_question
 from heinzel.modules.heinzel._typed_words import typed_here
 from heinzel.modules.heinzel._with_sound import WITH, WITHOUT
 from heinzel.services.core import _jobs_changed
@@ -377,11 +379,13 @@ class Refresher:
         return after.shows if isinstance(after.shows, Page) else Page()
 
     def _blind(self, session: str, artifact: Artifact, name: str, look: Remembered) -> bool:
-        since = (look.failed_since or datetime.now(UTC)).astimezone()
+        failed = look.failed_since or datetime.now(UTC)
         rules = artifact.shows.rules if isinstance(artifact.shows, Page) else []
         rule = next((rule for rule in rules if rule.value == name and not rule.asks), None)
-        body = blind(rule, since, private=look.private)
-        return self._notice(session, artifact, body, f"{artifact.artifact_id}:{name}:blind:{since.isoformat()}")
+        body = blind(rule, outside_a_question(self._kernel, failed), private=look.private)
+        # Never the time as it is told: the person's clock may change, and the same failure is said once.
+        key = f"{artifact.artifact_id}:{name}:blind:{failed.astimezone().isoformat()}"
+        return self._notice(session, artifact, body, key)
 
     def _notice(self, session: str, artifact: Artifact, body: str, key: str, title: str = "") -> bool:
         if not self._kernel.provides(Notifications):

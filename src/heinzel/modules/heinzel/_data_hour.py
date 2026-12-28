@@ -14,6 +14,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._goes_to",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -26,6 +27,7 @@ from pydantic import JsonValue
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._connected_heard import passed_on
 from heinzel.modules.heinzel._goes_to import company
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._private_data import DATA_KINDS, DataKind
 
 if TYPE_CHECKING:
@@ -140,8 +142,8 @@ def covers(events: Sequence[SessionEvent], turn: str, kind: DataKind, about: Aro
 
 
 def clock_words(moment: datetime) -> str:
-    """The time on the clock of this computer: 16:52."""
-    return f"{moment.astimezone():%H:%M}"
+    """The time on the clock of the person who pressed, for they say it: 16:52."""
+    return f"{theirs(moment):%H:%M}"
 
 
 def rights_in_chat(  # noqa: PLR0913 - whose turn it is, and who is there
