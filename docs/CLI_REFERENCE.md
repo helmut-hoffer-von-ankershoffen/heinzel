@@ -3953,7 +3953,7 @@ $ hz heinzel task-give [OPTIONS] {task}
 **Options**:
 
 * `--named <str>`: What the agent is called, as in its MCP settings; it sees only the tasks of this name.  [default: An agent]
-* `--to <str>`: The Heinzel&#x27;s name; left out: whoever fits.
+* `--to <str>`: The Heinzel&#x27;s name, or the id of its chat; left out: whoever fits.
 * `--done-when <str>`: How one sees that it is done.
 * `--request <str>`: An id of your own: the same call sent again then does it once.
 * `--program <str>`: What its program calls itself, such as `claude-code`: a yes of the person is for that AI company.
