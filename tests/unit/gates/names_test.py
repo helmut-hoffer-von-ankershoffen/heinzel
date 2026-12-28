@@ -81,6 +81,7 @@ from heinzel.modules.system.notify._device_action import DeviceActionCheck
 from heinzel.modules.system.plugin import _service as _plugins
 from heinzel.modules.system.runner import chat
 from heinzel.modules.system.runner.chat import _policy as _chat_rules
+from heinzel.modules.system.runner.chat import _task_cards
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.skill import _service as _skills
 from heinzel.modules.system.ui._click import SaveOnClickChoices
@@ -498,6 +499,15 @@ WHOLE = (
     Shown(
         _outside_runs.OutsideTasks._require_still,
         "unit/modules/heinzel_outside_test.py::test_a_task_goes_on_only_while_it_is_wanted_and_nothing_is_taken_back",
+    ),
+    Shown(
+        _task_cards.require_known_task,
+        "unit/modules/heinzel_outside_again_test.py::"
+        "test_nothing_is_pressed_while_nobody_can_say_whether_its_task_was_stopped",
+    ),
+    Shown(
+        _task_cards.require_room,
+        "unit/modules/heinzel_outside_places_test.py::test_only_so_many_cards_of_tasks_wait_at_once",
     ),
     Shown(
         _claude_verifier.ClaudeVerifier.verify,
