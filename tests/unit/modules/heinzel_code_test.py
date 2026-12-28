@@ -107,22 +107,24 @@ def fixes(ada) -> None:
     assert "Committed" in said[1]
 
 
+def test_nothing_is_sent_without_a_commit_or_a_place_for_it(ada, shop):
+    begins(ada)
+    [none] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    assert "Nothing is committed in “shop-7” yet" in none
+    git(shop, "remote", "remove", "origin")
+    [nowhere] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    assert "no remote called origin" in nowhere
+    [same] = does(ada, ("code_commit", {"message": "nothing"}))
+    assert "Nothing is different since the last commit" in same
+
+
 def test_a_bug_goes_from_the_issue_to_a_tested_commit_and_waits_for_a_press(ada, shop):
     at = begins(ada)
     swap = {"old": "pieces // 4", "new": "pieces // 3"}
     asks = {"title": "fix: the third piece is free", "text": "Tested with the unit tests.", "pull_request": True}
     before, changed, after, committed, sent = does(
         ada,
-        (
-            "run",
-            {
-                "commands": [
-                    one("grep -r shop-7 .beads", folder=str(at)),
-                    one(TESTS, folder=str(at)),
-                    one("grep -rn 'pieces //' --include='*.py' .", folder=str(at)),
-                ]
-            },
-        ),
+        runs(at, f"grep -r shop-7 .beads; grep -rn 'pieces //' --include='*.py' .; {TESTS}"),
         ("code_change", {"path": "price.py", "replace": [swap]}),
         runs(at, f"{TESTS} && git status --short && git diff"),
         ("code_commit", {"message": "fix: the third piece is free\n\nshop-7"}),
@@ -316,17 +318,6 @@ def test_the_press_sends_only_what_the_card_says(ada, shop, tmp_path, what):
     assert "nothing was sent" in pressed.result
     assert git(ada.away, "branch", "--list", "heinzel/*") == ""
     assert at.is_dir()
-
-
-def test_nothing_is_sent_without_a_commit_or_a_place_for_it(ada, shop):
-    begins(ada)
-    [none] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
-    assert "Nothing is committed in “shop-7” yet" in none
-    git(shop, "remote", "remove", "origin")
-    [nowhere] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
-    assert "no remote called origin" in nowhere
-    [same] = does(ada, ("code_commit", {"message": "nothing"}))
-    assert "Nothing is different since the last commit" in same
 
 
 def test_a_pull_request_is_opened_with_the_persons_own_gh(ada, monkeypatch):
