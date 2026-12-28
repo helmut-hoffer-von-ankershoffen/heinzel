@@ -3,6 +3,8 @@
 Everything in here is made up.
 """
 
+import threading
+
 import pytest
 
 from heinzel import HeinzelError
@@ -11,7 +13,7 @@ from heinzel.modules.heinzel import _outside_ask, _outside_runs
 from heinzel.modules.heinzel._data_journal import note_read
 from heinzel.modules.heinzel._job_reads import _kinds, reads_by_name
 from heinzel.modules.heinzel._outside_ask import open_outside_asks
-from heinzel.modules.heinzel._outside_runs import open_cards
+from heinzel.modules.heinzel._outside_runs import open_cards, pressed_words
 from heinzel.modules.heinzel._own_ask import asked_entries
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._own_turns import OWN_TURN
@@ -120,6 +122,76 @@ def test_the_card_stands_before_the_agent_can_see_an_end(outside, monkeypatch): 
     monkeypatch.setattr(outside.tasks.journal.__class__, "end", end)
     outside.done(CLAUDE, task="When does the choir meet?", to="Birch")
     assert stood == [1]
+
+
+# What the person said to a change -------------------------------------------------------------------------------------
+
+
+def wants(desk, *changes):
+    """Birch suggests these changes of its job, and then says that they wait."""
+    desk.crew.minds["Birch"] = lambda heard: (
+        changes[heard.request] if heard.request < len(changes) else "It waits for the yes of my person."
+    )
+
+
+def decide(desk, *, yes):
+    """The person presses on every card about a change."""
+    with desk.at_home():
+        birch = desk.crew.ids["Birch"]
+        for ask in desk.crew.journal.standing(birch).asks:
+            desk.crew.journal.answer(birch, ask.ask_id, ask.digest, yes=yes)
+
+
+MAY = ("job_change", {"task": "Say what to plant in May"})
+
+
+@pytest.mark.parametrize(("yes", "state", "said"), [(False, "declined", "said no"), (True, "done", "said yes")])
+def test_the_agent_hears_what_the_person_said_to_a_change(outside, yes, state, said):  # noqa: F811
+    wants(outside, MAY)
+    task = outside.done(CLAUDE, task="Write about May only", to="Birch")
+    assert (task["state"], "why" in task) == ("needs-the-person", False)
+    before = outside("task_look", CLAUDE)["now"]
+    decide(outside, yes=yes)
+    [plain] = outside("task_look", CLAUDE, task=task["task"])["tasks"]
+    [since] = outside("task_look", CLAUDE, since=before, wait=50)["tasks"]
+    assert plain == since
+    assert (plain["state"], plain["waits_for"]) == (state, [])
+    assert said in plain["why"]
+    assert plain["changed_at"] > before
+    assert (outside.job_of("Birch").job.task == "Say what to plant in May") is yes
+
+
+def test_a_look_that_waits_ends_with_the_persons_no(outside):  # noqa: F811
+    wants(outside, MAY)
+    task = outside.done(CLAUDE, task="Write about May only", to="Birch")["task"]
+    threading.Timer(0.05, decide, args=(outside,), kwargs={"yes": False}).start()
+    [now] = outside("task_look", CLAUDE, task=task, wait=50)["tasks"]
+    assert now["state"] == "declined"
+
+
+def test_the_heinzel_hears_of_the_no_before_it_goes_on_and_the_task_is_open_again(outside):  # noqa: F811
+    wants(outside, MAY)
+    task = outside.done(CLAUDE, task="Write about May only", to="Birch")["task"]
+    decide(outside, yes=False)
+    outside.crew.minds["Birch"] = lambda _: "Then the job stays as it is."
+    outside("task_say", CLAUDE, task=task, text="Is it changed?")
+    outside.settle()
+    assert "your person said no to a change that you suggested earlier" in outside.crew.heard[-1][1].prompt
+    [now] = outside("task_look", CLAUDE, task=task)["tasks"]
+    assert (now["state"], now["result"]["text"]) == ("done", "Then the job stays as it is.")
+    assert "why" not in now
+
+
+def test_both_answers_are_counted_in_words():
+    assert pressed_words([]) == ""
+    assert pressed_words([True, False, False]) == "said no to 2 changes and yes to a change"
+
+
+def test_a_change_that_hz_refused_is_not_told_as_suggested(outside):  # noqa: F811
+    wants(outside, ("job_change", {"paused": True}), MAY)
+    task = outside.done(CLAUDE, task="Pause, or write about May only", to="Birch")
+    said = [each["what"] for each in task["did"]]
+    assert said == ["Wanted to suggest a change, and hz refused it", "Suggested a change to its person"]
 
 
 # One change, one card ------------------------------------------------------------------------------------------------
