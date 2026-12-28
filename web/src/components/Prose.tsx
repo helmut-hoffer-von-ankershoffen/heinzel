@@ -3,7 +3,8 @@
 // the changelog and help all use it. No raw HTML is rendered; links go only to http(s), mailto or a screen of the app;
 // images are not loaded (the CSP and your privacy), they show as a link with their alt text, as a terminal would. The
 // one exception: a change-log screenshot this app ships itself under /changelog-media/ (same origin, `img-src 'self'`),
-// with alt text, shown as a thumbnail that enlarges in a dialog.
+// with alt text, shown as a thumbnail that enlarges in a dialog. A picture that hz keeps for a chat (`picture:`) is
+// drawn by an answer alone (`chat/answer/Picture`).
 import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, SquareTerminal, X } from "lucide-react";
 import {
   type ComponentProps,
@@ -16,7 +17,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { type Components, defaultUrlTransform } from "react-markdown";
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { runSuggested, suggestedAction } from "@/components/CommandActions";
@@ -422,6 +423,9 @@ function PlacedLink({ href = "", children }: { href?: string; children?: ReactNo
   );
 }
 
+/** What any text shows for a picture: its words, or the link to it. */
+export const PlainImage = components.img as (props: ComponentProps<"img">) => ReactNode;
+
 /** For a text on a card: its headings are lines of the card, no outline of their own, and code is only text. */
 const small: Components = {
   ...components,
@@ -472,7 +476,11 @@ function AnswerLinkToBe({ href = "", children }: { href?: string; children?: Rea
 export type Fences = Readonly<Record<string, (props: { text: string; state: ProseState }) => ReactNode>>;
 
 /** How an answer of a Heinzel is drawn in each state: as Markdown, with its links' places, its lists and its `fences`. */
-export function answerComponents(fences: Fences, item: Components["li"]): Record<ProseState, Components> {
+export function answerComponents(
+  fences: Fences,
+  item: Components["li"],
+  image: (state: ProseState) => Components["img"],
+): Record<ProseState, Components> {
   const block =
     (state: ProseState): Components["pre"] =>
     ({ children }) => {
@@ -482,9 +490,9 @@ export function answerComponents(fences: Fences, item: Components["li"]): Record
       return Drawn ? <Drawn text={text} state={state} /> : <CodeBlock state={state} code={text} language={language} />;
     };
   return {
-    whole: { ...components, a: AnswerLink, li: item, pre: block("whole") },
-    writing: { ...growing, a: AnswerLinkToBe, li: item, pre: block("writing") },
-    cut: { ...cut, a: AnswerLink, li: item, pre: block("cut") },
+    whole: { ...components, a: AnswerLink, li: item, img: image("whole"), pre: block("whole") },
+    writing: { ...growing, a: AnswerLinkToBe, li: item, img: image("writing"), pre: block("writing") },
+    cut: { ...cut, a: AnswerLink, li: item, img: image("cut"), pre: block("cut") },
   };
 }
 
@@ -506,12 +514,17 @@ const keepLines = () => (tree: MarkdownNode) => {
 const PLUGINS = [remarkGfm];
 const REPORT_PLUGINS = [remarkGfm, keepLines];
 
+/** Every address as react-markdown takes it, and the one that names a picture hz keeps; nothing loads by it. */
+const address = (url: string, name: string) =>
+  name === "src" && url.startsWith("picture:f-") ? url : defaultUrlTransform(url);
+
 type PieceProps = { children: string; onCard: boolean; drawn: Components };
 /** One stretch of the text, read once: what was written before the newest words is not read again with them. */
 const Piece = memo(({ children, onCard, drawn }: PieceProps) => (
   <Markdown
     remarkPlugins={onCard ? REPORT_PLUGINS : PLUGINS}
     components={drawn}
+    urlTransform={address}
     allowedElements={onCard ? SMALL : undefined}
     unwrapDisallowed={onCard}
     skipHtml

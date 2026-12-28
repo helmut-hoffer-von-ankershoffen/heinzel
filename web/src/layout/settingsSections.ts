@@ -122,7 +122,11 @@ export type Page = {
 };
 
 /** The settings of the core for searching the web: they stand with the connectors, not with the contracts. */
-export const WEB_SEARCH_SETTINGS = ["heinzel.searches_ask_first", "heinzel.searches_month_max"];
+export const WEB_SEARCH_SETTINGS = [
+  "heinzel.searches_ask_first",
+  "heinzel.searches_month_max",
+  "heinzel.pictures_max_mb",
+];
 
 export const PAGES: Page[] = [
   {

@@ -79,6 +79,7 @@ export const keys = {
     pointList: (session: string, words: string) => ["heinzel", "point-list", session, words] as const,
     thingView: (session: string, thing: string, page: number, size: "large" | "small") =>
       ["heinzel", "thing-view", session, thing, page, size] as const,
+    webPicture: (session: string, file: string) => ["heinzel", "web-picture", session, file] as const,
     chatTurnState: (session: string, request: Part) => ["heinzel", "chat-turn-state", session, request] as const,
     connectedReadOptions: (session: string) => ["heinzel", "connected-read-options", session] as const,
     connectedReadReview: (session: string, request: Part) =>

@@ -7,6 +7,7 @@ import { useHeinzelSessions } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { picturesInWords } from "./answer/plainText";
 
 type Scope = "chat" | "all";
 type Hit = { session: string; seq: number; text: string; at: string; cursor: string };
@@ -279,7 +280,7 @@ export function ChatSearch({
                       {scope === "all" ? `${names.get(hit.session) ?? t("chatSearch.otherHeinzel")} · ` : ""}
                       <time dateTime={hit.at}>{time}</time>
                     </span>
-                    <span className="block whitespace-pre-wrap break-words">{hit.text}</span>
+                    <span className="block whitespace-pre-wrap break-words">{picturesInWords(hit.text)}</span>
                   </Button>
                 </li>
               );

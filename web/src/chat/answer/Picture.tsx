@@ -1,0 +1,116 @@
+// A picture from the web in an answer, as hz keeps it with the chat (ADR 0257). It comes from hz alone: the browser never
+// asks the site it is from. Its place is as large as the picture will be before it is there, so nothing below it moves.
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
+import { type CSSProperties, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { AnswerPlace } from "./place";
+import { type Reference, siteOf, sourceOf } from "./reference";
+
+const LargePicture = lazy(() => import("./LargePicture"));
+
+/** How high it stands: large alone, smaller beside others or in a list, small in a table. */
+const HIGH =
+  "[--high:16rem] [p:has([data-picture]~[data-picture])_&]:[--high:9rem] [li_&]:[--high:10rem] [td_&]:[--high:5.5rem]";
+
+/** Whether it has come near what is seen; from then on it is loaded. */
+function useNear() {
+  const place = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (near || !place.current) return;
+    const seen = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && setNear(true), {
+      rootMargin: "600px",
+    });
+    seen.observe(place.current);
+    return () => seen.disconnect();
+  }, [near]);
+  return { place, near };
+}
+
+export function Picture({
+  reference,
+  alt,
+  source,
+  writing,
+}: {
+  reference: Reference;
+  alt: string;
+  /** Where it is from, as the answer says; one that is still being written doesn't yet. */
+  source?: string;
+  writing: boolean;
+}) {
+  const sessionId = useContext(AnswerPlace)?.sessionId ?? "";
+  const { place, near } = useNear();
+  const opener = useRef<HTMLButtonElement>(null);
+  const [large, setLarge] = useState(false);
+  const { file, width, height } = reference;
+  const kept = useQuery({
+    queryKey: keys.heinzel.webPicture(sessionId, file),
+    queryFn: () => unwrap(api.GET("/heinzel/web-picture", { params: { query: { session_id: sessionId, file } } })),
+    enabled: near && sessionId !== "",
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: 1,
+  });
+  const from = sourceOf(kept.data?.source ?? source);
+  const words = alt || kept.data?.words || t("answer.picture");
+  if (kept.isError)
+    return (
+      <span data-picture="gone" className="text-muted-foreground">
+        {t("answer.picture.gone", { words })} {from && !writing && <From source={from} />}
+      </span>
+    );
+  const shown = kept.data ? `data:image/jpeg;base64,${kept.data.picture}` : "";
+  const by = [kept.data?.by, kept.data?.licence].filter(Boolean).join(", ");
+  const ratio = width / height;
+  return (
+    <span
+      ref={place}
+      data-picture=""
+      className={cn("my-1 mr-2 inline-flex w-(--wide) max-w-full flex-col align-top last:mr-0 [td_&]:max-w-none", HIGH)}
+      style={{ "--wide": `calc(var(--high) * ${ratio.toFixed(4)})` } as CSSProperties}
+    >
+      <Button
+        ref={opener}
+        type="button"
+        variant="ghost"
+        aria-label={t("answer.picture.look", { words })}
+        disabled={writing || !shown}
+        className="block h-auto w-full overflow-hidden rounded-lg bg-muted p-0 disabled:opacity-100"
+        style={{ aspectRatio: `${width} / ${height}` }}
+        onClick={() => setLarge(true)}
+      >
+        {shown && <img src={shown} alt={words} className="block size-full object-cover" />}
+      </Button>
+      {/* One line, kept free until it is known, so that nothing below moves. */}
+      <span className="block h-5 truncate text-xs leading-5 text-muted-foreground">
+        {from && (writing ? siteOf(from) : <From source={from} />)}
+        {by && `, ${by}`}
+      </span>
+      {large && kept.data && (
+        <Suspense fallback={null}>
+          <LargePicture picture={kept.data} words={words} opener={opener} onClose={() => setLarge(false)} />
+        </Suspense>
+      )}
+    </span>
+  );
+}
+
+export function From({ source }: { source: URL }) {
+  return (
+    <a
+      href={source.href}
+      target="_blank"
+      rel="noreferrer noopener"
+      aria-label={t("answer.picture.from", { site: siteOf(source) })}
+      className="underline hover:text-foreground"
+    >
+      {siteOf(source)}
+      <ExternalLink aria-hidden className="ml-0.5 inline size-3 align-baseline" />
+    </a>
+  );
+}
