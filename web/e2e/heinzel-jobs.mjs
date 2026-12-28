@@ -877,7 +877,7 @@ async function held(options) {
   await press(costs.getByRole("button", { name: /^Your subscription/ }));
   await says(costs, [
     "Used this month, at the AI's list prices.",
-    "about $0.86 for 20 runs",
+    "about 86 cents for 20 runs",
     "A run that has begun is",
   ]);
   assert.doesNotMatch(await costs.textContent(), /price hz doesn't know|Price not known/);
