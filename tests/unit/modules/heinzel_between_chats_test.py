@@ -12,7 +12,7 @@ from heinzel.modules.heinzel import _between_chats
 from heinzel.modules.heinzel._between_call import NotThereError, Opened
 from heinzel.modules.heinzel._between_chats import Chats
 from heinzel.modules.heinzel._between_keys import CONNECTION, NONCE, SIGNATURE, new_key, seal, sign_answer, sign_request
-from heinzel.modules.heinzel._between_reach import FOR_ONCE, HZ_ITSELF, Here, refusal, stays
+from heinzel.modules.heinzel._between_reach import FOR_ONCE, PARTS_OF_HZ, Here, refusal, stays
 from heinzel.spec._between_chats import AUDIENCE, Errand
 from tests.unit.modules.heinzel_between_support import ALL, Two, invoke, two  # noqa: F401 - the fixture
 
@@ -464,7 +464,7 @@ def test_a_card_of_hz_itself_is_pressed_where_the_heinzel_lives(two):  # noqa: F
         return refusal(pip, "POST", f"system/runner/chat/{what}", press | seen, b"", here)
 
     hz = {record.qualname for record in two.birch.kernel.modules if record.origin.builtin}
-    assert {module.partition(".")[0] for module in hz} == HZ_ITSELF | {"mail", "tracker"}, "decide about a new one"
+    assert {module.partition(".")[0] for module in hz} == PARTS_OF_HZ | {"mail", "tracker"}, "decide about a new one"
     for module in hz | {""}:
         assert (why("confirm", module) is None) == (module in FOR_ONCE), module
         assert why("decline", module) is None, "a no can come from anywhere"
@@ -473,5 +473,5 @@ def test_a_card_of_hz_itself_is_pressed_where_the_heinzel_lives(two):  # noqa: F
 
 def test_the_page_offers_a_yes_for_the_same_cards():
     page = (REPO / "web" / "src" / "api" / "there.ts").read_text(encoding="utf-8")
-    lists = re.findall(r"const (?:FOR_ONCE|HZ_ITSELF) = \[(.*?)\];", page, re.DOTALL)
-    assert [set(re.findall(r'"([^"]+)"', each)) for each in lists] == [FOR_ONCE, HZ_ITSELF]
+    lists = re.findall(r"const (?:FOR_ONCE|PARTS_OF_HZ) = \[(.*?)\];", page, re.DOTALL)
+    assert [set(re.findall(r'"([^"]+)"', each)) for each in lists] == [FOR_ONCE, PARTS_OF_HZ]

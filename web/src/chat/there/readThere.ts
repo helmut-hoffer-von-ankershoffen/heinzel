@@ -26,15 +26,15 @@ export const isClosed = (reason: unknown): boolean => has(reason, "chats-closed"
 export async function readChat(client: QueryClient, sessionId: string): Promise<SchemaSessionSnapshot> {
   const there = livesThere(sessionId);
   if (!there) return readSession(sessionId);
-  const key = keys.heinzel.neighbours;
-  const known = () => client.getQueryData<Neighbours>(key)?.heinzels.find(({ id }) => id === sessionId);
+  const known = () =>
+    client.getQueryData<Neighbours>(keys.heinzel.neighbours)?.heinzels.find(({ id }) => id === sessionId);
   try {
     const read = await readSession(sessionId);
-    if (known()?.there === false) void client.invalidateQueries({ queryKey: key });
+    if (known()?.there === false) void client.invalidateQueries({ queryKey: keys.heinzel.neighbours });
     return read;
   } catch (reason) {
     if ((isAway(reason) && known()?.there !== false) || isClosed(reason))
-      void client.invalidateQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: keys.heinzel.neighbours });
     const before = client.getQueryData<SchemaSessionSnapshot>(keys.heinzel.session(sessionId));
     if (!isAway(reason) || (before && !standsIn(before))) throw reason;
     const one = known() ?? (await unwrap(api.GET("/heinzel/neighbours"))).heinzels.find(({ id }) => id === sessionId);

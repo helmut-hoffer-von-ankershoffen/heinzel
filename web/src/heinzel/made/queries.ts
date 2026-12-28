@@ -18,7 +18,7 @@ const RESTING_MS = 30_000;
 /** `of`: only what this Heinzel made, for one that lives on another computer. */
 export const useMade = (of?: string) =>
   useQuery({
-    queryKey: of ? keys.heinzel.artifactsOf(of) : keys.heinzel.artifacts,
+    queryKey: keys.heinzel.artifactsOf(of),
     queryFn: async () =>
       (await unwrap(api.GET("/heinzel/artifacts", of ? { params: { query: { session_id: of } } } : {})))
         .artifacts as Made[],

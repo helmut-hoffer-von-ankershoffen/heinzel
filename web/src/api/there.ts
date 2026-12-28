@@ -57,7 +57,7 @@ export function heardOf(neighbours: readonly Neighbour[]): void {
 /** The cards of hz itself: they run a command or set something, so they are pressed where the Heinzel lives. The lists
  * of `_between_reach.py`; that computer decides by them as well. */
 const FOR_ONCE = ["mail", "tracker", "ui.browser"];
-const HZ_ITSELF = [
+const PARTS_OF_HZ = [
   "ai",
   "document",
   "graph",
@@ -72,7 +72,7 @@ const HZ_ITSELF = [
   "work",
 ];
 export const staysThere = (module: string): boolean =>
-  !FOR_ONCE.includes(module) && HZ_ITSELF.includes(module.split(".")[0] ?? "");
+  !FOR_ONCE.includes(module) && PARTS_OF_HZ.includes(module.split(".")[0] ?? "");
 
 async function whose(request: Request, url: URL): Promise<string | undefined> {
   for (const name of NAMES) {

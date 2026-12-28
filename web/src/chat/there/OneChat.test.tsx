@@ -236,7 +236,7 @@ describe("a chat with a Heinzel on another computer", () => {
 
   it("offers only a no to what would stay and to a command, and says where the yes is pressed", async () => {
     const user = userEvent.setup();
-    const standing = heinzelJobs({ asks: [ask(), suggest(kuno, { ask_id: "ask-kuno-0001" })] });
+    const standing = heinzelJobs({ session_id: nele, asks: [ask(), suggest(kuno, { ask_id: "ask-kuno-0001" })] });
     const card = (id: string, module: string, does: string) => ({
       ...{ id, tool: "t", module, operation: "o", status: "pending", command: "hz", does, more: "" },
       ...{ values: [{ name: "What", value: id, own: false }], arguments: {}, shown: "s" },

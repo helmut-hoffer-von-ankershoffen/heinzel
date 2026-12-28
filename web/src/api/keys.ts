@@ -56,7 +56,8 @@ export const keys = {
     },
     /** What Heinzels made: widgets on Today and in the top bar. */
     artifacts: ["heinzel", "artifacts"],
-    artifactsOf: (session: string) => ["heinzel", "artifacts", "of", session] as const,
+    /** Only what one of them made; without one it is the key above. */
+    artifactsOf: (session?: string) => ["heinzel", "artifacts", ...(session ? ["of", session] : [])],
     artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
     nights: (session: string) => ["heinzel", "nights", session] as const,
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,

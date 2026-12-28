@@ -74,7 +74,7 @@ _PRESSES: Final[Mapping[str, frozenset[str]]] = {
 """The presses on a prepared action: they name the card, and the card says whose it is."""
 FOR_ONCE: Final = frozenset({"mail", "tracker", "ui.browser"})
 """The modules of hz whose cards do one thing for this once, as those of plugins and connected servers do."""
-HZ_ITSELF: Final = frozenset(
+PARTS_OF_HZ: Final = frozenset(
     {"ai", "document", "graph", "heinzel", "org", "report", "shot", "suggest", "system", "team", "ui", "work"}
 )
 """All the others, each with what is below it: their cards run a command there, or set something of that hz or of its
@@ -91,7 +91,7 @@ class Here:
 
 def stays(module: str) -> bool:
     """Whether a card that runs an operation of this module is pressed only where the Heinzel lives."""
-    return module not in FOR_ONCE and (not module or module.partition(".")[0] in HZ_ITSELF)
+    return module not in FOR_ONCE and (not module or module.partition(".")[0] in PARTS_OF_HZ)
 
 
 def _said(body: bytes) -> dict[str, Any] | None:
@@ -159,9 +159,9 @@ __all__ = [
     "CARDS",
     "CHAT",
     "FOR_ONCE",
-    "HZ_ITSELF",
     "NOT_ITS_OWN",
     "ONLY_THERE",
+    "PARTS_OF_HZ",
     "STREAM",
     "Here",
     "refusal",
