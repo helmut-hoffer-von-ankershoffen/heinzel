@@ -133,6 +133,18 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
     (ask) => ask.state === "open" && (!about || kind(ask) === about) && standsOpen(sessionId, ask.ask_id),
   );
   const steady = useSteadyCards(open.map(place));
+  /** The pressed card, whose button had the keyboard. */
+  const leaves = useRef<string | null>(null);
+  useEffect(() => {
+    const id = leaves.current;
+    if (!id || answer.isPending || open.some((ask) => ask.ask_id === id)) return;
+    leaves.current = null;
+    // It is gone, and what came of it stands: the keyboard stays where it was, or goes there.
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return; // the person went on already
+      (box.current ?? document.querySelector<HTMLElement>(`[data-came-of="${id}"]`))?.focus();
+    });
+  });
   if (query.isError && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
   const gone = refused && !open.some((ask) => place(ask) === refused.place);
   if (!jobs || (open.length === 0 && done.length === 0 && !gone)) return null;
@@ -141,17 +153,15 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
     setRefused(null);
     setLost(null);
     keepPress(sessionId, ask.ask_id);
+    leaves.current = ask.ask_id;
     setPressed((before) => [...before, ask.ask_id]);
     answer.mutate(
       { ask_id: ask.ask_id, digest, yes },
       {
-        onSuccess: () => {
-          // The pressed card goes away: the keyboard stays where it was, or goes to what came of it.
-          requestAnimationFrame(() =>
-            (box.current ?? document.querySelector<HTMLElement>(`[data-came-of="${ask.ask_id}"]`))?.focus(),
-          );
+        onError: (error) => {
+          leaves.current = null;
+          setRefused({ place: place(ask), digest, reason: reasonOf(error) });
         },
-        onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
       },
     );
   };

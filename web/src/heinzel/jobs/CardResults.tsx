@@ -135,12 +135,10 @@ function Changed({ chat, of, onUndone }: Props) {
           </Button>
         )}
         <Undos chat={chat} of={of} onUndone={onUndone} />
-        {id !== chat && (
-          <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${id}`)}>
-            <ArrowRight aria-hidden />
-            {t("jobs.new.page", { name })}
-          </Button>
-        )}
+        <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${id}`)}>
+          <ArrowRight aria-hidden />
+          {t("jobs.new.page", { name })}
+        </Button>
       </div>
       {back.isError && <p role="alert">{t("changes.failed", { reason: reasonOf(back.error) })}</p>}
     </section>
