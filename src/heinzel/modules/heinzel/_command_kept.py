@@ -7,6 +7,11 @@ with its Heinzel's chat, when a person deletes that for good (`_command_forget`)
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._space_record",
+]
+
 import gzip
 import os
 import shutil
@@ -16,8 +21,9 @@ from typing import IO, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _command_store as store
 from heinzel.modules.heinzel._command_models import Command, Ended
-from heinzel.services.core._private_control import private_read, private_write
+from heinzel.modules.heinzel._space_record import STRANGER
 from heinzel.spec._model import BaseModel
 
 KEPT: Final = "kept"
@@ -35,8 +41,11 @@ class Old(BaseModel):
 def printed_in(folder: Path, about: Command) -> Path:
     """The file with all a command printed, packed or not, in the folder of its Heinzel's commands."""
     plain = folder / f"printed-{about.outside}" / f"{about.id}.txt"
-    packed = plain.with_name(plain.name + _PACKED)
-    return packed if not plain.exists() and packed.exists() else plain
+    names = (f"{about.id}.txt", f"{about.id}.txt{_PACKED}")
+    # Its mark may have gone up since `about` was read, and its output with it.
+    first = 0 if about.lost else about.outside
+    places = [folder / f"printed-{level}" / name for level in range(first, STRANGER + 1) for name in names]
+    return next((each for each in places if each.exists()), plain)
 
 
 def is_packed(place: Path) -> bool:
@@ -71,7 +80,7 @@ def pack(folder: Path, about: Command, ended: Ended) -> None:
             os.fsync(raw.fileno())
         new.replace(packed)
     (folder / KEPT).mkdir(mode=0o700, exist_ok=True)
-    private_write(folder / KEPT / f"{about.id}.json", Old(about=about, ended=ended).model_dump_json())
+    store.put(folder / KEPT / f"{about.id}.json", Old(about=about, ended=ended).model_dump_json())
     plain.unlink(missing_ok=True)
     shutil.rmtree(folder / about.id, ignore_errors=True)
 
@@ -81,13 +90,14 @@ def old(folder: Path, command: str) -> Old | None:
     if not command.startswith("c-") or not command[2:].isalnum():
         return None
     try:
-        return Old.model_validate_json(private_read(folder / KEPT / f"{command}.json"))
+        return Old.model_validate_json(store.get(folder / KEPT / f"{command}.json"))
     except (HeinzelError, OSError, ValidationError):
         return None
 
 
 def every(folder: Path) -> list[Old]:
     """All commands of a Heinzel that ended long ago. Such a file never changes, so each is read once."""
+    forgotten()
     try:
         places = sorted((folder / KEPT).glob("c-*.json"))
     except OSError:
@@ -108,4 +118,11 @@ def _read(folder: Path, command: str) -> Old | None:
     return known
 
 
-__all__ = ["KEPT", "Old", "every", "is_packed", "old", "opened", "pack", "printed_in"]
+def forgotten() -> None:
+    """Let go of what was read of chats that are deleted by now, also by another process of hz."""
+    gone = {folder for folder in {place.parent for place in list(_READ)} if not folder.exists()}
+    for place in [place for place in list(_READ) if place.parent in gone]:
+        _READ.pop(place, None)
+
+
+__all__ = ["KEPT", "Old", "every", "forgotten", "is_packed", "old", "opened", "pack", "printed_in"]

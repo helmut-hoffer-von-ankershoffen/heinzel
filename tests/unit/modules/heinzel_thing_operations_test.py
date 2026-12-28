@@ -136,7 +136,7 @@ def test_how_full_a_chat_is_names_its_files_until_they_are_taken_away(through, a
 
 def test_an_older_hz_whose_files_were_replaced_while_it_runs_has_the_files_switched_off(monkeypatch):
     monkeypatch.setattr(_thing_models, "users_feature_enabled", _user_features.users_feature_enabled)
-    monkeypatch.delitem(_feature_flags.FEATURES, _thing_models.FEATURE)
+    monkeypatch.setattr(_feature_flags, "SWITCHES", frozenset[str]())
     assert _thing_models.switched_on() is False
 
 
@@ -246,14 +246,14 @@ def test_dark_it_adds_nothing_and_says_so(monkeypatch, through, add):
     assert (said.pictures, said.folders) == (False, False)
     assert said.pictures_why
     assert through("files").files == []
-    with pytest.raises(HeinzelError, match="here yet"):
+    with pytest.raises(HeinzelError, match="switched off"):
         add("notes.md", NOTES.encode())
 
 
 def test_switched_off_again_what_is_here_can_still_be_taken_away(monkeypatch, through, add):
     one = add("notes.md", NOTES.encode())
     monkeypatch.setattr(_thing_models, "users_feature_enabled", lambda _name: False)
-    with pytest.raises(HeinzelError, match="here yet"):
+    with pytest.raises(HeinzelError, match="switched off"):
         through("file-view", file=one.id)
     assert [each.id for each in through("files").files] == [one.id]
     through("file-drop", file=one.id)

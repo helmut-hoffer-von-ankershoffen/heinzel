@@ -50,7 +50,7 @@ enum HeinzelCardMessage: Equatable {
         case .loading: return "From my Heinzels"
         case .choose: return "Edit this widget to pick one, or let your Heinzels choose."
         case .empty: return "“Make a widget for my iPhone that shows …”"
-        case .notYet: return "Widgets from your Heinzels are a preview. Switch on native_widgets in hz, or update hz."
+        case .notYet: return "Switch on Widgets from your Heinzels in hz, under Settings, Heinzels, or update hz."
         case .gone: return "Edit this widget to pick another one."
         case .open: return "It then shows what is new."
         case .unreachable: return "It is tried again by itself."

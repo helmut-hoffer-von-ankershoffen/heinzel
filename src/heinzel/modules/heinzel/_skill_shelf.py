@@ -280,6 +280,10 @@ class SkillShelf:
             return Kept.model_validate_json(path.read_bytes())
         return None
 
+    def texts(self, known: Known) -> Mapping[str, str] | None:
+        """The files of just this version, whatever its folder holds by now; None if hz can't read them any more."""
+        return kept.files if (kept := self._version(known.id, known.version)) is not None else None
+
     def versions(self, known: Known) -> list[Kept]:
         """Every version of a skill, the newest first; a damaged one is left out."""
         found = [self._version(known.id, number) for number in range(known.version, 0, -1)]

@@ -20,7 +20,6 @@ from heinzel.modules.heinzel._native_memory import seen_file
 from heinzel.modules.heinzel._native_open import OpenWords, strangers_from
 from heinzel.modules.heinzel._native_operations import DeviceShelf
 from heinzel.modules.heinzel._native_repeat import MAX_THERE, choices_in, going_on, stopped
-from heinzel.modules.heinzel._native_tools import FEATURE
 from heinzel.modules.heinzel._native_word import wants_it_there
 from tests.unit.modules.heinzel_artifact_page_test import Live
 
@@ -63,7 +62,6 @@ class Talk(Live):
 
 @pytest.fixture
 def talk(make_kernel, monkeypatch) -> Talk:
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     return Talk(make_kernel, monkeypatch)
 
 

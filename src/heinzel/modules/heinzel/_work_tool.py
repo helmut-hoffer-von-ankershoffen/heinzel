@@ -108,7 +108,8 @@ class WorkTool:
             name, mark = path.rpartition("/")[2], max(GIVEN, its)
         self._things.heard()  # what a command sees of it, this turn has read
         mine = Whose(self._session, "", "a copy to work on")
-        path = self._hands.record().put(name, raw, mine, outside=mark)
+        with self._hands.safely(outside=mark, read=True):
+            path = self._hands.record().put(name, raw, mine, outside=mark)
         needs = ", with `marked: true`" if mark == STRANGER else ""
         return f"A copy is in `{FILES}/{path}`. Change that one with `run`{needs}; a command begins in `{FILES}`."
 

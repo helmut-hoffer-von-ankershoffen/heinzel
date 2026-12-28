@@ -9,7 +9,7 @@ workspace. A press comes as the device action `widget-press`, signed by the devi
 The Mac's widget has no network, so its app asks through the page: `my-widget-…` are the same four behind the page's own
 sign-in and every check of the API.
 
-While the feature `native_widgets` is off, none of them is there: 404.
+While the setting `native_widgets` is off, none of them is there: 404.
 """
 
 import base64

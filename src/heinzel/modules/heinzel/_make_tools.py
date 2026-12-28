@@ -120,12 +120,13 @@ class MakeTools:
         turn: str | None,
         heard: Callable[[int], None],
         outside: Callable[[], int],
+        read: Callable[[], bool],
         watched: bool,
     ) -> None:
-        """`heard`, `outside`: as for `Places`."""
+        """`heard`, `outside`, `read`: as for `Places`."""
         self._things, self._pending, self._lock = things, list[tuple[str, bytes]](), threading.Lock()
         self._places = (
-            Places(kernel, crud, session, turn, things, heard=heard, outside=outside, watched=watched)
+            Places(kernel, crud, session, turn, things, heard=heard, outside=outside, read=read, watched=watched)
             if kernel is not None and turn and _its_owners(kernel, crud)
             else None
         )

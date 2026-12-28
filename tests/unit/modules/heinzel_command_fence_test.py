@@ -17,6 +17,8 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel._command_mark import end_inside, inside
+from heinzel.services.core._private_control import PrivateControl, private_socket_directory
+from heinzel.spec._picture_sessions import OPEN
 from heinzel.testing import process_hang, scaled
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 
@@ -241,6 +243,42 @@ def test_a_server_of_this_mac_can_not_be_reached_with_the_network_either(space, 
             network=True,
         )
     assert (code, said) == (0, "closed\n" * 5)
+
+
+@pytest.mark.parametrize("network", [True, False])
+def test_no_command_gets_a_session_for_a_picture_of_a_page_also_not_one_that_left_its_parents(space, network):
+    """`hz shot` asks the web server for one over its private socket, and refuses only what a service of hz is above.
+
+    A program that has left its parents has none above it, so here it is the fence that keeps the socket shut.
+    """
+    asked = list[str]()
+    place = private_socket_directory(space.root) / "picture.sock"
+    server = PrivateControl(place, lambda command: asked.append(command) or {"port": 1, OPEN: "a session", "pid": 1})
+    try:
+        assert PrivateControl.request(place, OPEN)[OPEN] == "a session"  # its person gets one
+        script = (
+            "import json, os, socket, sys, time\n"
+            "if os.fork(): sys.exit()\n"
+            "os.setsid()\n"
+            "if os.fork(): sys.exit()\n"
+            "while os.getppid() != 1: time.sleep(0.01)\n"
+            "try:\n"
+            "    s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1])\n"
+            "    s.sendall(json.dumps({'command': sys.argv[2]}).encode() + b'\\n'); said = s.recv(4096).decode()\n"
+            "except OSError as e: said = type(e).__name__\n"
+            "open('new', 'w').write(said); os.rename('new', 'said.txt')\n"
+        )
+        (space.files / "ask.py").write_text(script)
+        assert space.run(f"python3 ask.py '{place}' {OPEN}", network=network) == (0, "")
+        until = time.monotonic() + scaled(20)
+        while not (space.files / "said.txt").exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        assert (space.files / "said.txt").read_text() == "PermissionError"
+        assert asked == [OPEN]
+    finally:
+        server.close()
+        place.parent.rmdir()
+        end_inside("one")
 
 
 def test_without_the_network_nothing_is_looked_up_or_reached(space):

@@ -349,7 +349,7 @@ def _undo(kernel: Kernel, crud: SessionCrud, session: str, made: str) -> MadeFil
     if shown.undone:
         return shown
     line = next(each.line for each in things.lines(pairs[made], events)[pairs[made]] if each.id == made)
-    Commands(kernel, crud, session).record(Path(line.folder) if line.folder else None).restore(line.number)
+    Commands(kernel, crud, session).restore(line.number, Path(line.folder) if line.folder else None)
     with crud.repository.control_writer(session) as writer:
         writer.append(UNDONE, turn=pairs[made], data={"made": made})
     return shown.model_copy(update={"undone": True})
@@ -380,7 +380,8 @@ def _back(kernel: Kernel, crud: SessionCrud, session: str, made: str) -> MadeVer
             raise HeinzelError(msg)
     if over != things.digest(raw):
         mine = Whose(session, "", "back to an earlier version")
-        record.placed(line.path, raw, mine, outside=line.outside, over=over)
+        with hands.safely(outside=line.outside, read=line.outside > 0):
+            record.placed(line.path, raw, mine, outside=line.outside, over=over)
     with crud.repository.control_writer(session) as writer:
         writer.append(BACK, data={"made": made})
     version = next(each for each in things.versions(*of.file) if each.now)

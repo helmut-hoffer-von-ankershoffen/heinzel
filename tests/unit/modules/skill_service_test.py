@@ -55,10 +55,10 @@ def service(make_kernel, tmp_path):
     return make
 
 
-def test_a_core_skill_of_a_preview_feature_comes_with_the_feature(service, monkeypatch):
-    assert "make-a-native-widget" not in service().chat_allowed()
-    monkeypatch.setenv("HZ_FEATURES", "native_widgets")
+def test_a_core_skill_goes_with_what_its_person_switched_off(service, monkeypatch):
     assert "make-a-native-widget" in service().chat_allowed()
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    assert "make-a-native-widget" not in service().chat_allowed()
 
 
 def test_the_core_ships_explain_heinzel_and_the_chat_gets_the_core_skills(service):
@@ -66,7 +66,7 @@ def test_the_core_ships_explain_heinzel_and_the_chat_gets_the_core_skills(servic
     listed = svc.listing()
     core = next(view for view in listed.skills if view.name == "explain-heinzel")
     assert (core.source, core.module, core.plugin, core.chat) == ("core", "system.skill", None, True)
-    assert svc.chat_allowed() == ["explain-heinzel", "make-a-page"]
+    assert svc.chat_allowed() == ["explain-heinzel", "make-a-native-widget", "make-a-page"]
     assert service(chat=["other"]).chat_allowed() == ["other"]
     assert listed.next == ["hz system skill show explain-heinzel", "hz system skill export --name explain-heinzel"]
 
