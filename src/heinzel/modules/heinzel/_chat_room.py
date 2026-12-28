@@ -125,10 +125,15 @@ class ChatRoom:
     def _room(self, session: str, choice: "PluginTurnChoice | None") -> int:
         return self._chat.pace_with(choice, self._chat.pace_of(session)).history_bytes
 
-    def context(self, session: str) -> ChatContext:
+    def context(self, session: str, *, every: bool = False) -> ChatContext:
         """How full it is; it says so also where the chosen AI can't be used right now."""
         choice, known = self._choice(session)
-        return context_of(self._crud, session, self._room(session, choice), choice, known=known)
+        return context_of(self._crud, session, self._room(session, choice), choice, known=known, every=every)
+
+    def talk(self, session: str) -> Talk:
+        """The talk and what hz says before it, as the next question takes them along."""
+        room = self._room(session, self._choice(session)[0])
+        return talk_of(self._crud, session, self._events(session), room)
 
     def sum_up_at(self, session: str, kb: int | None) -> ChatContext:
         """Choose how long this talk may get before its older part is summed up; None leaves it to hz.

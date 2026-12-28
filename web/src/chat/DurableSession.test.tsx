@@ -648,9 +648,9 @@ describe("personal conversation links", () => {
     fireEvent.change(await panel.findByLabelText(/^Message /), { target: { value: sentence } });
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     expect(await panel.findByText("Here are the proposed terms.")).toBeInTheDocument();
-    // A plan pays, so there is no word of money, and hz knows nothing else about this answer.
+    // Closed, what is about the answer reads nothing and speaks of no money.
+    expect(panel.getByText("About this answer")).toBeInTheDocument();
     expect(panel.queryByText(/cost|worth|plan covers/i, { selector: "[data-cost]" })).toBeNull();
-    expect(panel.queryByText("About this answer")).toBeNull();
     await openRecords();
     expect(await screen.findByText(/Contract v1: proposed/)).toBeInTheDocument();
     expect(screen.getByText("Keep notes current.")).toBeInTheDocument();

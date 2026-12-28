@@ -11,7 +11,7 @@ import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { useChangePlaces, useToolPlaces } from "@/heinzel/places/places";
 import { CONNECTORS, PLUGINS } from "@/layout/settingsSections";
 import type { RoomActions } from "./RoomView";
-import { leftAfter, type RoomItem, tokensOf } from "./room";
+import { firstWords, leftAfter, type RoomItem, tokensOf } from "./room";
 
 /** What an answer that runs has in mind now, from its stream. */
 export type LiveRoom = { used: number; limit: number | null };
@@ -66,7 +66,6 @@ export function useRoom(sessionId: string, messages: readonly SchemaSessionMessa
 }
 export type ChatRoom = ReturnType<typeof useRoom>;
 
-const FIRST_WORDS = 90;
 const messageRow = (seq: number) => document.getElementById(`message-${seq}`);
 
 /** What a press in the view does. `leave` makes room for what it goes to. */
@@ -137,10 +136,7 @@ export function useRoomActions(
         requestAnimationFrame(() => showInChat(messageRow(seq)));
       };
     },
-    text: (id) => {
-      const words = (ofId(id)?.text ?? "").replace(/\s+/g, " ").trim();
-      return words.length > FIRST_WORDS ? `${words.slice(0, FIRST_WORDS).trimEnd()}…` : words;
-    },
+    text: (id) => firstWords(ofId(id)?.text ?? ""),
     sumUp: () => change.mutate({ sumUp: true }),
     sumUpAt: (kb) => change.mutate({ length: kb }),
     sums: change.isPending && "sumUp" in change.variables,

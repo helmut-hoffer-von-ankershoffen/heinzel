@@ -140,6 +140,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what a Heinzel still knows of the older part of a chat, and what you added to it. | `hz heinzel chat-summary` | — | — | `GET /api/heinzel/chat-summary` |  |  |
 | Add what is missing in a chat's summary; the Heinzel reads it with every question from now on. | `hz heinzel add-to-summary` | — | — | `POST /api/heinzel/add-to-summary` | yes |  |
 | Take a line of yours out of a chat's summary again. | `hz heinzel take-out-of-summary` | — | — | `POST /api/heinzel/take-out-of-summary` | yes |  |
+| Take a chat back to before one of your messages; the Heinzel no longer knows what came after. | `hz heinzel rewind-chat` | — | — | `POST /api/heinzel/rewind-chat` | yes |  |
+| Let the part of a chat count again that you went back from; only until you write something new. | `hz heinzel undo-rewind` | — | — | `POST /api/heinzel/undo-rewind` | yes |  |
 | Answer one authenticated user's accepted message; an interrupted request is never silently replayed. | `hz heinzel answer-chat` | — | — | `POST /api/heinzel/answer-chat` | yes |  |
 | Read the recorded turn state; unresolved may still be running. | `hz heinzel chat-turn-state` | — | — | `GET /api/heinzel/chat-turn-state` |  |  |
 | Show every step of one turn in plain words, without the arguments. | `hz heinzel chat-turn-steps` | — | — | `GET /api/heinzel/chat-turn-steps` |  |  |
@@ -313,6 +315,9 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Inspect a prior queue attempt without sending again. | — | — | — | `GET /api/heinzel/notification-outcome` |  |  |
 | Inspect the latest inert suggested schedule; it has not been approved or activated. | — | — | — | `GET /api/heinzel/latest-schedule-suggestion-view` |  |  |
 | Inspect the latest inert suggested source; no provider was contacted or approved. | — | — | — | `GET /api/heinzel/latest-source-suggestion-view` |  |  |
+| Show what the AI had before it when it gave one answer: its rules, tools, talk, notes and files. | — | — | — | `GET /api/heinzel/answer-context` |  |  |
+| Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed. | — | — | — | `GET /api/heinzel/context-text` |  |  |
+| Show what one answer did that stays: the notes it wrote, and its steps that did more than look. | — | — | — | `GET /api/heinzel/answer-done` |  |  |
 | Stage an inert model policy for independent human review. | — | — | — | `POST /api/heinzel/propose-model-policy` | yes |  |
 | Read the current exact proposed policy; no permission is granted. | — | — | — | `GET /api/heinzel/model-policy` |  |  |
 | Apply an exact human-confirmed policy; direct callers cannot issue or consume approval. | — | — | — | `POST /api/heinzel/approve-model-grant` | yes |  |

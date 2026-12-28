@@ -109,7 +109,14 @@ export default function Now({ snapshot, summary, known, chatSeen, openRow, ...pa
       )}
       <Block title={t("inside.mind", { name })} heading={mind} part="mind">
         {room.room ? (
-          <RoomView sessionId={sessionId} name={name} room={room.room} actions={actions} pays={whoPays(messages)} />
+          <RoomView
+            sessionId={sessionId}
+            name={name}
+            room={room.room}
+            actions={actions}
+            pays={whoPays(messages)}
+            newest={newest}
+          />
         ) : (
           <NotYet read={room.read} failed={t("inside.mind.unread")} />
         )}

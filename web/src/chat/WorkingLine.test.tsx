@@ -156,7 +156,8 @@ describe("the line of what it does", () => {
     // The steps stay with the answer, in plain words; the exact record is one more click away.
     expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();
     await user.click(panel.getByText("About this answer"));
-    expect(panel.getByText("2 steps · 1:40")).toBeVisible();
+    expect(panel.getByText("2 steps")).toBeVisible();
+    expect(panel.getByText("1:40")).toBeVisible();
     const taken = await panel.findByRole("region", { name: "Steps of this answer" });
     expect(within(taken).getByText("waits for your approval")).toBeInTheDocument();
     expect(panel.getByText("Tool activity for this reply · 1 events")).toBeInTheDocument();

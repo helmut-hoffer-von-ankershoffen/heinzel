@@ -4,9 +4,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._answer_done",
     "heinzel.modules.heinzel._chat_room",
     "heinzel.modules.heinzel._context_operations",
     "heinzel.modules.heinzel._next_in_line",
+    "heinzel.modules.heinzel._rewind_operations",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._stop_now",
     "heinzel.modules.heinzel._taken_up",
@@ -22,9 +24,11 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from heinzel import CurrentUser, HeinzelError, Module
+from heinzel.modules.heinzel._answer_done import register_answer_done
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._context_operations import register_context_operations
 from heinzel.modules.heinzel._next_in_line import hand_on
+from heinzel.modules.heinzel._rewind_operations import register_rewind_operations
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._stop_now import StoppedTurn, run_answer
@@ -44,6 +48,8 @@ def register_turn_operations(module: Module) -> None:
     """Register what a person does with one turn of their own conversation, how full it is, and what gets one ready."""
     module.service(FirstAnswer, _first_answer)
     register_context_operations(module)
+    register_rewind_operations(module)
+    register_answer_done(module)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
     def answer_chat(

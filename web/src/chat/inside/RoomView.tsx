@@ -1,30 +1,36 @@
 // What a Heinzel has in mind now (ADR 0242): how full its AI's room is, one bar in the colours of its parts, and a line
 // for each part with its tokens and its share, the largest first. A line opens, says what it is in plain words and names
-// its things, each with the one thing one can do about it. Below: when the older part is summed up, and the press that
-// does it now. The AI's own count is said as it is, all that hz works out from it is "about". It stands
-// in the tab "Now".
+// its things: each is read word for word with a press, and has the one thing one can do about it. Below: when the older
+// part is summed up, and the press that does it now. The AI's own count is said as it is, all that hz works out from it
+// is "about". It stands in the tab "Now".
+
+import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import { type ReadingPath, useReadingPath } from "@/chat/reading/path";
+import { backTo, Reading } from "@/chat/reading/Reading";
+import { ReadingSlot } from "@/chat/reading/slot";
+import type { ContextText } from "@/chat/reading/text";
 import { Button } from "@/components/ui/button";
 import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { timeOfDay } from "@/lib/dayTime";
+import { useWidth } from "@/lib/useWidth";
 import { cn } from "@/lib/utils";
 import type { Pays } from "./money";
 import { NextPrice } from "./NextPrice";
+import { Bar, isFilled, LINE, Line, Part, PRESS, Thing, type Things } from "./PartLines";
 import {
   itemName,
   kilo,
   moreRoom,
   needsYou,
   oneNumber,
-  pages,
-  percentOf,
   type Room,
   type RoomCan,
   type RoomItem,
-  type RoomKind,
-  type RoomPart,
   roomWords,
   share,
   talkPercent,
@@ -32,20 +38,6 @@ import {
 } from "./room";
 import { Summary } from "./Summary";
 
-const TONE = {
-  talk: "bg-series-1",
-  files: "bg-series-2",
-  tools: "bg-series-3",
-  connectors: "bg-series-3/55",
-  rules: "bg-series-4",
-  itself: "bg-series-4/55",
-  memory: "bg-series-5",
-  around: "bg-series-5/60",
-  work: "bg-icon",
-} as const satisfies Record<Exclude<RoomKind, "free" | "reserve">, string>;
-/** A part that something fills; what is free has rows of its own below. */
-type Filled = RoomPart & { kind: keyof typeof TONE };
-const isFilled = (part: RoomPart): part is Filled => part.tokens > 0 && part.kind in TONE;
 const RESERVE = "border border-icon bg-muted";
 const FREE = "border border-border";
 const WORDS = {
@@ -58,7 +50,7 @@ const WORDS = {
 } as const satisfies Record<RoomCan, string>;
 
 export type RoomActions = {
-  /** Does what `can` of a thing says; reading the notes happens here. */
+  /** Does what `can` of a thing says. */
   act: (item: RoomItem) => void;
   /** Switches a connector off for this chat alone, where hz can. */
   switchOff: (item: RoomItem) => (() => void) | null;
@@ -79,142 +71,59 @@ export type RoomActions = {
   problem: string | null;
 };
 
-const ROW = "grid grid-cols-[0.625rem_minmax(0,1fr)_3.25rem_2.5rem_1rem] items-center gap-x-2 text-left text-sm";
-const PRESS = cn(ROW, "-mx-2 w-[calc(100%+1rem)]");
-const NUMBER = "text-right text-xs tabular-nums";
+type Props = {
+  sessionId: string;
+  name: string;
+  room: Room;
+  actions: RoomActions;
+  pays: Pays;
+  /** Id of the newest message: with it, what one read before is read anew. */
+  newest?: string;
+};
 
-/** What every line says: its colour, its name, about how many tokens it takes and how much of the whole that is. */
-function Line({ tone, name, tokens, share }: { tone: string; name: ReactNode; tokens: string; share: string }) {
-  return (
-    <>
-      <span aria-hidden className={cn("size-2.5 rounded-sm", tone)} />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
-      <span className={NUMBER}>{tokens}</span>
-      <span className={cn(NUMBER, "text-muted-foreground")}>{share}</span>
-    </>
-  );
-}
-
-/** The size of one thing, in tokens and in the pages a person knows. */
-const Size = ({ tokens }: { tokens: number }) => (
-  <span>
-    {t("room.tokens", { count: kilo(tokens) })} · {pages(tokens)}
-  </span>
-);
-
-type Shared = { name: string; actions: RoomActions; onNotes: (() => void) | undefined };
-
-function Thing({ item, name, actions, onNotes }: { item: RoomItem } & Shared) {
-  const called = itemName(item, name, actions.text);
-  const goes = item.id ? actions.goTo(item.id) : null;
-  const { can } = item;
+/** What can be done about a thing at once: beside its line, and where it is read. */
+function Can({ item, name, actions }: { item: RoomItem; name: string; actions: RoomActions }) {
   const off = actions.switchOff(item);
-  const press = off ?? (can === "see-notes" ? onNotes : can ? () => actions.act(item) : goes);
-  const word = t(off ? "room.can.off" : can ? WORDS[can] : "room.can.goThere");
+  const { can } = item;
+  // Its summary is read like everything else, in the view that the line opens.
+  if (!off && (!can || can === "see-notes")) return null;
+  const word = t(off ? "room.can.off" : WORDS[can as RoomCan]);
   return (
-    <li className="flex min-h-11 items-center gap-2 text-sm">
-      <span className="min-w-0 flex-1 py-1">
-        <span className="line-clamp-2 [overflow-wrap:anywhere]">{called}</span>
-        <span className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
-          <Size tokens={item.tokens} />
-          {item.tools != null && (
-            <span>
-              {t(item.on_demand ? "room.toolsWhenNeeded" : item.tools === 1 ? "room.tool" : "room.tools", {
-                count: item.tools,
-              })}
-            </span>
-          )}
-        </span>
-      </span>
-      {press && (
-        <Button
-          type="button"
-          data-pane-action
-          variant="ghost"
-          size="sm"
-          disabled={actions.busy}
-          aria-label={t(off ? "room.can.offHere" : "room.can.on", { action: word, name: called })}
-          onClick={press}
-        >
-          {word}
-        </Button>
-      )}
-    </li>
+    <Button
+      type="button"
+      data-pane-action
+      variant="ghost"
+      size="sm"
+      disabled={actions.busy}
+      aria-label={t(off ? "room.can.offHere" : "room.can.on", {
+        action: word,
+        name: itemName(item, name, actions.text),
+      })}
+      onClick={off ?? (() => actions.act(item))}
+    >
+      {word}
+    </Button>
   );
 }
 
-/** Its name, and how many things it holds where that says something. */
-function partName(part: Filled, name: string): string {
-  const called = t(`room.part.${part.kind}`, { name });
-  const count =
-    part.kind === "tools"
-      ? part.items.reduce((sum, item) => sum + (item.tools ?? 0), 0)
-      : part.kind === "connectors" || part.kind === "files"
-        ? part.items.length + part.more
-        : 0;
-  if (count === 0) return called;
-  return t("room.part.counted", { part: called, count });
-}
-
-function Part({ part, limit, ...shared }: { part: Filled; limit: number | null } & Shared) {
-  const [open, setOpen] = useState(false);
-  const line = (
-    <Line
-      tone={TONE[part.kind]}
-      name={partName(part, shared.name)}
-      tokens={kilo(part.tokens)}
-      share={share(part.tokens, limit)}
-    />
-  );
-  return (
-    <li>
-      <NavRow aria-expanded={open} onClick={() => setOpen((was) => !was)} className={PRESS}>
-        {line}
-        <ChevronRight aria-hidden className={cn("size-4 text-icon", open && "rotate-90")} />
-      </NavRow>
-      {open && (
-        <ul className="flex flex-col pb-2 pl-4.5">
-          <li className="pb-1 text-xs text-muted-foreground">{t(`room.means.${part.kind}`, { name: shared.name })}</li>
-          {part.items.map((item, at) => (
-            <Thing key={item.id ?? `${item.what}-${at}`} item={item} {...shared} />
-          ))}
-          {part.more > 0 && (
-            <li className="text-xs text-muted-foreground">
-              {t(part.more === 1 ? "room.moreOne" : "room.more", { count: part.more })}
-            </li>
-          )}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-type Props = { sessionId: string; name: string; room: Room; actions: RoomActions; pays: Pays };
-
-/** The parts as one bar, in the order of the lines below it. The rest of it is free. */
-function Bar({ parts, limit }: { parts: readonly Filled[]; limit: number }) {
-  return (
-    <div aria-hidden data-room-bar="" className="flex h-3 gap-px overflow-hidden rounded-full bg-muted">
-      {parts.map(({ kind, tokens }) => (
-        <span key={kind} className={cn("min-w-0.5", TONE[kind])} style={{ width: `${percentOf(tokens, limit)}%` }} />
-      ))}
-    </div>
-  );
-}
-
-/** What the AI only knows by name: its size, and a dash, for it takes no room until it is needed. */
-function Waiting({ room, actions }: { room: Room; actions: RoomActions }) {
+/** What the AI only knows by name: its size where hz knows it, for it takes no room until it is needed. */
+function Waiting({ room, more, ...things }: { room: Room; more: ReactNode } & Things) {
   const [open, setOpen] = useState(false);
   const list = useId();
-  if (room.waiting.length === 0 || room.on_demand < 1) return null;
+  if (room.waiting.length === 0) return null;
+  const size = waitingSize(room);
   return (
     <li>
       <NavRow aria-expanded={open} aria-controls={list} onClick={() => setOpen((was) => !was)} className={PRESS}>
         <Line
           tone={FREE}
-          name={t(room.on_demand === 1 ? "room.waiting.one" : "room.waiting", { count: room.on_demand })}
-          tokens={waitingSize(room)}
-          share="–"
+          name={
+            room.on_demand === 0
+              ? t("room.waiting.some")
+              : t(room.on_demand === 1 ? "room.waiting.one" : "room.waiting", { count: room.on_demand })
+          }
+          tokens={size}
+          share={size && "–"}
         />
         <ChevronRight aria-hidden className={cn("size-4 text-icon", open && "rotate-90")} />
       </NavRow>
@@ -222,39 +131,21 @@ function Waiting({ room, actions }: { room: Room; actions: RoomActions }) {
         {open && (
           <>
             <li className="pb-1 text-xs text-muted-foreground">{t("room.waiting.means")}</li>
-            {room.waiting.map((item) => {
-              const off = actions.switchOff(item);
-              const called = item.name ?? "";
-              return (
-                <li key={item.id ?? called} className="flex min-h-11 items-center gap-2 text-sm">
-                  <span className="min-w-0 flex-1 py-1">
-                    <span className="block [overflow-wrap:anywhere]">{called}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {t(item.tools === 1 ? "room.tool" : "room.tools", { count: item.tools ?? 0 })} ·{" "}
-                      {item.waits != null
-                        ? t("room.waiting.size", { count: kilo(item.waits) })
-                        : t("room.waiting.unknown")}
-                    </span>
-                  </span>
-                  {off && (
-                    <Button
-                      type="button"
-                      data-pane-action
-                      variant="ghost"
-                      size="sm"
-                      disabled={actions.busy}
-                      aria-label={t("room.can.offHere", { action: t("room.can.off"), name: called })}
-                      onClick={off}
-                    >
-                      {t("room.can.off")}
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-            {room.waiting_more > 0 && (
-              <li className="pb-2 text-xs text-muted-foreground">{t("room.more", { count: room.waiting_more })}</li>
-            )}
+            {room.waiting.map((item) => (
+              <Thing
+                key={item.ref ?? item.id ?? item.name}
+                item={item}
+                among={room.waiting}
+                note={[
+                  item.tools ? t(item.tools === 1 ? "room.tool" : "room.tools", { count: item.tools }) : "",
+                  item.waits != null ? t("room.waiting.size", { count: kilo(item.waits) }) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {...things}
+              />
+            ))}
+            {more}
           </>
         )}
       </ul>
@@ -331,15 +222,140 @@ function SumUp({ name, room, actions }: { name: string; room: Room; actions: Roo
   );
 }
 
-export function RoomView({ sessionId, name, room: read, actions, pays }: Readonly<Props>) {
-  const room = oneNumber(read);
+/** Every thing of every part, read once somebody wants more than the largest. */
+function useAll(sessionId: string, newest: string, wanted: boolean) {
+  return useQuery({
+    queryKey: keys.heinzel.room.every(sessionId, newest),
+    queryFn: () =>
+      unwrap(api.GET("/heinzel/chat-context", { params: { query: { session_id: sessionId, every: true } } })),
+    enabled: wanted,
+    retry: false,
+  });
+}
+
+/** So wide the text stands beside its list; else it takes the list's place. */
+const BESIDE = 640;
+
+export function RoomView(props: Readonly<Props>) {
+  const { sessionId, name, actions, newest = "" } = props;
+  const path = useReadingPath();
+  const { at, left } = path;
+  const whole = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const wide = useWidth(whole) >= BESIDE;
+  const inFrame = useContext(ReadingSlot) !== null;
+  useEffect(() => {
+    if (left && at === null) backTo(list.current, left);
+  }, [left, at]);
+  const instead = at !== null && !inFrame && !wide;
+  const [notes, setNotes] = useState(false);
+  const onSummary = () => {
+    path.back();
+    setNotes(true);
+  };
+  return (
+    <div ref={whole} className={cn(at !== null && !inFrame && wide && "grid grid-cols-2 items-start gap-6")}>
+      <div ref={list} className={cn("min-w-0", instead && "hidden")}>
+        <Fullness {...props} path={path} notes={notes} onNotes={setNotes} />
+      </div>
+      <Reading
+        source={{ sessionId, name, turnId: null, newest }}
+        path={path}
+        can={(text) => <About text={text} {...{ name, actions, onSummary }} />}
+        className={cn(!inFrame && "rounded-lg border border-border", !inFrame && wide && "sticky top-4 max-h-[80vh]")}
+      />
+    </div>
+  );
+}
+
+/** Below a text that is read: the way to its message, or to where the person changes it. */
+function About({
+  text,
+  name,
+  actions,
+  onSummary,
+}: {
+  text: ContextText;
+  name: string;
+  actions: RoomActions;
+  onSummary: () => void;
+}) {
+  const { what, id, ref, can } = text;
+  if (can === "see-notes")
+    return (
+      <Button type="button" data-pane-action size="sm" onClick={onSummary}>
+        {t("room.summary.change")}
+      </Button>
+    );
+  if (what === "tool") return null;
+  const goes = id ? actions.goTo(id) : null;
+  if (goes)
+    return (
+      <Button type="button" data-pane-action size="sm" onClick={goes}>
+        {t("room.can.goThere")}
+      </Button>
+    );
+  const named = ref.startsWith("place:") ? ref.slice("place:".length) : id;
+  const item = { what, id: named ?? null, name: text.name ?? null, tokens: 0, can: can ?? null, on_demand: false };
+  return <Can item={item as RoomItem} name={name} actions={actions} />;
+}
+
+function Fullness({
+  sessionId,
+  name,
+  room: read,
+  actions,
+  pays,
+  newest = "",
+  path,
+  notes: reading,
+  onNotes: setReading,
+}: Props & { path: ReadingPath; notes: boolean; onNotes: (open: boolean) => void }) {
+  const [every, setEvery] = useState(false);
+  const all = useAll(sessionId, newest, every);
+  const listed = all.data;
+  const room = oneNumber(
+    listed
+      ? {
+          ...read,
+          parts: read.parts.map((part) => {
+            const whole = listed.parts.find(({ kind }) => kind === part.kind);
+            return whole ? { ...part, items: whole.items, more: 0 } : part;
+          }),
+          waiting: listed.waiting,
+          waiting_more: 0,
+        }
+      : read,
+  );
   const yours = needsYou(room);
-  const [reading, setReading] = useState(false);
   const summary = useId();
   const { limit, used } = room;
   const filled = room.parts.filter(isFilled).sort((a, b) => b.tokens - a.tokens);
   const older = room.summed_up > 0;
-  const onNotes = older ? () => setReading((was) => !was) : undefined;
+  const onNotes = () => setReading(!reading);
+  const things: Things = {
+    name,
+    text: actions.text,
+    onRead: (item, among) =>
+      path.open(
+        item.ref ?? "",
+        among.flatMap(({ ref }) => ref ?? []),
+      ),
+    act: (item) => <Can item={item} name={name} actions={actions} />,
+  };
+  const more = (count: number) =>
+    count > 0 && (
+      <li>
+        <Button type="button" data-pane-action size="sm" disabled={all.isFetching} onClick={() => setEvery(true)}>
+          {t(count === 1 ? "room.moreOne" : "room.more", { count })}
+        </Button>
+        {all.isError && (
+          <span role="alert" className="pl-2 text-xs">
+            {t("inside.failed")}
+          </span>
+        )}
+      </li>
+    );
   const kept = room.parts.find(({ kind }) => kind === "reserve")?.tokens ?? 0;
   const how = moreRoom(room);
   const about = room.measured ? "" : t("room.about");
@@ -368,14 +384,14 @@ export function RoomView({ sessionId, name, room: read, actions, pays }: Readonl
       {yours && <p className="text-sm">{t("room.left.do")}</p>}
       <ul className="flex flex-col">
         {filled.map((part) => (
-          <Part key={part.kind} part={part} limit={limit} name={name} actions={actions} onNotes={onNotes} />
+          <Part key={part.kind} part={part} limit={limit} more={more(part.more)} {...things} />
         ))}
         {limit !== null && (
           <>
-            <li className={cn(ROW, "min-h-9")}>
+            <li className={cn(LINE, "min-h-9")}>
               <Line tone={RESERVE} name={t("room.reserve")} tokens={kilo(kept)} share={share(kept, limit)} />
             </li>
-            <li className={cn(ROW, "min-h-9")}>
+            <li className={cn(LINE, "min-h-9")}>
               <Line
                 tone={FREE}
                 name={t("room.free")}
@@ -385,7 +401,7 @@ export function RoomView({ sessionId, name, room: read, actions, pays }: Readonl
             </li>
           </>
         )}
-        <Waiting room={room} actions={actions} />
+        <Waiting room={room} more={more(room.waiting_more)} {...things} />
       </ul>
       {actions.off && (
         <p role="status" className="flex flex-wrap items-center gap-2 text-sm">

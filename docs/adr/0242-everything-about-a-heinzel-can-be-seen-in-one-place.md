@@ -95,6 +95,39 @@ over the message field goes; and that a tab "Customize" takes the place of the H
     words. It has no end date, as the copy of an answer has none, and retiring the Heinzel keeps it. The last few copies
     a person looked at are held in memory; `_done_copies.forget` drops those of a Heinzel that is deleted for good.
 
+**Going back in a talk** (2026-12-28)
+
+14. **A person can take a talk back to before any message of theirs.** Its words and files stand in the message field
+    again. From then on nothing after that point counts: not for the AI, its summaries, the search in the talk or the sum
+    of the talk. The money spent still counts, for it is spent.
+15. **Nothing is erased.** Going back is one line in the journal (`talk.rewound`) that names the first message that no
+    longer counts; taking that back is a second line (`talk.rewind-undone`). One place (`_rewind.gone`) says which
+    messages these are, and whoever reads the talk asks it. A summary that knew a part that is gone, or was written while a
+    part was gone that is back, is not used.
+16. **What the Heinzel did stays done**, and the question before says so and names it. Files, jobs and sent things have
+    ways back of their own. A message that an answer took in while it was written belongs to that answer's question.
+17. Going back waits until nothing is being answered, and can be undone until the person writes again. No agent has it: a
+    Heinzel that could make its person's talk forget would hide what it said.
+
+**What an AI had before it, word for word** (2026-12-28)
+
+18. **Every thing in the context opens and is read as the AI gets it**, in one view: a rule, a tool, a message, what was
+    sensed, a job, a file. The view says its size and where it comes from, and the exact form is one press away. The
+    same view serves the next question and an answer of long ago.
+19. **What an answer had is kept by reference.** After each answer hz writes one list into the chat's journal
+    (`interactive.had`): for each message its place there, its length and a fingerprint. hz's own words and the tools are
+    kept once under their fingerprint (`interactive.had-words`), and the answers that had them name them. There is no
+    second copy of the talk, of a file or of a note.
+20. **Nothing is passed off as what the AI got that isn't.** When somebody reads an old message, hz writes it again as it
+    does for the AI and compares the fingerprints. The view says when these are only the words, when it is as it is
+    today (a note, or a connector that was never fetched), when it is gone and when hz has not kept it. A run of a job
+    keeps no such list, for it holds what the run read. An answer from before says "not recorded".
+21. **Only its person reads it**, in the app: no agent, no other Heinzel and no command. What looks like a key is hidden,
+    as in point 12.
+22. **"About this answer" says what hz has recorded and nothing else**: when, how long, by whom, what was done, changed and
+    used. Closed it reads nothing and speaks of no money. New in the record are the time to the first word, where
+    somebody read along, and the version of hz.
+
 ### Consequences
 
 - Good, because a new part of a Heinzel has a place: a tab and a size, no page of its own.
@@ -104,6 +137,9 @@ over the message field goes; and that a tab "Customize" takes the place of the H
 - Bad, because a talk of 14,000 tokens in a room of 200,000 has two measures: how full the AI is, and how long the talk may
   get. Both stand there, the second one beside the choice.
 - Bad, because a longer talk makes each question dearer. The choice says so.
+- Bad, because an hz from before going back existed shows and tells the whole talk again when somebody returns to it.
+- Bad, because each answer adds a list of its messages to the journal, about 100 bytes for each.
+- Bad, because a note is shown as it is today: a copy from then would outlive a note its person has deleted.
 
 ### Confirmation
 
@@ -111,4 +147,7 @@ over the message field goes; and that a tab "Customize" takes the place of the H
 and page go by the same length. `heinzel_done_test.py` puts a made-up key into calls, outputs and the kept copy and looks
 for it, also in the files on disk. `InsideHost.test.tsx` holds that there is one view at any time and that it keeps what
 was written; `Inside.test.tsx`, `Tabs.test.tsx` and the walks `web/e2e/chat-inside.mjs` and `heinzel-page.mjs` hold both
-sizes, the tabs, the lines, the addresses and what is read when.
+sizes, the tabs, the lines, the addresses and what is read when. `heinzel_rewind_test.py` asks what the AI hears, what a
+search finds and what the sum says after going back and after Undo; `Rewind.test.tsx` holds the row, the question and what
+comes back. `heinzel_context_text_test.py` compares every line of an old answer with what the model was sent, and
+`About.test.tsx` holds the rows and that a closed one reads nothing.

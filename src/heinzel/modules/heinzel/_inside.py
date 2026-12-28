@@ -5,7 +5,10 @@ Nothing is asked of an AI for it, and nothing is written down. How full the chat
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._rewind",
+    "heinzel.modules.heinzel._turn_activity",
+]
 
 import threading
 from dataclasses import dataclass, field
@@ -16,6 +19,7 @@ from pydantic import Field
 
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._levels import Level
+from heinzel.modules.heinzel._rewind import gone
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.spec._model import BaseModel
@@ -74,6 +78,8 @@ class _Sum:
         )
     )
     used: list["TurnUse"] = field(default_factory=list["TurnUse"])
+    out: frozenset[int] = frozenset()
+    """The messages its person went back from: what they cost was spent, and nothing else of them counts."""
 
 
 class ChatSums:
@@ -88,7 +94,8 @@ class ChatSums:
         """The sum over all `events` of this chat."""
         with self._lock:
             before = self._sums.get((crud.repository.principal_id, session)) or _Sum()
-            now = _added(crud, session, events, before)
+            out = gone(events)
+            now = _added(crud, session, events, before if before.out == out else _Sum(out=out))
             self._sums[crud.repository.principal_id, session] = now
             return now
 
@@ -104,18 +111,21 @@ def _added(crud: "SessionCrud", session: str, events: list[SessionEvent], before
             turn = interactive_turn_id(str(event.data.get("message_id")))
         if turn in runs:
             continue
-        change: dict[str, object] = {"messages": so_far.messages + 1, "since": so_far.since or event.ts}
+        counts = event.seq not in before.out
+        change: dict[str, object] = {}
+        if counts:
+            change |= {"messages": so_far.messages + 1, "since": so_far.since or event.ts}
         if event.kind == "message.replied":
             reply = crud.read_message(session, event)
             usd = reply.cost_usd
-            change["answers"] = so_far.answers + 1
-            change["seconds"] = so_far.seconds + (reply.seconds or 0)
+            change["answers"] = so_far.answers + counts
+            change["seconds"] = so_far.seconds + ((reply.seconds or 0) if counts else 0)
             change["cost_usd"] = so_far.cost_usd + (usd or 0)
             change["covered_usd"] = so_far.covered_usd + ((usd or 0) if reply.billing == "plan" else 0)
             change["unpriced"] = so_far.unpriced + (usd is None)
-            used += [reply.used] if reply.used is not None else []
+            used += [reply.used] if reply.used is not None and counts else []
         so_far = so_far.model_copy(update=change)
-    return _Sum(events[-1].seq if events else 0, so_far, used[-LAST:])
+    return _Sum(events[-1].seq if events else 0, so_far, used[-LAST:], before.out)
 
 
 def price_levels(models: "Mapping[Level, TalkModel]", used: list["TurnUse"]) -> list[LevelPrice]:

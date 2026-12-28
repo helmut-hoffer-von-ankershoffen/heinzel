@@ -680,6 +680,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/answer-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what the AI had before it when it gave one answer: its rules, tools, talk, notes and files.
+         * @description Show what the AI had before it when it gave one answer: its rules, tools, talk, notes and files.
+         */
+        get: operations["heinzel_answer_context"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/answer-data-question": {
         parameters: {
             query?: never;
@@ -694,6 +714,26 @@ export interface paths {
          * @description Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.
          */
         post: operations["heinzel_answer_data_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/answer-done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what one answer did that stays: the notes it wrote, and its steps that did more than look.
+         * @description Show what one answer did that stays: the notes it wrote, and its steps that did more than look.
+         */
+        get: operations["heinzel_answer_done"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1389,6 +1429,26 @@ export interface paths {
          * @description Inspect the latest recorded connected-read state for this session.
          */
         get: operations["heinzel_connected_read_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/context-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.
+         * @description Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.
+         */
+        get: operations["heinzel_context_text"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3756,6 +3816,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/rewind-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a chat back to before one of your messages; the Heinzel no longer knows what came after.
+         * @description Take a chat back to before one of your messages; the Heinzel no longer knows what came after.
+         *
+         *     Nothing is erased, and what the Heinzel did stays done.
+         */
+        post: operations["heinzel_rewind_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/run-command": {
         parameters: {
             query?: never;
@@ -4927,6 +5009,26 @@ export interface paths {
          * @description Press the Undo button under an answer; refused when it says something else by now.
          */
         post: operations["heinzel_undo_offered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/undo-rewind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let the part of a chat count again that you went back from; only until you write something new.
+         * @description Let the part of a chat count again that you went back from; only until you write something new.
+         */
+        post: operations["heinzel_undo_rewind"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10270,6 +10372,102 @@ export interface components {
             up?: components["schemas"]["AlertView"][];
         };
         /**
+         * AnswerContext
+         * @description What the AI had before it when it gave one answer.
+         */
+        AnswerContext: {
+            /**
+             * At
+             * @description When the AI was last asked for this answer.
+             */
+            at?: string | null;
+            /**
+             * Model
+             * @description The exact name of the model.
+             */
+            model?: string | null;
+            /**
+             * Parts
+             * @description What that was, largest first; estimates.
+             * @default []
+             */
+            parts: components["schemas"]["ContextPart"][];
+            /**
+             * Recorded
+             * @description Whether hz has kept it; an answer from before hz did has nothing here.
+             */
+            recorded: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Tokens
+             * @description What it read in that request, as it counted itself.
+             */
+            tokens?: number | null;
+            /**
+             * Turn Id
+             * @description The turn of that answer.
+             */
+            turn_id: string;
+            /**
+             * Waiting
+             * @description The places it only knew by name.
+             * @default []
+             */
+            waiting: components["schemas"]["ContextItem"][];
+        };
+        /**
+         * AnswerDone
+         * @description What one answer did that stays.
+         */
+        AnswerDone: {
+            /**
+             * Did
+             * @description Its steps that did more than look, in plain words, each once.
+             */
+            did: string[];
+            /**
+             * Notes
+             * @description The notes it wrote, the first one first.
+             */
+            notes: components["schemas"]["AnswerNote"][];
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Turn Id
+             * @description The turn of that answer.
+             */
+            turn_id: string;
+        };
+        /**
+         * AnswerNote
+         * @description A note this answer wrote, changed or put away.
+         */
+        AnswerNote: {
+            /**
+             * Did
+             * @description What became of it.
+             * @enum {string}
+             */
+            did: "new" | "changed" | "undone" | "deleted";
+            /**
+             * Note
+             * @description Its id.
+             */
+            note: string;
+            /**
+             * Title
+             * @description What it was called then; empty if nobody knows any more.
+             */
+            title: string;
+        };
+        /**
          * Answered
          * @description How the Heinzel stands after an answer, and which one was made or changed by it.
          */
@@ -10790,6 +10988,24 @@ export interface components {
         };
         /** @enum {string} */
         AvatarSlot: "hat-young" | "hat-grown" | "hat-old" | "outfit-baby" | "outfit-young" | "outfit-grown" | "outfit-old";
+        /**
+         * AwayTime
+         * @description A time of the talk that no longer counts.
+         */
+        AwayTime: {
+            /**
+             * Since
+             * Format: date-time
+             * @description When its first message came.
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             * @description When its person went back.
+             */
+            until: string;
+        };
         /**
          * BackendBinding
          * @description The effective choice pinned to a turn; changing it takes effect between turns.
@@ -14194,6 +14410,55 @@ export interface components {
             passed: boolean;
         };
         /**
+         * ContextEntry
+         * @description One of the things a place holds, such as a tool; it is read by itself.
+         */
+        ContextEntry: {
+            /**
+             * Name
+             * @description What it is called; empty for a note that is gone.
+             */
+            name: string;
+            /**
+             * Ref
+             * @description What `context-text` takes to show it.
+             */
+            ref: string;
+            /**
+             * Text
+             * @description What it is for, in one line.
+             */
+            text: string;
+        };
+        /**
+         * ContextField
+         * @description One argument of a tool, or one thing in data.
+         */
+        ContextField: {
+            /**
+             * Kind
+             * @description What may stand there, for the argument of a tool.
+             * @default
+             */
+            kind: string;
+            /**
+             * Name
+             * @description Its name; empty for one of a list.
+             */
+            name: string;
+            /**
+             * Needed
+             * @description Whether a call can't do without it.
+             * @default false
+             */
+            needed: boolean;
+            /**
+             * Text
+             * @description What it means, or what stands there.
+             */
+            text: string;
+        };
+        /**
          * ContextItem
          * @description One thing in a part.
          */
@@ -14220,6 +14485,11 @@ export interface components {
              */
             on_demand: boolean;
             /**
+             * Ref
+             * @description What `context-text` takes to show it word for word.
+             */
+            ref?: string | null;
+            /**
              * Seq
              * @description Where the message stands in the chat, as its `seq` there.
              */
@@ -14244,7 +14514,7 @@ export interface components {
              * @description What it is; the app has the words.
              * @enum {string}
              */
-            what: "yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around";
+            what: "yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes";
         };
         /**
          * ContextPart
@@ -14253,7 +14523,7 @@ export interface components {
         ContextPart: {
             /**
              * Items
-             * @description What it consists of: the 20 largest, largest first.
+             * @description What it consists of, largest first: the 20 largest, or all.
              * @default []
              */
             items: components["schemas"]["ContextItem"][];
@@ -14274,6 +14544,116 @@ export interface components {
              * @description About how many tokens.
              */
             tokens: number;
+        };
+        /**
+         * ContextText
+         * @description One thing of what an AI has before it, word for word; keys and sign-ins are taken out.
+         */
+        ContextText: {
+            /**
+             * At
+             * @description When it was said, sensed, given or made.
+             */
+            at?: string | null;
+            /**
+             * Can
+             * @description What the person can do with it; null is nothing.
+             */
+            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove") | null;
+            /**
+             * Entries
+             * @description What is in it, each to read by itself.
+             * @default []
+             */
+            entries: components["schemas"]["ContextEntry"][];
+            /**
+             * Fields
+             * @description The arguments of a tool, or what stands in data.
+             * @default []
+             */
+            fields: components["schemas"]["ContextField"][];
+            /**
+             * Form
+             * @description How the words are written.
+             * @default plain
+             * @enum {string}
+             */
+            form: "plain" | "markdown";
+            /**
+             * Hidden
+             * @description Whether hz has taken out what looks like a key.
+             * @default false
+             */
+            hidden: boolean;
+            /**
+             * Id
+             * @description Of the message, file or note.
+             */
+            id?: string | null;
+            /**
+             * Kept
+             * @description `exact`: these are the words it got. `words`: what it is made of, though the AI may have had only a part or a little more around it. `today`: as it is now, for hz has no copy from then. `expired`: it is gone. `no`: hz has not kept it.
+             * @enum {string}
+             */
+            kept: "exact" | "words" | "today" | "expired" | "no";
+            /**
+             * Letters
+             * @description How long it is for the AI.
+             */
+            letters: number;
+            /**
+             * Name
+             * @description Its own name, where it has one.
+             */
+            name?: string | null;
+            /**
+             * On Demand
+             * @description The AI knows only its name and fetches it when needed.
+             * @default false
+             */
+            on_demand: boolean;
+            /**
+             * Place
+             * @description Of a tool the place it belongs to, of a file its kind.
+             */
+            place?: string | null;
+            /**
+             * Raw
+             * @description Letter for letter as the AI gets it, where that looks different.
+             * @default
+             */
+            raw: string;
+            /**
+             * Ref
+             * @description Which one.
+             */
+            ref: string;
+            /**
+             * Seq
+             * @description Where the message stands in the chat, as its `seq` there.
+             */
+            seq?: number | null;
+            /**
+             * Text
+             * @description The words, to read.
+             */
+            text: string;
+            /**
+             * Tokens
+             * @description About how many tokens; null when nobody can tell yet.
+             */
+            tokens?: number | null;
+            /**
+             * What
+             * @description What it is; the app has the words.
+             */
+            what: ("yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes") | "tool";
+            /**
+             * Whole
+             * @description Whether that is all of it.
+             * @default true
+             */
+            whole: boolean;
         };
         /**
          * ContractGraph
@@ -27004,6 +27384,70 @@ export interface components {
             version: string;
         };
         /**
+         * Rewound
+         * @description How a talk stands after going back, or how it would.
+         */
+        Rewound: {
+            /**
+             * Done
+             * @description What the Heinzel did in that part, in plain words. It stays done, whatever goes.
+             */
+            done?: string[];
+            /**
+             * Exchanges
+             * @description How many questions these were, each with its answer.
+             */
+            exchanges: number;
+            /**
+             * Messages
+             * @description How many messages of both no longer count.
+             */
+            messages: number;
+            /**
+             * Pointed
+             * @description What its words point at with an @.
+             */
+            pointed?: components["schemas"]["Pointed"][];
+            /**
+             * Rewind Id
+             * @description What `undo-rewind` takes; empty while nothing has gone.
+             * @default
+             */
+            rewind_id: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Text
+             * @description The words of the message, to change and send again.
+             * @default
+             */
+            text: string;
+            /**
+             * Things
+             * @description The files that went along with it.
+             */
+            things?: components["schemas"]["Added"][];
+        };
+        /**
+         * RewoundTalk
+         * @description That the person has gone back in this talk (ADR 0242).
+         */
+        RewoundTalk: {
+            /**
+             * Away
+             * @description The times that no longer count, the oldest first.
+             */
+            away: components["schemas"]["AwayTime"][];
+            /**
+             * Rewind Id
+             * @description What `undo-rewind` takes; null once something new was written, or it was undone.
+             */
+            rewind_id?: string | null;
+        };
+        /**
          * RollingConnectedGrantProposal
          * @description A distinct reviewed rolling-window grant, never an implicit upgrade of a fixed grant.
          */
@@ -28105,10 +28549,20 @@ export interface components {
              */
             ending?: ("requests" | "calls" | "time" | "tokens" | "loop" | "provider" | "stopped" | "restart") | null;
             /**
+             * First Word Seconds
+             * @description How long that turn worked until its first word was on the screen; absent when nobody read along.
+             */
+            first_word_seconds?: number | null;
+            /**
              * Heard In
              * @description The turn that took this message in while it worked, for the short reply that says so; its answer is the answer to the message.
              */
             heard_in?: string | null;
+            /**
+             * Hz Version
+             * @description The version of hz that wrote this reply, if recorded.
+             */
+            hz_version?: string | null;
             /**
              * Id
              * @description The stable message id; accepted user messages retain their request id.
@@ -28291,6 +28745,8 @@ export interface components {
             questions?: components["schemas"]["Question"][];
             /** @description The earliest accepted message without a recorded answer or resolution, across all pages. */
             queue_head?: components["schemas"]["SessionMessage"] | null;
+            /** @description What of the talk its person went back from; absent while all of it counts. */
+            rewound?: components["schemas"]["RewoundTalk"] | null;
             /** @description The authoritative schedule and effective eligibility, when available. */
             schedule?: components["schemas"]["WakeScheduleView"] | null;
             /**
@@ -35958,6 +36414,30 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_rewind_chat_Input */
+        heinzel_rewind_chat_Input: {
+            /**
+             * Dry Run
+             * @description Only show what would go.
+             * @default false
+             */
+            dry_run: boolean;
+            /**
+             * Message Id
+             * @description The message of yours before which the chat goes on.
+             */
+            message_id: string;
+            /**
+             * Seen
+             * @description How many messages you saw go; refused when there are more or fewer by now.
+             */
+            seen?: number | null;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_run_command_Input */
         heinzel_run_command_Input: {
             /**
@@ -36770,6 +37250,19 @@ export interface components {
              */
             turn_id: string;
         };
+        /** heinzel_undo_rewind_Input */
+        heinzel_undo_rewind_Input: {
+            /**
+             * Rewind Id
+             * @description The time you went back, as its answer names it.
+             */
+            rewind_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_workspace_accept_Input */
         heinzel_workspace_accept_Input: {
             /**
@@ -37269,6 +37762,9 @@ export type SchemaAgentWrites = components['schemas']['AgentWrites'];
 export type SchemaAlertRights = components['schemas']['AlertRights'];
 export type SchemaAlertView = components['schemas']['AlertView'];
 export type SchemaAlertsUp = components['schemas']['AlertsUp'];
+export type SchemaAnswerContext = components['schemas']['AnswerContext'];
+export type SchemaAnswerDone = components['schemas']['AnswerDone'];
+export type SchemaAnswerNote = components['schemas']['AnswerNote'];
 export type SchemaAnswered = components['schemas']['Answered'];
 export type SchemaAppleModelNow = components['schemas']['AppleModelNow'];
 export type SchemaArtifact = components['schemas']['Artifact'];
@@ -37283,6 +37779,7 @@ export type SchemaAutomaticUpdates = components['schemas']['AutomaticUpdates'];
 export type SchemaAvailablePlugin = components['schemas']['AvailablePlugin'];
 export type SchemaAvatar = components['schemas']['Avatar'];
 export type SchemaAvatarSlot = components['schemas']['AvatarSlot'];
+export type SchemaAwayTime = components['schemas']['AwayTime'];
 export type SchemaBackendBinding = components['schemas']['BackendBinding'];
 export type SchemaBackgroundSettings = components['schemas']['BackgroundSettings'];
 export type SchemaBindingResult = components['schemas']['BindingResult'];
@@ -37375,8 +37872,11 @@ export type SchemaConnector = components['schemas']['Connector'];
 export type SchemaConnectorCapability = components['schemas']['ConnectorCapability'];
 export type SchemaConnectorReport = components['schemas']['ConnectorReport'];
 export type SchemaConnectorTest = components['schemas']['ConnectorTest'];
+export type SchemaContextEntry = components['schemas']['ContextEntry'];
+export type SchemaContextField = components['schemas']['ContextField'];
 export type SchemaContextItem = components['schemas']['ContextItem'];
 export type SchemaContextPart = components['schemas']['ContextPart'];
+export type SchemaContextText = components['schemas']['ContextText'];
 export type SchemaContractGraph = components['schemas']['ContractGraph'];
 export type SchemaContractReviewView = components['schemas']['ContractReviewView'];
 export type SchemaContractVersion = components['schemas']['ContractVersion'];
@@ -37743,6 +38243,8 @@ export type SchemaRequirementStatus = components['schemas']['RequirementStatus']
 export type SchemaResolveWhen = components['schemas']['ResolveWhen'];
 export type SchemaRestart = components['schemas']['Restart'];
 export type SchemaRestarted = components['schemas']['Restarted'];
+export type SchemaRewound = components['schemas']['Rewound'];
+export type SchemaRewoundTalk = components['schemas']['RewoundTalk'];
 export type SchemaRollingConnectedGrantProposal = components['schemas']['RollingConnectedGrantProposal'];
 export type SchemaRollingWindowPolicy = components['schemas']['RollingWindowPolicy'];
 export type SchemaRowAction = components['schemas']['RowAction'];
@@ -38028,6 +38530,7 @@ export type SchemaHeinzelReviewReleaseDraftInput = components['schemas']['heinze
 export type SchemaHeinzelRevokeConnectedReadInput = components['schemas']['heinzel_revoke_connected_read_Input'];
 export type SchemaHeinzelRevokeConnectedReadSetInput = components['schemas']['heinzel_revoke_connected_read_set_Input'];
 export type SchemaHeinzelRevokeReleaseWorkflowInput = components['schemas']['heinzel_revoke_release_workflow_Input'];
+export type SchemaHeinzelRewindChatInput = components['schemas']['heinzel_rewind_chat_Input'];
 export type SchemaHeinzelRunCommandInput = components['schemas']['heinzel_run_command_Input'];
 export type SchemaHeinzelRunJobNowInput = components['schemas']['heinzel_run_job_now_Input'];
 export type SchemaHeinzelSaveJobInput = components['schemas']['heinzel_save_job_Input'];
@@ -38067,6 +38570,7 @@ export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_
 export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
 export type SchemaHeinzelUndoOfferedInput = components['schemas']['heinzel_undo_offered_Input'];
+export type SchemaHeinzelUndoRewindInput = components['schemas']['heinzel_undo_rewind_Input'];
 export type SchemaHeinzelWorkspaceAcceptInput = components['schemas']['heinzel_workspace_accept_Input'];
 export type SchemaHeinzelWorkspaceCodeReadInput = components['schemas']['heinzel_workspace_code_read_Input'];
 export type SchemaHeinzelWorkspaceCutInput = components['schemas']['heinzel_workspace_cut_Input'];
@@ -39064,6 +39568,39 @@ export interface operations {
             };
         };
     };
+    heinzel_answer_context: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The answer's `turn_id`. */
+                turn_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerContext"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_answer_data_question: {
         parameters: {
             query?: never;
@@ -39084,6 +39621,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataAnswered"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_answer_done: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The answer's `turn_id`. */
+                turn_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerDone"];
                 };
             };
             /** @description Validation Error */
@@ -39517,6 +40087,8 @@ export interface operations {
         parameters: {
             query: {
                 session_id: string;
+                /** @description List every single thing, not only the 20 largest of a part. */
+                every?: boolean;
             };
             header?: never;
             path?: never;
@@ -40180,6 +40752,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectedReadState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_context_text: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description Which one, as `ref` of a thing there. */
+                ref: string;
+                /** @description As this answer had it; left out: as the next question has it. */
+                turn_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextText"];
                 };
             };
             /** @description Validation Error */
@@ -43926,6 +44533,39 @@ export interface operations {
             };
         };
     };
+    heinzel_rewind_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_rewind_chat_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rewound"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_run_command: {
         parameters: {
             query?: never;
@@ -45776,6 +46416,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelChanges"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_undo_rewind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_undo_rewind_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rewound"];
                 };
             };
             /** @description Validation Error */

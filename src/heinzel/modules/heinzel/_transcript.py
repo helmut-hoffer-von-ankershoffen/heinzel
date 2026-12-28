@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
@@ -33,6 +34,7 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._connected_heard import passed_on
 from heinzel.modules.heinzel._data_journal import READ, turns_that_heard_a_stranger
 from heinzel.modules.heinzel._job_records import STARTED
+from heinzel.modules.heinzel._rewind import gone
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.services.core._restart_first import RESTART_FIRST
 from heinzel.services.session._session_io import child, directory, identifier, open_file
@@ -214,8 +216,11 @@ class Transcript:
         self._journal = crud.repository.control_read(session)
         events = self._journal.events
         end = next((e.seq for e in events if _asks(e, before)), None) if before is not None else None
-        self.lines = [line for line in lines_of(events) if end is None or line.event.seq < end]
-        """Every message, the oldest first."""
+        out = gone(events)
+        self.lines = [
+            line for line in lines_of(events) if line.event.seq not in out and (end is None or line.event.seq < end)
+        ]
+        """Every message that counts, the oldest first."""
 
     def with_messages(self, messages: Sequence[Line]) -> None:
         """Put what the Heinzels wrote to each other between what was said in the chat, by their time."""

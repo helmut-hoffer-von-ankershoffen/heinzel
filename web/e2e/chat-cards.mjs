@@ -503,6 +503,7 @@ function answersOf(state) {
     costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2, unknown_turns: 0 },
     schedule: null,
     has_more: false,
+    rewound: now.rewound,
   });
   const actions = () => ({
     id: "c1",
@@ -587,6 +588,30 @@ function answersOf(state) {
         session_id: pip,
         turn_id: query.get("turn_id"),
         items: STEPS,
+      }),
+      "/api/heinzel/rewind-chat": ({ message_id, dry_run }) => {
+        const from = messages.findIndex((one) => one.id === message_id);
+        const goes = messages.slice(from);
+        if (!dry_run) {
+          presses.push(["rewind", message_id]);
+          messages.splice(from);
+          now.rewound = { rewind_id: "rewind-0123456789abcdef", away: [{ since: at(-9), until: at(0) }] };
+        }
+        return {
+          ...{ session_id: pip, rewind_id: now.rewound?.rewind_id ?? "", messages: goes.length },
+          ...{ exchanges: 1, done: [], text: goes[0].text, things: goes[0].things ?? [], pointed: [] },
+        };
+      },
+      "/api/heinzel/answer-done": (_, query) => ({
+        session_id: pip,
+        turn_id: query.get("turn_id"),
+        did: [],
+        notes: [],
+      }),
+      "/api/heinzel/answer-context": (_, query) => ({
+        ...{ session_id: pip, turn_id: query.get("turn_id"), recorded: true, at: at(2), model: "a-model", tokens: 900 },
+        parts: [{ kind: "rules", tokens: 900, more: 0, items: [{ ...{ what: "rules", ref: "rules" }, tokens: 900 }] }],
+        waiting: [],
       }),
       "/api/heinzel/tool-activity": none,
       "/api/heinzel/input-snapshot-history": none,
@@ -843,6 +868,16 @@ const RULES = [
       assert.equal(await page.getByRole("button", { name: /^Approve/ }).count(), 0, "nothing goes out meanwhile");
     },
   ],
+  [
+    /^Look at it$/,
+    async ({ page }) => {
+      const had = page.getByRole("complementary", { name: "What Pip had in mind" });
+      await had.getByRole("button", { name: /^Its instructions/ }).waitFor();
+      await page.keyboard.press("Escape");
+      await had.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.textContent === "Look at it");
+    },
+  ],
   [/^Look in Sent$/, did("look", UNSURE.id)],
   [/^Send again anyway$/, did("done", UNSURE.id)],
   [/^Search for this$/, did("search", "yes")],
@@ -868,6 +903,20 @@ const RULES = [
     /^Change and ask again$/,
     async ({ page, state }) =>
       assert.equal(await field(page).inputValue(), state.messages.findLast((one) => one.role === "user").text),
+  ],
+  [
+    /^Copy this message$/,
+    async ({ page, state }) =>
+      assert.ok(state.messages.some((one) => one.role === "user") && (await copied(page))?.length > 0),
+  ],
+  [
+    /^Rewind to before this message$/,
+    async ({ page, state, presses }) => {
+      await page.getByText(/^The chat went back/).waitFor();
+      const [kind, id] = presses.at(-1);
+      assert.equal(kind, "rewind");
+      assert.equal(await field(page).inputValue(), state.messages.find((one) => one.id === id).text);
+    },
   ],
   [
     /^Ask again$/,
@@ -910,7 +959,8 @@ const RULES = [
   ],
 ];
 
-const FOOT = /^(Copy this answer|Ask again|About this answer|Change and ask again)$/;
+const FOOT =
+  /^(Copy this answer|Ask again|About this answer|Change and ask again|Copy this message|Rewind to before this message)$/;
 
 /** What stands in the conversation: its answers and cards, not the head and not the field to write in. */
 const PRESSABLE = `:is(button, a[href], summary, input[type="checkbox"]):not(:disabled)`;
@@ -970,6 +1020,9 @@ async function pressAll({ browser, width, mode }, name, state, pressed) {
       const turned = () =>
         tag === "INPUT" ? target.isChecked() : target.evaluate((one) => one.closest("details").open);
       const before = rule ? null : await turned();
+      // The row under the person's own words shows once their message is pressed, as with a finger.
+      if (await target.evaluate((one) => one.closest("[data-own-row]") !== null))
+        await target.evaluate((one) => one.closest("[data-message-time-row]").click());
       await press(target);
       await page.waitForTimeout(150);
       if (rule) await rule[1]({ page, presses, state, words, target });

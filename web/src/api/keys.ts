@@ -167,6 +167,14 @@ export const keys = {
       all: (session: string) => ["heinzel", "room", session] as const,
       of: (session: string, newest: Part) => ["heinzel", "room", session, newest] as const,
       summary: (session: string, at: string | null) => ["heinzel", "room", session, "summary", at] as const,
+      /** Every single thing in it, and not only the largest. */
+      every: (session: string, newest: Part) => ["heinzel", "room", session, "every", newest] as const,
+      /** What one answer did that stays. */
+      done: (session: string, turn: string) => ["heinzel", "room", session, "done", turn] as const,
+      /** What it had for one answer; that never changes. */
+      had: (session: string, turn: string) => ["heinzel", "room", session, "had", turn] as const,
+      /** One thing of it, word for word: `of` an answer's turn, or of the newest message. */
+      text: (session: string, of: string, ref: string) => ["heinzel", "room", session, "text", of, ref] as const,
     },
     chatToolsAll: ["heinzel", "chat-tools"],
     chatTools: (session: string, place: Part) => ["heinzel", "chat-tools", session, place] as const,
