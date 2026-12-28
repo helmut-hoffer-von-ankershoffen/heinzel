@@ -39,6 +39,7 @@ from heinzel.modules.heinzel._job_fields import different
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
+from heinzel.modules.heinzel._job_setup import with_setup
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._older_in_memory import jobs_of, profile_of
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, NewState, OtherHeinzel
@@ -246,7 +247,7 @@ class Others:
                     state, until = waits.other.state, waits.other.until
             if times is not None:
                 fields = fields | {"when": times(begun.when).model_dump()}
-            fields = freed(begun, fields)
+            fields = freed(begun, with_setup(begun, fields))
             after = HeinzelJob.model_validate(begun.model_dump() | fields)
             after = after if fields and after != was else None
         if state is not None and _is_so(meant, state, until):

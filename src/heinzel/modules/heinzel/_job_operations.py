@@ -67,6 +67,7 @@ from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_setup import changed_setup, setup_of
 from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
@@ -298,20 +299,35 @@ def _register_jobs(module: Module) -> None:
                 "for whenever it can be. Left out: as before."
             ),
         ] = None,
+        fixed: Annotated[
+            list[str] | None,
+            Field(
+                description="Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. "
+                "Left out: as before. Another value waits for a press in the app."
+            ),
+        ] = None,
+        ask_first: Annotated[
+            str | None,
+            Field(
+                max_length=1000,
+                description="A command that is asked before each run and can say no; empty: none. Left out: as before.",
+            ),
+        ] = None,
         saw: Annotated[
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
     ) -> HeinzelJobs:
-        """Give a Heinzel a job, or write one anew; it counts at once.
+        """Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.
 
         Raises:
             HeinzelError: If it isn't you, or the times don't fit together.
         """
-        _owner(current)
+        way = _owner(current)
         named = title.strip() or " ".join(task.split())[:60].strip()
         try:
-            now = {each.job.job_id: each.job.when for each in JobJournal(service).jobs(session_id)} if job_id else {}
-            before = now.get(job_id, JobWhen())
+            jobs = {each.job.job_id: each.job for each in JobJournal(service).jobs(session_id)} if job_id else {}
+            there = jobs.get(job_id)
+            before = there.when if there is not None else JobWhen()
             timed = bool(at) or bool(first)
             when = JobWhen.model_validate(
                 {
@@ -334,10 +350,17 @@ def _register_jobs(module: Module) -> None:
                 today=today,
                 thinking=thinking,
                 skill=_skill_of(kernel, service, session_id, job_id, skill),
+                setup=changed_setup(setup_of(there), [] if fixed == ["none"] else fixed, ask_first),
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
         journal = JobJournal(service)
+        if way not in PRESSES and job.setup != setup_of(there):
+            if there is None:
+                msg = "Save the job first; then its fixed words, which wait for your press on a card in the app"
+                raise HeinzelError(msg)
+            journal.ask(session_id, job, by="person")
+            return jobs_view(service, kernel, session_id)
         journal.save_over(session_id, job, saw) if saw else journal.save(session_id, job)
         return _changed(service, kernel, session_id)
 

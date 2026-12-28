@@ -115,7 +115,14 @@ class Times(Words):
         return changed(before or JobWhen(), named)
 
 
-class Change(Times):
+class Fixed(Words):
+    """What a wish says of what stands fixed for the runs of a job (`_job_setup`)."""
+
+    fixed: list[str] | None = None
+    ask_first: str | None = None
+
+
+class Change(Times, Fixed):
     job_id: RequestId | None = None
     title: str | None = None
     task: str | None = None
@@ -128,7 +135,7 @@ class Change(Times):
     why: str = Field(default="", max_length=MAX_WHY)
 
 
-class OtherChange(Times):
+class OtherChange(Times, Fixed):
     name: str
     job: str = ""
     title: str | None = None
@@ -150,7 +157,7 @@ class AskAccess(Uses):
     why: str = Field(default="", max_length=600)
 
 
-class Propose(Times, Uses):
+class Propose(Times, Uses, Fixed):
     name: str
     role: str
     title: str

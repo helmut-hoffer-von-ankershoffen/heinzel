@@ -23,6 +23,7 @@ What = Literal[
     "tell",
     "thinking",
     "skill",
+    "setup",
     "today",
     "state",
     "model",

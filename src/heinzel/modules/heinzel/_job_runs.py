@@ -7,8 +7,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_answers",
+    "heinzel.modules.heinzel._job_asks_first",
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_known",
@@ -17,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_notice",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_turn",
@@ -52,8 +55,10 @@ from pydantic import JsonValue
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Kernel, Notifications
 from heinzel.kernel import Progress
+from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_answers import answers_mail, how_the_mails_stand
+from heinzel.modules.heinzel._job_asks_first import no_to
 from heinzel.modules.heinzel._job_first import FIRST, name_of_person, sample_line
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_known import Reports, note_only_the_web, with_last_look
@@ -63,6 +68,7 @@ from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
+from heinzel.modules.heinzel._job_setup import setup_of, words_for
 from heinzel.modules.heinzel._job_sources import not_asked
 from heinzel.modules.heinzel._job_times import crons, interval, last_time, next_in_words, too_late, usual_on
 from heinzel.modules.heinzel._job_turn import (
@@ -349,6 +355,7 @@ class JobRuns:
             skill=getattr(job, "skill", None),  # an hz in memory may hold a job from before there were any
             run_id=run.run_id,
         )
+        tools.sets(words_for(job, run))
         tools.told, tools.told_job = job.task, job.job_id
         tools.told_in_private = written_after_reading(self._crud, session, job.job_id)
         return tools
@@ -445,8 +452,23 @@ class JobRuns:
             )
             return said.message
 
+        # Before any AI is asked, so that a no costs nothing.
+        await self._ask_first(session, job, run, ends)
         begun = list[bool]()
         return await self._when_free(session, answer, begun, ends)
+
+    async def _ask_first(self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool]) -> None:
+        """Ask the one command that may say no to this run, if its person wanted one asked.
+
+        Raises:
+            _LeftOutError: If it says no, or can't be asked.
+        """
+        setup, able = setup_of(job), Commands.able(self._kernel, self._crud)
+        if setup is None or not setup.ask_first:
+            return
+        hands = Commands(self._kernel, self._crud, session, words_for(job, run)) if able else None
+        if why := await asyncio.to_thread(no_to, hands, setup.ask_first, ends):
+            raise _LeftOutError(why[:600])
 
     async def _when_free(
         self,
@@ -530,12 +552,13 @@ class JobRuns:
                 notice.send(text, ordered=ended.outcome in {"done", "partly"}, outside=outside)
 
     def _is_news(self, session: str, ended: JobRun) -> bool:
-        """Whether its person hears that a run was left out.
+        """Whether its person hears that a run was left out: always after a press.
 
         Not of the day's limit, which hz says once by itself, nor of the same words as for the run before.
         """
         before = next(iter(self._journal.runs(session, ended.job_id, 2)[1:]), None)
-        return ended.reason != _USED_UP and (before is None or before.reason != ended.reason)
+        again = before is not None and before.reason == ended.reason and ended.meant_for is not None
+        return ended.reason != _USED_UP and not again
 
     def _say_failure(self, session: str, job: HeinzelJob | None, ended: JobRun) -> None:
         """Answer the run's line in the chat with what went wrong, in hz's own words, unless it has an answer.

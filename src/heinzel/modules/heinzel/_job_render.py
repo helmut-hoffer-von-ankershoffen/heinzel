@@ -39,6 +39,7 @@ from heinzel.modules.heinzel._job_models import (
     MayRead,
 )
 from heinzel.modules.heinzel._job_place_models import JobPlace, MayTools
+from heinzel.modules.heinzel._job_setup import setup_lines, setup_of
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
 from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
@@ -90,6 +91,7 @@ def _job_lines(job: HeinzelJob) -> list[str]:
         f"  Tells you: {_TELLS[job.tell]}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
         *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
+        *(line for each in setup_lines(setup_of(job)) for line in labelled("Fixed for each run:", each)),
     ]
 
 

@@ -69,6 +69,8 @@ _GERMAN: Final = {
     ),
     "{who} sends you no notifications any more.": "{who} schickt dir keine Mitteilungen mehr.",
     "{who} thinks {hard} now.": "{who} denkt ab jetzt {hard} nach.",
+    "What stands fixed for each run of {who} is different now.": "Was für jeden Lauf von {who} feststeht, ist jetzt "
+    "anders.",
     "How hard {who} thinks is up to this app again.": "Wie gründlich {who} nachdenkt, wählt wieder diese App.",
     "{who} goes by the skill {skill} now.": "{who} geht jetzt nach dem Skill {skill} vor.",
     "{who} no longer goes by the skill {skill}.": "{who} geht nicht mehr nach dem Skill {skill} vor.",

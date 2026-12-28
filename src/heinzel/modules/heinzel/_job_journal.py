@@ -65,6 +65,7 @@ from heinzel.modules.heinzel._job_records import (
     facts_of,
     outcome_of,
 )
+from heinzel.modules.heinzel._job_setup import needs_a_yes
 from heinzel.modules.heinzel._one_day import same_but_days
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
@@ -247,8 +248,7 @@ class JobJournal:
     def _role(self, session: str, facts: Facts) -> str:
         if facts.role is None:
             return ""
-        role = self.crud.read_body(session, facts.role)
-        return role if isinstance(role, str) else ""
+        return role if isinstance(role := self.crud.read_body(session, facts.role), str) else ""
 
     def _jobs(self, session: str, facts: Facts) -> list[StandingJob]:
         return [
@@ -396,6 +396,7 @@ class JobJournal:
             before = self._job(session, facts.jobs[job.job_id]) if job.job_id in facts.jobs else None
             if before == job:
                 return job
+            needs_a_yes(before, job, author)
             if before is None and len(facts.jobs) >= MAX_JOBS:
                 msg = f"A Heinzel can have {MAX_JOBS} jobs; remove one first"
                 raise HeinzelError(msg)
@@ -435,6 +436,7 @@ class JobJournal:
                 self._job(session, facts.jobs[job_id]), job_id in facts.paused, until=facts.until.get(job_id)
             )
             job = seen(HeinzelJob.model_validate(before.job.model_dump() | fields))
+            needs_a_yes(before.job, job, author)
             if saw is not None:
                 still_as_seen(before.job, saw, job)
             now = StandingJob(
@@ -716,8 +718,7 @@ class JobJournal:
 
     def _saved_job(self, session: str, events: list[SessionEvent], job_id: str) -> HeinzelJob | None:
         """The job if the person still has it."""
-        saved = facts_of(events).jobs.get(job_id)
-        return self._job(session, saved) if saved is not None else None
+        return self._job(session, saved) if (saved := facts_of(events).jobs.get(job_id)) is not None else None
 
     def end_run(self, session: str, run: JobRun) -> None:
         """Keep how a run ended."""
@@ -755,8 +756,7 @@ class JobJournal:
             HeinzelError: If there is no such run.
         """
         events = [e for e in self._events(session) if e.key == run_id]
-        started = next((e for e in events if e.kind == STARTED), None)
-        if started is None:
+        if (started := next((e for e in events if e.kind == STARTED), None)) is None:
             msg = "This Heinzel has no such run"
             raise HeinzelError(msg)
         return self._run(session, started, next((e for e in events if e.kind == ENDED), None))

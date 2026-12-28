@@ -31,6 +31,7 @@ from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_reads import reading_tools
+from heinzel.modules.heinzel._job_setup import in_a_run
 from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level
@@ -314,6 +315,7 @@ def said_to(  # noqa: PLR0913, PLR0917 - the run, and what hz knows about it
             *([f"What you are there for: {role}"] if role else []),
             f"The job: {job.title}",
             f"What to do: {job.task}",
+            *in_a_run(job),
             *([mails] if mails else []),
             TELL[job.tell],
             *([_ON_TODAY] if job.today else []),

@@ -8,6 +8,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_
 
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_place_models import MayTools
+from heinzel.modules.heinzel._job_setup import JobSetup
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._model_names import TalkAsk
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
@@ -176,6 +177,11 @@ class HeinzelJob(_Fixed):
     )
     skill: SkillWord | None = Field(
         default=None, description="The skill whose steps each run goes by (ADR 0237); null for none."
+    )
+    setup: JobSetup | None = Field(
+        default=None,
+        description="What hz sets for the commands of each run and asks before it; null for nothing. A Heinzel can "
+        "propose it, and only your yes on a card makes it count.",
     )
 
 

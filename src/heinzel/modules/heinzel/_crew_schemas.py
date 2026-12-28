@@ -16,6 +16,7 @@ from pydantic import JsonValue
 
 from heinzel.modules.heinzel._change_models import MAX_WHY
 from heinzel.modules.heinzel._crew_words import look_schema
+from heinzel.modules.heinzel._job_setup import FIELDS
 from heinzel.modules.heinzel._job_tools import short
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 
 WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "of_month", "not_after"})
 """What a wish says about the times of a job."""
-JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"})
+JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"}) | FIELDS
 """What a wish says about a job."""
 MOST: Final = 6
 """How many new ones one call, and one answer, can make."""
