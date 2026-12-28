@@ -13,7 +13,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.heads.web import _share
 from heinzel.kernel import ChatToolError, untrusted
-from heinzel.modules.heinzel import _command_words, _job_place_tools, _job_uses, _message_told
+from heinzel.modules.heinzel import _command_words, _job_place_tools, _job_uses, _message_told, _outside_turn
 from heinzel.modules.heinzel._job_models import Access
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
@@ -33,6 +33,7 @@ PLACES = {
     "modules/heinzel/_command_words.py": 1,  # what a command printed, when it ended
     "modules/heinzel/_done_copies.py": 1,  # frames nothing: it knows hz's own line again in what a call brought
     "modules/heinzel/_message_told.py": 1,  # what Heinzels wrote to each other
+    "modules/heinzel/_outside_turn.py": 1,  # the task of an outside agent, and what both said about it
     "heads/web/_share.py": 1,  # Send to Heinzel: a link or text a device shared
     "modules/heinzel/_job_place_tools.py": 2,  # what a place answers a run, and how a tool there is called
     "modules/heinzel/_job_uses.py": 2,  # the tools of a place, for a card that names one it does not have
@@ -118,6 +119,13 @@ def of_another_heinzel(text: str) -> str:
     return _message_told.told([{"from": "Nele", "text": text}])
 
 
+def of_an_outside_agent(text: str) -> str:
+    talk = [{"the_agent_said": text}, {"you_answered": text}]
+    at = datetime(2026, 12, 22, tzinfo=UTC)
+    said = _outside_turn.said_to(("Pip", ""), "Larch agent", {"task": text}, talk, at)
+    return said.rpartition("\nWrite your report in ")[0]  # hz's own last line
+
+
 def printed(text: str) -> str:
     about, end = SimpleNamespace(name="count", id="c-1"), SimpleNamespace(words=lambda: "it ended well")
     with TemporaryDirectory() as folder:
@@ -132,6 +140,7 @@ FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("told", told),
 FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("on the card", on_the_card), ("no card", no_card)]}
 FRAMES |= {"waits": (waits, "untrusted-data")}
 FRAMES |= {"printed": (printed, "command-output"), "of another": (of_another_heinzel, "messages-of-heinzels")}
+FRAMES |= {"of an agent": (of_an_outside_agent, "task-of-an-outside-agent")}
 FRAMES |= {"private": (private, "untrusted-data"), "failed": (failed, "untrusted-data")}
 
 
