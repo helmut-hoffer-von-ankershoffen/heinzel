@@ -12,7 +12,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_naming",
     "heinzel.modules.heinzel._chat_times",
     "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._transcript",
 ]
 
 from typing import Annotated

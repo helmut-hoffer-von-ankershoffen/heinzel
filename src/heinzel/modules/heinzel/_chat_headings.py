@@ -6,8 +6,6 @@ said: the journal knows nothing of them, a wrong one is written over, and what t
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.services.session._session_io"]
-
 from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Final, Literal

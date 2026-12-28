@@ -10,7 +10,12 @@ the rules made is not kept: the first words tell more.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._chat_headings", "heinzel.modules.heinzel._transcript"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._chat_headings",
+    "heinzel.modules.heinzel._chat_times",
+    "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._transcript",
+]
 
 import time
 from contextvars import copy_context

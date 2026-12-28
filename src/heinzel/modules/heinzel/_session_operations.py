@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_a_card",
     "heinzel.modules.heinzel._autonomous_schedule",
+    "heinzel.modules.heinzel._chat_time_operations",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_operations",
     "heinzel.modules.heinzel._connected_read_set_reviews",
