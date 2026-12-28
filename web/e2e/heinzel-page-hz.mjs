@@ -16,7 +16,7 @@ const on = (days, time) => {
 /** What a skill says of its only version: Helmi wrote it nine days ago, after its person had said so in the chat. */
 const firstVersion = (name) => {
   const by = { heinzel: helmi, name, turn: "", through: [] };
-  const said = { why: "You showed me how", how: "own", yes: false, session: helmi, cursor: "m1" };
+  const said = { why: "You showed me how", how: "own", yes: false, session: helmi, cursor: "m1", yours: true };
   const made = { number: 1, by, at: on(-9, "09:00"), what: "made", undoes: null, after_reading: false, ...said };
   return { by, at: made.at, made, now: made };
 };
