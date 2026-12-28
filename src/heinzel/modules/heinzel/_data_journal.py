@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_hour",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_activity",
@@ -24,6 +25,7 @@ from pydantic import JsonValue
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._data_hour import begun, clock_words, hours, until
+from heinzel.modules.heinzel._rewind import said_still
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_protocol import SessionRepository
@@ -162,7 +164,7 @@ def _written_since(events: Sequence[SessionEvent], turn: str) -> bool | None:
 def questions(events: Sequence[SessionEvent]) -> list[Question]:
     """The questions the person can answer now, oldest first: those of the last answer they have not answered yet.
 
-    A retired Heinzel asks nothing.
+    A retired Heinzel asks nothing, nor does an answer its person went back from: the Heinzel knows it no longer.
     """
     return _unanswered(events, written_since=False)
 
@@ -175,6 +177,7 @@ def closed_questions(events: Sequence[SessionEvent], most: int = 40) -> list[Que
 def _unanswered(events: Sequence[SessionEvent], *, written_since: bool) -> list[Question]:
     if is_retired(list(events)):
         return []
+    events = said_still(events)
     answered = {e.key for e in events if e.kind == ANSWERED}
     asked = [
         Question(event.key, kind, event.turn, event.ts)

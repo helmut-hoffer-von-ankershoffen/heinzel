@@ -25,8 +25,8 @@ from heinzel.modules.heinzel._message_run import MessageJobRun
 from heinzel.modules.heinzel._model_names import RanOn
 from heinzel.modules.heinzel._mood import HeinzelMood
 from heinzel.modules.heinzel._point_models import Pointed, checked
-from heinzel.modules.heinzel._skill_draft_files import validate_skill_draft_files
-from heinzel.modules.heinzel._snapshot_models import RewoundTalk
+from heinzel.modules.heinzel._rewind_models import RewoundTalk
+from heinzel.modules.heinzel._skill_draft_files import check_draft_files
 from heinzel.modules.heinzel._thing_models import Added, MadeFile
 from heinzel.modules.heinzel._turn_use import TurnUse
 from heinzel.modules.heinzel._turn_words import TurnEnding
@@ -229,7 +229,7 @@ class SkillDraft(BaseModel):
         if (self.requested_scope == "personal") != (self.scope_ref is None):
             msg = "Shared scopes require a target reference; personal drafts do not"
             raise ValueError(msg)
-        validate_skill_draft_files(self.files)
+        check_draft_files(self.files)
         try:
             size = len(json.dumps(self.model_dump(mode="json"), ensure_ascii=False, sort_keys=True).encode("utf-8"))
         except UnicodeError:

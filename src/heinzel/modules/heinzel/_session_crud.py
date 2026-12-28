@@ -49,15 +49,14 @@ from heinzel.modules.heinzel._message_page import (
     EarlierCursor,
     LaterCursor,
     SearchJumpCursor,
-    decoded,
     encoded,
-    message_page,
+    place_in,
 )
 from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._mood_journal import mood_in
 from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
-from heinzel.modules.heinzel._rewind import REWOUND, rewound_talk, shown
+from heinzel.modules.heinzel._rewind import REWOUND, page_still_said, rewound_talk, said_still
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
     CHECK_IN_CONTRACT,
@@ -1597,9 +1596,7 @@ class SessionCrud(ApprovalIssuer):
         """
         if cursor is None:
             return None
-        place = decoded(cursor)
-        if place.session_id != session_id:
-            raise HeinzelError(INVALID_CURSOR)
+        place = place_in(session_id, cursor)
         if isinstance(place, SearchJumpCursor):
             storage = hashlib.sha256(self.repository.search_storage_id.encode()).hexdigest()
             if (
@@ -1693,19 +1690,21 @@ class SessionCrud(ApprovalIssuer):
         profile, revision = self._profile(session_id, events)
         contracts = self._contracts(session_id, events)
         schedule = self._schedule_view(session_id, events)
-        page = message_page(session_id, shown(events, _VISIBLE_KINDS, place), place, limit)
+        approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
+        page = page_still_said(session_id, events, _VISIBLE_KINDS, place, limit)
         projected = for_its_reader(self, session_id, events, page.events)
         head = waiting_head(self, session_id, events)
         if isinstance(place, SearchJumpCursor) and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
             raise HeinzelError(msg)
+        costs = self.costs()
         return SessionSnapshot(
             session_id=session_id,
             heinzel_id=session_id,
             name=profile.name,
             appearance=profile.appearance,
             profile_revision=revision,
-            contract_version=next((item.version for item in reversed(contracts) if item.status == "approved"), None),
+            contract_version=approved,
             state=session_state(schedule, retired=is_retired(events)),
             contracts=contracts,
             schedule=schedule,
@@ -1713,7 +1712,7 @@ class SessionCrud(ApprovalIssuer):
             messages=projected,
             queue_head=self.read_message(session_id, head) if head else None,
             set_aside=left_messages(self, session_id, events, projected),
-            costs=costs_so_far(self.costs(), events, self.clock()),
+            costs=costs_so_far(costs, events, self.clock()),
             has_more=page.later is not None,
             next_cursor=page.later,
             next_after_seq=page.events[-1].seq if page.later is not None else None,
@@ -1731,7 +1730,8 @@ class SessionCrud(ApprovalIssuer):
             msg = f"Choose between 1 and {MAX_RECENT_HISTORY} recent messages"
             raise HeinzelError(msg)
         events = self.repository.control_read(session_id).events
-        return for_an_agent(self, session_id, events, shown(events, _VISIBLE_KINDS, None)[-limit:])
+        page = [event for event in said_still(events) if event.kind in _VISIBLE_KINDS][-limit:]
+        return for_an_agent(self, session_id, events, page)
 
     def listing(self) -> SessionList:
         """Include new uncontracted chats; catalog/control journals never become phantom agents.

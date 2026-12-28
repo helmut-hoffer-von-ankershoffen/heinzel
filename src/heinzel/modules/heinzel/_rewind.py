@@ -13,7 +13,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._message_page",
-    "heinzel.modules.heinzel._snapshot_models",
+    "heinzel.modules.heinzel._rewind_models",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
@@ -24,11 +24,12 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._beside import beside_key
-from heinzel.modules.heinzel._message_page import INVALID_CURSOR, SearchJumpCursor
-from heinzel.modules.heinzel._snapshot_models import AwayTime, RewoundTalk
+from heinzel.modules.heinzel._message_page import INVALID_CURSOR, SearchJumpCursor, message_page
+from heinzel.modules.heinzel._rewind_models import AwayTime, RewoundTalk
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._message_page import Cursor, MessagePage
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 REWOUND: Final = "talk.rewound"
@@ -101,16 +102,18 @@ def said_still(events: Sequence[SessionEvent]) -> Sequence[SessionEvent]:
     return [each for each in events if each.seq not in out and (not beside or each.key not in beside)]
 
 
-def shown(events: Sequence[SessionEvent], kinds: Collection[str], place: object) -> list[SessionEvent]:
-    """What the page of a talk can show: those of these kinds that count.
+def page_still_said(
+    session: str, events: Sequence[SessionEvent], kinds: Collection[str], place: "Cursor | None", limit: int
+) -> "MessagePage":
+    """The page of what counts, of these `kinds`, that `place` leads to; without one its end.
 
     Raises:
-        HeinzelError: If `place` is where a search leads, and the talk went back to before that.
+        HeinzelError: If a search found the place before its person went back from it.
     """
-    found = [event for event in said_still(events) if event.kind in kinds]
-    if isinstance(place, SearchJumpCursor) and all(event.seq != place.target for event in found):
+    visible = [event for event in said_still(events) if event.kind in kinds]
+    if isinstance(place, SearchJumpCursor) and all(event.seq != place.target for event in visible):
         raise HeinzelError(INVALID_CURSOR)
-    return found
+    return message_page(session, visible, place, limit)
 
 
 def still_told(crud: "SessionCrud", session: str, events: list[SessionEvent]) -> list[SessionEvent]:
@@ -177,9 +180,9 @@ __all__ = [
     "gone",
     "known_by",
     "last_rewind",
+    "page_still_said",
     "rewinds",
     "rewound_talk",
     "said_still",
-    "shown",
     "still_told",
 ]

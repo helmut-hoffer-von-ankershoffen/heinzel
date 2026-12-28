@@ -72,6 +72,18 @@ def decoded(cursor: str) -> Cursor:
         raise HeinzelError(INVALID_CURSOR) from None
 
 
+def place_in(session: str, cursor: str) -> Cursor:
+    """The place in this conversation that a client brought back.
+
+    Raises:
+        HeinzelError: If it is no cursor, or one of another conversation.
+    """
+    place = decoded(cursor)
+    if place.session_id != session:
+        raise HeinzelError(INVALID_CURSOR)
+    return place
+
+
 @dataclass(frozen=True, slots=True)
 class MessagePage:
     """At most as many messages as asked for, oldest first, and how to read on in both directions."""

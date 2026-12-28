@@ -95,6 +95,8 @@ _LEAST: Final = 4_000
 """A talk shorter than this has nothing to gain from a summary."""
 _ITSELF: Final = '{"your_name"'
 """How the data begins that a Heinzel hears of itself (`_about_itself.py`)."""
+_AS_SAID: Final = frozenset[Kind]({"talk", "around"})
+"""The parts nobody can follow by size: the messages, and what hz said beside them."""
 _ROLES: Final[dict[str, What]] = {"user": "yours", "assistant": "its"}
 
 
@@ -162,7 +164,7 @@ def can_sum_up(crud: "SessionCrud", session: str, events: list[SessionEvent], ta
 
 
 class _Parts:
-    """Turns lengths into tokens, and things into parts with the largest first."""
+    """Turns lengths into tokens, and things into parts: the largest first, but a talk in its own order."""
 
     def __init__(self, rate: float, *, every: bool = False) -> None:
         self._rate, self._every = rate, every
@@ -176,10 +178,13 @@ class _Parts:
 
     def add(self, kind: Kind, items: Iterable[ContextItem]) -> int:
         """Keep the part unless it is empty; how many tokens it takes."""
-        ordered = sorted(items, key=lambda item: item.tokens, reverse=True)
+        found = list(items)
+        ordered = sorted(found, key=lambda item: item.tokens, reverse=True)
         tokens = sum(item.tokens for item in ordered)
         if ordered:
             listed = ordered if self._every else ordered[:LISTED]
+            if kind in _AS_SAID:
+                listed = [each for each in found if any(each is one for one in listed)]
             self.all.append(ContextPart(kind=kind, tokens=tokens, items=listed, more=len(ordered) - len(listed)))
         return tokens
 

@@ -1,7 +1,7 @@
-"""What the page of a chat says beside its messages: what its person went back from (ADR 0242).
+"""What the page of a talk is told when its person has gone back in it (ADR 0242).
 
-A file of its own, which no published hz has loaded (ADR 0180): hz before it had no `RewoundTalk`, and a process that
-runs on over an update still has the `_session_models` of then.
+A file of its own, which no published hz has loaded (ADR 0180): one that updated itself still holds `_session_models`
+as it was, without these.
 """
 
 from datetime import datetime

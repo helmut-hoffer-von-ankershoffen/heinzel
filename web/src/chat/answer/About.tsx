@@ -197,6 +197,7 @@ function Changed({ sessionId, message }: { sessionId: string; message: SchemaSes
   if (none) return t(changed ? "about.changed.steps" : "about.changed.nothing");
   return (
     <div className="flex flex-col gap-1.5">
+      {reads.some((read) => read.isError) && <p>{t("about.changed.part")}</p>}
       {did.length > 0 && <p>{t("about.changed.did", { what: did.join(", ") })}</p>}
       <MadeFiles sessionId={sessionId} made={made} />
       <ul className="flex flex-col gap-1.5 empty:hidden">

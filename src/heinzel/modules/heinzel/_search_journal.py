@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._turn_activity",
@@ -26,6 +27,7 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._data_journal import note_stranger, questions
+from heinzel.modules.heinzel._rewind import said_still
 from heinzel.modules.heinzel._search_models import Kind, PageRead, Searched, SearchQuestion
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -111,8 +113,11 @@ def note_done(crud: SessionCrud, session: str, turn: str, number: str, searched:
 
 
 def _still_open(events: Sequence[SessionEvent], asked: SessionEvent) -> bool:
-    """Whether the turn that asked has its answer, for a day; what the person writes since then closes nothing."""
-    answered = any(event.kind == "message.replied" and event.key == asked.turn for event in events)
+    """Whether the turn that asked has its answer, for a day; what the person writes since then closes nothing.
+
+    An answer its person went back from is none any more: the Heinzel no longer knows what it asked.
+    """
+    answered = any(event.kind == "message.replied" and event.key == asked.turn for event in said_still(events))
     return answered and datetime.now(UTC) - asked.ts < _OPEN_FOR
 
 

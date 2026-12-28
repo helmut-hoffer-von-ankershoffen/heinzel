@@ -299,9 +299,13 @@ it("reads every thing word for word only once it is pressed, and leads back to t
   expect(view).toHaveFocus();
   expect(within(view).getByText("Plums and yeast.")).toBeInTheDocument();
   expect(within(view).getByText("Helmi wrote it.")).toBeInTheDocument();
-  // As its AI gets it is one press away.
+  // As its AI gets it is one press away, and Copy takes what stands on the screen.
+  await user.click(within(view).getByRole("button", { name: "Copy the text" }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("Plums and yeast."));
   await user.click(within(view).getByRole("button", { name: "As its AI gets it" }));
   expect(within(view).getByText(/"role": "assistant"/)).toBeInTheDocument();
+  await user.click(within(view).getByRole("button", { name: /^Cop/ }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toMatch(/^\{"role": "assistant"/));
   await expectAccessible(window);
   await user.click(within(view).getByRole("button", { name: "Next" }));
   expect(await within(window).findByRole("region", { name: "A message of yours" })).toBeInTheDocument();
@@ -326,6 +330,8 @@ it("goes from the tools to one tool with what it is given, and back to its line"
   const tool = await screen.findByRole("region", { name: "clock" });
   expect(within(tool).getByText("day · string · needed")).toBeInTheDocument();
   expect(within(tool).getByText("Which day.")).toBeInTheDocument();
+  await user.click(within(tool).getByRole("button", { name: "Copy the text" }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("Says.\nday: Which day."));
   await user.click(within(tool).getByRole("button", { name: "Next" }));
   expect(await screen.findByText("Rings loudly.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Back" }));

@@ -112,8 +112,7 @@ function Text({ text, source, path, can }: Pick<Props, "source" | "path" | "can"
   const [copied, copy] = useCopy();
   const body = useRef<HTMLDivElement>(null);
   const shown = raw ? text.raw : text.text;
-  const whole =
-    text.raw || [text.text, ...(text.fields ?? []).map(({ name, text: says }) => `${name}: ${says}`)].join("\n");
+  const whole = raw ? text.raw : asShown(text);
   const empty = !text.text && !text.fields?.length && !text.entries?.length;
   const notes = [
     ...keptWords(text, source.turnId, source.name),
@@ -177,6 +176,12 @@ function Text({ text, source, path, can }: Pick<Props, "source" | "path" | "can"
       {!raw && <Entries text={text} path={path} />}
     </>
   );
+}
+
+/** What stands on the screen, as plain text: never the exact form, which one opens first to copy it. */
+function asShown({ text, fields = [], entries = [] }: ContextText): string {
+  const named = [...fields, ...entries].map(({ name, text: says }) => [name, says].filter(Boolean).join(": "));
+  return [text, ...named].filter(Boolean).join("\n");
 }
 
 /** The arguments of a tool, or what stands in data: each by its name, then what it means. */

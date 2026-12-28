@@ -178,12 +178,14 @@ it("goes away on Cancel also where the browser answers a scroll with a promise, 
 });
 
 it("asks once when more goes, says how much and what stays done, and Undo brings it all back", async () => {
-  const sent = talk(4, {}, ["Wrote a file", "Sent a mail"]);
+  const sent = talk(4, {}, ["Wrote a file", "After your yes: send a mail"]);
   const view = await chat();
   press(await rowOf("Question 1"), REWIND);
   const asks = await view.findByRole("alertdialog", { name: "Go back to before this message?" });
   expect(asks).toHaveTextContent("6 messages go, yours and the answers. Helmi no longer knows them.");
-  expect(asks).toHaveTextContent("What Helmi did since stays done: Wrote a file, Sent a mail.");
+  expect(asks).toHaveTextContent("What Helmi did since stays done:");
+  const stays = within(asks).getAllByRole("listitem");
+  expect(stays.map((one) => one.textContent)).toEqual(["Wrote a file", "After your yes: send a mail"]);
   await expectAccessible(asks);
   fireEvent.click(within(asks).getByRole("button", { name: "Cancel" }));
   expect(view.queryByRole("alertdialog")).toBeNull();

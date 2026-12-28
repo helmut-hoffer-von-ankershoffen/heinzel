@@ -703,3 +703,29 @@ def test_no_agent_is_offered_the_lists(make_kernel, name):
     [let] = [let for record, let in lets if (record.qualname, let.name) == ("heinzel", name)]
     assert let.heads is not None
     assert (let.private, "mcp" in let.heads) == (True, False)
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "ghp_" + "a1B2" * 6,
+        "pin: 48215",
+        "Bearer " + "plums-" * 3,
+        "--token larch77plum",
+        "-u mira:larch77plum",
+        "login mira password larch77plum",
+        "TAN 48215",
+        "48215 is your code",
+        "eyJ" + "plumcake" + "." + "plumcake" * 2,
+        "mysql -plarch77plum",
+        "wifi key: larch77plum",
+    ],
+)
+def test_a_key_behind_a_line_break_is_found_in_json_as_well(secret):
+    """What a server answers is often JSON, in which a line break is a sign and a letter."""
+    word = max(secret.replace("mysql -p", "").replace("mira:", "").split(), key=lambda each: (len(each), each))
+    word = "48215" if "48215" in secret else word
+    for text in (f"See\n{secret}\nthere", json.dumps({"says": f"See\n{secret}\nthere"})):
+        assert word not in hidden(text), text
+        assert "See" in hidden(text)
+    assert hidden("a\\nbasic plan and a pin") == "a\\nbasic plan and a pin"

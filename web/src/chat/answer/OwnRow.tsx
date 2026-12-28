@@ -100,7 +100,16 @@ export function RewindQuestion({
     >
       <p className="font-medium">{t("rewind.ask")}</p>
       <p>{t("rewind.goes", { count: goes.messages, name })}</p>
-      {!!goes.done?.length && <p>{t("rewind.stays", { name, what: goes.done.join(", ") })}</p>}
+      {!!goes.done?.length && (
+        <div>
+          <p>{t("rewind.stays", { name })}</p>
+          <ul className="list-disc pl-5 [overflow-wrap:anywhere]">
+            {goes.done.map((what) => (
+              <li key={what}>{what}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="text-muted-foreground">{t("rewind.kept")}</p>
       <PaneActions align="end" words="all">
         <PaneAction key="cancel" icon={X} onClick={onCancel}>

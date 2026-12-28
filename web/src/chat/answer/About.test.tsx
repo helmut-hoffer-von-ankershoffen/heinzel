@@ -137,6 +137,13 @@ it("names the cards left in its time with what became of them, and no others", a
   expect(screen.queryByText(/too early|of a job/)).not.toBeInTheDocument();
 });
 
+it("says so when a part of what it changed can't be read, and shows the rest", async () => {
+  const { user } = show(answer, { "/api/heinzel/changes": () => Response.json({ error: "no" }, { status: 500 }) });
+  await user.click(screen.getByText("About this answer"));
+  expect(await screen.findByRole("button", { name: "Washing" })).toBeInTheDocument();
+  await waitFor(() => expect(row("What it changed")).toHaveTextContent("Some of what it changed can’t be read now."));
+});
+
 it("leads to a note it wrote", async () => {
   const { user, container } = show();
   await user.click(screen.getByText("About this answer"));

@@ -76,7 +76,7 @@ class ContextPart(BaseModel):
     )
     tokens: int = Field(ge=0, description="About how many tokens.")
     items: list[ContextItem] = Field(
-        default=[], description="What it consists of, largest first: the 20 largest, or all."
+        default=[], description="The 20 largest, or all: the largest first, messages in their order."
     )
     more: int = Field(default=0, ge=0, description="How many smaller ones are not listed.")
 
