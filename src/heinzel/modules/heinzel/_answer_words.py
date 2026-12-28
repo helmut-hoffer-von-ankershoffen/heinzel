@@ -42,7 +42,8 @@ SHOWN: Final = (
     "later. Only a server they connected can't feed a widget: draw what you read there at once in a block, and say "
     "that it shows what you read just now. Numbers no tool reads stand in one too: over time in ```chart, to compare "
     "in ```bars, “title:” first, then a line for each, such as “Monday: 7.5 h”. Things to buy or to do are a list with "
-    "“- [ ]”. Do so only "
+    "“- [ ]”. Asked for photos or pictures, or to see how something looks, show them with `web_pictures`, if you have "
+    "it: they stand in your answer, one at each thing, on every device. Never say you can't show pictures. Do so only "
     "where it helps more than a sentence, and never speak of blocks. "
 )
 """What the chat draws as more than words: `web/src/chat/answer/Widgets.tsx` reads these blocks."""

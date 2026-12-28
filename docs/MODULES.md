@@ -323,6 +323,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take a file, photo or folder away: hz deletes what it kept, and your Heinzel can't open it any more. | — | — | — | `POST /api/heinzel/file-drop` | yes |  |
 | List the files, photos and folders of this chat, the newest first. | — | — | — | `GET /api/heinzel/files` |  |  |
 | Show one page of a file of this chat, as a picture hz drew anew, or as text. | — | — | — | `GET /api/heinzel/file-view` |  |  |
+| Show a picture from the web that a Heinzel put into its answer, and where it is from. | — | — | — | `GET /api/heinzel/web-picture` |  |  |
 | Say what would go with a Heinzel, for the question before it is deleted for good. | — | — | — | `GET /api/heinzel/deletion-preview` |  |  |
 | Delete a Heinzel for good with its chat, its jobs and its files; there is no way back. | — | — | — | `POST /api/heinzel/delete-for-good` | yes |  |
 | Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left. | — | — | — | `POST /api/heinzel/delete-unclear-chat` | yes |  |

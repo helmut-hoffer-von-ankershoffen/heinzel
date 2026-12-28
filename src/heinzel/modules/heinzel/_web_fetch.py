@@ -207,6 +207,21 @@ class TurnFetch:
         self._of_this_call.where = said_short(had[0])
         return self._part(address, had[0], had[1], part)
 
+    def lets(self, wanted: str) -> tuple[str, bool]:
+        """The whole address of `wanted`, and whether this turn may open it now without a press (ADR 0257).
+
+        Raises:
+            HeinzelError: If it is none; the text is for the model.
+        """
+        self._of_this_call.typed = None
+        address = self._address(wanted)
+        if self.private() is False or self._free(address):
+            return address, True
+        try:
+            return address, self._is_result(address) is True
+        except HeinzelError:  # it was let out in this answer before
+            return address, True
+
     def take(self) -> list[tuple[str, bytes]]:
         """The pictures of the call that has just ended on this thread, once."""
         pictures = getattr(self._of_this_call, "pictures", [])

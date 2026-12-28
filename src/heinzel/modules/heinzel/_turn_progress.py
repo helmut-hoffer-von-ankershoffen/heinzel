@@ -98,6 +98,7 @@ _WORDS: Mapping[str, str] = {
     "transcript:timeline": "Look back on its life",
     "web:fetch": "Read a page in the web",
     "widget": "Make or change a widget",
+    "web:pictures": "Get pictures from the web",
     "web:read": "Open a page it found",
     "web:search": "Search the web",
     "unavailable": "Ask for a tool that is not there",

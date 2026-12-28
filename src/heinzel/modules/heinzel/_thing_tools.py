@@ -61,6 +61,7 @@ from heinzel.modules.heinzel._folder_words import in_folder, newest
 from heinzel.modules.heinzel._make_tools import MakeTools
 from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed
 from heinzel.modules.heinzel._mood_tools import MoodTools
+from heinzel.modules.heinzel._picture_tools import PictureTools
 from heinzel.modules.heinzel._press_told import press_told
 from heinzel.modules.heinzel._read_before import read_before
 from heinzel.modules.heinzel._said_changes import without_repeating
@@ -77,7 +78,6 @@ from heinzel.modules.heinzel._thing_models import LARGE, LOOKS, Thing, switched_
 from heinzel.modules.heinzel._transcript_tools import TranscriptTools
 from heinzel.modules.heinzel._turn_pace import FILES
 from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, Spoken, line, talk_for
-from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import began_in
 from heinzel.modules.heinzel._work_tool import FILE_WORK, WorkTool
 from heinzel.services.session._guessed import GUESSED, Heard, calling_with, hearing, with_guesses
@@ -559,7 +559,7 @@ def _rows(opened: Opened, words: Sequence[str], first: int, room: int) -> str:
     return "\n".join(filter(None, [added_up, covers, cut, *lines, more]))
 
 
-class ThingTools(MoodTools, WebTools):
+class ThingTools(MoodTools, PictureTools):
     """The tools of a chat: for its mood and the web, for what was said and, as soon as it has any, for its files."""
 
     def __init__(self, things: Things, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - what `HandTools` takes

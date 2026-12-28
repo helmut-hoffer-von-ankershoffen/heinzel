@@ -58,7 +58,9 @@ NOTED: Final = "thing.noted"
 GONE: Final = "thing.gone"
 MADE: Final = "files.made"
 """The files the commands of a turn made or changed; they stand beside its answer (ADR 0232)."""
-_STAYS: Final = {"message.accepted": "sent", MADE: "shown"}
+PICTURED: Final = "pictures.shown"
+"""The pictures from the web that stand in an answer (ADR 0257)."""
+_STAYS: Final = {"message.accepted": "sent", MADE: "shown", PICTURED: "shown"}
 """The lines after which a file is part of the talk, and what it is called then."""
 _YOUNG: Final = 3600
 """So many seconds a file may be on the disk before its line in the journal is there."""
@@ -70,7 +72,7 @@ KEPT_EDGE: Final = 3_000
 MOST_TOGETHER: Final = 1024**3
 """How much one Heinzel's files may take in all."""
 _FOLDER: Final = "things"
-_STARTS: Final[dict[bytes, fence.Opens]] = {b"\xff\xd8\xff": "jpeg", b"\x89PNG\r\n\x1a\n": "png"}
+_STARTS: Final[dict[bytes, Literal["jpeg", "png"]]] = {b"\xff\xd8\xff": "jpeg", b"\x89PNG\r\n\x1a\n": "png"}
 _HEIC: Final = frozenset({b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1", b"avif"})
 _TABLES: Final = frozenset({"csv", "tsv"})
 _ENDS: Final[dict[Kind, str]] = {"pdf": "pdf", "picture": "jpg", "text": "txt", "table": "csv", "file": "whole"}
@@ -637,6 +639,7 @@ __all__ = [
     "MADE",
     "NAMED",
     "NOTED",
+    "PICTURED",
     "Named",
     "Opened",
     "ThingJournal",
