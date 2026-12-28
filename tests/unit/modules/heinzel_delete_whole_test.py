@@ -15,6 +15,9 @@ from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._chat_parts import PARTS
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._job_tools import JobTools
+from heinzel.modules.heinzel._message_journal import MessageJournal
+from heinzel.modules.heinzel._message_models import Address
+from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_erase import DIARY
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
@@ -226,6 +229,17 @@ def test_a_mac_that_is_asleep_is_named_and_loses_its_copy_when_it_wakes(two: Two
             assert look.by_id(mine) is not None
     assert [each.name for each in copies.rglob("*.md")] == ["Peas.md"]
     assert not list((there.root / ".trash").rglob("Ada*"))
+
+
+def test_what_still_waited_for_it_wakes_nobody_and_its_writer_hears_why(whole, caplog):
+    messages = MessageJournal(whole.crud)
+    messages.write(Address(heinzel=whole.bo, name="Bo"), [Address(heinzel=whole.ada, name="Ada")], "Still there?")
+    whole.deletion.delete(whole.ada)
+    whole.kernel.resolve(MessageWakes)._wake(whole.ada, lambda: False, 0.0)
+    held = messages.facts().holds(whole.ada, datetime.now(UTC))
+    assert held is not None
+    assert held.why == "It was deleted for good"
+    assert not [each for each in caplog.records if "heinzel.message" in each.getMessage()]
 
 
 def test_one_that_had_no_page_names_no_other_mac(whole, monkeypatch):

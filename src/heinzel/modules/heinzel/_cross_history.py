@@ -4,7 +4,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._history_fts",
     "heinzel.modules.heinzel._history_search",
     "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_repository",
 ]
 
 import base64
@@ -18,10 +17,11 @@ from heinzel.modules.heinzel._history_fts import indexed_search_step
 from heinzel.modules.heinzel._history_search import HistorySearchRequest, validate_history_terms
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId, SessionMessage
-from heinzel.modules.heinzel._session_repository import DELETION_KINDS
 from heinzel.spec._model import BaseModel
 
 _SESSION = TypeAdapter(SessionId)
+_DELETIONS = frozenset({"creation.deleting", "creation.deleted"})
+"""By their names here: an hz that updates in place may still hold the repository of before (ADR 0180)."""
 
 
 class CrossHistoryRequest(BaseModel):
@@ -123,7 +123,7 @@ def search_owner_history(service: SessionCrud, request: CrossHistoryRequest) -> 
     if not page.events:
         return CrossHistoryPage(status="done", session_id=None, items=[], next_cursor=None)
     event = page.events[0]
-    if event.kind in DELETION_KINDS or (
+    if event.kind in _DELETIONS or (
         event.kind == "creation.reserved"
         and event.data.get("session_id") not in service.repository.reserved_session_ids()
     ):

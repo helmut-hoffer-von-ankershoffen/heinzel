@@ -31,7 +31,6 @@ _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 _DELETING = "creation.deleting"
 _DELETED = "creation.deleted"
-DELETION_KINDS = frozenset({_DELETING, _DELETED})
 """Catalog records of a deletion (ADR 0148); every catalog reader skips them."""
 # Per-Heinzel folders, removed in this order; the main journal goes last so a partial deletion is never a live turn.
 # `channel-processing` is only left from releases that had channel delivery.
