@@ -28,7 +28,7 @@ class SuggestSettings(ModuleSettings):
         max_length=200,
         title="Tracker",
         description="The connector that takes what you suggest about Heinzel. Your work tracker is used only if you "
-        "choose it here; while none is chosen, you can't suggest a change.",
+        "choose it; while none is chosen, Suggest a change asks for one first.",
         json_schema_extra={"x-live": True, "x-options": {"source": "provider", "free": False}},
     )
     project: str = Field(

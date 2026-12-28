@@ -1,7 +1,8 @@
 // "Suggest a change" (ADR 0141) from the first press to the notice, in a real hz with a made-up tracker plugin:
-//   node e2e/point.mjs URL SHOTS send|done ENGINE desktop|phone dark|light
+//   node e2e/point.mjs URL SHOTS first|send|done ENGINE desktop|phone dark|light
 // `send` points into an open dialog and at the health card, draws, writes and sends; the driver reads the issues from
 // the tracker's own files.
+// `first` is `send` on an hz where nobody chose who gets it: the first press asks that before it goes on.
 // `done` runs after the tracker closed that issue and the background job looked: the notice, and the list it opens.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -70,6 +71,20 @@ try {
   await browser.close();
 }
 
+/** Who gets the suggestions: every tracker by its name, none chosen, and one press goes on to pointing. */
+async function choose({ page, shot, accessible }) {
+  const asked = page.getByRole("dialog", { name: "Who gets your suggestions?" });
+  await asked.getByRole("button", { name: "Office Tracker (your work is in it)", exact: true }).waitFor();
+  assert.ok(await asked.evaluate((dialog) => dialog === document.activeElement), "no choice stands ready for Enter");
+  await accessible('[data-point="sheet"]');
+  await shot("0-ask");
+  // The doctor looks again after every change of a setting, and its card on the page may then be another one.
+  const looked = page.waitForResponse("**/api/system/doctor");
+  await asked.getByRole("button", { name: "ACME Tracker", exact: true }).click();
+  await asked.waitFor({ state: "detached" });
+  await looked;
+}
+
 async function send({ page, shot, accessible, pressed }) {
   const bar = page.getByRole("dialog", { name: "Pick what should be different" });
   const frame = page.locator("[data-point-frame]");
@@ -79,18 +94,6 @@ async function send({ page, shot, accessible, pressed }) {
     .filter({ has: page.locator('a[href="/doctor"]') })
     .first();
   await card.waitFor();
-  // What the doctor found on this machine; a longer title is cut off where the card is named.
-  const cardStart = (await card.getByRole("heading").textContent()).slice(0, 50);
-  // A field with a secret, where the picture will be: it must be black in it from the start.
-  await card.evaluate((element) => {
-    const field = document.createElement("input");
-    field.type = "password";
-    field.value = "correct horse battery";
-    field.setAttribute("aria-label", "Password");
-    field.dataset.testid = "secret";
-    field.style.cssText = "width:200px;height:28px;background:#fff;color:#000";
-    element.append(field);
-  });
   const middle = async (target) => {
     const box = await target.boundingBox();
     return [box.x + box.width / 2, box.y + box.height / 2];
@@ -115,6 +118,7 @@ async function send({ page, shot, accessible, pressed }) {
   await search.fill("doctor");
   await page.keyboard.press("Control+Shift+U");
   pressed();
+  if (phase === "first") await choose({ page, shot, accessible });
   await bar.waitFor();
   await point(search);
   await said.filter({ hasText: /Search/ }).waitFor({ state: "attached" });
@@ -140,6 +144,19 @@ async function send({ page, shot, accessible, pressed }) {
   assert.equal(await search.inputValue(), "doctor");
   await page.keyboard.press("Escape");
   await search.waitFor({ state: "hidden" });
+
+  // What the doctor found on this machine; a longer title is cut off where the card is named.
+  const cardStart = (await card.getByRole("heading").textContent()).slice(0, 50);
+  // A field with a secret, where the picture will be: it must be black in it from the start.
+  await card.evaluate((element) => {
+    const field = document.createElement("input");
+    field.type = "password";
+    field.value = "correct horse battery";
+    field.setAttribute("aria-label", "Password");
+    field.dataset.testid = "secret";
+    field.style.cssText = "width:200px;height:28px;background:#fff;color:#000";
+    element.append(field);
+  });
 
   // The ways in: the key, the account menu, the search. Escape ends it each time.
   await page.keyboard.press("Control+Shift+U");
