@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._command_words",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import logging
@@ -28,6 +29,7 @@ from heinzel.modules.heinzel._command_wakes import wake
 from heinzel.modules.heinzel._command_words import woken
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import led_from_outside
 from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
@@ -51,7 +53,8 @@ def tell(kernel: "Kernel", session: str, command: str) -> bool:
     if not known.later or known.ended.how in {"stopped", "retired"}:
         return True  # an answer was waiting for it, or whoever stopped it knows
     text = woken(known.about, known.ended, commands.printed(known.about), changes)
-    wake(kernel, session, text, outside=known.about.outside > 0, mark=command)
+    outside = known.about.outside > 0 or led_from_outside(kernel.resolve(SessionCrud), session, known.about.turn)
+    wake(kernel, session, text, outside=outside, mark=command)
     return True
 
 

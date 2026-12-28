@@ -20,6 +20,7 @@ from heinzel.spec._place import BothPlaces, Place, Places, asker_of, asking, fix
 
 if TYPE_CHECKING:
     from heinzel import Kernel
+    from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._turn_talk import Prompt
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,25 @@ def answering(
     asker = asker_of(said, at)
     with asking(replace(asker, outside=asker.outside or outside)):
         yield
+
+
+def led_from_outside(crud: "SessionCrud", session: str, turn: str) -> bool:
+    """Whether an agent that is no Heinzel, or a message from outside, led to this turn, by its records.
+
+    A command that such a turn starts and doesn't wait for wakes the Heinzel from another process, where nobody asks.
+    """
+    from heinzel.modules.heinzel._message_journal import MessageJournal  # noqa: PLC0415 - it needs this file itself
+
+    chain = MessageJournal(crud).facts().chain_of(turn)
+    if chain is not None and chain.outside:
+        return True
+    events = crud.repository.control_read(session).events
+    asked = {e.data.get("message_id") for e in events if e.kind == "interactive.started" and e.key == turn}
+    return any(
+        asker_of(e.data, e.ts).outside
+        for e in events
+        if e.kind == "message.accepted" and e.data.get("message_id") in asked
+    )
 
 
 def person_zone() -> tzinfo | None:

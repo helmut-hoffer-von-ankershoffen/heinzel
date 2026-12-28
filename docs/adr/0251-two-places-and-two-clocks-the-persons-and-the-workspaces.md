@@ -39,7 +39,9 @@ Chosen option: **both places, each from its own device, the person's bound to th
    its own random id. A job, an alert or an agent has no device; then the place is that of the person's own device used
    last, among those with “Use it for my jobs and alerts” on: apps at first, browsers not. The clock is that of their
    own device used last, whatever this switch says, also of a browser: else a time would be an hour off and nobody
-   would say so. If the two devices show another time, that place is only the last one known.
+   would say so. A device whose zone hz doesn't know, such as a browser that hides it, sets no clock, also when it asks:
+   the one used last whose zone is known does. If the two devices show another time, that place is only the last one
+   known.
 2. The workspace's place is said by the Heinzel app on that very Mac, else set by hand (`system.place.workspace`). The
    city of the time zone is never told as the workspace's place.
 3. Up to 20 km apart they are one place (`BothPlaces.together`), judged by the points and never by names. Two clocks are
@@ -78,6 +80,8 @@ Chosen option: **both places, each from its own device, the person's bound to th
     would, nor do its tools: the answer is for the agent (`Asker.outside`). The same holds for each further Heinzel that
     is asked on the way, for the chain of messages keeps that something from outside led to it. That is also so after a
     page, a mail or other private data, as with the notes: a Heinzel asked in such a chain isn't told the person's place.
+    The chain alone decides, whatever kind of message wakes the Heinzel: also news of a note, and the end of a helper or
+    a command that it had started for somebody outside or that read something from outside.
 
 **Times**
 
@@ -87,8 +91,9 @@ Chosen option: **both places, each from its own device, the person's bound to th
     reads, the dates of notes, and what it hears of its own day.
 12. Repeating times go by the workspace's clock. Where it differs, the Heinzel, its cards and its list of jobs say so and
     by how much. That they follow the person is decided in an ADR of its own. On the workspace's clock are, too, and
-    without saying so: a terminal, the days and dates on a widget, the times of a page's numbers, the list of what a
-    Heinzel has to do, its own page with its mood, the day it was born, and what it reads at night of the day's talks.
+    without saying so: a terminal, the days and dates on a widget, the times of a page's numbers, the dates in a
+    Heinzel's list of files (these in UTC), the list of what a Heinzel has to do, its own page with its mood, the day it
+    was born, and what it reads at night of the day's talks.
     The calendar it reads is in the time zone of the profile, else in the workspace's: its days are read as a whole, and
     an entry for a whole day must not slip to the day before.
 

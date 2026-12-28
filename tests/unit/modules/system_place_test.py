@@ -207,6 +207,19 @@ def test_the_clock_of_a_job_is_that_of_the_device_used_last_whatever_its_switch_
         assert (make().both().person, make().both().last) == (None, None)  # the place stays bound to the switch
 
 
+def test_a_device_that_hides_its_zone_sets_no_clock_and_moves_no_place(make) -> None:
+    make().tell(PHONE, "device:1", "given", fix(LISBON))
+    make().heard(PHONE, "device:1", touched=True)
+    hides = Asker("hides", screen="browser")
+    later = make(NOW + timedelta(minutes=9), profile="America/New_York")
+    later.heard(hides, "session", touched=True)
+    for asker in (Asker(), hides):  # what comes by itself, and a question from that very browser
+        with asking(asker):
+            assert str(later.person_clock()) == "Europe/Lisbon"
+    with asking(Asker()):
+        assert later.both().person.town == "Lisbon"
+
+
 def test_a_place_and_a_clock_of_two_devices_are_one_answer_only_while_they_show_the_same_time(make) -> None:
     make().tell(PHONE, "device:1", "given", fix(LISBON))
     make().heard(PHONE, "device:1", touched=True)

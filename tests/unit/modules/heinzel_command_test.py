@@ -216,6 +216,19 @@ def test_a_command_in_the_background_ends_after_the_answer_and_wakes_its_heinzel
     assert "\nThe last it printed:\n2\nYour person waits" in text
 
 
+def test_the_end_of_a_command_that_an_outside_agent_led_to_counts_as_from_outside(pip, woken, monkeypatch):
+    """Else the turn it wakes would be told where the person is (ADR 0251)."""
+    asked = []
+    monkeypatch.setattr(_command_ended, "led_from_outside", lambda _crud, *of: asked.append(of) or True)
+    [command] = ids(pip.run(one("true", background=True)))
+    pip.ended(command)
+    with pip.user.local("daemon"):
+        turn = pip.commands.get(command).about.turn
+        assert _command_ended.tell(pip.kernel, pip.session, command)
+    assert asked == [(pip.session, turn)]
+    assert woken[0][2]["outside"] is True
+
+
 def test_a_command_that_takes_longer_than_an_answer_waits_goes_on_by_itself(pip, monkeypatch, woken):
     monkeypatch.setattr(_commands.Commands.wait, "__defaults__", (0.6,))
     said = pip.run(one("sleep 1.5; echo late"))
