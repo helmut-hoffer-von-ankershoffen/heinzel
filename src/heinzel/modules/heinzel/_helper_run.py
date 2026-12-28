@@ -83,6 +83,9 @@ _MAC_SECONDS: Final = 120.0
 _MAC_SAID: Final = (
     "[Answered by the small model on this Mac, not by your own AI: check what has to be right before you pass it on.]"
 )
+_MAC_COULD_NOT: Final = (
+    "[The small model on this Mac could not do this, so the task went to your own AI, which counts for the limits.]"
+)
 _BROWSER: Final = "ui_browser_"
 """The person's own tabs: two helpers at once would take them from each other."""
 
@@ -272,11 +275,17 @@ def _on_this_mac(caller: Caller, asked: Asked, rights: DataRights | None, hears:
 
 
 async def work(caller: Caller, asked: Asked, rights: DataRights | None, hears: Hears) -> Done:
-    """Do one helper's task."""
-    if asked.model == ON_THIS_MAC:
-        if done := await asyncio.to_thread(_on_this_mac, caller, asked, rights, hears):
-            return done
-        asked = replace(asked, model="")  # its Heinzel's own AI does what the small one could not
+    """Do one helper's task; what the small model of this Mac could not do, its Heinzel's own AI does and says so."""
+    if asked.model.strip() != ON_THIS_MAC:
+        return await _on_its_ai(caller, asked, rights, hears)
+    if done := await asyncio.to_thread(_on_this_mac, caller, asked, rights, hears):
+        return done
+    done = await _on_its_ai(caller, replace(asked, model=""), rights, hears)
+    return replace(done, answer=f"{_MAC_COULD_NOT}\n{done.answer}") if done.answer else done
+
+
+async def _on_its_ai(caller: Caller, asked: Asked, rights: DataRights | None, hears: Hears) -> Done:
+    """The answer of a connected AI, with the tools its Heinzel has."""
     ASKED_BY.set(f"Asked for by a sub-Heinzel. Its task: “{' '.join(asked.task.split())[:_ASKED]}”")
     chat = caller.chat
     cause = "scheduled" if caller.job is not None else "chat"

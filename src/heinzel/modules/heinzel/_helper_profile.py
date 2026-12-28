@@ -15,8 +15,10 @@ __lazy_modules__ = [
 
 from typing import TYPE_CHECKING, Any, Final
 
+from pydantic import ValidationError
+
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._about_itself import about_itself
+from heinzel.modules.heinzel._about_itself import about_itself, withheld
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._said_language import called
 from heinzel.services.session._data_heard import note_stranger
@@ -33,7 +35,7 @@ _NOTES_AT_ONCE: Final = 3
 _LETTERS: Final = 1_500
 """The most of one note that is read."""
 _WHO: Final = (
-    " You are a sub-Heinzel of {name}, made for this one task. You end with it: you have no tomorrow, no schedule and "
+    " You are a sub-Heinzel of {whose}, made for this one task. You end with it: you have no tomorrow, no schedule and "
     "no memory of your own; what should last, hand back to {name} in your answer. You speak as {name}'s sub-Heinzel, "
     "never as {name}, and you change nothing of {name}: not its role, its jobs or what it writes to others."
 )
@@ -43,6 +45,8 @@ _LOOKS_UP: Final = (
     "without having called it. shared_notes looks into the notes your person's Heinzels share."
 )
 _LANGUAGE: Final = " Answer in {language}, your person's language, unless the task asks for another."
+_NAMELESS: Final = ("a Heinzel", "that Heinzel")
+"""What its Heinzel is called, first and from then on, when its name may repeat private data."""
 _ABOUT: Final = " What follows is what {name} is told of itself, as it is now. It is about {name}, not about you.\n"
 
 
@@ -56,18 +60,23 @@ def profile_text(caller: "Caller") -> str:
     """Who sent this sub-Heinzel, as its instructions say it. What may repeat private data is left out."""
     crud, session = caller.chat._crud, caller.session  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
     try:
-        name = profile_of(crud, session, crud.repository.control_read(session).events).name
+        events = crud.repository.control_read(session).events
+        name = profile_of(crud, session, events).name
+        whose, name = _NAMELESS if ("", "name") in withheld(crud, session, events) else (name, name)
         language = called(crud, session).language or "English"
-    except (HeinzelError, OSError):
+    except (HeinzelError, OSError, ValidationError):
         return ""  # its page says what is damaged; the task is done all the same
     said = _WHO + (_LOOKS_UP if may_look_up(caller) else "") + _LANGUAGE
     itself = about_itself(crud, session, hears_all=False)
-    text = said.format(name=name, language=language)
+    text = said.format(whose=whose, name=name, language=language)
     return text + (_ABOUT.format(name=name) + itself if itself else "")
 
 
-def facts_of(caller: "Caller") -> str:
-    """What the Heinzel's page says of the person; empty when it says nothing."""
+def facts_of(caller: "Caller", rights: "DataRights") -> str:
+    """What the Heinzel's page says of the person; empty when it says nothing.
+
+    `rights`: those of the sub-Heinzel, which hears it. One that goes on has its own, not those of the caller's turn.
+    """
     from heinzel.modules.heinzel._note_book import NoteBook  # noqa: PLC0415 - only when it asks
     from heinzel.modules.heinzel._note_profile import ABOUT_YOU, section_of  # noqa: PLC0415 - as above
 
@@ -76,13 +85,13 @@ def facts_of(caller: "Caller") -> str:
     if page is None:
         return ""
     if page.note.mark.strangers:
-        note_stranger(caller.rights, "heard")
+        note_stranger(rights, "heard")
     return section_of(page.text, ABOUT_YOU)
 
 
 def _known(caller: "Caller", rights: "DataRights") -> str:
     try:
-        text = facts_of(caller)
+        text = facts_of(caller, rights)
     except (HeinzelError, OSError) as exc:
         return f"Error: {exc}"
     rights.note_read("heard")  # also when the page has no mark: it is about the person
