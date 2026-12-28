@@ -9,6 +9,7 @@ import {
   useCallback,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -130,6 +131,8 @@ export function Large({
   const area = useRef<HTMLDivElement>(null);
   const heading = useId();
   const { ground } = useLook();
+  // Up to a million characters: made once, not with every movement.
+  const picture = useMemo(() => shown(drawn.svg), [drawn.svg]);
   const view = useView(area, drawn);
   const hands = useHands(area, view);
   const { at, whole, zoom, move } = view;
@@ -191,6 +194,7 @@ export function Large({
       className="viewport-overlay fixed z-(--layer-modal) m-0 flex max-h-none max-w-none border-0 bg-transparent p-2 text-foreground backdrop:bg-black/60 sm:p-6"
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation(); // React hands it on to the window this diagram stands in, which would close as well.
         onClose();
       }}
       onKeyDown={onKeyDown}
@@ -216,7 +220,7 @@ export function Large({
         >
           {at && (
             <img
-              src={shown(drawn.svg)}
+              src={picture}
               alt={drawn.about || title}
               draggable={false}
               style={{
