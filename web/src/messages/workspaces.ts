@@ -52,7 +52,7 @@ export const workspaces = {
   "workspaces.chatsShowHint":
     "Its Heinzels stand in your list, and a press opens the chat. The work and the data stay on {name}.",
   "workspaces.chatsClosed":
-    "To talk to its Heinzels here, open Settings, Workspaces on {name} and switch on “Open my chats from {here}”.",
+    "To talk to the Heinzels of {name} here, open Settings, Workspaces on {name} and switch on “Open my chats from {here}”.",
   "workspaces.keptOne": "One message of yours to its Heinzels waits here.",
   "workspaces.kept": "{count} messages of yours to its Heinzels wait here.",
   "there.title": "On {name}",

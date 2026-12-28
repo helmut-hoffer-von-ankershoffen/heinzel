@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { useThere } from "@/api/there";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import type { CommandView } from "./types";
 
@@ -37,9 +38,11 @@ const workOf = ({ kind, id, name, started, ended, words, last }: CommandView): W
  */
 export function useAtWork(sessionId: string, newest: string, answering: boolean) {
   const client = useQueryClient();
+  const there = useThere(sessionId);
   const read = useQuery({
     queryKey: keys.heinzel.commands(sessionId, newest),
     queryFn: () => unwrap(api.GET("/heinzel/commands", { params: { query: { session_id: sessionId } } })),
+    enabled: !there,
     placeholderData: (previous) => previous,
     retry: false,
     refetchInterval: ({ state }) =>

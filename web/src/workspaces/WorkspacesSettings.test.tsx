@@ -138,12 +138,15 @@ it("says why no connection can be made, and what hz answered to a press", async 
 
 it("opens the chats of this workspace to another one only by its switch, and names what was shown", async () => {
   const user = userEvent.setup();
-  const { now, body, calls } = open({ ...larch, connections: [other] }, {
-    "/api/heinzel/workspace-chats-let": () => {
-      now.connections = [{ ...other, lets_chats: true, chats_used: "2026-12-26T11:00:00Z" }];
-      return now.connections[0];
+  const { now, body, calls } = open(
+    { ...larch, connections: [other] },
+    {
+      "/api/heinzel/workspace-chats-let": () => {
+        now.connections = [{ ...other, lets_chats: true, chats_used: "2026-12-26T11:00:00Z" }];
+        return now.connections[0];
+      },
     },
-  });
+  );
   const card = within(within(await page()).getByRole("article", { name: "birch" }));
   const chats = card.getByRole("switch", { name: "Open my chats from birch" });
   expect(chats).toHaveAttribute("aria-checked", "false");
@@ -151,7 +154,11 @@ it("opens the chats of this workspace to another one only by its switch, and nam
   expect(card.getByText(/switch on “Open my chats from larch”/)).toBeInTheDocument();
   expect(calls.some((call) => call.url.includes("workspace-chats"))).toBe(false);
   await user.click(chats);
-  expect(await body("/api/heinzel/workspace-chats-let")).toEqual({ connection: other.id, shown: other.shown, on: true });
+  expect(await body("/api/heinzel/workspace-chats-let")).toEqual({
+    connection: other.id,
+    shown: other.shown,
+    on: true,
+  });
   await waitFor(() => expect(chats).toHaveAttribute("aria-checked", "true"));
   expect(card.getByText(/Last used from there/)).toBeInTheDocument();
   await expectAccessible(document.body);
@@ -159,12 +166,15 @@ it("opens the chats of this workspace to another one only by its switch, and nam
 
 it("switches off here what the other one lets in, and says what still waits", async () => {
   const user = userEvent.setup();
-  const { now, body } = open({ ...larch, connections: [{ ...other, chats: "open", kept: 2 }] }, {
-    "/api/heinzel/workspace-chats-show": () => {
-      now.connections = [{ ...other, chats: "shut" }];
-      return now.connections[0];
+  const { now, body } = open(
+    { ...larch, connections: [{ ...other, chats: "open", kept: 2 }] },
+    {
+      "/api/heinzel/workspace-chats-show": () => {
+        now.connections = [{ ...other, chats: "shut" }];
+        return now.connections[0];
+      },
     },
-  });
+  );
   const card = within(within(await page()).getByRole("article", { name: "birch" }));
   expect(card.getByText("2 messages of yours to its Heinzels wait here.")).toBeInTheDocument();
   await user.click(card.getByRole("switch", { name: "Open the chats of birch here" }));

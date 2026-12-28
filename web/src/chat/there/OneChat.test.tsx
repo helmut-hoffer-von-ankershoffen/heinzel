@@ -1,0 +1,262 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { api } from "@/api/client";
+import { heardOf, livesThere } from "@/api/there";
+import { base } from "@/test/chat";
+import { eventStream, expectAccessible, mockApi } from "@/test/render";
+import { renderAt } from "@/test/renderApp";
+import type { Neighbour } from "@/workspaces/workspaces";
+
+const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const nele = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
+const connection = `ws-${"1".repeat(32)}`;
+const at = `/api/there/${connection}/${nele}`;
+const elsewhere: Neighbour = {
+  ...{ id: nele, name: "Nele", workspace: "birch", connection, role: "", mood: "", because: "", look: null },
+  ...{
+    jobs: [],
+    wakes: [],
+    tags: [],
+    follows: [],
+    page: "",
+    home: "https://birch.example.test",
+    path: `/heinzel/${nele}`,
+  },
+  ...{ as_of: "2026-12-28T10:00:00Z", there: true, heard: null, chats: true },
+};
+const said = (id: string, seq: number, role: string, text: string) => ({
+  ...{ id, seq, role, text, at: "2026-12-28T10:00:00Z", status: role === "user" ? "pending" : "completed" },
+  ...{ origin: "web-device", changed: false, problem: "" },
+});
+const talk = (...messages: object[]) => ({
+  ...{ session_id: nele, heinzel_id: nele, name: "Nele", state: "active", messages, has_more: false, last_seq: 9 },
+  costs: {},
+});
+const gone = { status: 424, body: { error: "birch is not there now", code: "away" } };
+const path = (request: Request) => new URL(request.url).pathname;
+
+function open(answers: Parameters<typeof mockApi>[0], one: () => Neighbour = () => elsewhere) {
+  const mocked = mockApi({
+    ...base,
+    "/api/heinzel/sessions": { sessions: [{ session_id: helmi, name: "Helmi", state: "awake" }] },
+    "/api/heinzel/neighbours": () => ({ heinzels: [one()] }),
+    "/api/heinzel/kept-messages": { messages: [] },
+    [`${at}/system/runner/chat/heinzel-actions`]: [],
+    [`${at}/heinzel/data-rights`]: { session_id: nele, ai: null, allowed: [], hours: [], missed: [], questions: [] },
+    [`${at}/heinzel/web-searches`]: { session_id: nele, questions: [], turns: [] },
+    [`${at}/heinzel/jobs`]: { session_id: nele, jobs: [], asks: [], limit: {}, zone: "Europe/Berlin", readable: [] },
+    ...answers,
+  });
+  renderAt(`/doctor?chat=${nele}`);
+  return mocked;
+}
+const panel = async () => within(await screen.findByRole("complementary", { name: "Chat" }));
+
+afterEach(() => {
+  heardOf([]);
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+describe("where a request goes", () => {
+  it("goes over only when it names a Heinzel that lives elsewhere, and a press on a card follows its card", async () => {
+    const { calls } = mockApi({ [`${at}/system/runner/chat/heinzel-actions`]: [{ id: "chat-9", actions: [] }] });
+    const press = () =>
+      api.POST("/system/runner/chat/confirm", { params: { query: { session: "chat-9", action: "a", seen: "s" } } });
+    await api.GET("/heinzel/session", { params: { query: { session_id: nele } } });
+    heardOf([elsewhere, { ...elsewhere, id: helmi, chats: false }]);
+    await api.GET("/heinzel/session", { params: { query: { session_id: nele } } });
+    await api.GET("/heinzel/session", { params: { query: { session_id: helmi } } });
+    await api.POST("/heinzel/stop-chat-turn", { body: { session_id: nele, request_id: "one" } });
+    await press();
+    await api.GET("/system/runner/chat/heinzel-actions", { params: { query: { durable_session: nele } } });
+    await press();
+    expect(calls.map(path)).toEqual([
+      "/api/heinzel/session",
+      `${at}/heinzel/session`,
+      "/api/heinzel/session",
+      `${at}/heinzel/stop-chat-turn`,
+      "/api/system/runner/chat/confirm",
+      `${at}/system/runner/chat/heinzel-actions`,
+      `${at}/system/runner/chat/confirm`,
+    ]);
+    expect(await calls[3]?.json()).toEqual({ session_id: nele, request_id: "one" });
+  });
+
+  it("never asks here for one whose chats were closed, and forgets one that is gone", () => {
+    heardOf([elsewhere]);
+    heardOf([{ ...elsewhere, chats: false }]);
+    expect(livesThere(nele)).toEqual({ connection, workspace: "birch" });
+    heardOf([]);
+    expect(livesThere(nele)).toBeUndefined();
+  });
+});
+
+describe("a chat with a Heinzel on another computer", () => {
+  it("opens in the same panel, says where it is, and answers from there", async () => {
+    const user = userEvent.setup();
+    const record: object[] = [said("m1", 1, "user", "Hello"), said("m2", 2, "assistant", "Good morning")];
+    const { calls } = open({
+      [`${at}/heinzel/session`]: () => talk(...record),
+      [`${at}/heinzel/chat`]: async (request: Request) => {
+        const { request_id, message } = await request.json();
+        record.push(said(request_id, 3, "user", message));
+        return { session_id: nele, request_id, disposition: "queued", inbox_position: 3 };
+      },
+      [`${at}/stream/heinzel/answer-chat`]: async (request: Request) => {
+        const { request_id } = await request.json();
+        const message = said("m4", 4, "assistant", "It is dry");
+        record.push(message);
+        return eventStream([["text", { text: "It is" }]], { session_id: nele, request_id, message });
+      },
+    });
+    const chat = await panel();
+    expect(await chat.findByText("Good morning")).toBeInTheDocument();
+    expect(await chat.findByRole("button", { name: "Nele, On birch. Switch Heinzel" })).toBeInTheDocument();
+    // Nothing of this computer goes along, and what is set at its home is not offered here.
+    expect(chat.queryByRole("button", { name: "Add something" })).not.toBeInTheDocument();
+    expect(chat.queryByRole("button", { name: "Look inside" })).not.toBeInTheDocument();
+    await user.type(chat.getByLabelText("Message Nele"), "And the washing?{Enter}");
+    expect(await chat.findByText("It is dry")).toBeInTheDocument();
+    expect(calls.map(path)).not.toContain("/api/heinzel/chat");
+    const kept = /(chat-context|chat-model|todo|commands|messages|own-schedule)$/;
+    expect(calls.map(path).filter((each) => each.startsWith(at) && kept.test(each))).toEqual([]);
+    await expectAccessible(document.body);
+  });
+
+  it("keeps what is written while the other computer is away, and lets it be taken back", async () => {
+    const user = userEvent.setup();
+    let kept: object[] = [];
+    const { calls } = open(
+      {
+        [`${at}/heinzel/session`]: gone,
+        [`${at}/heinzel/chat`]: async (request: Request) => {
+          const { request_id, message } = await request.json();
+          kept = [{ request_id, text: message, at: "2026-12-28T10:00:00Z", why: "" }];
+          return { status: 424, body: { error: "It goes to birch when it is back", code: "kept" } };
+        },
+        "/api/heinzel/kept-messages": () => ({ messages: kept }),
+        "/api/heinzel/kept-message-drop": () => {
+          kept = [];
+          return {};
+        },
+      },
+      () => ({ ...elsewhere, there: false }),
+    );
+    const chat = await panel();
+    expect(await chat.findByText(/birch is not there now\. What you write to Nele waits here/)).toBeInTheDocument();
+    await user.type(chat.getByLabelText("Message Nele"), "Water the garden{Enter}");
+    const away = within(await chat.findByRole("region", { name: "On birch" }));
+    expect(await away.findByText("Water the garden")).toBeInTheDocument();
+    expect(away.getByText("Goes to birch when it is back")).toBeInTheDocument();
+    expect(chat.queryByRole("alert")).not.toBeInTheDocument();
+    expect(chat.getByLabelText("Message Nele")).toHaveValue("");
+    await user.click(away.getByRole("button", { name: "Take this message back" }));
+    await waitFor(() => expect(away.queryByText("Water the garden")).not.toBeInTheDocument());
+    expect(calls.map(path)).toContain("/api/heinzel/kept-message-drop");
+  });
+
+  it("goes on by the record of the other computer when the way there breaks off in an answer", async () => {
+    const user = userEvent.setup();
+    let record: object[] = [];
+    let reads = 0;
+    open({
+      [`${at}/heinzel/session`]: () => {
+        reads += 1;
+        return talk(...record);
+      },
+      [`${at}/heinzel/chat`]: async (request: Request) => {
+        const { request_id } = await request.json();
+        return { session_id: nele, request_id, disposition: "queued", inbox_position: 1 };
+      },
+      [`${at}/stream/heinzel/answer-chat`]: async (request: Request) => {
+        const { request_id } = await request.json();
+        record = [said(request_id, 1, "user", "Tell me"), said("m2", 2, "assistant", "It went on without you")];
+        return new Response('event: text\ndata: {"text": "It went"}\n\n', {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      },
+    });
+    const chat = await panel();
+    const field = await chat.findByLabelText("Message Nele");
+    await waitFor(() => expect(field).toBeEnabled());
+    await user.type(field, "Tell me{Enter}");
+    expect(await chat.findByText("It went on without you")).toBeInTheDocument();
+    expect(reads).toBeGreaterThan(1);
+    expect(chat.getAllByText("Tell me")).toHaveLength(1);
+    expect(chat.queryByRole("alert")).not.toBeInTheDocument();
+    expect(field).toBeEnabled();
+  });
+
+  it("takes the conversation off the screen when chats are switched off", async () => {
+    let open_ = true;
+    const closed = { status: 400, body: { error: "birch says: Chats are not open from there", code: "chats-closed" } };
+    open(
+      { [`${at}/heinzel/session`]: () => (open_ ? talk(said("m1", 1, "assistant", "Private words")) : closed) },
+      () => ({
+        ...elsewhere,
+        chats: open_,
+      }),
+    );
+    const chat = await panel();
+    expect(await chat.findByText("Private words")).toBeInTheDocument();
+    open_ = false;
+    expect(await chat.findByText("The chats of birch don’t open here now.", {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(chat.queryByText("Private words")).not.toBeInTheDocument();
+  }, 15_000);
+
+  it("offers only what holds for this once where the Heinzel asks to read something", async () => {
+    const user = userEvent.setup();
+    const question = `data-${"a".repeat(32)}`;
+    const { calls } = open({
+      [`${at}/heinzel/session`]: talk(
+        said("m1", 1, "user", "My day?"),
+        said("m2", 2, "assistant", "I would like to look"),
+      ),
+      [`${at}/heinzel/data-rights`]: {
+        ...{
+          session_id: nele,
+          ai: null,
+          allowed: [],
+          hours: [],
+          missed: [],
+          questions: [{ id: question, kind: "mail" }],
+        },
+      },
+      [`${at}/heinzel/answer-data-question`]: { request_id: null, message: null },
+    });
+    const chat = await panel();
+    await user.click(await chat.findByRole("button", { name: "This time" }));
+    expect(chat.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
+    const press = calls.find((call) => path(call) === `${at}/heinzel/answer-data-question`);
+    expect(await press?.json()).toMatchObject({ question, answer: "once" });
+  });
+});
+
+it("opens from the list by a press, and stays a way to the other workspace until its person let chats in", async () => {
+  const user = userEvent.setup();
+  let chats = false;
+  mockApi({
+    ...base,
+    "/api/heinzel/sessions": { sessions: [{ session_id: helmi, name: "Helmi", state: "awake" }] },
+    "/api/heinzel/session": { ...talk(), session_id: helmi, heinzel_id: helmi, name: "Helmi" },
+    "/api/heinzel/neighbours": () => ({ heinzels: [{ ...elsewhere, chats }] }),
+    "/api/heinzel/kept-messages": { messages: [] },
+    [`${at}/heinzel/session`]: talk(said("m1", 1, "assistant", "I am on birch")),
+  });
+  const first = renderAt("/doctor");
+  const chat = await panel();
+  await user.click(await chat.findByRole("button", { name: /^Helmi.*Switch Heinzel$/ }));
+  expect(await screen.findByRole("link", { name: /^Nele/ })).toHaveAttribute(
+    "href",
+    `https://birch.example.test/heinzel/${nele}`,
+  );
+  first.unmount();
+  chats = true;
+  renderAt("/doctor");
+  const again = await panel();
+  await user.click(await again.findByRole("button", { name: /^Helmi.*Switch Heinzel$/ }));
+  await user.click(await screen.findByRole("link", { name: /^Nele/ }));
+  expect(await again.findByText("I am on birch")).toBeInTheDocument();
+});

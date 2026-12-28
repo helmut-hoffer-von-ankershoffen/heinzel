@@ -57,7 +57,8 @@ import { SessionList } from "@/chat/SessionList";
 import { result, sharedSession } from "@/chat/sessionQuery";
 import { showInChat } from "@/chat/showInChat";
 import { useLong, useStopTurn } from "@/chat/stopTurn";
-import { isAway, isKept, readChat } from "@/chat/there/readThere";
+import { isAway, isKept, readChat, standsIn } from "@/chat/there/readThere";
+import { useThereNow } from "@/chat/there/ThereFoot";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
@@ -1642,12 +1643,14 @@ export type DurableChat = ReturnType<typeof useDurableChat>;
 
 function DurableSessionView(props: Parameters<typeof useDurableChat>[0]) {
   const chat = useDurableChat(props);
+  // Its cards are pressed where they are kept: while that computer is away there is nothing to press and to read.
+  const away = useThereNow(props.sessionId)?.there === false || standsIn(chat.query.data);
   return (
     <div data-chat="" className="relative flex h-full flex-col" style={chat.inside.room}>
       <SessionHead chat={chat} />
       <SessionList chat={chat}>
         <FromHereOn of={chat.model} />
-        <SessionCards chat={chat} />
+        {!away && <SessionCards chat={chat} />}
       </SessionList>
       {/* One edge under the conversation, whichever sits below it: the composer, or a retired Heinzel's line. */}
       <SessionField chat={chat} />

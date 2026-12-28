@@ -3,6 +3,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { livesThere } from "@/api/there";
 import type { Full } from "@/heinzel/jobs/types";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
@@ -32,6 +33,7 @@ export const readOwn = (sessionId: string) =>
     queryKey: keys.heinzel.ownSchedule(sessionId),
     queryFn: async () =>
       mine(sessionId, await unwrap(api.GET("/heinzel/own-schedule", { params: { query: { session_id: sessionId } } }))),
+    enabled: !livesThere(sessionId),
     retry: false,
     refetchInterval: ({ state }) => (state.error ? false : pace(state.data)),
     meta: HEARTBEAT,

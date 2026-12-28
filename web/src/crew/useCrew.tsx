@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useHeinzelSessions } from "@/api/queries";
+import { useThere } from "@/api/there";
 import type { DurableChat } from "@/chat/DurableSession";
 import { useGrowing } from "@/chat/growingAnswer";
 import { DayHeading } from "@/chat/MessageTime";
@@ -55,10 +56,11 @@ export function useCrew(chat: Chat) {
   const writes = useGrowing(growing, (text) => (text ? 1 : null)) !== null;
   const works = working !== null || writes;
   const days = reachOf(pages.messages.find(({ at }) => at)?.at);
+  const there = useThere(sessionId);
   const read = useQuery({
     queryKey: keys.heinzel.crewMessages(sessionId, days, newestKey),
     queryFn: () => unwrap(api.GET("/heinzel/messages", { params: { query: { session_id: sessionId, days } } })),
-    enabled: query.data !== undefined,
+    enabled: !there && query.data !== undefined,
     placeholderData: (previous) => previous,
     retry: false,
     // An hz that has no messages yet answers with an error: then it is not asked again until something new is said.

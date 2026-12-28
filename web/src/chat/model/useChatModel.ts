@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaRanOn, SchemaSessionMessage, SchemaTalkOffer } from "@/api/schema";
+import { useThere } from "@/api/there";
 
 /** What an answer runs on, in ready words. `effort` is null where the model takes none. */
 export type RunsOn = SchemaRanOn;
@@ -21,9 +22,11 @@ export function useChatModel(sessionId: string, messages: readonly SchemaSession
   const client = useQueryClient();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const there = useThere(sessionId); // it is chosen where the Heinzel lives
   const read = useQuery({
     queryKey: keys.heinzel.chatModel(sessionId),
     queryFn: () => unwrap(api.GET("/heinzel/chat-model", { params: { query: { session_id: sessionId } } })),
+    enabled: !there,
     retry: false,
   });
   // A Heinzel may have changed itself in its newest answer.
