@@ -123,13 +123,21 @@ def register_done_operations(module: Module) -> None:
         open: Annotated[  # noqa: A002 - as the page and the terminal call it
             int, Field(ge=0, description="Show this one instead: what went in and what came back.")
         ] = 0,
+        turn: Annotated[
+            str, Field(max_length=100, description="Every call of this one answer instead, by the turn it names.")
+        ] = "",
+        all: Annotated[  # noqa: A002 - as the page and the terminal call it
+            bool, Field(description="With `open`: all of it, up to a million letters.")
+        ] = False,
     ) -> DoneCalls:
         """List every call a Heinzel made of a tool, under the answer it was for, the newest first."""
         _person_only(current)
         works = _works(kernel, service, session_id)
         calls = Calls(service, session_id, Titles(kernel), failed_of(works.commands))
         if open:
-            return DoneCalls(opened=calls.opened(open))
+            return DoneCalls(opened=calls.opened(open, whole=all))
+        if turn:
+            return calls.of_answer(turn)
         return calls.page(before=before, words=words, tool=tool, failed=failed)
 
 

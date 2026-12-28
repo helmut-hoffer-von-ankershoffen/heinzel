@@ -6,6 +6,7 @@ decision-makers: owner (behaviour), architect (shape)
 amends: 0203
 amends-0203: the context stands there in numbers at once, in more parts, and a person chooses when a talk is summed up
 related: 0039, 0193, 0224, 0228, 0229, 0231
+amended-by: 0252
 ---
 
 # 0242: Everything about a Heinzel can be seen in one place
@@ -94,3 +95,8 @@ Chosen option: **three tabs of parts that are built once**.
 and page go by the same length. `heinzel_done_test.py` puts a made-up key into calls, outputs and the kept copy and looks
 for it, also in the files on disk. `Inside.test.tsx`, `InsideTabs.test.tsx` and the walk `web/e2e/chat-inside.mjs` hold the
 tabs, the lines and what is read when.
+
+## More Information
+
+Amended 2026-12-28: the calls of one answer open in the chat as well, by the same rows, while they run and afterwards
+([ADR 0252](0252-an-answer-shows-its-steps-and-each-of-them-opens.md)).

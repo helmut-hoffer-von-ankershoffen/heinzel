@@ -110,12 +110,17 @@ def said_short(address: str) -> str:
     return host_of(address)
 
 
+def site_of(wanted: object) -> str:
+    """The site of the address `wanted`; empty for one hz does not open."""
+    try:
+        return said_short(fetch_address(str(wanted)))
+    except ValueError:
+        return ""
+
+
 def reading_line(wanted: object) -> str:
     """What the chat says while the address `wanted` is opened."""
-    try:
-        return f"Reading {said_short(fetch_address(str(wanted)))}"
-    except ValueError:
-        return "Reading a page"
+    return f"Reading {site_of(wanted) or 'a page'}"
 
 
 class FetchNotes(Protocol):
@@ -498,4 +503,5 @@ __all__ = [
     "fetch_address",
     "reading_line",
     "said_short",
+    "site_of",
 ]

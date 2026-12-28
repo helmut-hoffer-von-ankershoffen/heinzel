@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._made_files",
     "heinzel.modules.heinzel._thing_journal",
+    "heinzel.modules.heinzel._turn_did",
 ]
 
 from typing import TYPE_CHECKING, Final
@@ -20,6 +21,7 @@ from heinzel.modules.heinzel._chat_answered import answered
 from heinzel.modules.heinzel._job_records import READERS, with_runs
 from heinzel.modules.heinzel._made_files import with_made
 from heinzel.modules.heinzel._thing_journal import ThingJournal
+from heinzel.modules.heinzel._turn_did import with_did
 from heinzel.services.ai._callers import caller_or_none
 from heinzel.services.core._writes_from import writes_from
 
@@ -62,7 +64,14 @@ def for_its_reader(
         read = [each.model_copy(update={"things": its}) for each, its in zip(read, along, strict=True)]
     if not is_the_person(crud.repository.authentication):
         return [_kept(message.model_copy(update={"pointed": []})) for message in read]
-    return with_made(crud, session, events, read)
+    return with_did(crud, session, events, with_made(crud, session, events, read))
+
+
+def for_who_waited(crud: "SessionCrud", session: str, answer: "SessionMessage") -> "SessionMessage":
+    """An answer as the window that waited for it gets it: its steps stay where they stood while it was written."""
+    if not is_the_person(crud.repository.authentication):
+        return answer
+    return with_did(crud, session, crud.repository.control_read(session).events, [answer])[0]
 
 
 def for_an_agent(

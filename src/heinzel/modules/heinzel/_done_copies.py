@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._done_answers",
     "heinzel.modules.heinzel._done_hidden",
+    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_words",
 ]
 
@@ -28,6 +29,7 @@ from pydantic import JsonValue
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._done_answers import short
 from heinzel.modules.heinzel._done_hidden import HIDDEN, hidden, hidden_in
+from heinzel.modules.heinzel._step_kinds import is_data
 from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.spec._untrusted import framed
 
@@ -58,6 +60,10 @@ class Kept:
     """None: the copy ends before the answer to it."""
     hid: bool = False
     """Whether a key was taken out."""
+    outside: bool = False
+    """Whether it came back in the frame that says where a stranger's words end."""
+    said: str = ""
+    """What the AI wrote in front of it, without keys."""
 
     @property
     def about(self) -> str:
@@ -153,14 +159,19 @@ def _read(body: JsonValue) -> Copy:
     whole = cast("dict[str, Any]", body) if isinstance(body, dict) else {}
     copy, by_id = Copy(), dict[str, Kept]()
     for number, message in enumerate(whole.get("conversation", {}).get("messages", [])):
+        wrote = list[str]()
         for part in message.get("parts", []):
             kind, call = part.get("part_kind"), str(part.get("tool_call_id", ""))
-            if kind == "tool-call" and call not in by_id:
+            if kind == "text":
+                wrote.append(str(part.get("content") or "").strip())
+            elif kind == "tool-call" and call not in by_id:
                 kept = _call(part, call, number)
+                kept.said, wrote = hidden("\n\n".join(text for text in wrote if text and not is_data(text))), []
                 by_id[call] = kept
                 copy.calls.append(kept)
             elif kind in {"tool-return", "retry-prompt"} and call in by_id:
                 said = part.get("content")
+                by_id[call].outside = _FRAME.search(json.dumps(said, ensure_ascii=False, default=str)) is not None
                 said, clean = _said(said), hidden(_said(_clean(_said(said))))
                 by_id[call].back = clean
                 by_id[call].hid |= clean != said or HIDDEN in clean

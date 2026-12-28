@@ -15,6 +15,7 @@ __lazy_modules__ = [
 
 import contextlib
 import re
+from bisect import bisect_left
 from collections.abc import Iterator
 from itertools import chain, islice
 from typing import TYPE_CHECKING, Final, Self
@@ -27,6 +28,9 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._older_in_memory import profile_of
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from typing import Literal
+
     from heinzel import SessionEvent
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -115,6 +119,90 @@ _GERMAN: Final = {
     "You said: {words}.": "Du hattest gesagt: {words}.",
 }
 """hz's lines in German, by the English ones. A Heinzel is never he or she, so no line needs to know."""
+_STEPS: Final = {
+    "Ask to use more of your data": "Um mehr von deinen Daten bitten",
+    "Read what this Heinzel does": "Nachlesen, was dieser Heinzel tut",
+    "Suggest what this Heinzel does": "Vorschlagen, was dieser Heinzel tut",
+    "Link a document": "Ein Dokument verknüpfen",
+    "Sum up the older conversation": "Das ältere Gespräch zusammenfassen",
+    "Read an approved source": "Eine erlaubte Quelle lesen",
+    "Read the approved sources": "Die erlaubten Quellen lesen",
+    "Count the days": "Die Tage zählen",
+    "Look for words in your files": "In deinen Dateien nach Wörtern suchen",
+    "Make or change a file": "Eine Datei anlegen oder ändern",
+    "Read a file you gave it": "Eine Datei von dir lesen",
+    "Read a file it made": "Eine eigene Datei lesen",
+    "Read a file from a mail": "Eine Datei aus einer Mail lesen",
+    "Read a file from the web": "Eine Datei aus dem Web lesen",
+    "Read a file": "Eine Datei lesen",
+    "Change a Heinzel": "Einen Heinzel ändern",
+    "Look who is there": "Nachsehen, wer da ist",
+    "Make new Heinzels": "Neue Heinzel anlegen",
+    "Suggest a new Heinzel": "Einen neuen Heinzel vorschlagen",
+    "Look at one Heinzel": "Einen Heinzel ansehen",
+    "Ask a sub-Heinzel": "Einen Unter-Heinzel fragen",
+    "Look for a tool": "Nach einem Werkzeug suchen",
+    "Change one of its jobs": "Einen Job ändern",
+    "Look at its jobs": "Die Jobs ansehen",
+    "Send you a notice": "Dir eine Mitteilung schicken",
+    "Read what the Heinzels wrote to each other": "Nachlesen, was die Heinzel einander schrieben",
+    "Write to another Heinzel": "An einen anderen Heinzel schreiben",
+    "Use a tool of an MCP server": "Ein Werkzeug eines MCP-Servers benutzen",
+    "Read how a tool works": "Nachlesen, wie ein Werkzeug arbeitet",
+    "Look at your MCP servers": "Deine MCP-Server ansehen",
+    "hz asked once more to have it done": "hz hat noch einmal gebeten, es zu tun",
+    "Delete a note": "Eine Notiz löschen",
+    "Read a note": "Eine Notiz lesen",
+    "Look through the notes": "Die Notizen durchsehen",
+    "Write a note": "Eine Notiz schreiben",
+    "Say how it is": "Sagen, wie es gerade geht",
+    "Suggest a notice": "Eine Mitteilung vorschlagen",
+    "Send a notice": "Eine Mitteilung schicken",
+    "Work on a picture": "Ein Bild bearbeiten",
+    "Look through the playbooks": "Die Playbooks durchsehen",
+    "Read a playbook": "Ein Playbook lesen",
+    "Suggest a playbook": "Ein Playbook vorschlagen",
+    "Read this Heinzel's name and look": "Name und Aussehen dieses Heinzels lesen",
+    "Suggest a name and look": "Name und Aussehen vorschlagen",
+    "Read this Heinzel's schedule": "Den Zeitplan dieses Heinzels lesen",
+    "Suggest a schedule": "Einen Zeitplan vorschlagen",
+    "Change how hard it thinks": "Ändern, wie gründlich es nachdenkt",
+    "Look at its commands": "Die eigenen Befehle ansehen",
+    "Change what it is there for": "Ändern, wofür es da ist",
+    "Run commands on this Mac": "Befehle auf diesem Mac ausführen",
+    "Suggest a skill": "Einen Skill vorschlagen",
+    "Read this Heinzel's source": "Die Quelle dieses Heinzels lesen",
+    "Suggest a source": "Eine Quelle vorschlagen",
+    "Read this Heinzel's sources": "Die Quellen dieses Heinzels lesen",
+    "Suggest sources": "Quellen vorschlagen",
+    "Follow a tag": "Einem Tag folgen",
+    "Make two tags one": "Zwei Tags zusammenlegen",
+    "Look at the tags": "Die Tags ansehen",
+    "See to its checklist": "Die eigene Checkliste pflegen",
+    "See to its own schedule": "Den eigenen Zeitplan pflegen",
+    "Read what was said there": "Nachlesen, was dort gesagt wurde",
+    "Look up what was said": "Nachschlagen, was gesagt wurde",
+    "Look back on its life": "Auf das eigene Leben zurückblicken",
+    "Read a page in the web": "Eine Seite im Web lesen",
+    "Make or change a widget": "Ein Widget anlegen oder ändern",
+    "Open a page it found": "Eine gefundene Seite öffnen",
+    "Search the web": "Im Web suchen",
+    "Ask for a tool that is not there": "Nach einem Werkzeug fragen, das es nicht gibt",
+    "Use a tool hz does not know": "Ein Werkzeug benutzen, das hz nicht kennt",
+    "Read one of its skills": "Einen eigenen Skill lesen",
+    "Keep a skill": "Einen Skill behalten",
+    "Drop one of its skills": "Einen eigenen Skill weglegen",
+    "Move a Heinzel to another workspace": "Einen Heinzel in einen anderen Workspace bringen",
+    "Ask to move to another workspace": "Um den Umzug in einen anderen Workspace bitten",
+    "Say what became of your words": "Sagen, was aus deinen Worten wurde",
+    "Look how its answers went": "Nachsehen, wie die eigenen Antworten liefen",
+    "Write on a paper": "An einem Papier schreiben",
+    "Read a paper": "Ein Papier lesen",
+    "Look through papers and posts": "Papiere und Beiträge durchsehen",
+    "Read the board": "Das Brett lesen",
+    "Write on the board": "Etwas ans Brett schreiben",
+}
+"""What hz calls the steps of an answer (`_turn_progress`), some of them ahead of the tool itself."""
 _TIMES: Final = {
     "every day": "jeden Tag",
     "every hour": "jede Stunde",
@@ -223,6 +311,47 @@ def language_of(name: str) -> str:
 def say(language: str, line: str, **parts: str) -> str:
     """Hz's English `line` with its `parts`, in `language` where hz knows it."""
     return (_GERMAN[line] if language == "German" else line).format(**parts)
+
+
+def step_title(language: str, title: str) -> str:
+    """What hz calls a step, in `language`; the title a plugin gave its tool stays as the plugin wrote it."""
+    return _STEPS.get(title, title) if language == "German" else title
+
+
+class LastLanguage:
+    """Which language the person of a chat wrote last, at any place in it: English when no words of theirs tell."""
+
+    def __init__(
+        self, crud: "SessionCrud", session: str, events: "Sequence[SessionEvent]", texts: "Mapping[int, str]"
+    ) -> None:
+        """`texts`: messages that were read already, by their place in the journal; every other is read once."""
+        self._crud, self._session, self._texts = crud, session, texts
+        self._theirs = [event for event in events if by_person(event)]
+        self._told = dict[int, str]()
+        self._role: str | None = None
+
+    def before(self, place: int) -> 'Literal["English", "German"]':
+        """The language of the last words before the event with this number."""
+        end = bisect_left(self._theirs, place, key=lambda event: event.seq)
+        last = reversed(self._theirs[max(0, end - _BACK) : end])
+        found = next((language for event in last if (language := self._of(event))), "") or self._of_its_role()
+        return "German" if found == "German" else "English"
+
+    def _of(self, event: "SessionEvent") -> str:
+        if event.seq not in self._told:
+            text = self._texts.get(event.seq)
+            with contextlib.suppress(HeinzelError, OSError, ValidationError):
+                text = self._crud.read_message(self._session, event).text if text is None else text
+            self._told[event.seq] = named(text or "")
+        return self._told[event.seq]
+
+    def _of_its_role(self) -> str:
+        """That of what it is there for: one its person made in another chat is described in their language."""
+        if self._role is None:
+            self._role = ""
+            with contextlib.suppress(HeinzelError, OSError, ValidationError):
+                self._role = named(JobJournal(self._crud).standing(self._session).role)
+        return self._role
 
 
 def times(language: str, words: str) -> str:

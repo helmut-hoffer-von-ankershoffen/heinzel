@@ -24,6 +24,7 @@ from heinzel.modules.heinzel._message_run import MessageJobRun
 from heinzel.modules.heinzel._model_names import RanOn
 from heinzel.modules.heinzel._mood import HeinzelMood
 from heinzel.modules.heinzel._point_models import Pointed, checked
+from heinzel.modules.heinzel._step_kinds import AnswerDid
 from heinzel.modules.heinzel._thing_models import Added, MadeFile
 from heinzel.modules.heinzel._turn_use import TurnUse
 from heinzel.modules.heinzel._turn_words import TurnEnding
@@ -323,6 +324,11 @@ class SessionMessage(BaseModel):
         description="The files the turn of this reply made or changed; absent when there are none.",
         default_factory=list[MadeFile],
         exclude_if=lambda value: not value,
+    )
+    did: AnswerDid | None = Field(
+        description="What the Heinzel said and did on the way to this answer; absent for others and for agents.",
+        default=None,
+        exclude_if=lambda value: value is None,
     )
     at: datetime = Field(description="When the message was durably recorded.")
     status: Literal["pending", "completed", "failed", "interrupted", "expired", "timeout", "budget"] = Field(

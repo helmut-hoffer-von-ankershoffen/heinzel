@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from heinzel.modules.heinzel._session_models import RequestId, SessionId, SessionMessage
+from heinzel.modules.heinzel._step_kinds import AnswerDid
 from heinzel.modules.heinzel._turn_activity import ToolActivity
 from heinzel.spec._model import BaseModel
 
@@ -54,6 +55,9 @@ class UserTurnState(BaseModel):
     )
     doing: str = Field(default="", description="What that step does, in the operation's own words.")
     stopping: bool = Field(default=False, description="The person has stopped it and it is about to end.")
+    did: AnswerDid | None = Field(
+        default=None, description="What a running turn has said and done so far, and the step it is at; absent else."
+    )
     waits_for: str | None = Field(
         default=None,
         description="A run of the Heinzel's own that has to end before this message is answered: the request id that "

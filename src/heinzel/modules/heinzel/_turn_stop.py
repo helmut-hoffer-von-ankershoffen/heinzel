@@ -206,6 +206,8 @@ class TurnWork:
                 WORK.reset(now)
             with self._lock:
                 self._open.pop(call, None)
+            if self._tell_step is not None:
+                self._tell_step(call, "", False)  # noqa: FBT003 - without a name: this step has come to its end
             self._tell()
 
     def writing(self) -> list[str]:

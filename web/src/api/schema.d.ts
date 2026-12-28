@@ -10013,6 +10013,66 @@ export interface components {
             up?: components["schemas"]["AlertView"][];
         };
         /**
+         * AnswerDid
+         * @description What a Heinzel said and did for one answer, in the order of the journal.
+         */
+        AnswerDid: {
+            /**
+             * Language
+             * @description The language hz speaks of it: its person's last one.
+             * @enum {string}
+             */
+            language: "English" | "German";
+            /** @description The newest step that runs; absent between two steps and when the answer is there. */
+            now?: components["schemas"]["StepNow"] | null;
+            /**
+             * Pieces
+             * @description The pieces, the oldest first.
+             */
+            pieces?: components["schemas"]["AnswerPiece"][];
+        };
+        /**
+         * AnswerPiece
+         * @description Words the Heinzel said on the way, and the steps it took after them; either may be missing.
+         */
+        AnswerPiece: {
+            /**
+             * Failed
+             * @description How many of them did not work.
+             * @default 0
+             */
+            failed: number;
+            /**
+             * First
+             * @description The first of the steps, as `done-calls` numbers it; 0: none.
+             * @default 0
+             */
+            first: number;
+            /**
+             * Last
+             * @description The last of them.
+             * @default 0
+             */
+            last: number;
+            /**
+             * Running
+             * @description How many of them have no end yet.
+             * @default 0
+             */
+            running: number;
+            /**
+             * Said
+             * @description The words, without keys; empty when it said nothing before these steps.
+             * @default
+             */
+            said: string;
+            /**
+             * Steps
+             * @description The steps by kind, in the order in which a group names them.
+             */
+            steps?: components["schemas"]["StepCount"][];
+        };
+        /**
          * Answered
          * @description How the Heinzel stands after an answer, and which one was made or changed by it.
          */
@@ -15476,6 +15536,12 @@ export interface components {
              */
             id: number;
             /**
+             * Said
+             * @description What the Heinzel wrote before this call, where only a copy has it; with `turn` alone.
+             * @default
+             */
+            said: string;
+            /**
              * Seconds
              * @description How long it took; none while it has no end.
              */
@@ -15509,6 +15575,12 @@ export interface components {
              */
             came_back: string;
             /**
+             * Coming
+             * @description Whether the call is still running, so nothing is back yet.
+             * @default false
+             */
+            coming: boolean;
+            /**
              * Copy Kept
              * @description Whether hz has it: never of a job's run, nor from the moment an answer searched the web.
              * @enum {string}
@@ -15525,6 +15597,14 @@ export interface components {
              * @description Which call it is.
              */
             id: number;
+            /**
+             * Outside
+             * @description Whether what came back may hold a stranger's words.
+             * @default false
+             */
+            outside: boolean;
+            /** @description The search it made, where hz keeps no copy: what it found is not among it. */
+            searched?: components["schemas"]["Searched"] | null;
             /**
              * Went In
              * @description What went into it.
@@ -15954,10 +16034,22 @@ export interface components {
              */
             line: string;
             /**
+             * Name
+             * @description What it was for, in the Heinzel's words.
+             * @default
+             */
+            name: string;
+            /**
              * Outside
              * @description Whether it may hold a stranger's words.
              */
             outside: boolean;
+            /**
+             * Running
+             * @description Whether it is still at work, so more may follow.
+             * @default false
+             */
+            running: boolean;
             /**
              * Steps
              * @description What a sub-Heinzel did.
@@ -27375,6 +27467,8 @@ export interface components {
              * @description What it cost in US dollars, on a plan what it is worth at list prices; absent when unknown.
              */
             cost_usd?: number | null;
+            /** @description What the Heinzel said and did on the way to this answer; absent for others and for agents. */
+            did?: components["schemas"]["AnswerDid"] | null;
             /**
              * Ending
              * @description Why the turn of this reply ended before its work was finished; absent when it finished.
@@ -29603,6 +29697,40 @@ export interface components {
              * @description What it does for you.
              */
             why: string;
+        };
+        /**
+         * StepCount
+         * @description How many steps of one kind a group has.
+         */
+        StepCount: {
+            /**
+             * Count
+             * @description How many.
+             */
+            count: number;
+            /** @description What kind of step. */
+            kind: components["schemas"]["StepKind"];
+        };
+        /** @enum {string} */
+        StepKind: "command" | "search" | "page" | "file-read" | "file-written" | "helper" | "question" | "tool";
+        /**
+         * StepNow
+         * @description The step a running answer is at.
+         */
+        StepNow: {
+            /** @description What kind of step. */
+            kind: components["schemas"]["StepKind"];
+            /**
+             * Title
+             * @description What it does, in hz's words or its plugin's.
+             */
+            title: string;
+            /**
+             * Where
+             * @description The site that is read; empty for anything else.
+             * @default
+             */
+            where: string;
         };
         /**
          * StoppedTurn
@@ -32137,6 +32265,8 @@ export interface components {
          * @description The recorded state of one owner-bound turn; unresolved may still be running.
          */
         UserTurnState: {
+            /** @description What a running turn has said and done so far, and the step it is at; absent else. */
+            did?: components["schemas"]["AnswerDid"] | null;
             /**
              * Doing
              * @description What that step does, in the operation's own words.
@@ -36385,6 +36515,8 @@ export type SchemaAgentWrites = components['schemas']['AgentWrites'];
 export type SchemaAlertRights = components['schemas']['AlertRights'];
 export type SchemaAlertView = components['schemas']['AlertView'];
 export type SchemaAlertsUp = components['schemas']['AlertsUp'];
+export type SchemaAnswerDid = components['schemas']['AnswerDid'];
+export type SchemaAnswerPiece = components['schemas']['AnswerPiece'];
 export type SchemaAnswered = components['schemas']['Answered'];
 export type SchemaAppleModelNow = components['schemas']['AppleModelNow'];
 export type SchemaArtifact = components['schemas']['Artifact'];
@@ -36929,6 +37061,9 @@ export type SchemaStatusEntry = components['schemas']['StatusEntry'];
 export type SchemaStatusItem = components['schemas']['StatusItem'];
 export type SchemaStatusMeter = components['schemas']['StatusMeter'];
 export type SchemaStep = components['schemas']['Step'];
+export type SchemaStepCount = components['schemas']['StepCount'];
+export type SchemaStepKind = components['schemas']['StepKind'];
+export type SchemaStepNow = components['schemas']['StepNow'];
 export type SchemaStoppedTurn = components['schemas']['StoppedTurn'];
 export type SchemaStreamStatus = components['schemas']['StreamStatus'];
 export type SchemaSuggested = components['schemas']['Suggested'];
@@ -39494,6 +39629,10 @@ export interface operations {
                 failed?: boolean;
                 /** @description Show this one instead: what went in and what came back. */
                 open?: number;
+                /** @description Every call of this one answer instead, by the turn it names. */
+                turn?: string;
+                /** @description With `open`: all of it, up to a million letters. */
+                all?: boolean;
             };
             header?: never;
             path?: never;

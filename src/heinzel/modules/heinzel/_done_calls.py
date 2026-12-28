@@ -10,9 +10,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._done_answers",
     "heinzel.modules.heinzel._done_hidden",
+    "heinzel.modules.heinzel._done_searched",
     "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._made_files",
+    "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_did",
 ]
 
 import json
@@ -33,6 +37,7 @@ from heinzel.modules.heinzel._done_answers import Answers, looks_for, short
 from heinzel.modules.heinzel._done_copies import ANSWER_COPY, Copy, Kept, copy_in
 from heinzel.modules.heinzel._done_hidden import hidden
 from heinzel.modules.heinzel._done_models import (
+    ALL,
     LONGEST,
     DoneAnswer,
     DoneCall,
@@ -41,11 +46,15 @@ from heinzel.modules.heinzel._done_models import (
     DoneField,
     DoneTool,
 )
+from heinzel.modules.heinzel._done_searched import Within, address_in, searched_in
 from heinzel.modules.heinzel._helper_record import COPY as HELPER_COPY
 from heinzel.modules.heinzel._helper_record import ENDED as HELPER_ENDED
 from heinzel.modules.heinzel._helper_record import STARTED as HELPER_STARTED
 from heinzel.modules.heinzel._made_files import MadeThings
+from heinzel.modules.heinzel._said_language import LastLanguage, step_title
+from heinzel.modules.heinzel._step_kinds import SAID
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
+from heinzel.modules.heinzel._turn_did import CARDS
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -61,6 +70,8 @@ _SECONDS: Final = 2.0
 _VALUE: Final = 20_000
 _HELPER: Final = "hz:helper"
 _SEARCHED: Final = ("web:", "hz:web-")
+_FOREIGN: Final = (*_SEARCHED, "mcp:")
+"""Tools whose answer a stranger may have written."""
 _READ: Final = "file:read"
 _READS: Final = {
     "here": "Read a file it made",
@@ -89,6 +100,12 @@ class _Call:
     helper: str = ""
     """The sub-Heinzel that made it; empty for the Heinzel's own."""
     ended: datetime | None = None
+    over: int | None = None
+    """Where its end stands in the journal."""
+    asked: bool = False
+    """Whether it put a question before its person."""
+    outside: bool = False
+    """Whether a stranger's words may be in what its commands printed or its sub-Heinzel said."""
     status: Status = "running"
     sent: str = ""
     """The sub-Heinzel it started."""
@@ -118,6 +135,9 @@ class Calls:
         self._copies = defaultdict[str, list[SessionEvent]](list)
         """The copies of each answer and each sub-Heinzel."""
         self._helpers = dict[str, SessionEvent]()
+        self._speaking = set[str]()
+        """The answers whose words between the steps are in the journal."""
+        self._language = ""
         self.all = self._collect()
         """The Heinzel's own calls, the oldest first; those of a sub-Heinzel lie in the one that started it."""
         self._place(commands)
@@ -125,7 +145,8 @@ class Calls:
     # From the journal -------------------------------------------------------------------------------------------------
 
     def _collect(self) -> list[_Call]:  # noqa: C901 - one look at each record
-        found, own, ended, over = dict[str, _Call](), list[_Call](), set[str](), set[str]()
+        found, own, over = dict[str, _Call](), list[_Call](), set[str]()
+        ended = dict[str, bool]()
         steps = defaultdict[str, list[_Call]](list)
         for event in self._events:
             data, key = event.data, event.key or ""
@@ -141,18 +162,32 @@ class Calls:
                 self._ends(call, event)
             elif event.kind in {ANSWER_COPY, HELPER_COPY}:
                 self._copies[str(data.get("helper") or event.turn)].append(event)
-            elif event.kind == HELPER_STARTED:
-                self._helpers[str(data.get("id"))] = event
             elif event.kind == HELPER_ENDED:
-                ended.add(str(data.get("id")))
+                ended[str(data.get("id"))] = data.get("outside") is True
             elif event.kind in {"message.replied", "interactive.abandoned"}:
                 over.add(key)
+            else:
+                self._beside(event, own)
         self._drop(own, over)
         for helper, calls in steps.items():
             for call in calls:
                 if call.ended is None and helper in ended:
                     call.status = "dropped"
-        return self._folded(own, steps)
+        folded = self._folded(own, steps)
+        for call in folded:
+            call.outside = ended.get(call.sent, False)
+            for each in call.calls:
+                each.outside = call.outside
+        return folded
+
+    def _beside(self, event: SessionEvent, own: list[_Call]) -> None:
+        """What else the journal says of an answer: who was sent, words between its steps, and that one had to ask."""
+        if event.kind == HELPER_STARTED:
+            self._helpers[str(event.data.get("id"))] = event
+        elif event.kind == SAID:
+            self._speaking.add(event.turn or "")
+        elif event.kind in CARDS and own and own[-1].turn == event.turn:
+            own[-1].asked = own[-1].over is None
 
     @staticmethod
     def _ends(call: _Call, event: SessionEvent) -> None:
@@ -160,8 +195,9 @@ class Calls:
         if isinstance(about, str):
             call.about = about
         if status in _ENDS:
-            call.ended = event.ts
-            call.status = "proposed" if event.data.get("proposed") is True else cast("Status", status)
+            call.ended, call.over = event.ts, event.seq
+            waits = call.asked or event.data.get("proposed") is True
+            call.status = "proposed" if waits else cast("Status", status)
 
     def _drop(self, calls: list[_Call], over: set[str]) -> None:
         """Say of a call without an end whether its answer is still being written."""
@@ -197,6 +233,7 @@ class Calls:
             for call in runs.get(about.turn, []):
                 if call.at <= about.started and (call.ended is None or about.started <= call.ended):
                     call.commands.append((about.id, failed))
+                    call.outside = call.outside or about.outside > 0
                     break
 
     def _each(self) -> Iterator[_Call]:
@@ -213,7 +250,7 @@ class Calls:
         copy = self._copy(call)
         if copy is None:
             return None
-        beside = self.all if not call.helper else self._of_helper(call.helper)
+        beside = [] if call.id else self.all if not call.helper else self._of_helper(call.helper)
         same = [each.seq for each in beside if (each.turn, each.name) == (call.turn, call.name)]
         return copy.of(call.id, call.name, same.index(call.seq) if call.seq in same else 0, len(same))
 
@@ -234,15 +271,17 @@ class Calls:
     def _title(self, call: _Call, about: str) -> str:
         """What the call was; `about`: as the AI said it. hz's own words for it say "a file you gave it"."""
         if call.name != _READ or (found := _FILE.search(about)) is None:
-            return self._titles(call.name)
+            return self._titles(call.name, self._language)
         its = self._files.get(found[0])
-        return _READS.get(its.came_from if its is not None else "", self._titles(call.name))
+        words = _READS.get(its.came_from if its is not None else "", self._titles(call.name))
+        return step_title(self._language, words)
 
     # What is shown ----------------------------------------------------------------------------------------------------
 
-    def _shown(self, call: _Call, only: "Callable[[_Call], bool] | None" = None) -> DoneCall:
+    def _shown(self, call: _Call, only: "Callable[[_Call], bool] | None" = None, *, says: bool = False) -> DoneCall:
+        """`says`: with the words before it, which only the copy has."""
         under = [each for each in call.calls if only is None or only(each)][:_ONE_HELPER]
-        kept = None if call.about else self._kept(call)
+        kept = None if call.about and not says else self._kept(call)
         about = call.about or (kept.about if kept is not None else "")
         return DoneCall(
             id=call.seq,
@@ -250,6 +289,7 @@ class Calls:
             seconds=max(0.0, (call.ended - call.at).total_seconds()) if call.ended is not None else None,
             tool=call.name,
             title=self._title(call, about),
+            said=kept.said if says and kept is not None else "",
             about=short(hidden(self._named(about))),
             status=call.status,
             commands=[which for which, _ in call.commands],
@@ -261,6 +301,15 @@ class Calls:
     def of_helper(self, helper: str) -> list[DoneCall]:
         """What a sub-Heinzel did, the oldest first."""
         return [self._shown(call) for call in self._of_helper(helper)[:_ONE_HELPER]]
+
+    def of_answer(self, turn: str) -> DoneCalls:
+        """Every call of one answer, the oldest first, in the language its person wrote last before it."""
+        calls = [call for call in self.all if call.turn == turn]
+        if not calls:
+            return DoneCalls()
+        self._language = LastLanguage(self._crud, self._session, self._events, {}).before(calls[0].seq)
+        shown = [self._shown(call, says=turn not in self._speaking) for call in calls]
+        return DoneCalls(answers=[DoneAnswer(why=self._answers.of(turn), calls=shown)])
 
     def page(self, *, before: str = "", words: str = "", tool: str = "", failed: bool = False) -> DoneCalls:
         """A piece of the list, the newest answer first.
@@ -316,8 +365,8 @@ class Calls:
         counted = Counter(call.name for call in self._each())
         return [DoneTool(tool=name, title=self._titles(name), calls=count) for name, count in counted.most_common()]
 
-    def opened(self, seq: int) -> DoneCallOpened:
-        """What went into one call, and what came back.
+    def opened(self, seq: int, *, whole: bool = False) -> DoneCallOpened:
+        """What went into one call, and what came back. `whole`: nothing of it is cut, up to a million letters.
 
         Raises:
             HeinzelError: If there is no such call.
@@ -326,18 +375,33 @@ class Calls:
         if call is None:
             msg = "There is no such call here"
             raise HeinzelError(msg)
-        kept = self._kept(call)
+        kept, runs = self._kept(call), call.status == "running"
         if kept is None:
-            return DoneCallOpened(id=seq, copy_kept=self._why_not(call))
-        back = kept.back or ""
+            return self._without_copy(call, runs=runs)
+        back, most, longest = kept.back or "", ALL if whole else _VALUE, ALL if whole else LONGEST
         fields = [DoneField(name=name, value=self._named(value)) for name, value in _fields(kept.args)]
         return DoneCallOpened(
             id=seq,
             copy_kept="yes",
-            went_in=[each.model_copy(update={"value": each.value[:_VALUE]}) for each in fields],
-            came_back=back[:LONGEST],
-            whole=len(back) <= LONGEST and all(len(each.value) <= _VALUE for each in fields),
+            went_in=[each.model_copy(update={"value": each.value[:most]}) for each in fields],
+            came_back=back[:longest],
+            whole=len(back) <= longest and all(len(each.value) <= most for each in fields),
             hidden=kept.hid,
+            outside=call.outside or kept.outside or call.name.startswith(_FOREIGN),
+            coming=runs and kept.back is None,
+        )
+
+    def _without_copy(self, call: _Call, *, runs: bool) -> DoneCallOpened:
+        """What the journal alone has: the words of a search and who got them, or the address of a page."""
+        looked = self._crud, self._session, self._events, Within(call.turn, call.seq, call.over)
+        web = call.name.startswith(_SEARCHED)
+        search, address = (searched_in(*looked), address_in(*looked)) if web else (None, "")
+        return DoneCallOpened(
+            id=call.seq,
+            copy_kept=self._why_not(call),
+            went_in=[DoneField(name="address", value=address)] if address else [],
+            coming=runs,
+            searched=search,
         )
 
     def _why_not(self, call: _Call) -> Literal["run", "search", "no"]:

@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._done_work",
     "heinzel.modules.heinzel._space_record",
     "heinzel.modules.heinzel._turn_stop",
 ]
@@ -46,6 +47,7 @@ from heinzel.modules.heinzel._commands import Commands, Known, Running, Turn
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._data_journal import READ, note_read, note_stranger
 from heinzel.modules.heinzel._data_journal import STRANGER as OUTSIDE
+from heinzel.modules.heinzel._done_work import state_of
 from heinzel.modules.heinzel._message_tools import TalkTools
 from heinzel.modules.heinzel._space_record import GIVEN, STRANGER
 from heinzel.modules.heinzel._turn_stop import StopWatch
@@ -91,6 +93,8 @@ class HandTools(TalkTools):
         self._hands: Commands | None = None
         self.changed: list[str] = []
         """The files that are different since the last call of `run`, for the record of the turn."""
+        self.ran: dict[str, JsonValue] = {}
+        """How that call went, for the same record: how many did not work, and whether all wait for a yes."""
         self.says = ""
         """What the turn is told about commands beside its tools: only where the person could switch them on."""
         self._mac = kernel
@@ -124,13 +128,18 @@ class HandTools(TalkTools):
     # run --------------------------------------------------------------------------------------------------------------
 
     def _start(self, hands: Commands, asked: list[Asked]) -> str:
-        self.changed = []
-        started = hands.start(asked, self._as_it_stands())
+        self.changed, self.ran = [], {}
+        started, cards = hands.start(asked, self._as_it_stands()), 0
         for each in started:
             if each.asks and not self._run and self._mac is not None:
                 with contextlib.suppress(HeinzelError):  # without a card it hears why it may not
                     each.problem = card.leave(self._mac, self._session, each.asked)
+                    cards += 1
         stopped = hands.wait(started, self._stops())
+        if wrong := sum(_went_wrong(each) for each in started) - cards:
+            self.ran["wrong"] = wrong
+        if cards == len(started):
+            self.ran["proposed"] = True
         self.changed = list(dict.fromkeys(change.path for each in started for change in each.changes))
         self._mark([each for each in started if each.about is not None and each.ended is not None])
         room = words.HEARD // max(1, len(started))
@@ -278,6 +287,11 @@ class HandTools(TalkTools):
             said.append(f"“{each.about.name}” ({each.about.id}): {hands.stop(each.about.id).words()}.")
         said.append(words.changed([change for each in going for change in hands.note(each.about)]))
         return "\n".join(filter(None, said))
+
+
+def _went_wrong(one: Running) -> bool:
+    """Whether it did not start, or ended badly; one its person stopped did not."""
+    return one.about is None or (one.ended is not None and state_of(one.ended) not in {"done", "stopped"})
 
 
 def _schemas(programs: list[str], *, online: bool) -> "list[dict[str, JsonValue]]":

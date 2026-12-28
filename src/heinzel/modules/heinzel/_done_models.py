@@ -9,10 +9,13 @@ from typing import Annotated, Final, Literal
 from pydantic import Field
 
 from heinzel.modules.heinzel._command_models import State
+from heinzel.modules.heinzel._search_models import Searched
 from heinzel.spec._model import BaseModel
 
 LONGEST: Final = 60_000
 """The most letters of one text that is opened."""
+ALL: Final = 1_000_000
+"""The same when its person asks for all of it."""
 Before = Annotated[str, Field(max_length=200, description="Go on behind this place, as `before` of the last answer.")]
 Words = Annotated[str, Field(max_length=200, description="Only what holds these words.")]
 
@@ -130,6 +133,8 @@ class DoneWorkOpened(BaseModel):
     """One of them, with what it said."""
 
     id: str = Field(description="Which one it is.")
+    name: str = Field(default="", description="What it was for, in the Heinzel's words.")
+    running: bool = Field(default=False, description="Whether it is still at work, so more may follow.")
     line: str = Field(default="", description="The command itself, or the whole task of a sub-Heinzel.")
     folder: str = Field(default="", description="Where a command began.")
     text: str = Field(description="What it printed or answered.")
@@ -163,6 +168,10 @@ class DoneCall(BaseModel):
     seconds: float | None = Field(default=None, ge=0, description="How long it took; none while it has no end.")
     tool: str = Field(description="Its name in the record, for the filter.")
     title: str = Field(description="What it does, in plain words.")
+    said: str = Field(
+        default="",
+        description="What the Heinzel wrote before this call, where only a copy has it; with `turn` alone.",
+    )
     about: str = Field(default="", description="On what, in a few words.")
     status: Literal["running", "completed", "proposed", "failed", "denied", "dropped"] = Field(
         description="How it ended; proposed waits for your yes, dropped was begun when the answer ended."
@@ -200,6 +209,11 @@ class DoneCallOpened(BaseModel):
     came_back: str = Field(default="", description="What came back.")
     whole: bool = Field(default=True, description="Whether that is all of it.")
     hidden: bool = Field(default=False, description="Whether hz has taken out what looks like a key.")
+    outside: bool = Field(default=False, description="Whether what came back may hold a stranger's words.")
+    coming: bool = Field(default=False, description="Whether the call is still running, so nothing is back yet.")
+    searched: Searched | None = Field(
+        default=None, description="The search it made, where hz keeps no copy: what it found is not among it."
+    )
 
 
 class DoneTool(BaseModel):
@@ -223,6 +237,7 @@ class DoneCalls(BaseModel):
 
 
 __all__ = [
+    "ALL",
     "LONGEST",
     "Before",
     "DoneAnswer",

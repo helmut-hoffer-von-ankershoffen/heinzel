@@ -31,6 +31,7 @@ USER_ONLY = {
     "features": ("['mine']", frozenset({"mine"}), "['theirs']"),
     "heinzel_hands": ("false", False, "true"),
     "heinzel_hands_network": ("false", False, "true"),
+    "heinzel_steps": ("false", False, "true"),
     "heinzel_things": ("false", False, "true"),
     "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),
     "mcp_http": ("false", False, "true"),

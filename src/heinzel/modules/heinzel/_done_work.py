@@ -161,6 +161,8 @@ class Works:
             clean, task = hidden(text), hidden(helper.task)
             return DoneWorkOpened(
                 id=which,
+                name=hidden(helper.name),
+                running=helper.ended is None,
                 line=task,
                 text=clean[:LONGEST],
                 whole=len(clean) <= LONGEST,
@@ -175,6 +177,8 @@ class Works:
         clean, line = hidden(text), hidden(known.about.command)
         return DoneWorkOpened(
             id=which,
+            name=hidden(known.about.name),
+            running=known.ended is None,
             line=line,
             folder=known.about.folder,
             text=clean,

@@ -212,6 +212,7 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
   it("switches off what a Heinzel can do on a page of its own, which the search finds by everyday words", async () => {
     const user = userEvent.setup();
     const can = [
+      ["heinzel_steps", "Steps while a Heinzel works"],
       ["heinzel_things", "Files and photos in a chat"],
       ["heinzel_hands", "Commands on this Mac"],
       ["heinzel_hands_network", "Web access for commands"],

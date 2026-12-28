@@ -32,9 +32,10 @@ def test_a_running_turn_says_what_it_does_which_step_it_is_at_and_how_long(desk,
     assert (state.running, state.step, state.doing, state.stopping) == (True, 2, "Look at one page on the desk", False)
     assert state.seconds is not None
     assert state.turn_id == interactive_turn_id("long")
-    assert [data for kind, data in told if kind == "step"] == [
-        {"turn": state.turn_id, "step": 1, "title": "Look at one page on the desk", "writes": False},
-        {"turn": state.turn_id, "step": 2, "title": "Look at one page on the desk", "writes": False},
+    assert [data for kind, data in told if kind == "step"] == [  # each begins with its title and ends without one
+        {"turn": state.turn_id, "step": step, "title": title, "writes": False}
+        for step in (1, 2)
+        for title in ("Look at one page on the desk", "")
     ]
     desk.chat.stop(desk.session, "long")
     message = reply.result(scaled(5))
@@ -133,7 +134,7 @@ def test_the_model_never_writes_the_line(desk):  # noqa: F811
         ModelResponse(parts=[ToolCallPart("use_tool", call)]) if len(desk.asked) == 1 else say(info, "Done.")
     )
     reply = desk.ask("long")
-    assert [data["title"] for kind, data in told if kind == "step"] == ["Ask for a tool that is not there"]
+    assert [data["title"] for kind, data in told if kind == "step"] == ["Ask for a tool that is not there", ""]
     [step] = desk.chat.steps(desk.session, reply.turn_id).items
     assert (step.title, step.status) == ("Ask for a tool that is not there", "denied")
 

@@ -6,11 +6,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_room",
     "heinzel.modules.heinzel._context_operations",
+    "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._next_in_line",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._stop_now",
     "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_ahead",
+    "heinzel.modules.heinzel._turn_did",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._user_chat",
     "heinzel.modules.heinzel._user_chat_models",
@@ -24,12 +26,14 @@ from pydantic import Field
 from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._context_operations import register_context_operations
+from heinzel.modules.heinzel._job_reader import for_who_waited, is_the_person
 from heinzel.modules.heinzel._next_in_line import hand_on
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._stop_now import StoppedTurn, run_answer
 from heinzel.modules.heinzel._taken_up import AfterTheStart, TakenUp
 from heinzel.modules.heinzel._turn_ahead import FirstAnswerOfTheLastChat
+from heinzel.modules.heinzel._turn_did import did_so_far
 from heinzel.modules.heinzel._turn_progress import UserTurnSteps
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserChatAnswer, UserTurnResolution, UserTurnState
@@ -54,12 +58,17 @@ def register_turn_operations(module: Module) -> None:
             answer = run_answer(service.answer(session_id, request_id))
         hand_on(service, crud, answer)
         room.ahead(session_id)
-        return answer
+        return answer.model_copy(update={"message": for_who_waited(crud, session_id, answer.message)})
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
-    def chat_turn_state(service: UserChatService, session_id: Identity, request_id: Request) -> UserTurnState:
+    def chat_turn_state(
+        service: UserChatService, crud: SessionCrud, session_id: Identity, request_id: Request
+    ) -> UserTurnState:
         """Read the recorded turn state; unresolved may still be running."""
         state = service.turn_state(session_id, request_id)
+        if state.running and state.turn_id and is_the_person(crud.repository.authentication):
+            did = did_so_far(crud, session_id, state.turn_id, service.titles)
+            return state.model_copy(update={"did": did})
         if state.running or state.status not in {"pending", "unresolved"}:
             return state
         return state.model_copy(update={"why": why_unanswered(session_id, request_id)})
@@ -76,9 +85,13 @@ def register_turn_operations(module: Module) -> None:
         return service.steps(session_id, turn_id)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
-    def stop_chat_turn(service: UserChatService, session_id: Identity, request_id: Request) -> StoppedTurn:
+    def stop_chat_turn(
+        service: UserChatService, crud: SessionCrud, session_id: Identity, request_id: Request
+    ) -> StoppedTurn:
         """Stop the answer that is being written; what it has done stays, a change that has begun is finished."""
-        return service.stop(session_id, request_id)
+        stopped = service.stop(session_id, request_id)
+        answer = stopped.answer and for_who_waited(crud, session_id, stopped.answer)
+        return stopped.model_copy(update={"answer": answer})
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
     def abandon_chat_turn(
