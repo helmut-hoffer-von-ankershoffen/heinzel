@@ -146,9 +146,11 @@ export async function followTogether(
         refused = !line.aborted; // the sign-in counts no more: the screens say what to do
       });
     } catch {
-      // Another window took the lock from this one, or this one gave up its place to take it.
+      // Another window took the lock from this one, or this one gave up its place to take it. Or the page is on its way
+      // out and gets no lock any more: asked for again at once, that went on for ever, and Safari never left the page.
+      turn.abort(); // whoever lost the lock reads no more
+      if (!steal && !signal.aborted) await new Promise((later) => setTimeout(later, LOOK_MS));
     }
-    turn.abort(); // whoever lost the lock reads no more
   }
   clearInterval(look);
   signal.removeEventListener("abort", stop);

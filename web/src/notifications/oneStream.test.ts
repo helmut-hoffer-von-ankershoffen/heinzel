@@ -173,6 +173,18 @@ it("lets a window ask for what it missed when the others have heard more", async
   expect(second.missed).toBe(1);
 });
 
+it("doesn't ask again and again for a lock that a page on its way out never gets", async () => {
+  let asked = 0;
+  const refuses = () => {
+    asked += 1;
+    // As Safari does once a page is left. After twenty it only waits, or this test would never end without the pause.
+    return asked > 20 ? new Promise(() => {}) : Promise.reject(new DOMException("gone", "InvalidStateError"));
+  };
+  vi.stubGlobal("navigator", { ...navigator, locks: { request: refuses } });
+  await open();
+  expect(asked).toBe(1);
+});
+
 it("shares nothing between two sign-ins", async () => {
   const [owner, guest] = [await sharedName("one"), await sharedName("two")];
   expect(owner).not.toBe(guest);

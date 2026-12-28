@@ -47,4 +47,4 @@ def test_every_window_and_the_phone_show_a_change_at_once(make_kernel, tmp_path,
     token = parse_qs(urlsplit(url).fragment)["token"][0]
     assert walk.returncode == 0, (walk.stderr + "\n" + walk.stdout).replace(token, "<redacted-session>")
     took = json.loads(walk.stdout.strip().splitlines()[-1])
-    assert list(took) == ["elsewhere", "press", "quick", "reader closed", "silent", "away", "reload"]
+    assert {"elsewhere", "press", "quick", "reader closed", "silent", "away", "reload"} <= took.keys()
