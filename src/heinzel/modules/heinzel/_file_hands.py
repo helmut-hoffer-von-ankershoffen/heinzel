@@ -37,9 +37,9 @@ NONE_FITS: Final = (
 class FileDone(BaseModel):
     """One thing hz did with a file."""
 
-    did: Literal["make", "change", "trash"]
-    before: StoredFile | None = None
-    after: StoredFile
+    did: Literal["make", "change", "trash"] = Field(description="What was done.")
+    before: StoredFile | None = Field(default=None, description="The file before; none for a new one.")
+    after: StoredFile = Field(description="The file since.")
     back: FileChange | None = Field(default=None, description="The change that takes a change back.")
 
 

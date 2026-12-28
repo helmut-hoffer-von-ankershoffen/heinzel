@@ -140,5 +140,5 @@ it("says what the press on a card did, with the way to the file", async () => {
   draw(<TurnHands sessionId="s-larch" turnId="t1" />, {
     "/api/heinzel/hands": () => ({ session_id: "s-larch", hands: [made] }),
   });
-  expect(await screen.findByRole("link", { name: made.line })).toHaveAttribute("href", made.url);
+  expect(await screen.findByRole("link", { name: `Open: ${made.line}` })).toHaveAttribute("href", made.url);
 });

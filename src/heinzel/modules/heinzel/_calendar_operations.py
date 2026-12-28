@@ -58,26 +58,26 @@ Id = Annotated[str, Field(min_length=1, max_length=1024, description="The entry,
 class Named(BaseModel):
     """The entry somebody means, as hz found it."""
 
-    event: str
-    stands: Kept
-    mine: bool
-    guests: int
-    series: bool
+    event: str = Field(description="The entry, in the calendar's own notation.")
+    stands: Kept = Field(description="How it stands now.")
+    mine: bool = Field(description="Whether it belongs to the person.")
+    guests: int = Field(description="How many others are in it.")
+    series: bool = Field(description="Whether it is one of a series.")
 
 
 class Beside(BaseModel):
     """What else is at that time."""
 
-    others: int
-    sure: bool
+    others: int = Field(description="How many other entries take time then.")
+    sure: bool = Field(description="Whether every calendar could be read.")
 
 
 class Did(BaseModel):
     """What was done, and the name of the record of it."""
 
-    hand_id: str
-    line: str
-    done: Done
+    hand_id: str = Field(description="The name of the record, for taking it back.")
+    line: str = Field(description="What was done, in hz's words.")
+    done: Done = Field(description="What was done, with how it stood before and after.")
 
 
 class HandShown(BaseModel):

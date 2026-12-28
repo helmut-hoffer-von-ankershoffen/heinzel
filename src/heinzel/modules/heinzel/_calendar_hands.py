@@ -57,15 +57,15 @@ class Kept(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    title: str
-    start: AwareDatetime
-    end: AwareDatetime
-    all_day: bool = False
-    location: str = ""
-    description: str = ""
-    guests: tuple[str, ...] = ()
-    timezone: str | None = None
-    series: str | None = None
+    title: str = Field(description="Its title.")
+    start: AwareDatetime = Field(description="When it starts.")
+    end: AwareDatetime = Field(description="When it ends.")
+    all_day: bool = Field(default=False, description="Whether it lasts whole days.")
+    location: str = Field(default="", description="Where it is.")
+    description: str = Field(default="", description="Its notes.")
+    guests: tuple[str, ...] = Field(default=(), description="The mail addresses of all who are in it.")
+    timezone: str | None = Field(default=None, description="Its own time zone; none if unknown.")
+    series: str | None = Field(default=None, description="The series it belongs to; none for a single entry.")
 
     def same(self, other: "Kept") -> bool:
         """Whether nobody changed it between the two."""
@@ -75,11 +75,11 @@ class Kept(BaseModel):
 class Done(BaseModel):
     """One thing hz did in the calendar."""
 
-    did: Did
+    did: Did = Field(description="What was done.")
     event: str = Field(description="The entry, in the calendar's own notation.")
-    before: Kept | None = None
-    after: Kept | None = None
-    whole_series: bool = False
+    before: Kept | None = Field(default=None, description="How it stood before; none for a new entry.")
+    after: Kept | None = Field(default=None, description="How it stands since; none for a cancelled one.")
+    whole_series: bool = Field(default=False, description="Whether it was done to the whole series.")
     told: int = Field(default=0, description="How many guests got a mail.")
 
     @property
@@ -95,14 +95,14 @@ class Entry(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    title: Annotated[str, Field(min_length=1, max_length=300)]
-    start: AwareDatetime
-    end: AwareDatetime
-    all_day: bool = False
-    place: Annotated[str, Field(max_length=300)] = ""
-    notes: Annotated[str, Field(max_length=4000)] = ""
-    guests: Annotated[tuple[str, ...], Field(max_length=50)] = ()
-    repeat: str = ""
+    title: Annotated[str, Field(min_length=1, max_length=300, description="Its title.")]
+    start: Annotated[AwareDatetime, Field(description="When it starts.")]
+    end: Annotated[AwareDatetime, Field(description="When it ends.")]
+    all_day: Annotated[bool, Field(description="Whether it lasts whole days.")] = False
+    place: Annotated[str, Field(max_length=300, description="Where it is.")] = ""
+    notes: Annotated[str, Field(max_length=4000, description="Its notes.")] = ""
+    guests: Annotated[tuple[str, ...], Field(max_length=50, description="Who gets an invitation by mail.")] = ()
+    repeat: Annotated[str, Field(description="The rule of a series; empty for a single entry.")] = ""
 
 
 def kept(event: Event) -> Kept:

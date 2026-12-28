@@ -7,6 +7,7 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { httpsOnly } from "@/calendar/meetings";
+import { RowLink } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
@@ -51,12 +52,11 @@ function UndoHand({ sessionId, hand, several }: { sessionId: string; hand: Hand;
     <li className="flex min-w-0 flex-col gap-1">
       {(several || !hand.said) && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          {link && hand.state === "done" ? (
-            <a href={link} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">
-              {seen(hand.line)}
-            </a>
-          ) : (
-            seen(hand.line)
+          {seen(hand.line)}{" "}
+          {link && hand.state === "done" && (
+            <RowLink href={link} label={t("changes.openLabel", { line: seen(hand.line) })}>
+              {t("changes.open")}
+            </RowLink>
           )}
         </p>
       )}

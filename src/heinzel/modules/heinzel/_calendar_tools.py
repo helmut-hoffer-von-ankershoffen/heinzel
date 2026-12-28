@@ -184,7 +184,7 @@ def schemas(*, run: bool, files: bool = False) -> list[dict[str, JsonValue]]:
         if run
         else {"only_suggest": _flag("true if they want a proposal, not an entry: it stands there dotted, to take.")}
     )
-    ends = "It is only suggested: your person takes it in the calendar." if run else "hz tells you if it waits."
+    ends = "It is only suggested: your person takes it in the calendar." if run else "The answer tells you if it waits."
     listed = [
         short(
             FREE,

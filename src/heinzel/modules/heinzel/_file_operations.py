@@ -44,15 +44,15 @@ Told = Annotated[str, Field(max_length=300, description="Which file, and what be
 class FileDid(BaseModel):
     """What was done, and the name of the record of it."""
 
-    hand_id: str
-    line: str
-    done: FileDone
+    hand_id: str = Field(description="The name of the record, for taking it back.")
+    line: str = Field(description="What was done, in hz's words.")
+    done: FileDone = Field(description="What was done, with how it stood before and after.")
 
 
 class FilesFound(BaseModel):
     """What a search found."""
 
-    files: list[StoredFile]
+    files: list[StoredFile] = Field(description="The files, without what is in them.")
 
 
 def known_files(crud: SessionCrud, session: str) -> list[str]:

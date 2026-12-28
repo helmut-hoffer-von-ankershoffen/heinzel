@@ -41,6 +41,7 @@ set of modules truly needs a restart.
 | `capabilities.code_host` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.directory` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.documents` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
+| `capabilities.files` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.local_model` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.mail` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.meetings` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
@@ -87,6 +88,7 @@ set of modules truly needs a restart.
 | `org.role` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.timezone` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.working_hours` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `org.travel_minutes` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.github` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.coding_agent` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.name` | no | The profile reads the file again each time it is shown. |

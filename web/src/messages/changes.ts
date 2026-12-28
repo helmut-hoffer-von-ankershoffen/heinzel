@@ -29,6 +29,8 @@ export const changes = {
   "changes.part.size": "Size",
   "changes.part.order": "Its place on Today",
   "changes.part.every": "How often it is new",
+  "changes.open": "Open",
+  "changes.openLabel": "Open: {line}",
   "changes.undo": "Undo",
   "changes.undoLabel": "Undo: {line}",
   "changes.undone": "Undone",

@@ -43,25 +43,27 @@ HandId = Annotated[str, Field(pattern=r"^hand-[0-9a-f]{12}$", description="The r
 class HandSuggestion(BaseModel):
     """What a Heinzel would put into the calendar, or how it would change an entry there."""
 
-    entry: Entry
+    entry: Entry = Field(description="What would stand there.")
     event: str | None = Field(default=None, description="The entry it would move; none for a new one.")
-    seen: Kept | None = None
-    why: str = Field(default="", max_length=300)
+    seen: Kept | None = Field(default=None, description="How that entry stood when it was suggested.")
+    why: str = Field(default="", max_length=300, description="Why, in one sentence.")
     guests_told: int = Field(default=0, description="How many guests get a mail when it is taken.")
 
 
 class Hand(BaseModel):
     """One record, as it stands now."""
 
-    hand_id: str
-    turn: str = ""
-    at: AwareDatetime
+    hand_id: str = Field(description="Its name.")
+    turn: str = Field(default="", description="The turn it was done in.")
+    at: AwareDatetime = Field(description="When.")
     line: str = Field(description="What was done, in hz's words.")
-    done: Done | None = None
-    file: FileDone | None = None
-    suggested: HandSuggestion | None = None
-    said: bool = False
-    state: Literal["done", "undone", "waits", "taken", "refused"] = "done"
+    done: Done | None = Field(default=None, description="What was done in the calendar.")
+    file: FileDone | None = Field(default=None, description="What was done with a file.")
+    suggested: HandSuggestion | None = Field(default=None, description="What it suggests.")
+    said: bool = Field(default=False, description="Whether the answer of that turn says it.")
+    state: Literal["done", "undone", "waits", "taken", "refused"] = Field(
+        default="done", description="How it stands now."
+    )
 
     @property
     def undo(self) -> str:
