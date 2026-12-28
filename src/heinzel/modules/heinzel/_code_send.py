@@ -18,6 +18,7 @@ __lazy_modules__ = [
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Final
+from urllib.parse import urlsplit
 
 from pydantic import Field
 
@@ -36,9 +37,19 @@ if TYPE_CHECKING:
 OPERATION: Final = "code-send"
 _READS: Final = "mcp-stdio"
 """Who writes a card: the identity with which each turn does (`_direct_tools`)."""
-_ROOM: Final = 6000
+_WISH: Final = "send a Heinzel's commits"
+"""How such a card begins: the first words of the operation, as `_card` of the chat says them."""
+_MOST: Final = 3
+"""How many of them wait at once for one Heinzel, as many as commands (`_command_card`)."""
+_ROOM: Final = 20_000
+"""So long is the list of what is different at most."""
+_COMMITS: Final = 20
+_LINE: Final = 100
+"""So many commits it names, and so much of the first line of each."""
 _SHOWN: Final = 60_000
 _GITHUB: Final = re.compile(r"(?:https://|ssh://git@|git@)github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?")
+_SCP: Final = re.compile(r"(?:[^@/]+@)?([^/:@]+):(.+)")
+_SIGNED_IN: Final = re.compile(r"://\S*@")
 _OUT: Final = GitRunner()
 """git and gh as the person has them, with their own sign-in."""
 
@@ -57,42 +68,114 @@ class CodeWork(BaseModel):
 
 
 def where_to(copy: CodeCopy) -> str:
-    """The address the person's folder sends to.
+    """The address the person's folder sends to. One hz can't use is never repeated: a password may stand in it.
 
     Raises:
-        HeinzelError: If it has none hz may use.
+        HeinzelError: If it has none hz may use, or gets its own commits from another place.
     """
+    name, asks = Path(copy.folder).name, ("-C", copy.folder, "remote", "get-url")
     try:
-        found = _OUT(git_command("-C", copy.folder, "remote", "get-url", "--push", "origin"), None).strip()
-        return check_repository_url(found)
+        comes_from = _OUT(git_command(*asks, "origin"), None).strip()
+        to = check_repository_url(_OUT(git_command(*asks, "--push", "origin"), None))
     except CommandFailed:
-        msg = f"“{Path(copy.folder).name}” has no remote called origin, so there is nowhere to send this"
+        msg = f"“{name}” has no remote called origin, so there is nowhere to send this"
         raise HeinzelError(msg) from None
-    except ValueError as exc:
-        raise HeinzelError(str(exc)) from None
+    except ValueError:
+        msg = (
+            f"hz can't use the address that “{name}” sends to. It takes one with https:// or ssh://, one like "
+            "git@host:owner/name.git, or a folder on this Mac, and none with a password in it"
+        )
+        raise HeinzelError(msg) from None
+    if _place(comes_from) != _place(to):
+        msg = (
+            f"“{name}” gets its commits from one place and sends them to another, so hz can't tell which of your "
+            "person's own commits would go along. Nothing goes out from here; they push it themselves"
+        )
+        raise HeinzelError(msg)
+    return to
+
+
+def _place(address: str) -> tuple[str, str]:
+    """The computer and the path an address means, however it is written: many get by https:// and send by ssh."""
+    host, path = "", address
+    if "://" in address:
+        try:
+            parts = urlsplit(address)
+            host, path = f"{parts.hostname or ''}{f':{parts.port}' if parts.port else ''}", parts.path
+        except ValueError:
+            return "", address
+    elif (short := _SCP.fullmatch(address)) is not None:
+        host, path = short[1].lower(), short[2]
+    return host, path.strip("/").removesuffix(".git")
+
+
+def _said(failed: CommandFailed) -> str:
+    """What git or gh said, without what somebody signs in with, should an address stand in it."""
+    return _SIGNED_IN.sub("://", failed.stderr)[:500]
+
+
+def _changes(copy: CodeCopy, head: str) -> str:
+    """What the press sends, for the card: how many files and which, then the commits, a line each.
+
+    A file that one commit changed and a later one put back is named as well, for it goes along in between. What finds
+    no room is counted in the first line.
+    """
+    how = ("--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none")
+    plain, span = ("-c", "core.quotePath=false"), f"{copy.base}..{head}"  # what could break a line is still quoted
+    found = copy.git(*plain, "diff", "--numstat", *how, copy.base, head, "--").split("\n")
+    files, more, less = dict[str, str](), 0, 0
+    for new, old, path in (each.split("\t", 2) for each in found if each):
+        text = new.isdecimal() and old.isdecimal()
+        files[path] = f"{path}  +{new} -{old}" if text else f"{path}  (no text)"
+        more, less = more + (int(new) if text else 0), less + (int(old) if text else 0)
+    for path in copy.git(*plain, "log", "--format=", "--name-only", *how, span, "--").split("\n"):
+        if path:
+            files.setdefault(path, f"{path}  (changed and put back; its state in between goes along)")
+    every = copy.commits()
+    commits = [each if len(each) <= _LINE else f"{each[:_LINE]}…" for each in every[:_COMMITS]]
+    if len(every) > _COMMITS:
+        commits.append(f"… and {len(every) - _COMMITS} older ones, not shown")
+    below = "\n".join(["", f"{_many(len(every), 'commit')}, the newest first:", *commits])
+    named, room = list[str](), _ROOM - len(below) - 300  # for the first line
+    for line in files.values():
+        if (room := room - len(line) - 1) < 0:
+            break
+        named.append(line)
+    first = f"{_many(len(files), 'file')}, {_many(more, 'line')} added and {less} removed"
+    if (left := len(files) - len(named)) > 0:
+        first += f". {left} of them are NOT named here, for there are too many; read them in the copy “{copy.name}”"
+    return "\n".join([f"{first}:", *named, below])
+
+
+def _many(count: int, what: str) -> str:
+    return f"{count} {what}" if count == 1 else f"{count} {what}s"
 
 
 def leave(kernel: Kernel, copy: CodeCopy, title: str, text: str, *, ask: bool) -> str:
     """Put the commits of a copy on a card; what the Heinzel hears.
 
     Raises:
-        HeinzelError: If there is nothing to send, no place for it, or no card here.
+        HeinzelError: If there is nothing to send, no place for it, no card here, or three of them wait already.
     """
     if not kernel.provides(McpChatSessions) or not kernel.provides(ActionGate):
         msg = "There are no cards here"
         raise HeinzelError(msg)
-    to, commits = where_to(copy), copy.commits()
-    if not commits:
+    to, head = where_to(copy), copy.head()
+    if head == copy.base:
         msg = f"Nothing is committed in “{copy.name}” yet, so there is nothing to send"
         raise HeinzelError(msg)
     _nothing_else(copy)
-    head = copy.head()
-    changes = f"{'\n'.join(commits)}\n\n{copy.difference(head, short=True)}"
+    changes = _changes(copy, head)
     user = kernel.resolve(CurrentUser)
     with user.using(None), user.local_read(_READS):
+        sessions = kernel.resolve(McpChatSessions)
+        waits = sum(card.what.startswith(_WISH) and card.state == "waits" for card in sessions.cards(copy.session))
+        if waits >= _MOST:
+            msg = f"{_MOST} cards with commits of yours wait already, so this one got none. Your person decides first"
+            raise HeinzelError(msg)
         kernel.resolve(ActionGate).propose(
             ProposedCall(
-                session=kernel.resolve(McpChatSessions).heinzel_actions(copy.session),
+                session=sessions.heinzel_actions(copy.session),
                 module="heinzel",
                 operation=OPERATION,
                 tool="heinzel_code_send",
@@ -103,7 +186,7 @@ def leave(kernel: Kernel, copy: CodeCopy, title: str, text: str, *, ask: bool) -
                     "title": title,
                     "text": text,
                     "commit": head,
-                    "changes": changes if len(changes) <= _ROOM else f"{changes[:_ROOM]}\n…",
+                    "changes": changes,
                     "pull_request": ask and _GITHUB.fullmatch(to) is not None,
                 },
                 command=title,
@@ -124,7 +207,7 @@ def _nothing_else(copy: CodeCopy) -> None:
     try:
         own = _OUT(git_command("-C", copy.folder, "rev-list", "--count", copy.base, "--not", "--remotes=origin"), None)
     except CommandFailed as exc:
-        msg = f"hz can't tell which commits are only on this Mac, so nothing goes out: {exc.stderr[:300]}"
+        msg = f"hz can't tell which commits are only on this Mac, so nothing goes out: {_said(exc)}"
         raise HeinzelError(msg) from exc
     if own.strip() != "0":
         msg = (
@@ -151,8 +234,8 @@ def _sent(copy: CodeCopy, to: str, commit: str) -> str:
     try:
         _OUT(git_command(*QUIET, *push, f"{commit}:refs/heads/{copy.branch}"), Path("/"))
     except CommandFailed as exc:
-        msg = f"git could not push {copy.branch}: {exc.stderr[:500]}"
-        raise HeinzelError(msg) from exc
+        msg = f"git could not push {copy.branch}: {_said(exc)}"
+        raise HeinzelError(msg) from None
     return f"The branch {copy.branch} is at {to} now."
 
 
@@ -164,7 +247,7 @@ def _opened(copy: CodeCopy, to: str, title: str, text: str) -> str:
     try:
         opened = _OUT(["gh", "pr", "create", *asks], Path("/")).strip().splitlines()
     except (CommandFailed, HeinzelError) as exc:
-        why = exc.stderr[:300] if isinstance(exc, CommandFailed) else str(exc)
+        why = _said(exc) if isinstance(exc, CommandFailed) else str(exc)
         return f"Its pull request could not be opened: {why}"
     return f"Its pull request: {opened[-1] if opened else 'opened'}"
 
@@ -219,7 +302,7 @@ def register_code_operations(module: Module) -> None:
         title: Annotated[str, Field(min_length=1, max_length=200, description="The title of the pull request.")],
         text: Annotated[str, Field(min_length=1, max_length=20_000, description="What the pull request says.")],
         commit: Annotated[str, Field(pattern=r"^[0-9a-f]{40,64}$", description="The commit that is sent.")],
-        changes: Annotated[str, Field(max_length=_ROOM + 10, description="What is different.")] = "",  # noqa: ARG001 - only to read
+        changes: Annotated[str, Field(max_length=_ROOM, description="What is different.")] = "",  # noqa: ARG001 - only to read
         pull_request: Annotated[bool, Field(description="Whether a pull request is opened.")] = False,
     ) -> str:
         """Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.

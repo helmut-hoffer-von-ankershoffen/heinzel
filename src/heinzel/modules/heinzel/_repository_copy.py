@@ -1,8 +1,9 @@
 """A Heinzel's own copy of a code folder its person gave: where it lies, its git, and what is new in it (ADR 0224).
 
 The copy is a clone with a branch of its own in `~/Heinzel/Code`, where its person can open it. Commands work in there
-as they like, but its git data they only read (`_command_fence`): hz itself makes the commits. So a git that hz or the
-person starts in there obeys no setting and no hook that a command could have written.
+as they like, but its git data they only read (`_command_fence`): hz itself makes the commits. So a git that hz starts,
+or the person at the top of the copy, obeys no setting and no hook that a command could have written. It is not so in a
+folder further down: a command can make one that looks like git's own data under another name.
 
 A copy lives by the folder it came from: once the person takes that back, the copy is closed as well.
 
@@ -116,7 +117,7 @@ class CodeCopy(BaseModel):
 
     def commits(self) -> list[str]:
         """What was committed in it, the newest first, a line each."""
-        return self.git("log", "--format=%h %s", f"{self.base}..HEAD").splitlines()
+        return [each for each in self.git("log", "--format=%h %s", f"{self.base}..HEAD").split("\n") if each]
 
 
 def copies_of(settings: "Settings", crud: "SessionCrud", session: str) -> list[CodeCopy]:

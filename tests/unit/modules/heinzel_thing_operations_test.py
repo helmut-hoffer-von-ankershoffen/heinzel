@@ -14,6 +14,7 @@ from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _context, _thing_folder, _thing_models, _thing_text
+from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._context_kept import Measured
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._thing_fence import can_open
@@ -267,6 +268,17 @@ def test_a_large_table_is_added_up_when_it_comes_and_not_again(monkeypatch, add,
         files = ThingJournal(kernel.resolve(SessionCrud), session)
         opened = files.opened(files.get(one.id))
     assert "euro 1123.50" in opened.sums(opened.table())
+
+
+def test_before_the_press_a_folder_under_git_says_that_all_ever_committed_can_be_read(monkeypatch, tmp_path, through):
+    (tmp_path / "home/shop/.git").mkdir(parents=True)
+    (tmp_path / "home/Letters").mkdir()
+    monkeypatch.setattr(_thing_folder, "_home", lambda: tmp_path / "home")
+    monkeypatch.setattr(Commands, "able", lambda *_: True)
+    said = [through("folders", path=str(tmp_path / "home" / each)).history for each in ("shop", "Letters")]
+    assert said == [True, False]
+    monkeypatch.setattr(Commands, "able", lambda *_: False)  # without commands nobody makes a copy
+    assert through("folders", path=str(tmp_path / "home/shop")).history is False
 
 
 def test_a_folder_is_chosen_from_folders_alone(monkeypatch, tmp_path, through):
