@@ -93,23 +93,28 @@ class PlaceService(Places):
                 return BothPlaces(person=workspace, workspace=workspace, together=True)
         key = self._whose(known, asker)
         device = known.devices.get(key)
-        person = self._place(device.fix, now, device, device.zone) if device and device.fix else None
+        elsewhere = self._another_time(device, known, asker, now)
+        person = self._place(device.fix, now, device, elsewhere or device.zone) if device and device.fix else None
         if person is None or not self._files.switches().wants(key):
             return BothPlaces(why=self._why(key, device, asker), workspace=self._workspace(known)[0])
         workspace, there = self._workspace(known)
         if person.age == "last":
-            return BothPlaces(last=person, why="it has not been measured since", workspace=workspace)
+            why = "the device used last is in another time zone" if elsewhere else "it has not been measured since"
+            return BothPlaces(last=person, why=why, workspace=workspace)
         assert device is not None  # noqa: S101 - it has a place
         assert device.fix is not None  # noqa: S101 - as above
         together = there is not None and kilometres(device.fix.point, there) <= TOGETHER_KM
         return BothPlaces(person=person, workspace=workspace, together=together)
 
     def person_clock(self) -> tzinfo:
-        """The clock of the device that asks; else of the own one used last, the profile's zone, or the workspace's."""
+        """The clock of the device that asks; else of the own one used last, the profile's zone, or the workspace's.
+
+        The switch for jobs is about the place: whoever switched it off is still where that device shows the time.
+        """
         if who_asks() is None and _at_this_mac():
             return self.workspace_clock()
         asker, known = who_asks() or Asker(), self._files.known(self.clock())
-        own = known.devices.get(self._whose(known, asker))
+        own = known.devices.get(asker.device or self._used_last(known))
         said = zone_of(asker.zone) or (zone_of(own.zone) if own is not None else None)
         if asker.minutes is not None:  # what it wrote then counts, also when the device has moved on since
             at = asker.at or self.clock()
@@ -238,6 +243,9 @@ class PlaceService(Places):
         key = WORKSPACE if device == WORKSPACE else self._named(device)
         with self._files.switch() as switches:
             switches.forgotten[key] = True
+            if key == WORKSPACE:  # a press there brings it back, also once the cache was cleaned
+                said_by = self._files.known(self.clock()).workspace_from
+                switches.workspace_from = said_by or switches.workspace_from
         self._forget_place(key)
         return self.view()
 
@@ -260,11 +268,33 @@ class PlaceService(Places):
     # Which one counts -------------------------------------------------------------------------------------------------
 
     def _whose(self, known: Known, asker: Asker | None) -> str:
-        """The device that asks; without one the person's own device used last."""
+        """The device whose place counts: the one that asks; else the own one used last with its switch for jobs on."""
         if asker is not None and asker.device:
             return asker.device
         own = [(each.used, key) for key, each in known.devices.items() if each.used and self._works(key, each)]
         return max(own)[1] if own else ""
+
+    def _used_last(self, known: Known) -> str:
+        """The person's own device used last, also a browser; a guest's only where it is switched on for jobs."""
+        own = [
+            (each.used, key)
+            for key, each in known.devices.items()
+            if each.used and (not each.guest or self._works(key, each))
+        ]
+        return max(own)[1] if own else ""
+
+    def _another_time(self, device: Device | None, known: Known, asker: Asker | None, now: datetime) -> str:
+        """The zone of the device used last where its clock shows another time than `device`, whose place would count.
+
+        Then the person has moved on, and a place there would stand beside a clock that isn't its own.
+        """
+        if device is None or (asker is not None and asker.device):
+            return ""
+        last = known.devices.get(self._used_last(known))
+        here, there = zone_of(device.zone), zone_of(last.zone) if last is not None else None
+        if last is None or here is None or there is None or minutes_of(here, now) == minutes_of(there, now):
+            return ""
+        return last.zone
 
     def _knows(self, key: str) -> bool:
         return self._files.switches().knows(key)
@@ -370,8 +400,10 @@ class PlaceService(Places):
 
     def _bring_back(self, key: str) -> None:
         """The person pressed for this device, and so for the workspace where its app says that place."""
-        again = [key, *([WORKSPACE] if self._files.known(self.clock()).workspace_from == key else [])]
-        if any(map(self._files.switches().waits, again)):
+        switches = self._files.switches()
+        said_by = self._files.known(self.clock()).workspace_from or switches.workspace_from
+        again = [key, *([WORKSPACE] if said_by == key else [])]
+        if any(map(switches.waits, again)):
             with self._files.switch() as switches:
                 switches.forgotten |= dict.fromkeys(again, False)
 

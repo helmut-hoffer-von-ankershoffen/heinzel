@@ -42,7 +42,7 @@ class PlaceDevice(BaseModel):
     this: bool = Field(description="Whether it is the one you are on.")
     used: AwareDatetime | None = Field(default=None, description="When you last used it.")
     know: bool = Field(description="Whether hz may know where it is.")
-    jobs: bool = Field(description="Whether jobs and alerts use its place and clock.")
+    jobs: bool = Field(description="Whether jobs and alerts use its place.")
 
 
 class PlacesView(BaseModel):

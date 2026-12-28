@@ -183,12 +183,42 @@ def test_a_job_follows_the_device_last_touched_not_the_one_that_measured_last_an
     later.tell(PAGE, "session", "given", fix(PORTO))
     later.heard(PAGE, "session", touched=True)
     with asking(Asker()):
-        assert later.both().person.town == "Lisbon"
-        assert str(later.person_clock()) == "Europe/Lisbon"
+        # The browser is in another time zone since, so where the phone was is only the last place known.
+        assert (later.both().person, later.both().last.town) == (None, "Lisbon")
+        assert str(later.person_clock()) == "America/New_York"
         later.switch(know=None, jobs=False, device="phone")
-        assert later.both().person is None
+        assert (later.both().person, later.both().last) == (None, None)
         later.switch(know=None, jobs=True, device="page")
         assert later.both().person.town == "Porto"
+
+
+@pytest.mark.parametrize(("screen", "jobs"), [("browser", None), ("iphone-app", False)])
+def test_the_clock_of_a_job_is_that_of_the_device_used_last_whatever_its_switch_for_jobs_says(
+    make, screen, jobs
+) -> None:
+    device = Asker("hers", screen=screen, zone="Europe/Lisbon")
+    make().tell(device, "device:1", "given", fix(LISBON))
+    make().heard(device, "device:1", touched=True)
+    if jobs is not None:
+        with asking(device):
+            make().switch(know=None, jobs=jobs)
+    with asking(Asker()):
+        assert str(make().person_clock()) == "Europe/Lisbon"
+        assert (make().both().person, make().both().last) == (None, None)  # the place stays bound to the switch
+
+
+def test_a_place_and_a_clock_of_two_devices_are_one_answer_only_while_they_show_the_same_time(make) -> None:
+    make().tell(PHONE, "device:1", "given", fix(LISBON))
+    make().heard(PHONE, "device:1", touched=True)
+    later = make(NOW + timedelta(minutes=9))
+    later.heard(Asker("page", screen="browser", zone="Europe/London"), "session", touched=True)
+    with asking(Asker()):
+        assert later.both().person.town == "Lisbon"  # another name, the same time
+        later.heard(Asker("page", screen="browser", zone="Europe/Madrid"), "session", touched=True)
+        assert later.both().last.town == "Lisbon"
+        assert later.both().why == "the device used last is in another time zone"
+    with asking(PHONE):
+        assert later.both().person.town == "Lisbon"
 
 
 @pytest.mark.parametrize(
@@ -326,6 +356,19 @@ def test_what_is_forgotten_stays_away_until_use_where_i_am_is_pressed(make) -> N
         make().tell(MAC, "session", "given", fix(LISBON), pressed=True)
         assert make().tell_workspace(fix(LISBON)) is True
         assert make().both().together
+
+
+def test_one_press_brings_the_workspace_back_also_after_a_cleaned_cache(make) -> None:
+    with asking(MAC):
+        make().tell_workspace(fix(LISBON))
+        make().forget("workspace")
+        make.file.unlink()
+        make().tell(PHONE, "device:1", "given", fix(PORTO), pressed=True)
+        assert make().wants_workspace() is False  # another device
+        make.file.unlink()
+        make().tell(MAC, "session", "given", fix(LISBON), pressed=True)  # before the app has asked again
+        assert make().wants_workspace() is True
+        assert make().tell_workspace(fix(LISBON)) is True
 
 
 def test_a_press_on_another_device_does_not_bring_the_workspace_back(make) -> None:

@@ -36,8 +36,10 @@ Chosen option: **both places, each from its own device, the person's bound to th
 **Whose place, whose clock**
 
 1. The person's place and clock are those of the device a question comes from. hz tells the device by its credential and
-   its own random id. A job, an alert or an agent has no device; then the person's own device used last counts, among
-   those with “Use it for my jobs and alerts” on: apps at first, browsers not.
+   its own random id. A job, an alert or an agent has no device; then the place is that of the person's own device used
+   last, among those with “Use it for my jobs and alerts” on: apps at first, browsers not. The clock is that of their
+   own device used last, whatever this switch says, also of a browser: else a time would be an hour off and nobody
+   would say so. If the two devices show another time, that place is only the last one known.
 2. The workspace's place is said by the Heinzel app on that very Mac, else set by hand (`system.place.workspace`). The
    city of the time zone is never told as the workspace's place.
 3. Up to 20 km apart they are one place (`BothPlaces.together`), judged by the points and never by names. Two clocks are
@@ -58,7 +60,8 @@ Chosen option: **both places, each from its own device, the person's bound to th
    takes along: seven days at most, and gone at once on “Forget”, on a no, when the switch goes off and when the pairing
    ends. The switches lie in the state folder, so that a cleaned cache switches nothing on. What was forgotten is not
    taken again until the person presses “Use where I am” there, and who had it forgotten hears it if the file could not
-   be written.
+   be written. Which device said the forgotten place of the workspace stands with the switches, so that one press brings
+   it back also after the cache was cleaned.
 8. A message keeps the device's random name and the minutes of its clock from UTC, and no place. What the AI hears of
    both places goes out with one question and stays in no talk (`_two_places`).
 
@@ -72,23 +75,30 @@ Chosen option: **both places, each from its own device, the person's bound to th
 10. An outside agent hears the workspace's town through `system.place.town`, and only when it was set by hand or
     that Mac has no battery: a MacBook is where its person is. The person's place stands in the private `show` alone. No
     agent can set or switch anything. A Heinzel that answers a message of such an agent hears no more than the agent
-    would, nor do its tools: the answer is for the agent (`Asker.outside`).
+    would, nor do its tools: the answer is for the agent (`Asker.outside`). The same holds for each further Heinzel that
+    is asked on the way, for the chain of messages keeps that something from outside led to it. That is also so after a
+    page, a mail or other private data, as with the notes: a Heinzel asked in such a chain isn't told the person's place.
 
 **Times**
 
 11. hz converts, never the AI. A time the person says for one moment is on their clock, and that moment never moves.
     Where the clocks differ at that time a card names both: “07:00 your time, 08:00 at mine”. What a job writes into
-    the chat and a notice has the clock of the person's own device used last.
+    the chat and a notice has the clock of the person's own device used last (point 1). So have the mail a Heinzel
+    reads, the dates of notes, and what it hears of its own day.
 12. Repeating times go by the workspace's clock. Where it differs, the Heinzel, its cards and its list of jobs say so and
-    by how much. That they follow the person is decided in an ADR of its own. A terminal, the days and dates on a
-    widget, the times of a page's numbers and the list of what a Heinzel has to do are on the workspace's clock, too.
+    by how much. That they follow the person is decided in an ADR of its own. On the workspace's clock are, too, and
+    without saying so: a terminal, the days and dates on a widget, the times of a page's numbers, the list of what a
+    Heinzel has to do, its own page with its mood, the day it was born, and what it reads at night of the day's talks.
+    The calendar it reads is in the time zone of the profile, else in the workspace's: its days are read as a whole, and
+    an entry for a whole day must not slip to the day before.
 
 ### Consequences
 
 - Good: an answer is about the right place on a journey, from every device, without a word from the person.
 - Good: older apps and older servers go on: the page brings device and clock, and a missing route is asked once.
 - Bad: every request carries a random id and a time zone.
-- Bad: a second person's paired device counts as the owner's, as everywhere in hz; its switch for jobs is the way out.
+- Bad: a second person's paired device counts as the owner's, as everywhere in hz. Its switch for jobs keeps its place
+  out of them; its clock counts while it was used last, unless its app was told that this workspace is another one's.
 - Open: the list of towns is not in the repository yet.
 
 ### Confirmation

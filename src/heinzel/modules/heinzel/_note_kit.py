@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._topic_alert",
     "heinzel.modules.heinzel._topics",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import json
@@ -32,6 +33,7 @@ from heinzel.modules.heinzel._note_text import flat, plain, root_of, same_thing,
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD
 from heinzel.modules.heinzel._topic_alert import alert_line
 from heinzel.modules.heinzel._topics import Topics
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -765,8 +767,8 @@ def who(notes: "Iterable[Indexed]") -> list[str]:
 
 
 def day(at: datetime) -> str:
-    """The day something was written."""
-    return f"{at.astimezone():%Y-%m-%d}"
+    """The day something was written, on the person's clock."""
+    return f"{theirs(at):%Y-%m-%d}"
 
 
 def passage(text: str, words: Sequence[str]) -> str:

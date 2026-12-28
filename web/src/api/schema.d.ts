@@ -23041,7 +23041,7 @@ export interface components {
             id: string;
             /**
              * Jobs
-             * @description Whether jobs and alerts use its place and clock.
+             * @description Whether jobs and alerts use its place.
              */
             jobs: boolean;
             /**
@@ -35755,7 +35755,7 @@ export interface components {
             device?: string | null;
             /**
              * Jobs
-             * @description Whether jobs and alerts use its place and clock.
+             * @description Whether jobs and alerts use its place.
              */
             jobs?: boolean | null;
             /**

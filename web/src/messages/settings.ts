@@ -6,7 +6,7 @@ export const settings = {
     "Your Heinzel uses your town for the weather and answers about “here”. It goes to the workspace you are connected to and, with your questions, to the company of its AI. Only the newest place is kept.",
   "places.jobs": "Use it for my jobs and alerts",
   "places.jobsWhy":
-    "Jobs and alerts go by the place and the clock of the device you used last, of those with this switch on.",
+    "Jobs and alerts go by the place of the device you used last, of those with this switch on. Their times are on the clock of the device you used last, also with the switch off.",
   "places.use": "Use where I am",
   "places.allow": "Open the system's settings",
   "places.forget": "Forget",

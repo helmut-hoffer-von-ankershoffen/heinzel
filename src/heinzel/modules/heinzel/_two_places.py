@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import contextlib
 import logging
 from collections.abc import Generator, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, tzinfo
 from typing import TYPE_CHECKING, Any, Final
 
@@ -44,14 +45,19 @@ def remember(kernel: "Kernel | None") -> Places | None:
 
 
 @contextlib.contextmanager
-def answering(kernel: "Kernel | None", said: Mapping[str, Any], at: datetime) -> Generator[None]:
+def answering(
+    kernel: "Kernel | None", said: Mapping[str, Any], at: datetime, *, outside: bool = False
+) -> Generator[None]:
     """Scope the device a message came from; a job, or a message that names none, has the one used last.
+
+    `outside`: the answer may go to an agent that is no Heinzel, whatever `said` tells of its sender.
 
     Yields:
         Nothing.
     """
     remember(kernel)
-    with asking(asker_of(said, at)):
+    asker = asker_of(said, at)
+    with asking(replace(asker, outside=asker.outside or outside)):
         yield
 
 
@@ -147,9 +153,13 @@ def workspace_town() -> str:
     return ""
 
 
-def places_line(kernel: "Kernel | None", *, towns: bool = True) -> str:
-    """The line itself, empty where this hz doesn't know of places. `towns`: False for a helper."""
-    if (places := remember(kernel)) is None:
+def places_line(kernel: "Kernel | None", *, towns: bool = True, job: bool = False) -> str:
+    """The line itself, empty where this hz doesn't know of places. `towns`: False for a helper.
+
+    `job`: for the turn of a job, or of a Heinzel that another one wrote to. It comes without the kernel, so what this
+    process knows counts.
+    """
+    if (places := remember(kernel) or next(iter(_known if job else ()), None)) is None:
         return ""
     try:
         now = datetime.now(UTC)

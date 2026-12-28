@@ -1,17 +1,21 @@
 """New mail as one list (`hz mail new`), through an adapter in memory: core ships none (ADR 0094)."""
 
+import time
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from heinzel import Config, HeinzelError, Kernel, MailContent, MailMessage, Module, Participant, Window
 from heinzel.kernel import CAPABILITIES
+from heinzel.modules import mail as mail_module
 from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.mail._models import BEGINNING, LISTED, OPENED, OPENING_SECONDS, NewMail
 from heinzel.modules.mail._service import read_new
 from heinzel.services.session._chat_policy import _result_text
 from heinzel.spec._chat_tool_contracts import RESULT_LIMIT
+from heinzel.spec._place import Asker, asking
 from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
@@ -84,6 +88,33 @@ def test_an_empty_list_says_since_when_on_the_clock_of_this_computer():
     assert found.since.utcoffset() == since.utcoffset()
     came(1)
     assert read_new(Mailbox(), 13, NOW).mails[0].received_at.utcoffset() == now.utcoffset()
+
+
+def test_the_days_and_hours_of_mail_are_on_the_clock_of_whoever_asks(monkeypatch, make_kernel):
+    """The Mac is one hour ahead of its person: at 23:30 their day is not over (ADR 0251)."""
+    monkeypatch.setenv("TZ", "Europe/Madrid")
+    time.tzset()
+    try:
+        came(1, received_at=datetime(2026, 12, 24, 23, 30, tzinfo=UTC))
+        found = read_new(Mailbox(), 24, NOW, ZoneInfo("Europe/Lisbon"))
+        assert found.covers.startswith("Your inbox from Thursday, 24 December, 07:00 to now, Friday, 07:00.")
+        assert found.mails[0].day == "Thursday, 24 December"
+        assert read_new(Mailbox(), 24, NOW).mails[0].day == "Friday, 25 December"
+
+        module = Module("post", "A mailbox in memory.")
+        module.provides("mail", modes={"read"}, hosts=["mail.invalid"])(Mailbox)
+        config = Config(files=(), data={"capabilities": {"mail": "post"}})
+        kernel: Kernel = make_kernel(builtins=True, post=module, config=config)
+        came(2, received_at=datetime.now(UTC) - timedelta(hours=2))
+        for asker, town in ((Asker("phone", screen="iphone-app", zone="Europe/Lisbon"), "Lisbon"), (None, "Madrid")):
+            with asking(asker):  # nobody, as in a terminal: the clock of this Mac
+                new = mail_module.new(Mailbox(), kernel, 24).mails[0]
+                one = mail_module.show(Mailbox(), kernel, new.mail)
+            for at in (new.received_at, one.received_at):
+                assert at.utcoffset() == at.astimezone(ZoneInfo(f"Europe/{town}")).utcoffset()
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_says_who_wrote_about_what_and_how_it_begins_and_never_an_address():

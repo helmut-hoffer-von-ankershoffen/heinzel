@@ -8,8 +8,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel import HeinzelError
-from heinzel.modules.heinzel import _two_places
+from heinzel import HeinzelError, Settings
+from heinzel.modules.heinzel import _mood_journal, _two_places
 from heinzel.modules.heinzel._artifact_models import Countdown
 from heinzel.modules.heinzel._artifact_tools import shows_in_words
 from heinzel.modules.heinzel._crew_words import past, until_when
@@ -19,6 +19,9 @@ from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
 from heinzel.modules.heinzel._job_times import here_and_now, next_in_words
 from heinzel.modules.heinzel._job_turn import line_of as line_of_run
 from heinzel.modules.heinzel._make_file import FileAsk, make
+from heinzel.modules.heinzel._mood import HeinzelMood, MoodFact
+from heinzel.modules.heinzel._mood_journal import mood_changed, mood_told, mood_words
+from heinzel.modules.heinzel._note_kit import day
 from heinzel.modules.heinzel._own_models import OwnPause, OwnWhen
 from heinzel.modules.heinzel._own_times import moment_of, pause_of, when_of
 from heinzel.modules.heinzel._own_tools import moment
@@ -36,7 +39,8 @@ from heinzel.modules.heinzel._two_places import (
     with_line,
     workspace_town,
 )
-from heinzel.spec._place import BothPlaces, Place, Places
+from heinzel.modules.system.place import PlaceService
+from heinzel.spec._place import Asker, BothPlaces, Place, Places, asking
 
 pytestmark = pytest.mark.unit
 
@@ -314,3 +318,42 @@ def test_what_a_run_writes_in_the_chat_is_on_the_persons_clock() -> None:
         assert line_of_run(job, run) == "Morning mail, 07:00"
         assert sample_line(job, eight + timedelta(hours=2)) == "A sample from 9:00. The real one comes at 7:00:"
         assert outside_a_question(desk(Known(LISBON, MADRID)), eight).hour == 7
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+@pytest.mark.parametrize(("screen", "jobs"), [("browser", None), ("iphone-app", False)])
+def test_a_run_tells_the_time_of_the_device_used_last_whatever_its_switch_for_jobs_says(tmp_path, screen, jobs) -> None:
+    config = SimpleNamespace(settings=lambda kind, _section: kind())
+    config.reread = lambda: config
+    places = PlaceService(config, Settings(cache_dir=tmp_path / "cache", state_dir=tmp_path / "state"))
+    device = Asker("hers", screen=screen, zone="Europe/Lisbon")
+    places.heard(device, "device:1", touched=True)
+    if jobs is not None:
+        with asking(device):
+            places.switch(know=None, jobs=jobs)
+    eight = datetime(2026, 12, 28, 7, tzinfo=UTC)
+    job = HeinzelJob(job_id="j1", title="Morning mail", task="Read it.", when=JobWhen(times=["08:00"]))
+    run = JobRun(run_id="r1", job_id="j1", started_at=eight, meant_for=eight, outcome="running")
+    with answering(desk(places), {}, NOW):
+        assert line_of_run(job, run) == "Morning mail, 07:00"
+        assert sample_line(job, eight + timedelta(hours=2)) == "A sample from 9:00. The real one comes at 7:00:"
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+def test_a_heinzel_hears_of_its_day_on_the_persons_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    fact = MoodFact(kind="failed", at=datetime(2026, 12, 28, 7, tzinfo=UTC), title="Morning mail", times=1)
+    mood = HeinzelMood(mood="calm", by_facts="calm", facts=[fact])
+    monkeypatch.setattr(_mood_journal, "mood_in", lambda *_said, **_more: mood)
+    crud = SimpleNamespace(clock=lambda: NOW)
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        for said in (mood_told(crud, "s1"), mood_changed(crud, "s1", []), mood_words(crud, "s1")):
+            assert "today 07:00" in said
+    assert "today 08:00" in mood_words(crud, "s1")  # nobody asks: the workspace's
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+def test_a_note_written_near_midnight_has_the_date_of_the_persons_day() -> None:
+    late = datetime(2026, 12, 28, 23, 30, tzinfo=UTC)
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        assert day(late) == "2026-12-28"
+    assert day(late) == "2026-12-29"

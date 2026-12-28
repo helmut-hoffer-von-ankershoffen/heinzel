@@ -25120,7 +25120,7 @@
             "type": "string"
           },
           "jobs": {
-            "description": "Whether jobs and alerts use its place and clock.",
+            "description": "Whether jobs and alerts use its place.",
             "title": "Jobs",
             "type": "boolean"
           },
@@ -47185,7 +47185,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether jobs and alerts use its place and clock.",
+            "description": "Whether jobs and alerts use its place.",
             "title": "Jobs"
           },
           "know": {

@@ -61,7 +61,7 @@ def switch(
     service: PlaceService,
     *,
     know: Annotated[bool | None, Field(description="Whether hz may know where the device is; off forgets it.")] = None,
-    jobs: Annotated[bool | None, Field(description="Whether jobs and alerts use its place and clock.")] = None,
+    jobs: Annotated[bool | None, Field(description="Whether jobs and alerts use its place.")] = None,
     device: Device = None,
 ) -> PlacesView:
     """Change whether hz knows where a device is, and whether your jobs and alerts use it."""
