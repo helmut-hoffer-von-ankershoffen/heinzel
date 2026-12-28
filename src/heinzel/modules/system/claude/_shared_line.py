@@ -26,7 +26,7 @@ from heinzel.spec._run_changes import Seal
 LIST = "list"
 CALL = "call"
 LOOK_SECONDS = 5.0
-"""How often the line looks whether it was closed; a call is answered at once, whatever this says."""
+"""How often the line looks up while nobody calls; a call and its end wake it at once, whatever this says."""
 
 
 class NotHereError(HeinzelError):
@@ -36,9 +36,7 @@ class NotHereError(HeinzelError):
 class SharedLine(BrowserRelay):
     """The end of the line in the process that holds the servers."""
 
-    def _run(self) -> None:
-        self._socket.settimeout(LOOK_SECONDS)  # a line that is open for days wakes nobody five times a second
-        super()._run()
+    _look_seconds = LOOK_SECONDS  # a line that is open for days wakes nobody five times a second
 
 
 def open_line(

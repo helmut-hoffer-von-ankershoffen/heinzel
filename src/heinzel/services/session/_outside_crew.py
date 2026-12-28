@@ -10,7 +10,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 import contextlib
 import json
-import socket
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,7 +25,7 @@ from heinzel.spec._errors import HeinzelError
 _FOLDER: Final = "outside-agents"
 _KIND: Final = "crew"
 _LOOK_SECONDS: Final = 5.0
-"""How often the line looks whether it was closed; a call is answered at once, whatever this says."""
+"""How often the line looks whether it can still be found; a call and its end wake it at once, whatever this says."""
 WAITING: Final = CONNECTIONS // 2
 """So many looks may wait at once; one more is answered right away, so that a place is left for whoever has work."""
 NOT_THERE: Final = (
@@ -122,9 +121,7 @@ def checked(crew: OutsideCrew, agent: Agent, tool: str, arguments: dict[str, Any
 class _Line(BrowserRelay):
     """The end of the line in the web service."""
 
-    def _run(self) -> None:
-        self._socket.settimeout(_LOOK_SECONDS)  # a line that is open for days wakes nobody five times a second
-        super()._run()
+    _look_seconds = _LOOK_SECONDS  # a line that is open for days wakes nobody five times a second
 
     @override
     def _look(self) -> None:
@@ -133,15 +130,6 @@ class _Line(BrowserRelay):
         if not record.exists() and not self._closed.is_set():
             with contextlib.suppress(HeinzelError, OSError):  # the next look tries again
                 private_write(record, self._record)
-
-    @override
-    def close(self) -> None:
-        """Stop at once: a call wakes the line, which else looks only every few seconds whether it was closed."""
-        self._closed.set()
-        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as wakes:
-            wakes.settimeout(1.0)
-            wakes.connect(str(self.path))
-        super().close()
 
 
 def _folder(state_dir: Path) -> Path:
