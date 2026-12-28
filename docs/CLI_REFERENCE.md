@@ -4946,7 +4946,7 @@ $ hz system changelog [OPTIONS] COMMAND [ARGS]...
 
 #### `hz system changelog news`
 
-(expert) Show what is new in your version and the ones before it, in at most eight plain sentences each.
+(expert) Show what is new in your version and the ones before it: at most eight plain sentences each, then its changes.
 
 **Usage**:
 

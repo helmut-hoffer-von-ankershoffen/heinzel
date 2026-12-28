@@ -187,8 +187,21 @@ describe("Footer items are icons with a state and a pane", () => {
       source: "github",
     },
     "/api/system/changelog/news": [
-      { version: "0.4.0", day: "2026-10-24", sentences: ["Something new"] },
-      { version: "0.3.0", day: "2026-10-20", sentences: ["Something older"] },
+      {
+        version: "0.4.0",
+        day: "2026-10-24",
+        sentences: ["Something new"],
+        changes: [
+          {
+            kind: "Bug fixes",
+            place: "chat",
+            title: "Replies that were lost",
+            number: 1596,
+            url: "https://github.com/o/r/pull/1596",
+          },
+        ],
+      },
+      { version: "0.3.0", day: "2026-10-20", sentences: ["Something older"], changes: [] },
     ],
   };
   const widthBefore = window.innerWidth;
@@ -507,13 +520,16 @@ describe("Footer items are icons with a state and a pane", () => {
     }
   });
 
-  it("says what is new in this version alone, and both of its buttons say what they do", async () => {
+  it("shows the changelog, this version first, and both of its buttons say what they do", async () => {
     const { calls } = mockApi(states);
     window.innerWidth = 1280;
     const user = userEvent.setup();
     renderAt("/doctor");
     const bar = (await screen.findByRole("contentinfo")) as HTMLElement;
-    await user.click(await within(bar).findByRole("button", { name: "v0.4.0" }));
+    const version = await within(bar).findByRole("button", { name: "v0.4.0" });
+    const asked = () => calls.map((call) => new URL(call.url).pathname);
+    expect(asked()).not.toContain("/api/system/changelog/news"); // nothing is read before it opens
+    await user.click(version);
     const pane = await screen.findByRole("region", { name: "v0.4.0" });
     const about = within(pane).getByRole("region", { name: "About Heinzelmännchen" });
     expect(within(about).getByRole("img", { name: "Heinzelmännchen" })).toBeInTheDocument();
@@ -523,7 +539,20 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(within(about).getByText("like the little elves from Cologne.")).toBeInTheDocument();
     expect(within(about).queryByText("built with AI in Berlin")).not.toBeInTheDocument();
     expect(await within(pane).findByText("Something new")).toBeInTheDocument();
-    expect(within(pane).queryByText("Something older")).not.toBeInTheDocument();
+    // Its own changes and the versions before it, in one part that scrolls and that the keyboard reaches.
+    const list = within(pane).getByRole("region", { name: "What's new" });
+    expect(list).toHaveAttribute("tabindex", "0");
+    expect(list).toHaveClass("overflow-y-auto");
+    expect(within(list).getAllByRole("heading", { level: 3 })[0]).toHaveTextContent(/^0\.4\.0/);
+    expect(within(list).getByText("Replies that were lost", { exact: false })).toHaveTextContent(
+      "chat: Replies that were lost #1596",
+    );
+    expect(within(list).getByRole("link", { name: "Pull request #1596" })).toHaveAttribute(
+      "href",
+      "https://github.com/o/r/pull/1596",
+    );
+    expect(within(list).getByText("Something older")).toBeVisible();
+    expect(within(list).queryByText("Small repairs, nothing you need to know.")).not.toBeInTheDocument();
     const actions = within(within(pane).getByRole("group", { name: "Actions" }));
     expect(actions.getByRole("button", { name: "About Heinzelmännchen" })).toHaveTextContent("About Heinzelmännchen");
     const release = actions.getByRole("link", { name: "GitHub release" });
@@ -533,7 +562,7 @@ describe("Footer items are icons with a state and a pane", () => {
       "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.4.0",
     );
     // The full list has hundreds of thousands of characters: the pane never asks for it.
-    expect(calls.map((call) => new URL(call.url).pathname)).not.toContain("/api/system/changelog");
+    expect(asked()).not.toContain("/api/system/changelog");
   });
 
   it("shows the backend version, and the desktop app's only inside the desktop app", async () => {

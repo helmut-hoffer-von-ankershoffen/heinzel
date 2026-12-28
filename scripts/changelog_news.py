@@ -6,11 +6,13 @@
 
 The rule is in docs/dev/WHAT_IS_NEW.md. A pull request's text has the line `What is new: <one sentence>`, or
 `What is new: nothing`; `--check` misses it in a `feat`, `fix` or `perf`. The release cut (`changelog_combines.py`)
-collects those sentences, and those that `what_is_new.toml` has for a merged pull request. A change without one stands
-in the full list only. Nothing is reworded, and no model is asked.
+collects those sentences, and those that `what_is_new.toml` has for a merged pull request. When a version has none at
+all, the titles of its features and fixes stand in for the texts without that line. Nothing is reworded, and no model
+is asked.
 
 Under the section's own list stand those of the versions before it that this changelog does not have: a candidate's
-section repeats the entries since the last final release, but each version was installed by somebody.
+section repeats the entries since the last final release, but each version was installed by somebody. A line `Changes:`
+names the commits each version brought, so that the installed hz can say which of those entries came with which.
 
 Usage: BODY=... uv run --script scripts/changelog_news.py --check "feat(web): title"
 """
@@ -38,7 +40,6 @@ VERSION = re.compile(r"v?(?P<core>\d+\.\d+\.\d+)(?:rc(?P<rc>\d+))?")
 SUBJECT = re.compile(r"(?P<type>[a-z]+)(?:\([^)]+\))?!?: ")
 BROUGHT = re.compile(r"(?m)^\s*(?:[-*] )?Combines \x23\d+")
 PAGE = "docs/dev/WHAT_IS_NEW.md"
-NONE = "Small repairs, nothing you need to know."
 
 
 class Entry(Protocol):
@@ -47,6 +48,11 @@ class Entry(Protocol):
     @property
     def number(self) -> int | None:
         """Its own pull request; None when it has none."""
+        ...
+
+    @property
+    def commit(self) -> str | None:
+        """The commit it landed with."""
         ...
 
     @property
@@ -136,9 +142,13 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def news(text: str, before: str, pull: Pull) -> list[str]:
-    """What the section `text` has for a person that `before` did not have; `pull` reads a pull request."""
+    """What the section `text` has for a person that `before` did not have; `pull` reads a pull request.
+
+    Without any sentence, the titles of the features and fixes whose texts say neither one nor "nothing".
+    """
     words, hand = rule(), by_hand()
     used: set[int] = set()
+    silent: set[Entry] = set()
 
     def lines(entry: Entry) -> list[str]:
         for number in (entry.number, *entry.via):
@@ -151,9 +161,16 @@ def news(text: str, before: str, pull: Pull) -> list[str]:
             first = number not in used
             used.add(number)
             return good if first else []
+        silent.add(entry)
         return []
 
-    found = {name: [line for one in some for line in lines(one)] for name, some in words.fresh(text, before).items()}
+    fresh = words.fresh(text, before)
+    found = {name: [line for one in some for line in lines(one)] for name, some in fresh.items()}
+    if not any(found.values()):
+        found = {
+            name: [title for one in some if one in silent and (title := words.titled(one)) is not None]
+            for name, some in fresh.items()
+        }
     return words.chosen(found["new"], found["again"])
 
 
@@ -172,32 +189,56 @@ def write(changelog: str, version: str, earlier: Iterator[tuple[str, Section]], 
     rest, text = mine
     if f"\n{words.NEWS}\n" in text:
         return changelog
-    before = list(itertools.islice(earlier, words.CARRIED + 1))
-    own = news(text, before[0][1][1] if before else "", pull)
-    parts = [words.NEWS, "\n".join(f"- {line}" for line in own) or NONE, *_carried(changelog, before)]
+    before: list[tuple[str, Section]] = []
+    for one in earlier:
+        before.append(one)
+        if section(changelog, one[0]) is not None:  # it stands below with its own section, like all before it
+            break
+    older = before[0][1][1] if before else ""
+    own = _told(news(text, older, pull), words.brought(text, older), text)
+    parts = [words.NEWS, *own, *_carried(changelog, text, before, pull)]
     head, found, entries = f"\n{text}".partition("\n### ")
     intro = [head.strip()] if head.strip() else []
     rebuilt = "\n" + "\n\n".join([*intro, *parts]) + (f"\n\n### {entries}" if found else "\n\n")
     return changelog.replace(f"## [{version}]{rest}\n{text}", f"## [{version}]{rest}\n{rebuilt}", 1)
 
 
-def _carried(changelog: str, before: list[tuple[str, Section]]) -> Iterator[str]:
-    """Read the lists of the versions `before` that `changelog` does not have, newest first.
+def _told(lines: list[str], changes: list[Entry], text: str) -> Iterator[str]:
+    """Write what a version brought: its sentences, and which entries of the section `text` came with it.
+
+    Yields:
+        The list, then the line with the commits; without a sentence and a change, that there is nothing to know.
+    """
+    words = rule()
+    here = {entry.commit for entry in words.entries(text)}
+    if lines:
+        yield "\n".join(f"- {line}" for line in lines)
+    if (landed := words.landed(entry.commit for entry in changes if entry.commit in here)) is not None:
+        yield landed
+    if not lines and not changes:
+        yield words.NONE
+
+
+def _carried(changelog: str, text: str, before: list[tuple[str, Section]], pull: Pull) -> Iterator[str]:
+    """Read the lists of the versions `before` that `changelog` does not have, newest first; `text` has their entries.
 
     Yields:
         A version's heading, then its lines.
     """
     words = rule()
-    for (name, (rest, text)), older in itertools.pairwise([*before, None][: words.CARRIED + 1]):
+    for place, ((name, (rest, said)), older) in enumerate(itertools.pairwise([*before, None])):
         if section(changelog, name) is not None:  # it stands below with its own section, like all before it
             return
-        listed = f"\n{text}".partition(f"\n{words.NEWS}\n")[2].partition("\n### ")[0].partition("\n#### ")[0]
-        said = [line.removeprefix("- ") for line in listed.splitlines() if line.startswith("- ")]
-        if not listed:  # cut before there were such lists: its titles say it
-            said = words.told(text, older[1][1] if older else "", by_hand())
+        prior = older[1][1] if older else ""
+        listed = f"\n{said}".partition(f"\n{words.NEWS}\n")[2].partition("\n### ")[0].partition("\n#### ")[0]
+        lines = [line.removeprefix("- ") for line in listed.splitlines() if line.startswith("- ")]
+        if not listed:  # cut before there were such lists: its titles say it, and for older ones the changes alone
+            lines = words.told(said, prior, by_hand()) if place < words.CARRIED else []
+        elif not lines:  # a sentence written by hand since then counts, else its titles
+            lines = news(said, prior, pull)
         day = re.search(r"\d{4}-\d\d-\d\d", rest)
         yield f"#### {name} - {day[0]}" if day else f"#### {name}"
-        yield "\n".join(f"- {line}" for line in said) or NONE
+        yield from _told(lines, words.brought(said, prior), text)
 
 
 def check(title: str, body: str) -> list[str]:

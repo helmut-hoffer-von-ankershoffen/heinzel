@@ -5,17 +5,22 @@ this file by its path, without hz: nothing but the standard library belongs here
 """
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import NamedTuple
 
 MOST = 8
 """Sentences for one version: what fits a phone's screen. The whole list is one press away."""
 CARRIED = 9
-"""How many versions before its own a section carries along."""
+"""How many versions before its own are told in sentences from titles, when they were cut before there were lists."""
 NEWS = "### What is new"
-"""The heading of a section's own list. Under it, `#### X.Y.ZrcN - YYYY-MM-DD` carries the versions before it."""
+"""The heading of a section's own list. Under it, `#### X.Y.ZrcN - YYYY-MM-DD` carries each version before it."""
 LINE = "What is new:"
 """How a pull request's text begins the line with its sentence."""
+CHANGES = "Changes:"
+"""Begins the line, in a section's own list and under each version it carries, with the commits of that version's
+changes. The changes themselves stand once, in the section's groups, which repeat all since the last final version."""
+NONE = "Small repairs, nothing you need to know."
+"""Said of a version without a sentence and without a change."""
 NOTHING = "nothing"
 """What that line says when a person would notice nothing."""
 SHORTEST, LONGEST = 12, 160
@@ -52,7 +57,9 @@ _ENTRY = re.compile(
     r"- (?:\*\*(?P<scope>[^*]+):\*\* )?(?P<title>.+?) "
     r"(?P<links>\((?:via )?\[(?:\x23\d+|[0-9a-f]{7})\]\(.*)"
 )
-_PULL = re.compile(r"(?P<via>via )?\[\x23(?P<number>\d+)\]\(")
+_PULL = re.compile(r"\[\x23(?P<number>\d+)\]\((?P<url>https://github\.com/[\w.-]+/[\w.-]+/pull/\d+(?=\)))?", re.ASCII)
+_COMMIT = re.compile(r"\[(?P<commit>[0-9a-f]{7})\]\(")
+_LANDED = re.compile(rf"^{CHANGES}(?P<commits>(?: [0-9a-f]{{7}},?)+)$", re.MULTILINE)
 _COMMENT = re.compile(r"<!--.*?(?:-->|$)", re.DOTALL)
 _SAID = re.compile(rf"^[ \t]*(?:[-*>] )?(?:\*\*)?{LINE}(?:\*\*)?(?P<said>[^\r\n]*)", re.MULTILINE)
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -77,6 +84,10 @@ class Entry(NamedTuple):
     """Its own pull request; None when it has none."""
     via: tuple[int, ...]
     """The pull requests that brought it along with others."""
+    commit: str | None = None
+    """The commit it landed with, in seven characters; those that landed together share it."""
+    url: str | None = None
+    """The page of its pull request, or of the one that brought it, on github.com."""
 
 
 def entries(section: str) -> Iterator[Entry]:
@@ -90,9 +101,37 @@ def entries(section: str) -> Iterator[Entry]:
         if line.startswith("### "):
             heading = line.removeprefix("### ")
         elif match := _ENTRY.match(line):
-            pulls = [(int(m["number"]), m["via"] is not None) for m in _PULL.finditer(match["links"])]
-            own = next((number for number, via in pulls if not via), None)
-            yield Entry(heading, match["scope"], match["title"], own, tuple(n for n, via in pulls if via))
+            mine, _, chain = match["links"].partition("via ")
+            own, via = list(_PULL.finditer(mine)), list(_PULL.finditer(chain))
+            page = own[-1] if own else via[0] if via else None  # a revert names what it takes back first
+            commit = _COMMIT.search(match["links"])
+            yield Entry(
+                heading,
+                match["scope"],
+                match["title"],
+                int(own[-1]["number"]) if own else None,
+                tuple(int(found["number"]) for found in via),
+                commit and commit["commit"],
+                page and page["url"],
+            )
+
+
+def brought(section: str, before: str = "") -> list[Entry]:
+    """Every entry of `section`, of any kind, that did not land with `before`, in the section's order."""
+    known = {entry.commit or entry.title for entry in entries(before)}
+    return [entry for entry in entries(section) if (entry.commit or entry.title) not in known]
+
+
+def landed(commits: Iterable[str | None]) -> str | None:
+    """The line that names the commits of a version's changes; None without one."""
+    found = dict.fromkeys(commit for commit in commits if commit)
+    return f"{CHANGES} {', '.join(found)}" if found else None
+
+
+def commits(block: str) -> frozenset[str] | None:
+    """The commits that a version's `block` of the list names as its changes; None without such a line."""
+    line = _LANDED.search(block)
+    return frozenset(line["commits"].replace(",", " ").split()) if line else None
 
 
 def fresh(section: str, before: str = "") -> dict[str, list[Entry]]:
