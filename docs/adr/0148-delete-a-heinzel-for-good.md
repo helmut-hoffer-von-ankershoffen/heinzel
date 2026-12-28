@@ -119,6 +119,8 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
      attempt, not once. When there is too little room for that, the deletion is unfinished like any other and goes on
      once there is; no fault of one deletion keeps the list of the other Heinzels from showing.
    - A note whose file is gone but not yet its versions or its words in the index is finished by the job below.
+     One whose file is still there is not, and no other deletion takes it along: its person may have brought it back.
+     While the folder of the notes is away, nothing counts as gone.
    - The runner moves each chat folder, under its lock, out of the chat root into `chat-removed/`, where no reader
      looks, then deletes it; every attempt sweeps `chat-removed/` first. A damaged chat
      that doesn't say whose it is may be another Heinzel's, and the person agreed to lose only this one: it stays, the

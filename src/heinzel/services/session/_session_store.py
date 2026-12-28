@@ -473,6 +473,7 @@ class SessionStore:
                 index = self._open(root, mine, os.O_RDWR)
                 index.execute("PRAGMA synchronous = FULL")
                 index.execute("PRAGMA journal_mode = TRUNCATE")  # as durable as deleting it, for less work
+                index.execute("PRAGMA secure_delete = ON")  # as in `_connect`: each connection says it for itself
             if self._is_current(index):
                 opened.push(mine.pop_all())
                 return index

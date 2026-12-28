@@ -1051,6 +1051,16 @@ def test_the_next_writer_goes_on_with_the_connection_of_the_last(tmp_path, conne
     assert [event.data["count"] for event in sessions.read("one").events] == list(range(5))
 
 
+def test_every_connection_overwrites_what_it_deletes(tmp_path, connected):
+    append(store(tmp_path))
+    _index_kept.close_all()
+    connected.clear()
+    append(store(tmp_path), kind="turn.finished")  # an index that is there already
+    kept = next(iter(_index_kept._kept.values())).connection
+    assert connected == [kept]
+    assert kept.execute("PRAGMA secure_delete").fetchone()[0] == 1
+
+
 def test_a_connection_outlives_neither_its_file_nor_a_failed_write(tmp_path, connected, monkeypatch):
     sessions = store(tmp_path)
     append(sessions)

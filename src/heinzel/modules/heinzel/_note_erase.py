@@ -1,8 +1,10 @@
 """Delete notes for good: the file, also in the trash, every version, and its words in the index (ADR 0218).
 
-Only a person does that, and no tool of a Heinzel leads here. What shall go is written down first, by id alone, so a
-crash halfway leaves nothing behind: the next call goes on. Those ids stay, for the copies in the person's other
-workspaces have to go as well (ADR 0219). No other note is written: a link to one that is gone keeps its words.
+Only a person does that, and no tool of a Heinzel leads here. What shall go is written down before the first file goes,
+by id alone, so a crash halfway leaves nothing behind: the next call goes on. A note whose file is still there is never
+finished together with another one, for its person may have brought it back. The ids of what is gone stay, for the
+copies in the person's other workspaces have to go as well (ADR 0219). No other note is written: a link to one that is
+gone keeps its words.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -88,7 +90,7 @@ def notes_of(kernel: "Kernel", session: str) -> list[str]:
 
 
 def erase(kernel: "Kernel", notes: Iterable[str]) -> int:
-    """Delete these notes for good, by their ids, and what an earlier call left; how many went.
+    """Delete these notes for good, by their ids, and finish what `erase_rest` would; how many went.
 
     A second file with the same id goes too, such as one that was doubled in the Finder.
 
@@ -98,15 +100,15 @@ def erase(kernel: "Kernel", notes: Iterable[str]) -> int:
     book = NoteBook(kernel)
     with book.writing():
         kept = _erased(book)
-        begun = list(dict.fromkeys([*kept.begun, *notes]))
+        begun = list(dict.fromkeys([*_without_a_file(book, kept.begun), *notes]))
         if not begun:
             return 0
-        _keep(book, kept.model_copy(update={"begun": begun}))
         trash = [path for path, gone in book.trash() if gone.note.note in begun]
         with book.looking() as look:
             files = [note.path for each in begun if (note := look.by_id(each)) and note.workspace == book.folder.own]
         own = (file.relative_to(book.folder.root).as_posix() for file in _files(book.folder.root / book.folder.own))
         twins = [path for path in own if path not in files and _id_in(book, path) in begun]
+        _keep(book, kept.model_copy(update={"begun": list(dict.fromkeys([*kept.begun, *begun]))}))
         for path in (*files, *twins, *trash):
             _remove(book, path)
         _end(book, kept, begun)
@@ -117,7 +119,8 @@ def erase_rest(kernel: "Kernel") -> int:
     """Finish what an earlier call left of notes whose files are gone; how many went.
 
     Nobody else can: the person sees such a note nowhere any more, and until it is done no other workspace hears of it.
-    One that still has a file here waits for its person, who may have brought it back.
+    One that still has a file here waits for its person, who may have brought it back, and all of them wait while the
+    folder of the notes is not there.
 
     Raises:
         HeinzelError: If something can't be read or removed now; the next call goes on.
@@ -127,12 +130,28 @@ def erase_rest(kernel: "Kernel") -> int:
         return 0
     with book.writing():
         kept = _erased(book)
-        own = _files(book.folder.root / book.folder.own) + _files(book.folder.root / TRASH / book.folder.own)
-        there = {_id_in(book, file.relative_to(book.folder.root).as_posix()) for file in own}
-        rest = [each for each in kept.begun if each not in there]
+        rest = _without_a_file(book, kept.begun)
         if rest:
             _end(book, kept, rest)
     return len(rest)
+
+
+def _without_a_file(book: NoteBook, notes: list[str]) -> list[str]:
+    """Which of these notes have no file any more, neither in the folder nor in the trash.
+
+    None while the folder is not there or is a link: that never means that its notes are gone.
+
+    Raises:
+        HeinzelError: If a file or a folder can't be read now.
+    """
+    if not notes:
+        return []
+    own, trash = (inside / book.folder.own for inside in (book.folder.root, book.folder.root / TRASH))
+    files = _files(own) + _files(trash)
+    there = {_id_in(book, file.relative_to(book.folder.root).as_posix()) for file in files}
+    if not book.folder.is_there() or own.is_symlink() or trash.is_symlink():  # after the look: a disk can go during it
+        return []
+    return [each for each in notes if each not in there]
 
 
 def _end(book: NoteBook, kept: _Erased, notes: list[str]) -> None:
@@ -149,6 +168,17 @@ def _end(book: NoteBook, kept: _Erased, notes: list[str]) -> None:
     book.index.wipe()
     begun = [each for each in kept.begun if each not in notes]
     _keep(book, _Erased(begun=begun, done={**kept.done, **dict.fromkeys(notes, datetime.now(UTC))}))
+
+
+def spare(book: NoteBook, note: str) -> None:
+    """A note comes back from the trash: a deletion of it that did not get far is called off. Only under the lock.
+
+    Raises:
+        HeinzelError: If that can't be read or written now.
+    """
+    kept = _erased(book)
+    if note in kept.begun:
+        _keep(book, kept.model_copy(update={"begun": [each for each in kept.begun if each != note]}))
 
 
 def drop(kernel: "Kernel", note: str) -> None:
@@ -260,4 +290,4 @@ def _keep(book: NoteBook, erased_: _Erased) -> None:
     private_write(book.own / "erased.json", erased_.model_dump_json())
 
 
-__all__ = ["DIARY", "drop", "erase", "erase_copies", "erase_heinzel", "erase_rest", "erased", "notes_of"]
+__all__ = ["DIARY", "drop", "erase", "erase_copies", "erase_heinzel", "erase_rest", "erased", "notes_of", "spare"]
