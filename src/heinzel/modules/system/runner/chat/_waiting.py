@@ -134,10 +134,9 @@ def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None
 
     def kind(action: ChatAction) -> tuple[str, ...]:
         # Two answers to two mails are two things; the same letter written again by a later run is one. A job does the
-        # same each time; what tasks ask for is another thing each time, unless all of it is the same.
-        what = but_for_its_text(action)
-        if not what and _TASK_RUN in action.run:
-            what = json.dumps(action.arguments, sort_keys=True)
+        # same each time; what tasks ask for is another thing each time, unless all of it is the same, a text included.
+        of_a_task = _TASK_RUN in action.run
+        what = json.dumps(action.arguments, sort_keys=True) if of_a_task else but_for_its_text(action)
         return action.run.partition("/")[0], action.module, action.operation, what
 
     _written_anew(actions)
