@@ -3,14 +3,15 @@
 Everything in here is made up.
 """
 
+import lzma
 import threading
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
-from heinzel import HeinzelError, NothingDue
-from heinzel.modules.heinzel import _job_runs, _outside_desk, _outside_runs
+from heinzel import HeinzelError, NothingDue, Settings
+from heinzel.modules.heinzel import _job_runs, _outside_desk, _outside_runs, _two_places
 from heinzel.modules.heinzel._data_journal import note_read
 from heinzel.modules.heinzel._job_models import Access, MayRead
 from heinzel.modules.heinzel._outside_desk import OutsideDesk
@@ -18,8 +19,11 @@ from heinzel.modules.heinzel._outside_operations import Crew as OutsideAgents
 from heinzel.modules.heinzel._outside_runs import OutsideTasks
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.system.place import PlaceService
+from heinzel.modules.system.place._towns import Towns
 from heinzel.services.session._outside_crew import checked, here
 from heinzel.services.session._outside_tasks import MOST_OPEN, Agent
+from heinzel.spec._place import Asker, Fix, Places
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_message_test import Crew, job
 
@@ -81,6 +85,32 @@ def outside(tmp_path, monkeypatch):
     made.crew.minds |= dict.fromkeys(["Birch", "Larch", "Helmi"], lambda _: "The oak is the oldest tree here.")
     yield made
     made.settle()
+
+
+def test_a_task_of_an_outside_agent_brings_out_no_town(outside, tmp_path, monkeypatch):
+    """Given over the socket or begun later, nobody asks who could be told apart from the job itself (ADR 0251)."""
+    (tmp_path / "towns").write_bytes(lzma.compress(b"Lisbon\tLisbon\tPortugal\t38.72\t-9.14\t500000\t\n"))
+    config = SimpleNamespace(settings=lambda kind, _section: kind())
+    config.reread = lambda: config
+    places = PlaceService(config, Settings(cache_dir=tmp_path / "cache", state_dir=tmp_path / "state"))
+    places.towns = Towns(tmp_path / "towns")
+    phone = Asker("hers", screen="iphone-app", zone="Europe/Lisbon")
+    places.heard(phone, "device:1", touched=True)
+    measured = Fix(latitude=38.72, longitude=-9.14, accuracy=1000, at=datetime.now(UTC))
+    places.tell(phone, "device:1", "given", measured)
+    outside.crew.services[Places] = places
+    monkeypatch.setattr(_two_places, "_known", [places])  # as in a running hz, where a page has asked before
+    outside.crew.minds["Birch"] = lambda heard: "In Lisbon." if "Lisbon" in heard.prompt else "I don't know."
+    at_once = outside.done(task="Where is your person?", to="Birch")
+    with monkeypatch.context() as closed:
+        closed.setattr(outside.tasks, "look", lambda _: [])
+        given = outside("task_give", task="And where now?", to="Birch")
+    monkeypatch.setattr(_outside_runs, "LEFT", timedelta(0))
+    outside.left()
+    outside.settle()
+    [later] = outside("task_look", task=given["task"])["tasks"]
+    assert [each["result"]["text"] for each in (at_once, later)] == ["I don't know."] * 2
+    assert not [heard for _, heard in outside.crew.heard if "Lisbon" in heard.prompt]
 
 
 def test_an_agent_sees_who_is_there_and_who_fits_its_words_first(outside):
