@@ -28,6 +28,7 @@ _PLAIN_NAMES: Final = frozenset(
         "todo",
         "widget",
         "mail:post_answer",
+        "known:about_person",
     ]
 )
 """The turn's own tools whose name is written down without a source in front of it."""
