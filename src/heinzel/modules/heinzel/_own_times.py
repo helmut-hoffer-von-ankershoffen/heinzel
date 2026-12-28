@@ -14,7 +14,7 @@ __lazy_modules__ = [
 ]
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Final
@@ -23,6 +23,7 @@ from heinzel.modules.heinzel._job_times import clock_times, next_time, usual_in_
 from heinzel.modules.heinzel._one_day import apart, but_words
 from heinzel.modules.heinzel._own_models import LOOKS_EVERY, TURNS_A_DAY, OwnEntry, OwnPause, OwnWhen
 from heinzel.modules.heinzel._own_months import month_words
+from heinzel.modules.heinzel._own_page_models import page_of, page_words, watches, with_times
 from heinzel.modules.heinzel._own_records import OwnFacts, Standing
 from heinzel.modules.heinzel._senses_so import IN_WORDS, Condition
 
@@ -85,7 +86,7 @@ class Kept:
 
     def missed(self, now: datetime) -> datetime | None:
         """The time of an entry that is over which never came; None when all came, or it is not over, or was paused."""
-        if not self.over(now) or self.left == 0 or self.entry.rests(now) or self.entry.when.it_is is not None:
+        if not self.over(now) or self.left == 0 or self.entry.rests(now) or watches(self.entry.when):
             return None
         return latest(self.entry.when, self.since, now)
 
@@ -170,8 +171,8 @@ def due(each: Kept, now: datetime) -> Due | None:
     if each.entry.rests(now) or each.over(now) or (found := latest(each.entry.when, each.since, now)) is None:
         return None
     first = next_own(each.entry.when, each.since)
-    watches = each.entry.when.it_is is not None  # a look that was missed is none
-    return Due(each, found, missed=first is not None and first < found and not watches)
+    missed = first is not None and first < found and not watches(each.entry.when)  # a look that was missed is none
+    return Due(each, found, missed=missed)
 
 
 def next_at(each: Kept, now: datetime) -> datetime | None:
@@ -212,7 +213,7 @@ def _on(each: Kept, day: date, now: datetime) -> int:
     """How many times the entry still comes on `day`, at most."""
     local = now.astimezone()
     clocks = [clock for clock in _clocks(each.entry.when, day) if day > local.date() or clock > f"{local:%H:%M}"]
-    most = len(clocks) if each.entry.when.it_is is None else min(len(clocks), TURNS_A_DAY)
+    most = len(clocks) if not watches(each.entry.when) else min(len(clocks), TURNS_A_DAY)
     return most if each.left is None else min(most, each.left)
 
 
@@ -238,14 +239,15 @@ def wakes_a_day(entries: Iterable[Kept], woke: int, now: datetime) -> int:
 def comes_less(each: Kept, then: OwnWhen, now: datetime) -> bool:
     """Whether with the times `then` it would come less often on some day of the next eight weeks, or end sooner."""
     was, today = each.entry.when, now.astimezone().date()
-    if was.it_is != then.it_is:
+    if was.it_is != then.it_is or page_of(was) != page_of(then):
         return True
     sooner = then.until is not None and (was.until is None or then.until < was.until)
     fewer = then.count is not None and (was.count is None or then.count < was.count)
     new = Kept.new(each.entry.model_copy(update={"when": then}), now)
     days = {today + timedelta(days=n) for n in range(_FAR)}
     days |= {was.once.astimezone().date()} if was.once is not None else set[date]()
-    return sooner or fewer or any(_on(new, day, now) < _on(each, day, now) for day in days)
+    looks = page_of(was) is not None and any(len(_clocks(then, day)) < len(_clocks(was, day)) for day in days)
+    return sooner or fewer or looks or any(_on(new, day, now) < _on(each, day, now) for day in days)
 
 
 # In words -------------------------------------------------------------------------------------------------------------
@@ -281,9 +283,15 @@ def _named(days: Iterable[date], now: datetime) -> str:
     return " and ".join(filter(None, [", ".join(words[:-1]), *words[-1:]]))
 
 
-def when_of(when: OwnWhen, now: datetime | None = None) -> str:
-    """“every hour until 18:00 today”."""
+def when_of(when: OwnWhen, now: datetime | None = None, times: Callable[[str], str] = str, language: str = "") -> str:
+    """“every hour until 18:00 today”; `times` says hz's few words in `language`, and touches nobody else's."""
     now = now or datetime.now().astimezone()
+    if (page := page_of(when)) is not None:
+        return with_times(page, times(_when_of(when.model_copy(update={"page": None}), now)), language)
+    return times(_when_of(when, now))
+
+
+def _when_of(when: OwnWhen, now: datetime) -> str:
     if when.once is not None:
         return f"{moment_of(when.once, now)}, once"
     again = usual_in_words(when) if when.it_is is None else _when_it_is(when, when.it_is)
@@ -337,7 +345,9 @@ def in_plain_words(text: str) -> str:
 
 def line_of(each: Kept, now: datetime) -> str:
     """The whole entry in one line: “looks for the parcel, every hour until 18:00 today”."""
-    return in_plain_words(_line(each, now))
+    line, page = _line(each, now), page_of(each.entry.when)
+    kept = page_words(page) if page is not None else line  # an address stays as it is, letter for letter
+    return kept.join(map(in_plain_words, line.split(kept))) if page is not None else in_plain_words(line)
 
 
 def _line(each: Kept, now: datetime) -> str:

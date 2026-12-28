@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_end",
     "heinzel.modules.heinzel._own_entries",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._own_page_tools",
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
@@ -53,6 +54,8 @@ from heinzel.modules.heinzel._own_models import (
     Where,
 )
 from heinzel.modules.heinzel._own_months import MonthDay
+from heinzel.modules.heinzel._own_page_models import PAGE_FIELDS, PageWish, page_of, page_schema, watches
+from heinzel.modules.heinzel._own_page_tools import NOT_TYPED, FirstLook, first_look, look_times
 from heinzel.modules.heinzel._own_reach import what_is_off
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
@@ -60,7 +63,6 @@ from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.services.core import _jobs_changed
-from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -73,8 +75,9 @@ NAME: Final = "wake_me"
 _DESCRIPTION: Final = (
     "Your own schedule: hz wakes you at these times with your own words, also when nobody is here. Use it when you "
     "yourself shall look, do, ask or say something later or again and again, like “look every hour until six”, "
-    "“remind me tomorrow at 9” or “ask me every morning”. Do it even if you can't see the thing yourself, like a "
-    "washing machine: then ask your person about it each time, with tell every-time, and say so. It counts at once. "
+    "“remind me tomorrow at 9” or “ask me every morning”, or as soon as a web page changes, says something or is down "
+    "(page). Do it even if you can't see the thing yourself, like a washing machine: then ask "
+    "your person about it each time, with tell every-time, and say so. It counts at once. "
     "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
     "stays. The times of a job you have are heinzel_change."
 )
@@ -82,7 +85,7 @@ _LEFT_OUT: Final = "left out here: it may repeat your person's own data"
 _CLOCK: Final = re.compile(r"(\d{1,2}):(\d{2})")
 _DAY_ONLY: Final = 10
 """How long a day without a time is, like 2026-12-28."""
-_TIMES: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "it_is"})
+_TIMES: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "it_is"}) | PAGE_FIELDS
 _NOBODY_HOME: Final = "net away"
 """Without a network no wake-up reaches the AI, so the promise to say so could not be kept."""
 _READ_IT: Final = 0.5
@@ -100,7 +103,7 @@ _TELLS: Final[dict[Tell, str]] = {
 type _Moment = Annotated[str, Field(max_length=40)]
 
 
-class Wake(BaseModel):
+class Wake(PageWish):
     """What the tool takes."""
 
     model_config = ConfigDict(extra="forbid")
@@ -142,17 +145,21 @@ class Wake(BaseModel):
         if not (_TIMES | _ENDS) & set(named):
             return None
         if self.once:
-            if self.every_minutes or self.at or self.it_is or self.one_day:
+            if self.every_minutes or self.at or self.it_is or self.one_day or self.page:
                 msg = "Say either once, or every_minutes, at or it_is; one_day goes with every_minutes or at"
                 raise HeinzelError(msg)
             return OwnWhen(once=moment(self.once, now))
         clock, it_is = (before.clock, before.it_is) if before is not None else (None, None)
+        page = self.watched(page_of(before)) if not self.it_is or self.page else None
         if _TIMES & set(named):
+            clock, it_is = (None, None) if page and it_is and not self.it_is else (clock, it_is)
             it_is = self._waits_for(it_is, set(named))
-            times = {name: named[name] for name in _TIMES & set(named) - {"it_is"}}
+            times = {name: named[name] for name in _TIMES & set(named) - {"it_is"} - PAGE_FIELDS}
             if it_is is not None:
                 clock, times = self._watches(clock, times)
-            clock = changed(clock or _nothing(), times)
+            elif page is not None:
+                times = look_times(clock, times)
+            clock = changed(clock or JobWhen(), times)
         if self.of_month and not self.days and clock is not None:
             clock = clock.model_copy(update={"days": []})  # they take the place of the days of the week
         until, count = (before.until, before.count) if before is not None else (None, None)
@@ -162,10 +169,11 @@ class Wake(BaseModel):
             count = self.times or None
         when = OwnWhen.model_validate(
             {
-                **(clock or _nothing()).model_dump(),
+                **(clock or JobWhen()).model_dump(),
                 "until": until,
                 "count": count,
                 "it_is": it_is,
+                "page": page,
                 **self._days(before, now),
             }
         )
@@ -223,12 +231,6 @@ class Wake(BaseModel):
             "of_month": month,
             "not_on": sorted(set(off)),
         }
-
-
-def _nothing() -> Any:  # noqa: ANN401 - a JobWhen without times
-    from heinzel.modules.heinzel._job_models import JobWhen  # noqa: PLC0415 - beside the class it stands for
-
-    return JobWhen()
 
 
 def moment(said: str, now: datetime, *, end: bool = False) -> datetime:
@@ -319,6 +321,7 @@ def _schema() -> "dict[str, JsonValue]":
             "description": "Instead of times: hz watches without you and wakes you when this turns so, like “tell me "
             "when it rains”. from, to, days and until say when it watches; times 1: only the first time.",
         },
+        **page_schema(),
         "until": text(
             "When all of it ends, like 2027-01-04T18:00, or a last day, like 2027-01-04. “Until six” is today at six."
         ),
@@ -520,7 +523,7 @@ class OwnTools:
             what=_bare(said.what),
             prompt=said.prompt,
             when=when,
-            tell=said.tell or "needs-you",
+            tell=said.tell or ("every-time" if page_of(when) else "needs-you"),
             where=said.where,
             skill=said.skill or None,
             ends_when=self._named_end(said) if when.once is None else None,
@@ -544,9 +547,15 @@ class OwnTools:
                 return f"{HAVE}: {self._line(each, now)}."
         self._refuse_never(entry, now)
         self._refuse_unknown(when)
-        if self._asks:
+        if (first := self._begins(when, None, now)) is None:
             return self._card(entry, None, now)
-        return self._kept(self._journal.save_entry(self._session, entry, self._author(said)))
+        entry = entry.model_copy(update={"when": first.when})
+        return self._kept(self._journal.save_entry(self._session, entry, self._author(said)), first)
+
+    def _begins(self, when: OwnWhen, each: Kept | None, now: datetime) -> FirstLook | None:
+        """These times as they count at once, with what hz knows of a page; None when a card has to ask first."""
+        sure = self._watched and not self._heard()
+        return None if self._asks else first_look(self._kernel, self._crud, self._session, when, each, now, sure=sure)
 
     def _change(self, said: Wake) -> str:
         now, each = datetime.now(UTC), self._mine(said)
@@ -575,12 +584,14 @@ class OwnTools:
             self._ask_if_all_ends(each, when, said, now)
             self._refuse_never(each.entry.model_copy(update={"when": when}), now)
             self._refuse_unknown(when)
-        if said.do == "change" and self._asks:
+        first = self._begins(when or each.entry.when, each, now) if fields else FirstLook(each.entry.when)
+        if first is None:
             return self._card(change(each.entry), each.entry, now)
+        fields |= {"when": first.when} if when is not None else {}
         entry = self._journal.change_entry(
             self._session, each.entry.entry_id, change, self._author(said), watched=not self._alone
         )
-        return self._kept(entry)
+        return self._kept(entry, first)
 
     def _named(self, said: Wake, when: OwnWhen | None) -> dict[str, Any]:
         """What a change names, as the entry keeps it.
@@ -618,7 +629,7 @@ class OwnTools:
             HeinzelError: The first time in a turn; it holds the call that changes one day alone.
         """
         before, last = each.entry.when, next_own(when, now)
-        if last is None or when.it_is is not None or not _again(before, now):
+        if last is None or watches(when) or not _again(before, now):
             return
         if not (said.once or said.times == 1 or (said.at and next_own(when, last) is None)):
             return
@@ -638,8 +649,9 @@ class OwnTools:
         """Let its person decide: what this turn heard may be behind it."""
         asked = ask_for_wake(self._crud, self._session, entry, was)
         line = self._line(Kept.new(asked.model_copy(update={"pause": None}), now), now)
+        why = f"you read {self._read()}" if self._asks else NOT_TYPED
         return (
-            f"Not kept yet: you read {self._read()}, so it stands on a card right below your answer and waits for your "
+            f"Not kept yet: {why}, so it stands on a card right below your answer and waits for your "
             f"person: {line}. {one_press('I would wake at these times')} To put it right, call this again with the "
             f"same what; the new card takes the place of this one. {what_is_off(self._kernel, asked.tell, asked.where)}"
         ).rstrip()
@@ -691,7 +703,7 @@ class OwnTools:
             msg = f"Not kept: {why}. Say so to your person"
             raise HeinzelError(msg)
 
-    def _kept(self, entry: OwnEntry) -> str:
+    def _kept(self, entry: OwnEntry, first: FirstLook) -> str:
         """What stands now, for the model."""
         self._tell_service()
         now = datetime.now(UTC)
@@ -703,6 +715,8 @@ class OwnTools:
                 f"hz watches by itself and wakes you when it turns so: {IN_WORDS[when_so]}. What is so already "
                 "now wakes you only the next time."
             )
+        elif watches(entry.when):
+            said.append(first.keep(each, now))
         elif comes is not None:
             said.append(f"It comes next {moment_of(comes, now)}{self._then(entry.when, comes, now)}.")
         said.append(_TELLS[entry.tell])

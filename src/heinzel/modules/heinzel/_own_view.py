@@ -22,6 +22,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._own_entries import entries_of
 from heinzel.modules.heinzel._own_journal import used_up
 from heinzel.modules.heinzel._own_models import OwnState, OwnTime, OwnTimes
+from heinzel.modules.heinzel._own_page_models import watches
 from heinzel.modules.heinzel._own_records import OwnFacts, own_facts
 from heinzel.modules.heinzel._own_standing import standing_entry
 from heinzel.modules.heinzel._own_times import Kept, due, line_of, next_at
@@ -63,7 +64,7 @@ def _time(each: Kept, facts: OwnFacts, now: datetime) -> OwnTime:
         line=line[:1].upper() + line[1:],
         prompt="" if standing else entry.prompt,
         state=state,
-        next_at=next_at(each, now) if entry.when.it_is is None else None,
+        next_at=next_at(each, now) if not watches(entry.when) else None,
         done=each.standing.used,
         by_person=entry.rests(now) and pause is not None and pause.by == "person",
         after_reading=entry.after_reading,

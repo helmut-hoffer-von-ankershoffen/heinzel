@@ -12,6 +12,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._own_models",
+    "heinzel.modules.heinzel._own_page_models",
+    "heinzel.modules.heinzel._own_pages",
     "heinzel.modules.heinzel._senses_so",
 ]
 
@@ -21,7 +23,10 @@ import pathlib
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._own_models import ALL_DAY, LOOKS_EVERY
+from heinzel.modules.heinzel._own_page_models import page_of
+from heinzel.modules.heinzel._own_pages import PageNote, heard, look_again, note_of, waits_until
 from heinzel.modules.heinzel._senses_so import is_so
 
 if TYPE_CHECKING:
@@ -29,12 +34,16 @@ if TYPE_CHECKING:
 
     from heinzel import Kernel
     from heinzel.modules.heinzel._own_times import Due, Kept
+    from heinzel.modules.heinzel._session_crud import SessionCrud
 
 _FOLDER: Final = "own-looks"
 _FORGOTTEN: Final = timedelta(days=60)
 
 type _Seen = dict[str, Any]
-"""`of`: since when the entry stands as it does; `at`: the last look; `waits`: it was not so, so the next so wakes."""
+"""`of`: since when the entry stands as it does; `at`: the last look; `waits`: it was not so, so the next so wakes.
+
+`page`: what hz knows of its page (`_own_pages`), for an entry that has one."""
+_NEXT_PAGE: Final = timedelta(minutes=1)
 
 
 class Looks:
@@ -44,15 +53,62 @@ class Looks:
         """Nothing is read yet. `there`: whether this Heinzel is not being deleted for good."""
         self._kernel, self._there = kernel, there
         self._path = kernel.settings.state_dir / _FOLDER / f"{session}.json"
+        self.again: datetime | None = None
+        """When hz has to look at a page once more before the next of its times."""
+        self._opened = False
 
     def ripe(self, due: "list[Due]", now: datetime) -> "list[Due]":
         """Those whose time has come, and of those that wait for something the ones for which it has turned so."""
-        return [its for its in due if its.kept.entry.when.it_is is None or self._turned(its.kept, now)]
+        return [
+            its
+            for its in due
+            if (self._has_news(its, now) if page_of(its.kept.entry.when) else its.kept.entry.when.it_is is None)
+            or self._turned(its.kept, now)
+        ]
 
     def woke(self, each: "Kept", now: datetime) -> None:
         """It has been so for this Heinzel; it must stop being so before it wakes it again."""
         seen = self._read()
         self._write(seen | {each.entry.entry_id: {"of": _of(each), "at": now.isoformat(), "waits": False}}, now)
+
+    # A page ----------------------------------------------------------------------------------------------------------
+
+    def tells(self, each: "Kept", now: datetime) -> PageNote:
+        """What hz knows of its page, with the news this run tells; from now on the Heinzel knows them.
+
+        If the run comes to nothing, hand this to `knows`: then it hears at the next time what is new by then.
+        """
+        note = self.note(each)
+        self.knows(each, heard(note), now)
+        return note
+
+    def knows(self, each: "Kept", note: PageNote, now: datetime) -> None:
+        """Keep what hz knows of the page of an entry."""
+        record: _Seen = {"of": _of(each), "at": now.isoformat(), "page": note.model_dump(mode="json")}
+        self._write(self._read() | {each.entry.entry_id: record}, now)
+
+    def note(self, each: "Kept") -> PageNote:
+        """What hz knows of the page of an entry; nothing yet where its times or its pause are others since."""
+        last = self._read().get(each.entry.entry_id)
+        return note_of(last.get("page")) if last is not None and last.get("of") == _of(each) else PageNote()
+
+    def _has_news(self, its: "Due", now: datetime) -> bool:
+        """Look at its page if one of its times has come since the last look; one page at a time, for each takes long.
+
+        News that nobody has heard yet needs no second look before the next of its times.
+        """
+        page, note = page_of(its.kept.entry.when), self.note(its.kept)
+        if page is None or (note.slot is not None and its.meant_for <= note.slot <= now):
+            return note.news is not None
+        if (until := waits_until(note, now) or (now + _NEXT_PAGE if self._opened else None)) is None:
+            self._opened, note = True, look_again(page, note, its.meant_for, now)
+            self.knows(its.kept, note, now)
+            until = waits_until(note, now) if note.slot != its.meant_for else None
+        if until is not None:
+            self.again = min(until, self.again or until)
+        return note.news is not None
+
+    # Something of the closed list -------------------------------------------------------------------------------------
 
     def _turned(self, each: "Kept", now: datetime) -> bool:
         condition = each.entry.when.it_is
@@ -97,6 +153,19 @@ class Looks:
                 each.unlink(missing_ok=True)
 
 
+def looks_of(kernel: "Kernel", crud: "SessionCrud", session: str) -> Looks:
+    """What hz saw for this Heinzel, for as long as there is one."""
+
+    def there() -> bool:
+        try:
+            crud.repository.control_read(session)
+        except HeinzelError:
+            return False
+        return True
+
+    return Looks(kernel, session, there=there)
+
+
 def _is_whole(seen: object) -> bool:
     try:
         return datetime.fromisoformat(cast("_Seen", seen)["at"]).tzinfo is not None
@@ -119,4 +188,4 @@ def _hours_began(each: "Kept", looked: datetime, now: datetime) -> bool:
     return looked < begins <= here
 
 
-__all__ = ["Looks"]
+__all__ = ["Looks", "looks_of"]

@@ -15,6 +15,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen, OneLine, Tell
 from heinzel.modules.heinzel._one_day import apart
 from heinzel.modules.heinzel._own_months import MonthDay, is_one_of
+from heinzel.modules.heinzel._own_page_models import PAGE_EVERY, OwnPage
 from heinzel.modules.heinzel._senses_so import Condition
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.spec._model import BaseModel
@@ -51,6 +52,11 @@ class OwnWhen(JobWhen):
     until: AwareDatetime | None = Field(default=None, description="Never after this moment; one exactly then counts.")
     it_is: Condition | None = Field(
         default=None, description="Only when this turns so; hz looks at each of the times, without any AI."
+    )
+    page: OwnPage | None = Field(
+        default=None,
+        description="Only when this web page turns so; hz looks at each of the times, without any AI.",
+        exclude_if=lambda value: value is None,  # an older hz still reads every entry that has none
     )
     starts: date | None = Field(default=None, description="Not before this day.")
     every_weeks: int | None = Field(
@@ -92,6 +98,10 @@ class OwnWhen(JobWhen):
             raise ValueError(msg)
         if self.once is not None and (again or self.days or self.count is not None or self.until is not None):
             msg = "once is one moment alone: leave out every_minutes, at, days, times and until"
+            raise ValueError(msg)
+        too_often = self.every_minutes is not None and self.every_minutes < PAGE_EVERY
+        if self.page is not None and (self.once is not None or self.it_is is not None or too_often):
+            msg = f"A page goes with every_minutes from {PAGE_EVERY} on, or with at, and with no it_is and no once"
             raise ValueError(msg)
         if self.of_month and (self.days or self.every_weeks is not None):
             msg = "of_month stands instead of days and every_weeks"

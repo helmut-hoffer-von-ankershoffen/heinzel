@@ -16,6 +16,7 @@ __lazy_modules__ = [
 
 import re
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
@@ -169,7 +170,7 @@ class Endings:
 
     def _line(self, entry: OwnEntry, now: datetime) -> str:
         language = language_of(called(self._crud, self._session))
-        what = f"{in_plain_words(entry.what)}, {times(language, when_of(entry.when, now))}"
+        what = f"{in_plain_words(entry.what)}, {when_of(entry.when, now, partial(times, language), language)}"
         line = say(language, "This has ended and does not come again: {what}.", what=what)
         if not entry.ends_when:
             return line

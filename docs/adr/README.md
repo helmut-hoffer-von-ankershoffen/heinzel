@@ -219,6 +219,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0246](0246-files-and-skills-are-the-same-on-all-macs-of-a-person.md) Files and skills are the same on all Macs of a person, and words in them are found on each | proposed · 26 Dec<br>partial |  |
 | [0247](0247-an-outside-agent-gives-a-heinzel-a-task.md) An outside agent gives a Heinzel a task | proposed · 26 Dec<br>partial |  |
 | [0249](0249-a-native-widget-of-a-heinzel-is-data-that-one-widget-of-the-app-draws.md) A native widget of a Heinzel is data that one widget of the app draws | proposed · 26 Dec<br>partial |  |
+| [0258](0258-hz-looks-at-a-web-page-for-a-heinzel-and-wakes-it-only-when-it-has-turned-so.md) hz looks at a web page for a Heinzel, and wakes it only when it has turned so | proposed · 28 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->
