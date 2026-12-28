@@ -11,6 +11,8 @@ export const add = {
     "This browser may not see your screen. Allow it in System Settings, Privacy & Security, Screen & System Audio Recording.",
   "add.shot.failed": "The screenshot didn’t work. Try it again.",
   "add.files": "Add files or photos",
+  "add.files.alone": "Add files",
+  "add.files.alone.why": "The app can’t open your photo library yet. In Safari it works.",
   "add.folder": "Add a folder",
   "add.camera": "Take a photo",
   "add.oldApp.mac": "To choose files here, update the Heinzel app. Dragging them in works.",

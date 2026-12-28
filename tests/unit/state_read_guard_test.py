@@ -63,6 +63,7 @@ IN_MEMORY = "kept in memory only and read again; what is missing is logged"
 
 ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_about_itself.py", "about_itself"): ONLY_READ,
+    ("modules/heinzel/_command_beside.py", "noted"): "no list: unreadable means that hz looks once more",
     ("modules/heinzel/_command_kept.py", "old"): ONLY_READ,
     ("modules/heinzel/_crew_undo.py", "Lasts._read"): ONLY_READ,
     ("modules/heinzel/_crew_undo.py", "Lasts._through"): ONLY_READ,
@@ -104,10 +105,14 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_skill_text.py", "_fields"): (
         "no file: the text was read completely, and a head that makes no sense raises"
     ),
+    ("modules/heinzel/_native_memory.py", "remembered"): (
+        "a widget's own counter, no list of the person's: a damaged one begins anew at its start"
+    ),
+    ("heads/web/_widget_cards.py", "_enabled"): "no list: a feature whose setting can't be read is off",
     ("modules/heinzel/_space_record.py", "SpaceRecord._copied"): "no list: Undo says that no copy is kept",
     ("modules/heinzel/_space_record.py", "SpaceRecord._kept"): ONLY_READ,
     ("modules/heinzel/_space_record.py", "SpaceRecord._same"): "unreadable counts as different: one more is kept",
-    ("modules/heinzel/_space_record.py", "_whose"): "parses a column that was read completely",
+    ("modules/heinzel/_space_record.py", "SpaceRecord._came"): "what hz can't read no command reads; it is asked again",
     ("modules/heinzel/_turn_done.py", "subject_of"): "parses an answer it was handed, no file",
     ("heads/cli/_completion.py", "end_old"): "a shell's script, no list: the person reads which file failed and why",
     ("heads/install.py", "excluded_plugins"): INSTALLER,

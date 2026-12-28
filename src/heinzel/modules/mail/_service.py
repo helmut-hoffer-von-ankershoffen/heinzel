@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast
 from heinzel import HeinzelError, Mail, MailContent, MailMessage, NotSupportedError, Window, clean_text
 from heinzel.modules.mail._models import BEGINNING, LISTED, OPENED, OPENING_SECONDS, ROOM, MailLine, NewMail
 from heinzel.modules.mail._signs import sign_of
+from heinzel.spec._looked_at import known_as
 from heinzel.spec._text import redact_emails
 
 if TYPE_CHECKING:
@@ -177,6 +178,8 @@ def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
         )
         for message in shown
     ]
+    for line, message in zip(lines, shown, strict=True):
+        known_as(line, message.id)
     lines = _that_fit(lines)
     return NewMail(
         warnings=warnings,

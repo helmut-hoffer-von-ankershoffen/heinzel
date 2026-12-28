@@ -45,7 +45,7 @@ from heinzel.spec._contributions import Size
 
 
 def _render(result: Artifacts) -> RenderableType:
-    from heinzel.modules.heinzel._artifact_tools import line_of  # noqa: PLC0415 - only a terminal needs it
+    from heinzel.modules.heinzel._artifact_said import line_of  # noqa: PLC0415 - only a terminal needs it
 
     lines = [f"{each.name}: {line_of(each.artifact)}" for each in result.artifacts]
     return Text("\n".join(lines) or "Your Heinzels have made nothing yet. Ask one: “create a widget on Today that …”.")
@@ -110,7 +110,7 @@ def register_artifact_operations(module: Module) -> None:  # noqa: C901 - one sh
         update = {name: value for name, value in named.items() if value is not None}
 
         def change(now: Artifact) -> Artifact:
-            stays: list[Place] = [each for each in now.places if each == "chat"]  # its answer goes on showing it
+            stays: list[Place] = [each for each in now.places if each in {"chat", "device"}]  # not asked here
             places = {"places": [*update["places"], *stays]} if "places" in update else {}
             return Artifact.model_validate(now.model_dump() | update | places)
 

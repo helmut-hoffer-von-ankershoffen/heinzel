@@ -4,9 +4,11 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ConfigDict, create_model
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
+from heinzel.modules.heinzel._artifact_models import Page, PageValue, Read
 from heinzel.modules.heinzel._artifact_sources import value_of
 from heinzel.modules.heinzel._artifact_view import artifacts_of
 from heinzel.modules.heinzel._changes import Changes
@@ -191,3 +193,18 @@ def test_a_value_said_after_reading_marks_the_widget_also_when_it_is_resized(hou
         assert (card.after_reading, card.artifact.size) == (True, "wide")
         elsewhere = JobTools(house.crud, house.session, house.kernel, hears_all=False)
         assert "Call Bo" not in elsewhere.dispatch("widget", {"do": "list"})
+
+
+def test_a_page_written_with_the_switch_off_is_read_by_the_older_form():
+    """The hz before refuses a field it doesn't know and drops the page, so `there` is written only when it is true."""
+    older = create_model(
+        "OlderRead",
+        __config__=ConfigDict(extra="forbid"),
+        **{name: (field.annotation, field) for name, field in Read.model_fields.items() if name != "there"},
+    )
+    page = Page(html="<p></p>", data=[PageValue(name="prs", read=Read(tool="counter", every=3600))])
+    written = page.model_dump(mode="json")["data"][0]["read"]
+    assert older.model_validate(written).every == 3600
+    there = Read(tool="counter", there=True).model_dump(mode="json")
+    assert there["there"] is True
+    assert Read.model_validate(there).there

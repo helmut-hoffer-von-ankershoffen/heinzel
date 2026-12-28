@@ -268,7 +268,8 @@ def test_only_the_person_undoes(helga, way, caller):  # noqa: F811
 def test_a_chat_has_no_tool_that_reads_or_undoes_changes(pip):  # noqa: F811
     pip.run(HOURLY)
     turn(pip, "day", ("heinzel_change", {"every_minutes": 30}))
-    assert not {name for name in pip.offered if "change" in name or "undo" in name} - {"heinzel_change", "think_change"}
+    others = {"heinzel_change", "picture_change", "think_change"}
+    assert not {name for name in pip.offered if "change" in name or "undo" in name} - others
     assert not {
         name for name in pip.offered if name.startswith("mcp__hz__heinzel") and ("job" in name or "role" in name)
     }

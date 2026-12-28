@@ -115,6 +115,7 @@ from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _chosen_wheel, _replaced_files
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
+from heinzel.services.install._follows_releases import follows_releases
 from heinzel.services.install._start_check import Looks
 
 UpdateKernel = _schedule_kernel.UpdateKernel
@@ -274,17 +275,9 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
         state, pin = self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin()
-        if _chosen_wheel.follows(state, pin, channel) or self._follows_releases():
+        if follows_releases(state, pin, channel):
             return None
         return _chosen_wheel.unsure(state, pin) or PINNED
-
-    def _follows_releases(self) -> bool:
-        """Whether hz follows release tags or the package index: the installations `system.apply-announced` holds."""
-        pin = self._kernel.resolve(Installation).core_pin()
-        return pin is not None and (
-            (pin.kind == "release" and pin.git is not None)
-            or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
-        )
 
     def busy(self) -> bool:
         """Whether a chat answer, an install or a daemon job is running now."""

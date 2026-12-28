@@ -5,8 +5,8 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockApi } from "@/test/render";
 import { draw } from "./drawn";
+import { left } from "./left";
 import { MadeCards } from "./MadeCards";
-import { left } from "./MadeFigure";
 import { MadeInBar, MadeInMenuBar } from "./MadeInBar";
 
 const card = (id: string, artifact: object = {}) => ({

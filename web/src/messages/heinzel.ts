@@ -381,6 +381,8 @@ export const heinzel = {
   "data.kind.calendar": "calendar",
   "data.kind.documents": "documents",
   "data.wants": "{name} wants to read your {kind}.",
+  "data.closed":
+    "{name} asked to read your {kind}. Closed because the chat went on: nothing was done or shared. Ask again to get the question back.",
   "data.sees.work-items": "It then sees their titles, how they stand and who works on them. The text goes to {ai}.",
   "data.sees.mail": "It then sees who writes to you and what. The text goes to {ai}.",
   "data.sees.calendar": "It then sees your meetings: when, where, about what and with whom. The text goes to {ai}.",

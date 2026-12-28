@@ -11,6 +11,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel import _command_forget, _commands
 from heinzel.modules.heinzel._command_forget import forget
 from heinzel.modules.heinzel._command_mark import inside
+from heinzel.modules.heinzel._command_models import Asked, Ended
 from heinzel.modules.heinzel._commands import Turn
 from heinzel.modules.heinzel._given_folders import GivenTo
 from heinzel.testing import scaled
@@ -35,17 +36,27 @@ def left_of(state, session: str) -> list[str]:
     ]
 
 
+def begin(pip, name: str, command: str, **more) -> str:  # noqa: F811
+    """Start it as the tool does, without a whole answer around it, and wait for it if it is in the foreground."""
+    with pip.user.local("web-session"):
+        [started] = pip.commands.start([Asked(name=name, command=command, **more)], Turn("turn", watched=True))
+        pip.commands.wait([started], lambda: False)
+    assert started.about is not None, started.problem
+    return started.about.id
+
+
 def test_a_deleted_chat_takes_its_commands_along(pip, monkeypatch, tmp_path):  # noqa: F811
     given = tmp_path.resolve() / "garden"
     given.mkdir()
     monkeypatch.setattr(_commands, "folders_of", lambda *_: (GivenTo(given, "garden", change=True),))
-    pip.run(one("echo tulip > new.txt; echo x > ~/x; chflags uchg ~/x", "Secret plan", folder=str(given)))
+    begin(pip, "Secret plan", "echo tulip > new.txt; echo x > ~/x; chflags uchg ~/x", folder=str(given))
     monkeypatch.setattr(_commands, "folders_of", lambda *_: ())  # taken back before
-    [runs] = ids(pip.run(one("echo x > hers.txt; sleep 300", "Secret wait", background=True)))
+    runs = begin(pip, "Secret wait", "echo x > hers.txt; sleep 300", background=True)
     until = time.monotonic() + scaled(10)
-    while not (pip.files / "hers.txt").exists() and time.monotonic() < until:
+    while not ((hers := pip.files / "hers.txt").exists() and hers.stat().st_size) and time.monotonic() < until:
         time.sleep(scaled(0.02))  # it began in the background, and is ended below
     state, gone = pip.kernel.settings.state_dir.resolve(), pip.session
+    assert (given / "new.txt").read_text() == "tulip\n"
     assert left_of(state, gone)
     with pip.user.local("web-session"):
         forget(pip.crud, gone)
@@ -73,8 +84,8 @@ def test_what_cannot_be_ended_keeps_all_and_can_be_asked_again(pip, monkeypatch)
     [command] = ids(pip.run(one("sleep 300", background=True)))
     place = pip.commands._mine / command
     with pip.user.local("web-session"):
-        monkeypatch.setattr(_command_forget, "STOPPING", 0.2)
-        monkeypatch.setattr(_command_forget, "keeper_of", lambda _place: 1)
+        monkeypatch.setattr(_command_forget, "end", lambda *_: Ended(how="retired", gone=False))
+        monkeypatch.setattr(_command_forget, "end_inside", lambda _command: False)
         with pytest.raises(HeinzelError, match="can't be ended"):
             forget(pip.crud, pip.session)
         assert place.exists()

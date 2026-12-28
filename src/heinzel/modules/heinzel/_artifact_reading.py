@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._native_repeat",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -28,6 +29,7 @@ from heinzel import HeinzelError, clean_text
 from heinzel.kernel import ChatTool, ChatToolError, CurrentUser, McpChatSessions, chat_tools
 from heinzel.modules.heinzel._artifact_models import MAX_ROWS, Cell, Read, Row
 from heinzel.modules.heinzel._data_journal import always_since
+from heinzel.modules.heinzel._native_repeat import choices_in
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.services.ai._callers import calling
 from heinzel.services.core._browser import BROWSER_MODULE
@@ -92,6 +94,8 @@ class Got:
     """False when it says itself that something is still missing: it can be drawn, and no rule is for it."""
     once: bool = False
     """Whether it could only be read because the person said "This time": hz can't read it again by itself."""
+    lists: tuple[str, ...] = ()
+    """The names of the lists in it when it is one row that holds nothing else to show: each needs its own `pick`."""
 
 
 class _Unwatched:
@@ -206,6 +210,13 @@ class Reading:
             raise NotReadError(msg)
         return found
 
+    def is_of_a_plugin(self, name: str) -> bool:
+        """Whether this tool that only reads is a plugin's; False when hz can't tell."""
+        try:
+            return self._tool(name).item.record.origin.builtin is False
+        except HeinzelError:
+            return False
+
     @staticmethod
     def _stamp(tool: ChatTool) -> str:
         record = tool.item.record
@@ -235,6 +246,10 @@ class Reading:
         """Whether hz may read it by itself later: the person's own data only with their Always."""
         return all(self._rights.always(kind) for kind in self._kinds(read))
 
+    def choices(self, read: Read) -> dict[str, set[str]]:
+        """The fixed words each argument of this tool can take."""
+        return choices_in(self._tool(read.tool).schema())
+
     def now(self, read: Read, *, again: bool = False) -> Got:
         """Make the call once. `again`: nobody asked for it just now, so it must be the call the person's word is for.
 
@@ -263,7 +278,15 @@ class Reading:
                 msg = "it gave no value with these args and this pick"
                 raise NotReadError(msg) from None
             raise NotReadError(_why(str(exc))) from None
-        return Got(rows, _from_when(answer, now), self._rights.private, self._rights.foreign, whole, self._rights.once)
+        return Got(
+            rows,
+            _from_when(answer, now),
+            self._rights.private,
+            self._rights.foreign,
+            whole,
+            self._rights.once,
+            _lists_in(_on_the_way(answer, read.pick)[-1]),
+        )
 
 
 def _why(text: str) -> str:
@@ -342,6 +365,18 @@ def _listed(answer: object) -> object:
         lists = [at for at, each in enumerate(held) if isinstance(each, list)]
         return held[lists[0]] if len(lists) == 1 else cast("object", answer)
     return answer
+
+
+def _lists_in(found: object) -> tuple[str, ...]:
+    """The lists of rows beside each other in an answer without a number of its own."""
+    if not isinstance(found, dict):
+        return ()
+    held = cast("dict[str, object]", found)
+    lists = {name: cast("list[object]", each) for name, each in held.items() if isinstance(each, list)}
+    numbers = any(isinstance(each, int | float) and not isinstance(each, bool) for each in held.values())
+    if numbers or len(lists) < 2 or not any(isinstance(row, dict) for rows in lists.values() for row in rows):  # noqa: PLR2004
+        return ()
+    return tuple(clean_text(name)[:60] for name in lists)[:_COLUMNS]
 
 
 def _cell(value: object) -> Cell:

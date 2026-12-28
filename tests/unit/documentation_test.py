@@ -148,6 +148,14 @@ def test_only_core_advertises_the_pypi_release_channel():
     )
 
 
+def test_core_shows_no_coverage_badge_because_its_ci_publishes_no_total():
+    """The badge showed 90 % from 9 November until December: nothing had written its number since (bead khbei)."""
+    published = "python-coverage-comment-action"
+    workflows = [path.read_text(encoding="utf-8") for path in (REPO / ".github" / "workflows").glob("*.yml")]
+    assert not any(published in text for text in workflows)
+    assert not any(published in (REPO / page).read_text(encoding="utf-8") for page in BADGE_PAGES)
+
+
 def test_python_badge_lists_the_versions_pyproject_declares():
     classifiers = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["classifiers"]
     versions = [c.rsplit(" :: ", 1)[1] for c in classifiers if c.startswith("Programming Language :: Python :: 3.")]
@@ -164,11 +172,14 @@ def test_plugins_show_the_same_badges_for_their_own_repository(page):
         if not any(own in line for own in ("/cii/level/", "img.shields.io/pypi/", "sonarcloud.io", "/sonar/"))
     ).replace("helmut-hoffer-von-ankershoffen/heinzel", "OWNER/REPO")
     theirs = badge_block(REPO / "template" / page).replace("[[ github_owner ]]/[[ project_name ]]", "OWNER/REPO")
+    # A plugin's CI publishes its coverage total to a branch of its own; Core's publishes none.
+    coverage = next(line for line in theirs.splitlines(keepends=True) if line.startswith("[![Coverage]"))
+    assert "raw.githubusercontent.com/OWNER/REPO/python-coverage-comment-action-data/endpoint.json" in coverage
     release = "[![Release](https://img.shields.io/github/v/release/OWNER/REPO?sort=semver)](https://github.com/OWNER/REPO/releases)\n"
     assert release in theirs
     assert "pypi.org/project/" not in theirs
     assert "sonarcloud.io" not in theirs
-    assert theirs.replace(release, "") == ours
+    assert theirs.replace(release, "").replace(coverage, "") == ours
 
 
 def test_every_document_in_docs_is_listed_in_the_index():

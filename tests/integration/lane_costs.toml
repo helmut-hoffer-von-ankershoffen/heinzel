@@ -24,6 +24,7 @@
 "integration/apple_chrome_cookie_import_test.py" = 0.1
 "integration/apple_cookie_handoff_test.py" = 0.1
 "integration/apple_default_browser_test.py" = 0.1
+"integration/apple_heinzel_card_test.py" = 0.1
 "integration/apple_live_activities_test.py" = 0.1
 "integration/apple_local_service_test.py" = 0.1
 "integration/apple_machine_gallery_test.py" = 0.1
@@ -261,6 +262,7 @@
 "integration/web_state_directory_test.py" = 19.5
 "integration/web_update_test.py" = 52.4
 "integration/web_widget_apple_contract_test.py" = 0.1
+"integration/web_widget_cards_test.py" = 6.0
 "integration/web_widget_fence_test.py" = 2.2
 "integration/web_widget_test.py" = 13.2
 "integration/web_widget_webkit_contract_test.py" = 0.1
@@ -293,6 +295,7 @@
 "integration/apple_chrome_cookie_import_test.py" = 1.7
 "integration/apple_cookie_handoff_test.py" = 4.9
 "integration/apple_default_browser_test.py" = 0.8
+"integration/apple_heinzel_card_test.py" = 32.2
 "integration/apple_live_activities_test.py" = 2.3
 "integration/apple_local_service_test.py" = 5.4
 "integration/apple_machine_gallery_test.py" = 3.4
@@ -530,6 +533,7 @@
 "integration/web_state_directory_test.py" = 5.9
 "integration/web_update_test.py" = 9.9
 "integration/web_widget_apple_contract_test.py" = 0.1
+"integration/web_widget_cards_test.py" = 5.4
 "integration/web_widget_fence_test.py" = 0.8
 "integration/web_widget_test.py" = 4.2
 "integration/web_widget_webkit_contract_test.py" = 0.1

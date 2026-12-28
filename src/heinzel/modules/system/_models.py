@@ -102,15 +102,30 @@ class ReleaseNotes(BaseModel):
     url: str | None = Field(description="Its release page, on github.com.")
 
 
+class Change(BaseModel):
+    """One change of a version, as it was merged."""
+
+    kind: str = Field(description="What it is, by the changelog's heading, such as Features or Bug fixes.")
+    place: str | None = Field(default=None, description="The part of hz it is about; none if it names none.")
+    title: str = Field(description="Its title.")
+    number: int | None = Field(default=None, description="The number of its pull request; none if it had none.")
+    url: str | None = Field(default=None, description="The page of that pull request, on github.com.")
+
+
 class PlainNotes(BaseModel):
-    """What one version brings, in sentences a person understands."""
+    """What one version brings: sentences a person understands, then its changes."""
 
     version: str = Field(description="The version.")
     day: dt.date | None = Field(default=None, description="The day it was released; none if it isn't recorded.")
     sentences: list[str] = Field(
         default_factory=list[str],
-        description="What a person can do now and what works again, at most eight plain sentences; empty when its "
-        "notes say nothing a person would notice.",
+        description="What a person can do now and what works again, at most eight plain sentences; empty when nobody "
+        "wrote one, or when they are the titles of its changes.",
+    )
+    changes: list[Change] = Field(
+        default_factory=list[Change],
+        description="Every change it brought, of any kind, in the changelog's order; empty when it brought none, or "
+        "when its changelog doesn't say which.",
     )
 
 

@@ -4,10 +4,13 @@ The page has a button for each change; in the chat a person says "undo" for the 
 at once or came by a press on a card, or names it: "undo funnier". What is taken back, and what goes with it, is the
 same Undo as on the page (`_changes`). hz finds the change in its records, never the model. An "undo" right after an
 undo takes back nothing older before the person has said that they mean it. Once a stranger's words are in the chat
-there is no Undo in words, only the button. A file of its own, which no published hz has loaded (ADR 0180).
+there is no Undo in words, only the button of `_undo_button`.
+
+A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._artifact_refresh",
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._crew_words",
@@ -27,6 +30,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import ValidationError
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._artifact_refresh import brought_back
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_words import change_line, undone_line
@@ -48,6 +52,7 @@ if TYPE_CHECKING:
 LATELY: Final = timedelta(days=1)
 """How old the last change may be for an "undo" that names none: nobody means the Heinzel they made in spring."""
 _LOOKED_AT: Final = 50
+_NAME_LEFT_OUT: Final = "a Heinzel whose name is left out here"
 _AS_LONG: Final = 4
 """So many letters at the beginning make two words the same one: “funnier” and “funny”."""
 _NO_NAME: Final = frozenset(
@@ -118,12 +123,18 @@ def _fits(last: Last, words: set[str]) -> int:
     )
 
 
-def meant(found: "Iterable[Last]", words: str, now: datetime, *, whom: bool = False) -> list[Last]:
+def meant(
+    found: "Iterable[Last]", words: str, now: datetime, *, whom: bool = False, only_last: bool = False
+) -> list[Last]:
     """The one that `words` name; what the last answer or card did when they name none; nothing when hz can't tell.
 
     `whom`: it was said which Heinzel, so one that an undo retired may be the one that shall come back.
+    `only_last`: words that name something find nothing, and of the last answer it is the last thing it did.
     """
     newest = sorted(found, key=lambda each: each.at, reverse=True)
+    if only_last:
+        newest = [each for each in newest if not each.by_undo]
+        return [each for each in newest[:1] if now - each.at <= LATELY] if not _words(words) - _NO_NAME else []
     if (exact := next((each for each in newest if each.key == words.strip()), None)) is not None:
         return [exact]
     named = _words(words) - _NO_NAME
@@ -136,15 +147,19 @@ def meant(found: "Iterable[Last]", words: str, now: datetime, *, whom: bool = Fa
     return [best] if best is not None and _fits(best, named) else []
 
 
-def which_one(found: "Iterable[Last]", heard: "Callable[[Last], str]") -> str:
-    """What the model hears when hz can't tell which change is meant. `heard`: a change as this chat may hear it."""
+def which_one(found: "Iterable[Last]", heard: "Callable[[Last], str]", name: "Callable[[Last], str]") -> str:
+    """What the model hears when hz can't tell which change is meant.
+
+    `heard` and `name`: a change, and the name of its Heinzel, as this chat may hear them.
+    """
     latest = sorted((each for each in found if not each.by_undo), key=lambda each: each.at, reverse=True)[:5]
     if not latest:
         return "Nothing was changed here that can be taken back. Say so"
-    lines = "; ".join(f"{each.key} ({each.name}: {heard(each)})" for each in latest)
+    lines = "; ".join(f"{each.key} ({name(each)}: {heard(each)})" for each in latest)
     return (
         f"hz can't tell which change that is. The latest are: {lines}. If one of them is meant, call this again with "
-        "its first word in `undo`, and with its `name` if it is another Heinzel; else ask your person which"
+        "its first word in `undo` and with its `name`, or with `last` and no `name` for all that the last answer did; "
+        "else ask your person which"
     )
 
 
@@ -232,8 +247,26 @@ class Lasts:
             ]
         return list({(e.session, e.key): e for e in among if (e.session, e.key) in self.asked_about}.values())
 
-    def ask_first(self, last: "Sequence[Last]", heard: "Callable[[Last], str]") -> str:
-        """What the model hears where its person has to be asked about these; hz writes down that it was to ask."""
+    def choice(self, words: str, now: datetime, *, itself: bool) -> tuple[list[Last], list[Last], list[Last]]:
+        """What there is to choose from here, what of it `words` mean, and what the person's answer is for.
+
+        `itself`: this Heinzel was named. That may be who is spoken to, or whose change it is: where the change that is
+        meant is another one's, hz can't tell, and nothing is.
+        """
+        here = self.here()
+        own, keyed = [e for e in here if e.session == self._session], [e for e in here if e.key == words.strip()]
+        asked = self.asked(words, own if itself else None)
+        others = any(each.session != self._session for each in meant(here, words, now))
+        if len(keyed) > 1 if not itself else others and not asked and not any(each in own for each in keyed):
+            return here, [], []
+        found = own if itself else here
+        return found, meant(found, words, now), asked
+
+    def ask_first(self, last: "Sequence[Last]", heard: "Callable[[Last], str]", name: "Callable[[Last], str]") -> str:
+        """What the model hears where its person has to be asked about these; hz writes down that it was to ask.
+
+        `heard` and `name`: a change, and the name of its Heinzel, as this chat may hear them.
+        """
         if self._turn is not None:
             about: list[JsonValue] = [[each.session, each.key] for each in last]
             events = self._crud.repository.control_read(self._session).events
@@ -242,7 +275,7 @@ class Lasts:
                 key = f"{self._turn}-undo-asked-{len(before)}"  # a turn that runs again may have to ask something else
                 with self._crud.repository.control_writer(self._session) as writer:
                     writer.append(UNDO_ASKED, key=key, turn=self._turn, data={"changes": about})
-        lines = "; ".join(f"{each.name}: {heard(each)}" for each in last)
+        lines = "; ".join(f"{name(each)}: {heard(each)}" for each in last)
         return (
             f"Nothing was taken back now: the last thing here was an undo already. Done before it was: {lines}. Ask "
             "your person in one short sentence that names all of it whether that shall go too, and say what was undone "
@@ -258,6 +291,11 @@ class Lasts:
         for each in own:
             found.setdefault((each.session, each.key), each)
         return list(found.values())
+
+    def heard_name(self, last: Last, *, hears_all: bool) -> str:
+        """Its name for the model; one that came from a read is said only where such words may be heard."""
+        hidden = not hears_all and ("", "name") in withheld(self._crud, last.session)
+        return _NAME_LEFT_OUT if hidden else last.name
 
     def of(self, session: str) -> list[Last]:
         """Every change of one that can be taken back, by whom it may be."""

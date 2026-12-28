@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_looked",
     "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reader",
@@ -23,6 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_today",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._other_models",
+    "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._session_crud",
@@ -48,6 +50,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
 from heinzel.modules.heinzel._job_limit import LEAST, answer_day, limit_of, open_day_ask, set_limit
 from heinzel.modules.heinzel._job_limit import go_on as let_go_on
+from heinzel.modules.heinzel._job_looked import without_things
 from heinzel.modules.heinzel._job_models import (
     MAX_TASK,
     Access,
@@ -72,6 +75,7 @@ from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
 from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._other_models import MAX_ROLE
+from heinzel.modules.heinzel._outside_ask import answer_outside, open_outside_asks, wanted_by
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -120,6 +124,8 @@ def _pressed(current: CurrentUser) -> None:
 
 pressed = _pressed
 """The same for the operations beside these."""
+press_only = _pressed
+"""The same, for the operations beside these."""
 
 
 def _reads_reports(current: CurrentUser) -> None:
@@ -169,14 +175,15 @@ def _view(
         state="paused" if job.paused else "on",
         paused_until=job.until if job.paused else None,
         next_run=next_time(job.job.when, before) if runs else None,
-        last_run=next(iter(journal.runs(session, job.job.job_id)), None),
+        last_run=next(map(without_things, journal.runs(session, job.job.job_id)), None),
     )
 
 
 def _asked_beside(crud: SessionCrud, session: str) -> list[HeinzelAsk]:
     """The questions with a record of their own kind: about its schedule, the day of its jobs, its talk, and skills."""
     beside = [ask for each in (open_day_ask, open_talk_ask) if (ask := each(crud, session)) is not None]
-    return [*open_own_asks(crud, session), *beside, *open_skill_asks(crud, session)]
+    outside = open_outside_asks(crud, session)
+    return [*open_own_asks(crud, session), *outside, *beside, *open_skill_asks(crud, session)]
 
 
 def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
@@ -184,13 +191,22 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     journal, chat = JobJournal(crud), kernel.resolve(UserChatService)
     events = crud.repository.control_read(session).events
     now, new, limit = journal.standing(session), chat.access_problem(), limit_of(crud, session)
+    agents = wanted_by(crud.repository.control_read(session).events)
     return HeinzelJobs(
         session_id=session,
         role=now.role,
         jobs=[_view(journal, session, job, retired=now.retired, held_until=limit.until) for job in now.jobs],
         access=now.access,
         asks=[
-            with_what_was_heard(ask if ask.heinzel is None else ask.model_copy(update={"problem": new}), events)
+            with_what_was_heard(
+                ask.model_copy(
+                    update={
+                        "wanted_by": agents.get(ask.ask_id),
+                        **({"problem": new} if ask.heinzel is not None else {}),
+                    }
+                ),
+                events,
+            )
             for ask in [*now.asks, *([] if now.retired else _asked_beside(crud, session))]
         ],
         problem=chat.access_problem(session),
@@ -447,7 +463,7 @@ def _register_access(module: Module) -> None:
         """
         _pressed(current)
         done = None
-        beside = (answer_day, answer_talk, answer_own)
+        beside = (answer_day, answer_talk, answer_own, answer_outside)
         if not (
             any(each(service, session_id, ask_id, digest, yes=yes) for each in beside)
             or answer_skill(kernel, service, session_id, ask_id, digest, yes=yes)
@@ -507,7 +523,7 @@ def _register_runs(module: Module) -> None:
         limit: Annotated[int, Field(ge=1, le=50, description="How many, newest first.")] = 10,
     ) -> list[JobRun]:
         """List the latest runs of a job with their reports."""
-        return JobJournal(service).runs(session_id, job_id, limit)
+        return [without_things(run) for run in JobJournal(service).runs(session_id, job_id, limit)]
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_run"))
     def job_run(

@@ -66,7 +66,8 @@ target into `tail` or `grep` (`VERBOSE=1` streams everything).
 - A new interaction in the web app extends the route/settings mobile sweep; fix contrast and target sizes in tokens and
   components, never by relaxing a rule.
 - Big work merges dark: a flag in `src/heinzel/spec/_feature_flags.py`, checked with `feature_enabled`, both deleted
-  when it ships (ADR 0115). A flag hides behaviour, not schema changes.
+  when it ships (ADR 0115). What a person may still switch off moves to `SWITCHES` there and gets a yes-or-no setting of
+  the same name, on by default. A flag hides behaviour, not schema changes.
 - Sonar security findings: [docs/dev/SONAR_SECURITY.md](docs/dev/SONAR_SECURITY.md).
 
 ## Release and CI policy (owner decisions)

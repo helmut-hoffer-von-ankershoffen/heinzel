@@ -1,6 +1,7 @@
 // What a person put into the top bar: an icon and the value; a press shows the whole of it (ADR 0238).
 import {
   AppWindow,
+  BellRing,
   CalendarDays,
   ChartLine,
   Dices,
@@ -21,7 +22,7 @@ import { t } from "@/i18n";
 import { MadeBy } from "./MadeCards";
 import { MadeFigure, MadeValue } from "./MadeFigure";
 import { MadeGoesOn } from "./MadeGoesOn";
-import { type Made, useChangeMade, useMadeAt } from "./queries";
+import { type Made, useChangeMade, useMadeAt, useTellTheApp } from "./queries";
 
 const ICON: Record<Made["artifact"]["shows"]["kind"], LucideIcon> = {
   random: Dices,
@@ -34,6 +35,7 @@ const ICON: Record<Made["artifact"]["shows"]["kind"], LucideIcon> = {
   list: List,
   line: ChartLine,
   page: AppWindow,
+  waiting: BellRing,
 };
 /** More than these would push the title out of the bar; the rest stand on Today. */
 const MOST = 3;
@@ -83,6 +85,7 @@ function BarItem({ made }: { made: Made }) {
 }
 
 export function MadeInBar() {
+  useTellTheApp(); // this one is there on every page
   return useMadeAt("top")
     .slice(0, MOST)
     .map((made) => <BarItem key={made.artifact.artifact_id} made={made} />);

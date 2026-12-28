@@ -11,18 +11,23 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_answers",
     "heinzel.modules.heinzel._job_place_models",
+    "heinzel.modules.heinzel._turn_words",
 ]
 
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError, Kernel
+from heinzel.kernel import exposed
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_answers import can_answer
 from heinzel.modules.heinzel._job_models import Access, MayFolder
 from heinzel.modules.heinzel._job_place_models import MayTools
+from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.services.session._data_guard import kinds_behind
+from heinzel.spec._chat_tool_contracts import HEAD
 from heinzel.spec._lets import OperationLet
+from heinzel.spec._own_turns import of_own_turns
 from heinzel.spec._private_data import DataKind, DataRights, contained
 
 if TYPE_CHECKING:
@@ -46,6 +51,15 @@ def _kinds(record: "ModuleRecord", operation: OperationLet) -> frozenset[DataKin
 def readable(kernel: Kernel) -> frozenset[DataKind]:
     """The kinds of data for which hz, or a plugin that is installed, has such an operation."""
     return frozenset(kind for record, operation in kernel.lets(OperationLet) for kind in _kinds(record, operation))
+
+
+def reads_by_name(kernel: Kernel) -> dict[str, frozenset[DataKind]]:
+    """The operations that read named kinds of data and nothing else, by the name a turn's record has for them."""
+    named = (
+        (activity_name(f"mcp__hz__{item.name}"), _kinds(item.record, item.operation))
+        for item in [*exposed(kernel, HEAD), *of_own_turns(exposed, kernel, rights=True)]
+    )
+    return {name: kinds for name, kinds in named if kinds}
 
 
 def reading_tools(  # noqa: PLR0913 - whose run it is, and what it may read

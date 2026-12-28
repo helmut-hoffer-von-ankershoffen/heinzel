@@ -30,6 +30,11 @@ PROBES = {
          "App/CountdownPanel", "App/CountdownSound", "tests/CountdownPanelTests"],
         "countdown panel probe passed",
     ),
+    "alerts": (
+        ["Shared/AttentionState", "Shared/AttentionClient", "Shared/DeviceActionSigner", "Shared/PushPayload",
+         "App/CountdownPanel", "App/CountdownSound", "App/AlertPanel", "tests/AlertPanelTests"],
+        "alert panel probe passed",
+    ),
 }  # fmt: skip
 
 
@@ -77,7 +82,7 @@ def test_apple_countdown_probe(tmp_path: Path, name: str) -> None:
         str(probe),
     ]
     subprocess.run(command, check=True, timeout=scaled(150))
-    arguments = [str(probe)] if name == "panel" else [str(probe), str(ROOT / "apple/tests/fixtures")]
+    arguments = [str(probe)] if name != "state" else [str(probe), str(ROOT / "apple/tests/fixtures")]
     environment = os.environ.copy()
     if name == "panel" and shutil.which("node"):
         # The drawing of the personal Heinzel is the web app's own, made into a script as the Xcode build does.

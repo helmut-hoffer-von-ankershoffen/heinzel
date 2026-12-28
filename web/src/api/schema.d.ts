@@ -1417,6 +1417,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/device-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show one of these widgets as a device draws it.
+         * @description Show one of these widgets as a device draws it.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks, or there is no such widget.
+         */
+        get: operations["heinzel_device_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/device-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the widgets your Heinzels made for your iPhone, iPad and the Mac's desktop.
+         * @description List the widgets your Heinzels made for your iPhone, iPad and the Mac's desktop.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks.
+         */
+        get: operations["heinzel_device_cards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/device-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a picture that one of these widgets has.
+         * @description Show a picture that one of these widgets has.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks, or no widget has it.
+         */
+        get: operations["heinzel_device_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/device-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show how a widget looks on your iPhone, iPad and the Mac's desktop.
+         * @description Show how a widget looks on your iPhone, iPad and the Mac's desktop.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks, or there is no such widget.
+         */
+        get: operations["heinzel_device_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/discover": {
         parameters: {
             query?: never;
@@ -2069,6 +2161,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/let-agent-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let an outside agent work with your Heinzels again; what it may hear is asked anew.
+         * @description Let an outside agent work with your Heinzels again; what it may hear is asked anew.
+         */
+        post: operations["heinzel_let_agent_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/level": {
         parameters: {
             query?: never;
@@ -2609,6 +2721,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/outside-agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the outside agents that give your Heinzels tasks, with their last use and what they may hear.
+         * @description List the outside agents that give your Heinzels tasks, with their last use and what they may hear.
+         */
+        get: operations["heinzel_outside_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/own-schedule": {
         parameters: {
             query?: never;
@@ -2806,6 +2938,29 @@ export interface paths {
          * @description Prepare the current exact suggestion for separate human approval without executing the read.
          */
         post: operations["heinzel_prepare_suggested_source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/press-device-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Press a button of one of these widgets: it counts on the widget itself, and does nothing else.
+         * @description Press a button of one of these widgets: it counts on the widget itself, and does nothing else.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you, or there is no such button any more.
+         */
+        post: operations["heinzel_press_device_card"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3026,6 +3181,29 @@ export interface paths {
          * @description Publish only the exact standing draft grant approved through the trusted human boundary.
          */
         post: operations["heinzel_publish_draft_workflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/put-on-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.
+         * @description Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you in the app, widgets are switched off, or this one was changed meanwhile.
+         */
+        post: operations["heinzel_put_on_devices"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4117,6 +4295,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/stop-device-readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop what hz reads again by itself for a widget on your devices; it stays there as it is.
+         * @description Stop what hz reads again by itself for a widget on your devices; it stays there as it is.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you in the app, or there is no such widget.
+         */
+        post: operations["heinzel_stop_device_readings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/stop-sum-up": {
         parameters: {
             query?: never;
@@ -4214,6 +4415,26 @@ export interface paths {
          * @description Take back all a Heinzel may use; its jobs go on without it.
          */
         post: operations["heinzel_take_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/take-away-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more.
+         * @description Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more.
+         */
+        post: operations["heinzel_take_away_agent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4503,6 +4724,26 @@ export interface paths {
          * @description Take back one thing a night did; the note is as it was, and what went into it is back.
          */
         post: operations["heinzel_undo_dream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/undo-offered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Press the Undo button under an answer; refused when it says something else by now.
+         * @description Press the Undo button under an answer; refused when it says something else by now.
+         */
+        post: operations["heinzel_undo_offered"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5504,8 +5745,9 @@ export interface paths {
          * Show what is new in your version and the ones before it, in at most eight plain sentences each.
          * @description Show what is new in your version and the ones before it, in at most eight plain sentences each.
          *
-         *     They are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.
-         *     What only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.
+         *     The changes of each follow below them. Sentences and titles are those the pull requests were merged with, not a
+         *     summary: nothing is asked and nothing is made up. A test version has all of its own number before it.
+         *     `hz system changelog` is the file itself, with every commit.
          */
         get: operations["system_changelog_news"];
         put?: never;
@@ -9854,6 +10096,12 @@ export interface components {
          */
         AlertsUp: {
             /**
+             * Hide Titles
+             * @description Whether the Mac's window says only who has something, as `org.countdown.hide_titles` sets it.
+             * @default false
+             */
+            hide_titles: boolean;
+            /**
              * Next
              * @description When to look again without being told: then one comes back. None: nothing waits.
              */
@@ -9970,6 +10218,11 @@ export interface components {
              */
             artifact_id: string;
             /**
+             * Device At
+             * @description When it last came onto the person's devices; the newest one is shown first there.
+             */
+            device_at?: string | null;
+            /**
              * Every
              * @description Its value is made anew every so many seconds; null: hz decides.
              */
@@ -9987,6 +10240,8 @@ export interface components {
              * @description When it was first made; of two at the same place the newer one is first.
              */
             made_at: string;
+            /** @description Its look on the person's devices; null: hz makes it (ADR 0249). */
+            native?: components["schemas"]["Native"] | null;
             /**
              * Order
              * @description Its place among the cards of Today: the smallest number is first.
@@ -9997,12 +10252,12 @@ export interface components {
              * Places
              * @description Where it stands; empty: nowhere now.
              */
-            places?: ("today" | "top" | "chat")[];
+            places?: ("today" | "top" | "chat" | "device")[];
             /**
              * Shows
              * @description What it shows, and where its value comes from.
              */
-            shows: components["schemas"]["RandomNumber"] | components["schemas"]["Countdown"] | components["schemas"]["Notes"] | components["schemas"]["Dates"] | components["schemas"]["Report"] | components["schemas"]["File"] | components["schemas"]["GivenValue"] | components["schemas"]["GivenList"] | components["schemas"]["GivenLine"] | components["schemas"]["Page"];
+            shows: components["schemas"]["RandomNumber"] | components["schemas"]["Countdown"] | components["schemas"]["Notes"] | components["schemas"]["Dates"] | components["schemas"]["Report"] | components["schemas"]["File"] | components["schemas"]["heinzel__modules__heinzel___artifact_models__Waiting"] | components["schemas"]["GivenValue"] | components["schemas"]["GivenList"] | components["schemas"]["GivenLine"] | components["schemas"]["Page"];
             /**
              * Size
              * @description How much room it takes on Today.
@@ -11227,6 +11482,94 @@ export interface components {
             setting?: string | null;
         };
         /**
+         * CardLine
+         * @description One card in the list that a device offers.
+         */
+        CardLine: {
+            /**
+             * Chosen
+             * @description Whether it stands where the person lets their Heinzels choose.
+             */
+            chosen: boolean;
+            /**
+             * Faces
+             * @description The sizes it has.
+             */
+            faces: ("small" | "medium" | "large" | "extraLarge" | "circular" | "rectangular" | "inline")[];
+            /**
+             * Id
+             * @description Which card it is.
+             */
+            id: string;
+            /**
+             * Maker
+             * @description The Heinzel that made it.
+             */
+            maker: string;
+            /**
+             * Private
+             * @description Whether something in it is hidden on a locked device.
+             */
+            private: boolean;
+            /**
+             * Revision
+             * @description Another one whenever anything of it is another.
+             */
+            revision: string;
+            /**
+             * Title
+             * @description What it is called.
+             */
+            title: string;
+        };
+        /**
+         * CardPicture
+         * @description One picture of a card.
+         */
+        CardPicture: {
+            /**
+             * Jpeg
+             * @description The picture, in base64.
+             */
+            jpeg: string;
+        };
+        /**
+         * CardPreview
+         * @description A widget as the devices draw it, for the page to draw.
+         */
+        CardPreview: {
+            /**
+             * Addresses
+             * @description Every address a press on it opens.
+             */
+            addresses?: string[];
+            /** @description What a device gets. */
+            card: components["schemas"]["DeviceCard"];
+            /**
+             * Design
+             * @description The design you see; your press counts for this one alone.
+             */
+            design: string;
+            /**
+             * Note
+             * @description What to know of a widget with something private on it.
+             * @default
+             */
+            note: string;
+            /**
+             * On Devices
+             * @description Whether it is on your devices now.
+             */
+            on_devices: boolean;
+            /**
+             * Pictures
+             * @description Its pictures, in base64.
+             */
+            pictures?: {
+                [key: string]: string;
+            };
+        };
+        /**
          * CardWidget
          * @description A card: a title, a short body and up to three buttons.
          */
@@ -11296,6 +11639,37 @@ export interface components {
             until: number;
         };
         /**
+         * Change
+         * @description One change of a version, as it was merged.
+         */
+        Change: {
+            /**
+             * Kind
+             * @description What it is, by the changelog's heading, such as Features or Bug fixes.
+             */
+            kind: string;
+            /**
+             * Number
+             * @description The number of its pull request; none if it had none.
+             */
+            number?: number | null;
+            /**
+             * Place
+             * @description The part of hz it is about; none if it names none.
+             */
+            place?: string | null;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Url
+             * @description The page of that pull request, on github.com.
+             */
+            url?: string | null;
+        };
+        /**
          * ChangePart
          * @description One thing that is different.
          */
@@ -11315,7 +11689,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every";
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
         };
         /**
          * ChangeRef
@@ -14445,6 +14819,28 @@ export interface components {
             request_id: string | null;
         };
         /**
+         * DataClosed
+         * @description A question of this Heinzel that was never answered and can't be any more: the chat went on.
+         */
+        DataClosed: {
+            /**
+             * Id
+             * @description The question.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description The kind of data it asked to read.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Turn Id
+             * @description The answer it asked in.
+             */
+            turn_id: string;
+        };
+        /**
          * DataHour
          * @description A kind of your data this Heinzel may read in this chat for a while.
          */
@@ -14530,6 +14926,11 @@ export interface components {
              * @description What it may always read, until you take it back.
              */
             allowed: components["schemas"]["DataRight"][];
+            /**
+             * Closed
+             * @description What it asked and you left when the chat went on.
+             */
+            closed: components["schemas"]["DataClosed"][];
             /**
              * Hours
              * @description What it may read in this chat for an hour, until you take it back.
@@ -14790,6 +15191,112 @@ export interface components {
              * @description Optional accessible explanation.
              */
             tooltip?: string | null;
+        };
+        /**
+         * DeviceCard
+         * @description A card with everything a device needs to draw it, also when it can't reach hz for a while.
+         */
+        DeviceCard: {
+            /**
+             * As Of
+             * @description From when its oldest value is.
+             */
+            as_of?: string | null;
+            /**
+             * Chat
+             * @description The chat that `chat` opens.
+             */
+            chat?: string | null;
+            /**
+             * Faces
+             * @description The finished tree of each size it has.
+             */
+            faces: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Fresh Until
+             * @description After it the card is shown with its age.
+             */
+            fresh_until?: string | null;
+            /**
+             * Generated At
+             * Format: date-time
+             * @description When it was put together.
+             */
+            generated_at: string;
+            /**
+             * Id
+             * @description Which card it is.
+             */
+            id: string;
+            /**
+             * Language
+             * @description The language of its words, also for the app's own.
+             * @default en
+             * @enum {string}
+             */
+            language: "en" | "de";
+            /**
+             * Later
+             * @description How it looks at later times, without asking hz again.
+             */
+            later?: components["schemas"]["Later"][];
+            /**
+             * Look Again
+             * Format: date-time
+             * @description When it is worth asking again.
+             */
+            look_again: string;
+            /**
+             * Maker
+             * @description The Heinzel that made it.
+             */
+            maker: string;
+            /**
+             * Opens
+             * @description What a press on it opens.
+             * @default card
+             */
+            opens: string;
+            /**
+             * Private
+             * @description Whether something in it is hidden on a locked device.
+             * @default false
+             */
+            private: boolean;
+            /**
+             * Revision
+             * @description Another one whenever anything of it is another.
+             */
+            revision: string;
+            /**
+             * Title
+             * @description What it is called.
+             */
+            title: string;
+            /**
+             * Version
+             * @description The version of the form of a card.
+             * @default 1
+             */
+            version: number;
+            /**
+             * Waiting
+             * @description The chat that `waiting` opens: where a card has waited longest; null: nothing waits.
+             */
+            waiting?: string | null;
+        };
+        /**
+         * DeviceCards
+         * @description The cards on the person's devices, the one that came last first.
+         */
+        DeviceCards: {
+            /**
+             * Cards
+             * @description One line for each.
+             */
+            cards?: components["schemas"]["CardLine"][];
         };
         /**
          * Diagnostic
@@ -17423,6 +17930,49 @@ export interface components {
             lines: string[];
         };
         /**
+         * HearsAsk
+         * @description Whether an outside agent may hear what a Heinzel read of the person's data.
+         */
+        HearsAsk: {
+            /**
+             * Agent
+             * @description What the agent is called.
+             */
+            agent: string;
+            /**
+             * Answer
+             * @description The Heinzel's answer that waits; empty, as the task, for anyone but the person.
+             */
+            answer: string;
+            /**
+             * Company
+             * @description The AI company its program says it belongs to; null when hz knows none.
+             */
+            company?: string | null;
+            /**
+             * Kinds
+             * @description What the answers use.
+             */
+            kinds: ("work-items" | "mail" | "calendar" | "documents")[];
+            /**
+             * More
+             * @description How many more answers for this agent a yes lets out at once.
+             * @default 0
+             */
+            more: number;
+            /**
+             * Task
+             * @description What it asked for.
+             */
+            task: string;
+            /**
+             * Token
+             * @description Whether a token proves its name; else it is only what it says.
+             * @default false
+             */
+            token: boolean;
+        };
+        /**
          * HeinzelAppearance
          * @description Personal appearance on the renderer's closed vocabulary; state and theme are application-owned.
          */
@@ -17535,6 +18085,8 @@ export interface components {
              * @description With `after_reading`: where the words came from that were read before this was written. Null when hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.
              */
             heard?: ("work-items" | "mail" | "calendar" | "documents" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
+            /** @description Whether an outside agent may hear what the Heinzel read of your data (ADR 0247). */
+            hears?: components["schemas"]["HearsAsk"] | null;
             /** @description Another Heinzel. */
             heinzel?: components["schemas"]["NewHeinzel"] | null;
             /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */
@@ -17573,6 +18125,11 @@ export interface components {
             touches?: components["schemas"]["HeinzelJob"][];
             /** @description A time at which it wants to wake itself, new or changed (ADR 0206). */
             wake?: components["schemas"]["WakeAsk"] | null;
+            /**
+             * Wanted By
+             * @description The outside agent whose task this came from (ADR 0247); null when there is none.
+             */
+            wanted_by?: string | null;
             /** @description That job as it stands today, to show what is new. */
             was?: components["schemas"]["HeinzelJob"] | null;
             /**
@@ -17712,6 +18269,11 @@ export interface components {
              * @default false
              */
             more: boolean;
+            /**
+             * Offered
+             * @description The Undo button hz put under an answer of this chat, if any.
+             */
+            offered?: components["schemas"]["UndoHere"][];
             /**
              * Session Id
              * @description The Heinzel.
@@ -19070,6 +19632,17 @@ export interface components {
              */
             limit?: string | null;
             /**
+             * Looked At
+             * @description What it was handed of your data, in its order; null when that is not known, and in lists of runs.
+             */
+            looked_at?: components["schemas"]["LookedAt"][] | null;
+            /**
+             * Looked At More
+             * @description How many more things than `looked_at` names.
+             * @default 0
+             */
+            looked_at_more: number;
+            /**
              * Meant For
              * @description The time it was due; null for the first one after a yes and for Try it now.
              */
@@ -19327,6 +19900,25 @@ export interface components {
              * @description Whether the option answered.
              */
             ok: boolean;
+        };
+        /**
+         * Later
+         * @description How the card looks from a moment on that hz already knows of.
+         */
+        Later: {
+            /**
+             * At
+             * Format: date-time
+             * @description From when on it looks like this.
+             */
+            at: string;
+            /**
+             * Faces
+             * @description What each size shows from then on.
+             */
+            faces: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
         };
         /**
          * LayerDoc
@@ -20003,6 +20595,40 @@ export interface components {
             title: string;
         };
         /**
+         * LookedAt
+         * @description One thing a run was handed: enough to find it again, and none of its text.
+         */
+        LookedAt: {
+            /**
+             * At
+             * @description When it begins, came or was changed last.
+             */
+            at?: string | null;
+            /**
+             * Id
+             * @description Its own id there; empty when not known.
+             * @default
+             */
+            id: string;
+            /**
+             * Kind
+             * @description What it is.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Place
+             * @description The calendar, project or connector it stands in; empty for the one.
+             * @default
+             */
+            place: string;
+            /**
+             * Subject
+             * @description Its subject or title, somebody else's words: show it as plain text.
+             */
+            subject: string;
+        };
+        /**
          * MadeFile
          * @description A file that the commands of one answer made, changed or removed (ADR 0232).
          */
@@ -20465,6 +21091,54 @@ export interface components {
             since: string;
         };
         /**
+         * Memory
+         * @description One number of a card that its buttons change, or the rows that are ticked off.
+         */
+        Memory: {
+            /**
+             * Anew
+             * @description When it begins again at `start`.
+             * @default never
+             * @enum {string}
+             */
+            anew: "never" | "day" | "week";
+            /**
+             * Goal
+             * @description What it is to reach; none: no goal.
+             */
+            goal?: number | null;
+            /**
+             * High
+             * @description The most it can be.
+             * @default 1000000
+             */
+            high: number;
+            /**
+             * Label
+             * @description What it counts, for the face hz makes itself.
+             * @default
+             */
+            label: string;
+            /**
+             * Low
+             * @description The least it can be.
+             * @default 0
+             */
+            low: number;
+            /**
+             * Start
+             * @description Where it begins.
+             * @default 0
+             */
+            start: number;
+            /**
+             * Step
+             * @description What one press adds.
+             * @default 1
+             */
+            step: number;
+        };
+        /**
          * MessageAccepted
          * @description The inbox acknowledgement; it reports durable acceptance, not completed model work.
          */
@@ -20874,6 +21548,75 @@ export interface components {
              * @description Its start, in epoch seconds.
              */
             start: number;
+        };
+        /**
+         * Native
+         * @description The look of one card on the devices. Without a design hz makes all faces itself.
+         */
+        Native: {
+            /**
+             * Clean
+             * @description Whether nothing private had been read when its words were written.
+             * @default false
+             */
+            clean: boolean;
+            /**
+             * Faces
+             * @description A template for each size.
+             */
+            faces?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * German
+             * @description Whether hz's own words in it are German.
+             * @default false
+             */
+            german: boolean;
+            /**
+             * Goals
+             * @description A ring that fills up to this, for a value by name.
+             */
+            goals?: {
+                [key: string]: number;
+            };
+            /**
+             * Labels
+             * @description What a value is called, where its name can't say it.
+             */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Memory
+             * @description What its buttons change, by name.
+             */
+            memory?: {
+                [key: string]: components["schemas"]["Memory"];
+            };
+            /**
+             * Paint
+             * @description Colours that depend on a number.
+             */
+            paint?: components["schemas"]["Paint"][];
+            /**
+             * Ticks
+             * @description Whether each row of its list can be ticked off there.
+             * @default false
+             */
+            ticks: boolean;
+            /**
+             * Typed
+             * @description The addresses in it that the person typed themselves.
+             */
+            typed?: string[];
+            /**
+             * Zero
+             * @description What stands there instead of a 0, for a value by name.
+             */
+            zero?: {
+                [key: string]: string;
+            };
         };
         /**
          * NavEntry
@@ -22518,6 +23261,79 @@ export interface components {
             until?: string | null;
         };
         /**
+         * OutsideAgent
+         * @description One agent that works with the Heinzels.
+         */
+        OutsideAgent: {
+            /**
+             * Agent
+             * @description Its id here.
+             */
+            agent: string;
+            /**
+             * Away
+             * @description Whether you took its access away.
+             */
+            away: boolean;
+            /**
+             * Company
+             * @description The AI company behind it, as its program says; often unknown.
+             */
+            company?: string | null;
+            /**
+             * Hears
+             * @description What of your data it may hear of in an answer.
+             */
+            hears: ("work-items" | "mail" | "calendar" | "documents")[];
+            /**
+             * Last Used
+             * @description Its last call.
+             */
+            last_used?: string | null;
+            /**
+             * Name
+             * @description What it calls itself, or the name of its token.
+             */
+            name: string;
+            /**
+             * Open
+             * @description How many of them are not done.
+             */
+            open: number;
+            /**
+             * Tasks
+             * @description How many tasks it gave in the last three months.
+             */
+            tasks: number;
+            /**
+             * Token
+             * @description Whether it comes with a token; else it is a program on this computer.
+             */
+            token: boolean;
+        };
+        /**
+         * OutsideAgentList
+         * @description The outside agents that work with your Heinzels.
+         */
+        OutsideAgentList: {
+            /**
+             * Agents
+             * @description Each agent that was here, with what it may hear.
+             */
+            agents: components["schemas"]["OutsideAgent"][];
+            /**
+             * On
+             * @description Whether outside agents are let in at all; on at first.
+             */
+            on: boolean;
+            /**
+             * Tokens
+             * @description Whether also those that come over HTTP with a token.
+             * @default false
+             */
+            tokens: boolean;
+        };
+        /**
          * Overlap
          * @description Accepted meetings that overlap, as one question.
          */
@@ -22758,7 +23574,7 @@ export interface components {
              * Own
              * @description What hz knows itself; none: another way.
              */
-            own?: (components["schemas"]["Notes"] | components["schemas"]["Dates"] | components["schemas"]["Report"] | components["schemas"]["File"]) | null;
+            own?: (components["schemas"]["Notes"] | components["schemas"]["Dates"] | components["schemas"]["Report"] | components["schemas"]["File"] | components["schemas"]["heinzel__modules__heinzel___artifact_models__Waiting"]) | null;
             /** @description The tool hz reads it with; none: another way. */
             read?: components["schemas"]["Read"] | null;
             /**
@@ -22768,6 +23584,38 @@ export interface components {
             rows?: {
                 [key: string]: string | number | boolean | null;
             }[] | null;
+        };
+        /**
+         * Paint
+         * @description Another colour for a value while its number stands so; in hz's own faces and in a design alike.
+         */
+        Paint: {
+            /**
+             * Above
+             * @description While it is above this.
+             */
+            above?: number | null;
+            /**
+             * Below
+             * @description While it is below this.
+             */
+            below?: number | null;
+            /**
+             * Color
+             * @description The colour it has then.
+             * @enum {string}
+             */
+            color: "good" | "warn" | "bad" | "accent" | "quiet" | "ink";
+            /**
+             * Equals
+             * @description While it is exactly this.
+             */
+            equals?: number | null;
+            /**
+             * Value
+             * @description Which value of the card gets the colour.
+             */
+            value: string;
         };
         /**
          * ParameterDoc
@@ -22966,9 +23814,14 @@ export interface components {
         };
         /**
          * PlainNotes
-         * @description What one version brings, in sentences a person understands.
+         * @description What one version brings: sentences a person understands, then its changes.
          */
         PlainNotes: {
+            /**
+             * Changes
+             * @description Every change it brought, of any kind, in the changelog's order; empty when it brought none, or when its changelog doesn't say which.
+             */
+            changes?: components["schemas"]["Change"][];
             /**
              * Day
              * @description The day it was released; none if it isn't recorded.
@@ -22976,7 +23829,7 @@ export interface components {
             day?: string | null;
             /**
              * Sentences
-             * @description What a person can do now and what works again, at most eight plain sentences; empty when its notes say nothing a person would notice.
+             * @description What a person can do now and what works again, at most eight plain sentences; empty when nobody wrote one, or when they are the titles of its changes.
              */
             sentences?: string[];
             /**
@@ -24736,7 +25589,7 @@ export interface components {
              * Actions
              * @description What it may do from a notification with its action key; empty: nothing.
              */
-            actions?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
+            actions?: ("notice.reply" | "notice.decide" | "share.send" | "attention" | "widget.press")[];
             /**
              * Device
              * @description The device's own id, random, made by the app.
@@ -25052,6 +25905,12 @@ export interface components {
              * @default
              */
             stamp: string;
+            /**
+             * There
+             * @description Whether it goes on only while the page is on a device.
+             * @default false
+             */
+            there: boolean;
             /**
              * Tool
              * @description The tool, by the name the Heinzel calls it by.
@@ -31101,6 +31960,43 @@ export interface components {
             requests: number;
         };
         /**
+         * UndoHere
+         * @description One Undo button under an answer, after somebody else's words were in this chat (ADR 0220).
+         */
+        UndoHere: {
+            /**
+             * Digest
+             * @description What the press names, so that it does what was shown.
+             */
+            digest: string;
+            /**
+             * Done
+             * @description What stands there after the press; empty for no more than “Undone”.
+             * @default
+             */
+            done: string;
+            /**
+             * Label
+             * @description What it takes back, in hz's own words.
+             */
+            label: string;
+            /**
+             * Session Id
+             * @description The Heinzel it is about.
+             */
+            session_id: string;
+            /**
+             * Turn Id
+             * @description The turn of this chat whose answer it stands under.
+             */
+            turn_id: string;
+            /**
+             * Will Be
+             * @description What a press brings back.
+             */
+            will_be: string;
+        };
+        /**
          * UndoOffer
          * @description What one press on Undo would do.
          */
@@ -32584,6 +33480,17 @@ export interface components {
             summary: string;
         };
         /**
+         * Waiting
+         * @description How many cards and questions of all Heinzels wait for the person's press.
+         */
+        heinzel__modules__heinzel___artifact_models__Waiting: {
+            /**
+             * @description Which kind this is. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "waiting";
+        };
+        /**
          * Coming
          * @description One thing a Heinzel does by itself on one day.
          */
@@ -33638,6 +34545,14 @@ export interface components {
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
         };
+        /** heinzel_let_agent_in_Input */
+        heinzel_let_agent_in_Input: {
+            /**
+             * Agent
+             * @description The agent, as `outside-agents` names it.
+             */
+            agent: string;
+        };
         /** heinzel_limit_jobs_Input */
         heinzel_limit_jobs_Input: {
             /**
@@ -33914,6 +34829,29 @@ export interface components {
              * @description Exact current suggestion revision.
              */
             suggestion_revision: number;
+        };
+        /** heinzel_press_device_card_Input */
+        heinzel_press_device_card_Input: {
+            /**
+             * Card Id
+             * @description The card, as the list names it.
+             */
+            card_id: string;
+            /**
+             * Key
+             * @description The button.
+             */
+            key: string;
+            /**
+             * Press
+             * @description An id of this press; the same one counts once.
+             */
+            press: string;
+            /**
+             * Revision
+             * @description The card as you saw it.
+             */
+            revision: string;
         };
         /** heinzel_profile_Input */
         heinzel_profile_Input: {
@@ -34195,6 +35133,29 @@ export interface components {
             /**
              * Session Id
              * @description The owning durable personal chat identity.
+             */
+            session_id: string;
+        };
+        /** heinzel_put_on_devices_Input */
+        heinzel_put_on_devices_Input: {
+            /**
+             * Artifact Id
+             * @description The artifact, as `artifacts` names it.
+             */
+            artifact_id: string;
+            /**
+             * Design
+             * @description The design you saw in the preview.
+             */
+            design: string;
+            /**
+             * On
+             * @description Yes, onto your devices; or off them.
+             */
+            on: boolean;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
         };
@@ -34966,6 +35927,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_stop_device_readings_Input */
+        heinzel_stop_device_readings_Input: {
+            /**
+             * Artifact Id
+             * @description The artifact, as `artifacts` names it.
+             */
+            artifact_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_stop_sum_up_Input */
         heinzel_stop_sum_up_Input: {
             /**
@@ -35020,6 +35994,14 @@ export interface components {
              * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
+        };
+        /** heinzel_take_away_agent_Input */
+        heinzel_take_away_agent_Input: {
+            /**
+             * Agent
+             * @description The agent, as `outside-agents` names it.
+             */
+            agent: string;
         };
         /** heinzel_take_back_data_Input */
         heinzel_take_back_data_Input: {
@@ -35163,6 +36145,24 @@ export interface components {
              * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
+        };
+        /** heinzel_undo_offered_Input */
+        heinzel_undo_offered_Input: {
+            /**
+             * Digest
+             * @description As `changes` gave it with the button.
+             */
+            digest: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+            /**
+             * Turn Id
+             * @description The answer the button is under.
+             */
+            turn_id: string;
         };
         /** heinzel_use_account_Input */
         heinzel_use_account_Input: Record<string, never>;
@@ -35459,7 +36459,7 @@ export interface components {
              * Action Scopes
              * @description What the action key may do, each switched on separately.
              */
-            action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[] | null;
+            action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention" | "widget.press")[] | null;
             /**
              * Device
              * @description The device's own id, a UUID the app made.
@@ -35701,9 +36701,13 @@ export type SchemaCapabilityInfo = components['schemas']['CapabilityInfo'];
 export type SchemaCapabilityReport = components['schemas']['CapabilityReport'];
 export type SchemaCapabilityState = components['schemas']['CapabilityState'];
 export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
+export type SchemaCardLine = components['schemas']['CardLine'];
+export type SchemaCardPicture = components['schemas']['CardPicture'];
+export type SchemaCardPreview = components['schemas']['CardPreview'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
 export type SchemaChain = components['schemas']['Chain'];
+export type SchemaChange = components['schemas']['Change'];
 export type SchemaChangePart = components['schemas']['ChangePart'];
 export type SchemaChangeRef = components['schemas']['ChangeRef'];
 export type SchemaChanged = components['schemas']['Changed'];
@@ -35789,6 +36793,7 @@ export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
 export type SchemaCrossHistoryRequest = components['schemas']['CrossHistoryRequest'];
 export type SchemaDaemonStatus = components['schemas']['DaemonStatus'];
 export type SchemaDataAnswered = components['schemas']['DataAnswered'];
+export type SchemaDataClosed = components['schemas']['DataClosed'];
 export type SchemaDataHour = components['schemas']['DataHour'];
 export type SchemaDataMissed = components['schemas']['DataMissed'];
 export type SchemaDataQuestion = components['schemas']['DataQuestion'];
@@ -35804,6 +36809,8 @@ export type SchemaDelivery = components['schemas']['Delivery'];
 export type SchemaDesktopApp = components['schemas']['DesktopApp'];
 export type SchemaDesktopVariant = components['schemas']['DesktopVariant'];
 export type SchemaDetailLine = components['schemas']['DetailLine'];
+export type SchemaDeviceCard = components['schemas']['DeviceCard'];
+export type SchemaDeviceCards = components['schemas']['DeviceCards'];
 export type SchemaDiagnostic = components['schemas']['Diagnostic'];
 export type SchemaDirectory = components['schemas']['Directory'];
 export type SchemaDiscovery = components['schemas']['Discovery'];
@@ -35877,6 +36884,7 @@ export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHeadline = components['schemas']['Headline'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeardLines = components['schemas']['HeardLines'];
+export type SchemaHearsAsk = components['schemas']['HearsAsk'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
 export type SchemaHeinzelChange = components['schemas']['HeinzelChange'];
@@ -35933,6 +36941,7 @@ export type SchemaKeptReport = components['schemas']['KeptReport'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaKind = components['schemas']['Kind'];
 export type SchemaLastTest = components['schemas']['LastTest'];
+export type SchemaLater = components['schemas']['Later'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
 export type SchemaLayerList = components['schemas']['LayerList'];
 export type SchemaLayerProblemView = components['schemas']['LayerProblemView'];
@@ -35955,6 +36964,7 @@ export type SchemaLocalModelNow = components['schemas']['LocalModelNow'];
 export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaLongRun = components['schemas']['LongRun'];
+export type SchemaLookedAt = components['schemas']['LookedAt'];
 export type SchemaMadeFile = components['schemas']['MadeFile'];
 export type SchemaMadeVersion = components['schemas']['MadeVersion'];
 export type SchemaMailLine = components['schemas']['MailLine'];
@@ -35967,6 +36977,7 @@ export type SchemaMeasurements = components['schemas']['Measurements'];
 export type SchemaMeetingCard = components['schemas']['MeetingCard'];
 export type SchemaMeetingCards = components['schemas']['MeetingCards'];
 export type SchemaMemberView = components['schemas']['MemberView'];
+export type SchemaMemory = components['schemas']['Memory'];
 export type SchemaMessageAccepted = components['schemas']['MessageAccepted'];
 export type SchemaMessageChain = components['schemas']['MessageChain'];
 export type SchemaMessageJobRun = components['schemas']['MessageJobRun'];
@@ -35979,6 +36990,7 @@ export type SchemaModuleDoc = components['schemas']['ModuleDoc'];
 export type SchemaModuleInfo = components['schemas']['ModuleInfo'];
 export type SchemaMoodFact = components['schemas']['MoodFact'];
 export type SchemaMovedTo = components['schemas']['MovedTo'];
+export type SchemaNative = components['schemas']['Native'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
 export type SchemaNavigate = components['schemas']['Navigate'];
@@ -36024,6 +37036,8 @@ export type SchemaOperationCall = components['schemas']['OperationCall'];
 export type SchemaOperationDoc = components['schemas']['OperationDoc'];
 export type SchemaOption = components['schemas']['Option'];
 export type SchemaOtherHeinzel = components['schemas']['OtherHeinzel'];
+export type SchemaOutsideAgent = components['schemas']['OutsideAgent'];
+export type SchemaOutsideAgentList = components['schemas']['OutsideAgentList'];
 export type SchemaOverlap = components['schemas']['Overlap'];
 export type SchemaOwnTime = components['schemas']['OwnTime'];
 export type SchemaOwnTimes = components['schemas']['OwnTimes'];
@@ -36031,6 +37045,7 @@ export type SchemaOwnerNoticeTarget = components['schemas']['OwnerNoticeTarget']
 export type SchemaPage = components['schemas']['Page'];
 export type SchemaPageRead = components['schemas']['PageRead'];
 export type SchemaPageValue = components['schemas']['PageValue'];
+export type SchemaPaint = components['schemas']['Paint'];
 export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
 export type SchemaParticipant = components['schemas']['Participant'];
 export type SchemaPersonalArtifact = components['schemas']['PersonalArtifact'];
@@ -36257,6 +37272,7 @@ export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnSearches = components['schemas']['TurnSearches'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
 export type SchemaTurnUse = components['schemas']['TurnUse'];
+export type SchemaUndoHere = components['schemas']['UndoHere'];
 export type SchemaUndoOffer = components['schemas']['UndoOffer'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
@@ -36300,6 +37316,7 @@ export type SchemaAiAccessRemovePluginKeyInput = components['schemas']['ai_acces
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
 export type SchemaAiAccessSetPluginKeyInput = components['schemas']['ai_access_set_plugin_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
+export type SchemaHeinzelModulesHeinzelArtifactModelsWaiting = components['schemas']['heinzel__modules__heinzel___artifact_models__Waiting'];
 export type SchemaHeinzelModulesHeinzelComingComing = components['schemas']['heinzel__modules__heinzel___coming__Coming'];
 export type SchemaHeinzelModulesHeinzelContextModelsChatContext = components['schemas']['heinzel__modules__heinzel___context_models__ChatContext'];
 export type SchemaHeinzelModulesHeinzelContextModelsChatSummary = components['schemas']['heinzel__modules__heinzel___context_models__ChatSummary'];
@@ -36341,6 +37358,7 @@ export type SchemaHeinzelFolderAddInput = components['schemas']['heinzel_folder_
 export type SchemaHeinzelGiveFolderInput = components['schemas']['heinzel_give_folder_Input'];
 export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
+export type SchemaHeinzelLetAgentInInput = components['schemas']['heinzel_let_agent_in_Input'];
 export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
 export type SchemaHeinzelMadeBackInput = components['schemas']['heinzel_made_back_Input'];
 export type SchemaHeinzelMadeUndoInput = components['schemas']['heinzel_made_undo_Input'];
@@ -36360,6 +37378,7 @@ export type SchemaHeinzelPauseOwnEntryInput = components['schemas']['heinzel_pau
 export type SchemaHeinzelPrepareConnectedReadSetReviewInput = components['schemas']['heinzel_prepare_connected_read_set_review_Input'];
 export type SchemaHeinzelPrepareReleaseDraftShareInput = components['schemas']['heinzel_prepare_release_draft_share_Input'];
 export type SchemaHeinzelPrepareSuggestedSourceInput = components['schemas']['heinzel_prepare_suggested_source_Input'];
+export type SchemaHeinzelPressDeviceCardInput = components['schemas']['heinzel_press_device_card_Input'];
 export type SchemaHeinzelProfileInput = components['schemas']['heinzel_profile_Input'];
 export type SchemaHeinzelProposeAgentScheduleInput = components['schemas']['heinzel_propose_agent_schedule_Input'];
 export type SchemaHeinzelProposeCheckInInput = components['schemas']['heinzel_propose_check_in_Input'];
@@ -36371,6 +37390,7 @@ export type SchemaHeinzelProposeScheduledAgentInput = components['schemas']['hei
 export type SchemaHeinzelProposeSkillDraftInput = components['schemas']['heinzel_propose_skill_draft_Input'];
 export type SchemaHeinzelProposeSkillSharingInput = components['schemas']['heinzel_propose_skill_sharing_Input'];
 export type SchemaHeinzelPublishDraftWorkflowInput = components['schemas']['heinzel_publish_draft_workflow_Input'];
+export type SchemaHeinzelPutOnDevicesInput = components['schemas']['heinzel_put_on_devices_Input'];
 export type SchemaHeinzelQueueAgentNotificationInput = components['schemas']['heinzel_queue_agent_notification_Input'];
 export type SchemaHeinzelRefreshPlaceInput = components['schemas']['heinzel_refresh_place_Input'];
 export type SchemaHeinzelRemoveArtifactInput = components['schemas']['heinzel_remove_artifact_Input'];
@@ -36410,11 +37430,13 @@ export type SchemaHeinzelSkillSwitchInput = components['schemas']['heinzel_skill
 export type SchemaHeinzelSkillUndoInput = components['schemas']['heinzel_skill_undo_Input'];
 export type SchemaHeinzelSpaceRestoreInput = components['schemas']['heinzel_space_restore_Input'];
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
+export type SchemaHeinzelStopDeviceReadingsInput = components['schemas']['heinzel_stop_device_readings_Input'];
 export type SchemaHeinzelStopSumUpInput = components['schemas']['heinzel_stop_sum_up_Input'];
 export type SchemaHeinzelSumUpInput = components['schemas']['heinzel_sum_up_Input'];
 export type SchemaHeinzelSumUpAtInput = components['schemas']['heinzel_sum_up_at_Input'];
 export type SchemaHeinzelSwitchPlaceInput = components['schemas']['heinzel_switch_place_Input'];
 export type SchemaHeinzelTakeAccessInput = components['schemas']['heinzel_take_access_Input'];
+export type SchemaHeinzelTakeAwayAgentInput = components['schemas']['heinzel_take_away_agent_Input'];
 export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
 export type SchemaHeinzelTakeFolderInput = components['schemas']['heinzel_take_folder_Input'];
 export type SchemaHeinzelTakeOutOfSummaryInput = components['schemas']['heinzel_take_out_of_summary_Input'];
@@ -36423,6 +37445,7 @@ export type SchemaHeinzelTopicFollowInput = components['schemas']['heinzel_topic
 export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_write_Input'];
 export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
+export type SchemaHeinzelUndoOfferedInput = components['schemas']['heinzel_undo_offered_Input'];
 export type SchemaHeinzelUseAccountInput = components['schemas']['heinzel_use_account_Input'];
 export type SchemaHeinzelWorkspaceAcceptInput = components['schemas']['heinzel_workspace_accept_Input'];
 export type SchemaHeinzelWorkspaceCodeReadInput = components['schemas']['heinzel_workspace_code_read_Input'];
@@ -38594,6 +39617,125 @@ export interface operations {
             };
         };
     };
+    heinzel_device_card: {
+        parameters: {
+            query?: {
+                /** @description The card, as the list names it. */
+                card_id?: string;
+                /** @description In place of the id: the newest is 1. */
+                place?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_device_cards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCards"];
+                };
+            };
+        };
+    };
+    heinzel_device_picture: {
+        parameters: {
+            query: {
+                /** @description The card, as the list names it. */
+                picture_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPicture"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_device_preview: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The artifact, as `artifacts` names it. */
+                artifact_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_discover: {
         parameters: {
             query?: {
@@ -39629,6 +40771,39 @@ export interface operations {
             };
         };
     };
+    heinzel_let_agent_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_let_agent_in_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideAgentList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_level: {
         parameters: {
             query: {
@@ -40502,6 +41677,26 @@ export interface operations {
             };
         };
     };
+    heinzel_outside_agents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideAgentList"];
+                };
+            };
+        };
+    };
     heinzel_own_schedule: {
         parameters: {
             query: {
@@ -40804,6 +41999,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectedGrantProposal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_press_device_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_press_device_card_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCard"];
                 };
             };
             /** @description Validation Error */
@@ -41167,6 +42395,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DraftPublicationTerms"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_put_on_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_put_on_devices_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPreview"];
                 };
             };
             /** @description Validation Error */
@@ -42923,6 +44184,39 @@ export interface operations {
             };
         };
     };
+    heinzel_stop_device_readings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_stop_device_readings_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_stop_sum_up: {
         parameters: {
             query?: never;
@@ -43075,6 +44369,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelJobs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_take_away_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_take_away_agent_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideAgentList"];
                 };
             };
             /** @description Validation Error */
@@ -43525,6 +44852,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DreamNights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_undo_offered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_undo_offered_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelChanges"];
                 };
             };
             /** @description Validation Error */

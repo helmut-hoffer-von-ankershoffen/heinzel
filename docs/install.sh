@@ -1,6 +1,7 @@
 #!/bin/sh
 # Install prerequisites if needed, then open the verified Heinzelmännchen standard app.
 # macOS and Linux; no administrator access or system Python required.
+{ # A shell reads up to the closing brace before it runs anything, so a download that was cut off starts nothing.
 set -eu
 
 if [ "${1:-}" = --help ]; then
@@ -43,7 +44,7 @@ else
         temporary=$(mktemp -d "${TMPDIR:-/tmp}/heinzel-install.XXXXXX")
         trap 'rm -f "$temporary/uv-install.sh"; rmdir "$temporary"' 0
         trap 'exit 1' 1 2 15
-        printf '%s\n' 'Installing uv using Astral’s official installer…' >&2
+        printf '%s\n' 'Installing uv with the official installer from Astral…' >&2
         if [ "$downloader" = curl ]; then
             curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf \
                 https://astral.sh/uv/install.sh -o "$temporary/uv-install.sh"
@@ -79,7 +80,7 @@ EOF
                 fi
             done
         fi
-        UV_INSTALL_DIR="$install_dir" sh "$temporary/uv-install.sh" >&2
+        UV_INSTALL_DIR="$install_dir" sh "$temporary/uv-install.sh" </dev/null >&2
         if [ ! -x "$uv_bin" ]; then
             printf '%s\n' 'uv did not install successfully. See https://docs.astral.sh/uv/getting-started/installation/' >&2
             exit 1
@@ -95,4 +96,17 @@ PATH="$(dirname "$uv_bin"):$PATH"
 export PATH
 # A source checkout must not shadow the selected SDK before its launcher can isolate itself.
 unset PYTHONPATH PYTHONHOME
+# Tells the launcher that an install without a terminal has succeeded, though its questions are still open, and where uv
+# is: this window may not find a new one by name. The variable's name doesn't begin with HZ_: an older launcher passes it
+# on, and the daemon refuses an HZ_ variable it doesn't know.
+HEINZEL_INSTALL_SCRIPT=$uv_bin
+export HEINZEL_INSTALL_SCRIPT
+# In `curl … | sh` standard input was this script, so the setup asks on the terminal itself, where there is one. $0 is
+# the shell then, by name or by path. Started from its file, the script leaves what is piped into it to the command.
+first_line=
+[ ! -f "$0" ] || { IFS= read -r first_line <"$0"; } 2>/dev/null || :
+if [ "$first_line" != '#!/bin/sh' ] && [ -p /dev/stdin ] && [ -c /dev/tty ] && ( : <>/dev/tty ) 2>/dev/null; then
+    exec "$uv_bin" tool run heinzel@latest "$@" </dev/tty
+fi
 exec "$uv_bin" tool run heinzel@latest "$@"
+}

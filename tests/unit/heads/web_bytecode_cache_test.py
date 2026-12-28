@@ -213,7 +213,7 @@ def test_every_server_of_ours_keeps_its_compiled_code_out_of_the_tool():
             "keep_bytecode_in_cache(" in code or "keep_out_of_tool(" in code
         )
     assert {path for path, keeps in found.items() if not keeps} == set(SERVERS), found
-    assert len(found) == len(SERVERS) + 4  # the web app, MCP, REST and the daemon
+    assert len(found) == len(SERVERS) + 5  # the web app, MCP, REST, the daemon and the small server for outside agents
 
 
 @pytest.mark.parametrize(

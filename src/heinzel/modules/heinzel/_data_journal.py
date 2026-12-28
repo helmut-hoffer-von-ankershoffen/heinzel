@@ -162,15 +162,17 @@ A schedule's and one from the person's connected chat go past the card: they lea
 """
 
 
-def _replied_and_last(events: Sequence[SessionEvent], turn: str) -> bool:
-    """Whether `turn` has its answer and the person has written nothing here since the message it answers."""
+def _written_since(events: Sequence[SessionEvent], turn: str) -> bool | None:
+    """Whether the person has written here since the message `turn` answers; None while `turn` has no answer."""
     start = next((e for e in events if e.kind == "interactive.started" and e.key == turn), None)
     if start is None or not any(e.kind == "message.replied" and e.key == turn for e in events):
-        return False
+        return None
     answers = f"message-{start.data.get('message_id')}"
     accepted = [e for e in events if e.kind == "message.accepted"]
     asked = next((e.seq for e in accepted if e.key == answers), None)
-    return asked is not None and not any(e.seq > asked and e.data.get("origin", "unknown") in _ON_HZ for e in accepted)
+    if asked is None:
+        return None
+    return any(e.seq > asked and e.data.get("origin", "unknown") in _ON_HZ for e in accepted)
 
 
 def questions(events: Sequence[SessionEvent]) -> list[Question]:
@@ -178,6 +180,15 @@ def questions(events: Sequence[SessionEvent]) -> list[Question]:
 
     A retired Heinzel asks nothing.
     """
+    return _unanswered(events, written_since=False)
+
+
+def closed_questions(events: Sequence[SessionEvent], most: int = 40) -> list[Question]:
+    """The newest `most` questions nobody answered and nobody can any more: the person wrote something else."""
+    return _unanswered(events, written_since=True)[-most:]
+
+
+def _unanswered(events: Sequence[SessionEvent], *, written_since: bool) -> list[Question]:
     if is_retired(list(events)):
         return []
     answered = {e.key for e in events if e.kind == ANSWERED}
@@ -186,8 +197,8 @@ def questions(events: Sequence[SessionEvent]) -> list[Question]:
         for event in events
         if event.kind == ASKED and event.key and event.turn and event.key not in answered and (kind := _kind(event))
     ]
-    turns = {turn: _replied_and_last(events, turn) for turn in {question.turn for question in asked}}
-    return [question for question in asked if turns[question.turn]]
+    turns = {turn: _written_since(events, turn) for turn in {question.turn for question in asked}}
+    return [question for question in asked if turns[question.turn] is written_since]
 
 
 def always_since(events: Iterable[SessionEvent]) -> dict[DataKind, datetime]:

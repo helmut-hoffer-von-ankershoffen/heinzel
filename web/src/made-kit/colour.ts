@@ -15,6 +15,8 @@ const NAMES: Record<string, string> = {
   lightblue: "add8e6", cornflowerblue: "6495ed", indigo: "4b0082", purple: "800080", violet: "ee82ee", magenta: "f0f",
   fuchsia: "f0f", orchid: "da70d6", plum: "dda0dd", pink: "ffc0cb", hotpink: "ff69b4", beige: "f5f5dc", ivory: "fffff0",
 }; // biome-ignore format: a table of names
+/** Letters of one `style`, one sheet, one declaration; what is longer goes. */
+const [MOST_STYLE, MOST_SHEET, MOST_DECLARED] = [2_000, 20_000, 500];
 const COLOUR = new RegExp(
   `#[0-9a-f]{3,8}\\b|\\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\\([^()]*\\)|(?<![\\w-])(?:${Object.keys(NAMES).join("|")})(?![\\w-])`,
   "gi",
@@ -139,8 +141,9 @@ const OURS =
 export function declared(name: string, value: string, drawn = false): string {
   const low = name.trim().toLowerCase();
   const said = value.trim();
-  const last = /\s*!important$/i.test(said) ? " !important" : "";
-  const plain = said.replace(/\s*!important$/i, "");
+  const urgent = said.slice(-9).toLowerCase() === "important" && said.slice(0, -9).trimEnd().endsWith("!");
+  const last = urgent ? " !important" : "";
+  const plain = urgent ? said.slice(0, -9).trimEnd().slice(0, -1).trimEnd() : said;
   if (low === "font-family" || low === "font") {
     const mono = /mono|courier|consolas|menlo/i.test(plain) ? `font-family:var(--mono)${last}` : "";
     const size = low === "font" && !drawn ? step(/[\d.]+(?:px|pt|rem|em|%)/i.exec(plain)?.[0] ?? "") : "";
@@ -192,32 +195,65 @@ function split(text: string, mark: string): string[] {
   return [...found, text.slice(from)];
 }
 
-/** The `style` of one element. */
-export const style = (text: string, drawn = false): string =>
-  split(text.replace(/\/\*[\s\S]*?\*\//g, ""), ";")
+/** Declarations, each as the theme has it. */
+const style = (text: string, drawn = false): string =>
+  split(text, ";")
     .map((one) => {
       const at = one.indexOf(":");
-      return at > 0 ? declared(one.slice(0, at), one.slice(at + 1), drawn) : "";
+      return at > 0 && one.length < MOST_DECLARED ? declared(one.slice(0, at), one.slice(at + 1), drawn) : "";
     })
     .filter(Boolean)
     .join(";");
 
-/** A whole sheet: what stands in the innermost brackets are declarations, all else is left as it is. */
-export const sheet = (text: string): string =>
-  text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/@(?:import|charset|namespace)[^;]*;/gi, "")
-    .replace(/([^{}]*)\{([^{}]*)\}/g, (_, whom: string, inside: string) => {
-      // The page as a whole is hz's: of it only names for colours are taken.
-      const whole = whom.split(",").every((one) => /^\s*(?:html|body|:root)\s*$/i.test(one));
-      const said = whole ? split(inside, ";").filter((one) => one.trim().startsWith("--")) : [inside];
-      return `${whom}{${style(said.join(";"))}}`;
-    });
+/** Without what stands between comment marks. */
+function uncommented(text: string): string {
+  let [kept, from] = ["", 0];
+  for (;;) {
+    const start = text.indexOf("/*", from);
+    if (start < 0) return kept + text.slice(from);
+    kept += text.slice(from, start);
+    const end = text.indexOf("*/", start + 2);
+    if (end < 0) return kept;
+    from = end + 2;
+  }
+}
+
+/** What stands in the innermost brackets, for `whom`. The page as a whole is hz's: of it only names for colours count. */
+function block(whom: string, inside: string): string {
+  const whole = whom.split(",").every((one) => ["html", "body", ":root"].includes(one.trim().toLowerCase()));
+  return whole
+    ? style(
+        split(inside, ";")
+          .filter((one) => one.trim().startsWith("--"))
+          .join(";"),
+      )
+    : style(inside);
+}
+
+/** A whole sheet: what stands in the innermost brackets are declarations; a line without brackets, such as `@import`,
+ * goes. Read letter by letter, once: a page can make its text as long and as odd as it likes. */
+export function sheet(said: string): string {
+  if (said.length > MOST_SHEET) return "";
+  const text = uncommented(said);
+  let [kept, from, whom, open] = ["", 0, "", false];
+  for (let at = 0; at < text.length; at++) {
+    const one = text.charAt(at);
+    if (one !== "{" && one !== "}") continue;
+    const passage = text.slice(from, at);
+    if (one === "{") {
+      whom = passage.slice(passage.lastIndexOf(";") + 1).trim();
+      kept += `${whom}{`;
+    } else kept += open ? `${block(whom, passage)}}` : "}";
+    open = one === "{";
+    from = at + 1;
+  }
+  return kept;
+}
 
 const PAINTED = new Set(["fill", "stroke", "stop-color", "color", "bgcolor"]);
 /** An attribute of an element, as the theme has it; null when it goes. */
 export function attribute(name: string, value: string, drawn: boolean): string | null {
-  if (name === "style") return style(value, drawn);
+  if (name === "style") return value.length > MOST_STYLE ? "" : style(uncommented(value), drawn);
   if (name === "font-family") return null;
   if (!PAINTED.has(name)) return value;
   return painted(value, name === "color" ? "ink" : "drawn");

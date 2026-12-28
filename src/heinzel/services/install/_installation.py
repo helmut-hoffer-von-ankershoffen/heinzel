@@ -606,7 +606,9 @@ class Installation(_tool_commands.ToolCommands, PolledViews, ToolFingerprints):
             HeinzelError: If the marker is unsafe.
             OSError: If it can't be removed durably.
         """
-        return _installation_continuity.clear_stale_pending(self.prefix, self._continuity_authority)
+        return _installation_continuity.clear_stale_pending(
+            self.prefix, self._continuity_authority, restarted=self._unchanged_since_restart
+        )
 
     def repaired_startup_state_matches(self) -> bool:
         """`startup_state_matches`, after removing a stale pending marker (`clear_stale_startup_pending`)."""

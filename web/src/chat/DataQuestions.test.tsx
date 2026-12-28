@@ -1,14 +1,15 @@
 // The question whether a Heinzel may read a kind of your data (ADR 0193): hz's words, no answer preselected, and only a
 // press answers it.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { SchemaDataRights } from "@/api/client";
+import { useDataRights } from "@/api/queries";
 import { Providers, queryClient } from "@/app/providers";
 import { dataRights } from "@/test/dataRights";
 import { posted, sessionId } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
-import { DataQuestions } from "./DataQuestions";
+import { DataQuestions, TurnClosedQuestions } from "./DataQuestions";
 
 const items = { id: `data-${"a".repeat(32)}`, kind: "work-items" as const };
 const mail = { id: `data-${"b".repeat(32)}`, kind: "mail" as const };
@@ -131,5 +132,31 @@ describe("the question", () => {
     show({ session_id: "hz-ZZZZZZZZZZZZZZZZZZZZZZZZZZ", questions: [items] });
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load what your Heinzel asks you.");
     expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
+  });
+});
+
+describe("a question left by writing something else", () => {
+  it("says so in one line and takes no press", async () => {
+    const { container } = render(<TurnClosedQuestions closed={[{ ...items, turn_id: "turn-1" }]} name="Pip" />);
+    expect(screen.getByText(/^Pip asked to read your work items\./)).toHaveTextContent(
+      "Closed because the chat went on: nothing was done or shared. Ask again to get the question back.",
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("stays known while the chat reads again for a newer message, and no question does", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    const closed = [{ ...items, turn_id: "turn-1" }];
+    mockApi(dataRights(sessionId, { closed, questions: [mail] }));
+    const client = queryClient();
+    const { result, rerender } = renderHook(({ newest }) => useDataRights(sessionId, newest), {
+      initialProps: { newest: "1" },
+      wrapper: ({ children }) => <Providers client={client}>{children}</Providers>,
+    });
+    await waitFor(() => expect(result.current.data?.questions).toEqual([mail]));
+    rerender({ newest: "2" });
+    expect([result.current.data?.closed, result.current.data?.questions]).toEqual([closed, []]);
+    await waitFor(() => expect(result.current.data?.questions).toEqual([mail]));
   });
 });

@@ -259,6 +259,16 @@ def test_at_the_step_limit_the_last_request_says_what_is_done_and_the_next_messa
     assert "Five pages read, two are left." in str(desk.sent[-1][0].parts)
 
 
+def test_the_closing_answer_is_asked_for_in_the_language_of_the_persons_message(desk):
+    """“The language of the conversation” can be another one than the question's: what was read, or said long ago."""
+    desk.chat.pace = lambda: TurnPace(requests=2)
+    desk.respond = lambda _messages, info: look(len(desk.asked)) if info.function_tools else say(info, "Read a page.")
+    desk.ask("long", "What is on the desk?")
+    closing = next(part for part in desk.sent[-1][-1].parts if isinstance(part, UserPromptPart))
+    assert "the language of this turn's message" in str(closing.content)
+    assert "language of the conversation" not in str(closing.content)
+
+
 def test_hz_writes_the_closing_answer_when_the_model_gives_no_valid_one(desk):
     desk.chat.pace = lambda: TurnPace(requests=4)
 

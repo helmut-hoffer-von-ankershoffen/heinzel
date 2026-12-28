@@ -423,6 +423,9 @@ final class CountdownModel {
         return object.skip || skippedLocally.contains(object.id) || hiddenUntilNextStep
     }
 
+    /// Whether the window of a meeting stands, so another window of the app waits. A card of an invitation is not one.
+    var meetingShown: Bool { object != nil && !locked && !away }
+
     var windowShown: Bool { invited != nil || invitedNote != nil || object != nil && !locked && !away }
 
     /// Whether a restart of the app would take a countdown away: one is up, or a meeting starts or ends within ten
@@ -1355,7 +1358,7 @@ extension Color {
     }
 }
 
-private struct CountdownPalette {
+struct CountdownPalette {
     let glass, ink, sub, button, edge: Color
     static let amber = Color.countdown(0xF59E0B)
     static let red = Color.countdown(0xE5484D)
@@ -1370,7 +1373,7 @@ private struct CountdownPalette {
     }
 }
 
-private struct CountdownButtonStyle: ButtonStyle {
+struct CountdownButtonStyle: ButtonStyle {
     let fill: Color
     let text: Color
     /// The label's fixed width; nil shares the row with the other buttons.
@@ -2035,7 +2038,7 @@ private extension View {
 // MARK: - The window
 
 /// Floats over other apps and never takes the keyboard or activates Heinzel.
-final class CountdownWindow: NSPanel {
+class CountdownWindow: NSPanel {
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true

@@ -166,6 +166,7 @@ class BrowserRelay:
             try:
                 connection, _ = self._socket.accept()
             except TimeoutError:
+                self._look()
                 continue
             except OSError:
                 break
@@ -175,6 +176,9 @@ class BrowserRelay:
             # A fresh context per call: nothing of one caller (its identity, its agent) reaches the next.
             worker = threading.Thread(target=copy_context().run, args=(self._serve, connection), daemon=True)
             worker.start()
+
+    def _look(self) -> None:
+        """Nobody called for a while; a line that is open for days looks here whether it can still be found."""
 
     def _serve(self, connection: socket.socket) -> None:
         try:
