@@ -669,8 +669,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
         initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
     ) async -> WKPermissionDecision {
-        let requestIsOwned = frame.request.url.map(endpoint.owns) == true
-        return isSelected() && frame.isMainFrame && requestIsOwned && type == .microphone ? .prompt : .deny
+        isSelected() && endpoint.permitsCapture(type, by: frame.request.url, inMainFrame: frame.isMainFrame) ? .prompt : .deny
     }
 
     #if os(macOS)

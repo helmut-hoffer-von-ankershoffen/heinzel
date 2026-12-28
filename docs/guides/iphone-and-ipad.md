@@ -33,6 +33,12 @@ After 30 unused days it needs a new one.
 Your Mac may already be in the list, through iCloud. That opens Heinzel, but widgets and the countdown need the
 link once.
 
+## Photos in a chat
+
+Tap the plus beside the message. **Take a photo** opens the camera; iOS asks once whether Heinzel may use it. **Add files
+or photos** offers your photo library, the camera and Files. If you said no, allow **Camera** in the iPhone's
+**Settings**, under Heinzelmännchen.
+
 ## Add widgets
 
 - **Heinzels:** **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, **Heinzel Roster**
