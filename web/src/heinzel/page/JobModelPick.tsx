@@ -34,16 +34,19 @@ export function JobModelPick({
   const read = useJobModel(sessionId, job.job_id, asked ?? (isNew ? kept : null));
   const view = read.data;
   const fresh = !read.isPlaceholderData && !read.isFetching && read.isSuccess;
-  const waits = asked !== null && fresh && view?.costs_more === true;
+  // Where hz can't say what the job runs on, it can't say what a choice costs either.
+  const unknown = !!view?.problem;
+  const waits = asked !== null && fresh && (view?.costs_more === true || unknown);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each answer of hz
   useEffect(() => {
-    if (asked === null || !fresh || view?.costs_more) return;
+    if (asked === null || !fresh || waits) return;
     onChange(asked);
     setAsked(null);
-  }, [asked, fresh, view]);
+  }, [asked, fresh, waits, view]);
   const pick = (choice: RunsOnChoice) => {
     if (isNew) return onChange(choice);
-    setAsked(sameChoice(choice, kept) ? null : choice);
+    // What was chosen for another AI can be chosen again for the one it has now.
+    setAsked(sameChoice(choice, kept) && !view?.instead ? null : choice);
   };
   const means = (thinking: Thinking | null) => {
     const on = view?.simple.find((one) => one.thinking === thinking)?.runs_on;
@@ -51,8 +54,10 @@ export function JobModelPick({
     return on ? t("jobs.field.model.means", { word, model: runsOnWords(on) }) : word;
   };
   const named = naming || !!shown.runs_on;
-  const model = shown.runs_on?.model ?? view?.would?.model ?? undefined;
-  const effort = shown.runs_on ? (shown.runs_on.effort ?? view?.would?.effort ?? null) : (view?.would?.effort ?? null);
+  // A choice that does not count shows what the job really runs on, so that it can be made again.
+  const counts = asked || !view?.instead ? shown.runs_on : null;
+  const model = counts?.model ?? view?.would?.model ?? undefined;
+  const effort = counts?.effort ?? view?.would?.effort ?? null;
   const pickNamed = ({ model: other, effort: harder }: ModelChange) => {
     const offer = view?.models.find((one) => one.model === (other ?? model));
     const thinks = harder ?? shown.runs_on?.effort ?? null;
@@ -104,9 +109,9 @@ export function JobModelPick({
         </fieldset>
       )}
       {view?.instead && !asked && <p className="text-sm text-warn">{view.instead}</p>}
-      {(waits || (isNew && fresh && view?.costs_more)) && (
+      {(waits || (isNew && fresh && (view?.costs_more || unknown))) && (
         <p role="status" className="text-sm text-warn">
-          {view?.warning}
+          {unknown ? t("jobs.costs.unknown") : view?.warning}
         </p>
       )}
       {waits && (

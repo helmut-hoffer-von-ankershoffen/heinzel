@@ -152,6 +152,28 @@ it("says when the chosen model is gone, and what does it now", async () => {
   expect(await screen.findByText(gone)).toBeVisible();
 });
 
+it("waits for the press when hz can't say what the job runs on", async () => {
+  const problem = "Claude Code is not signed in.";
+  const { saved } = show({}, { problem, models: [], simple: [], now: null, would: null, costs_more: false });
+  await userEvent.selectOptions(await open(), "thorough");
+  expect(await screen.findByText("hz can't say now whether this costs more than before.")).toBeVisible();
+  expect(screen.getByText(problem)).toBeVisible();
+  expect(saved).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Use it all the same" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatchObject({ thinking: "thorough" });
+});
+
+it("a model chosen for another AI can be chosen again for the one it has now", async () => {
+  const instead = "Opus 5.6 was chosen for another AI than this Heinzel has now, so it runs on Haiku 5.5.";
+  const { saved } = show({ runs_on: { model: "opus", effort: null, access: "key", title: "Opus 5.6" } }, { instead });
+  await open();
+  expect(await screen.findByRole("radio", { name: /Haiku 5\.5/ })).toBeChecked();
+  await userEvent.click(screen.getByRole("radio", { name: /Opus 5\.6/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use it all the same" }));
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ model: "opus" }));
+});
+
 it("a card names both models and what a yes would cost", async () => {
   show();
   const ask = {

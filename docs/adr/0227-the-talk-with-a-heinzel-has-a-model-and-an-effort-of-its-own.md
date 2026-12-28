@@ -62,11 +62,12 @@ watches.
 10. **The person's own words count at once.** "Do this one with Opus, high effort" is the tool `job_model`. hz looks for
     the wish in the person's message itself. The names are ordinary words: Max is a neighbour, a fable is read to
     children. So a model counts only behind a word that takes it, and an effort beside "effort" or behind the model.
-    What is quoted, stands behind a colon, is a question or says no counts for nothing. In doubt it is a card, and for
-    the dearest also when the message is long. There is an Undo, as for every change (ADR 0198).
+    What is quoted, stands behind a colon, is a question, says no or is about this one answer counts for nothing. In
+    doubt it is a card. There is an Undo, as for every change (ADR 0198).
 11. **By itself a Heinzel suggests.** What costs no more than now counts at once, more is a card. A model beyond the
-    levels and an effort above High it can't even suggest, unless the person spoke of it. After words of somebody else
-    each of them is a card.
+    levels and an effort above High it can't even suggest, unless the person spoke of it, and then it is always a card:
+    no reading of a message is sure enough for the dearest in every run. After words of somebody else each of them is a
+    card.
 12. **No run fails for its model.** Where it is not offered any more, the same family under a new number does it, else
     the family beside it, else the middle level, but never the dearest in the place of another. An effort the model
     doesn't take becomes the nearest below. A choice for one way to the AI carries nothing over to another. The report
@@ -74,6 +75,7 @@ watches.
 13. **What costs clearly more is said before it is saved.** `job-model` compares the choice with what the job runs on
     now, at list prices. Where hz has none, the order of the families decides, and else hz says that it doesn't know.
     How much longer a model thinks at an effort is an estimate, so no number for it is shown.
+    Where hz can't say what the job runs on now, the page says so and waits for the press as well.
 
 What happens to the conversation: it goes along whole. Through Claude Code hz sends words and no thinking blocks. On the
 Claude API a model drops the thinking of another one that it can't read, without an error and without a price, and the

@@ -7,7 +7,8 @@ Heinzel's word for it.
 The names of models and efforts are ordinary words: Max is a neighbour, a fable is read to children, the tide is high.
 So a model counts only right behind a word that takes it (“with Opus”, “use Opus”) in a piece that wishes for something,
 and an effort only beside the word effort or thinking, or right behind the model. What is quoted, passed on or told of
-yesterday is no wish. Whatever hz is not sure of is a card, and a wrong guess costs one press.
+yesterday is no wish, nor is what is about this one answer. Whatever hz is not sure of is a card, and a wrong guess
+costs one press. The dearest models and efforts are a card whatever the message says, so no guess here reaches them.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -51,6 +52,10 @@ _TELLS: Final = re.compile(
     re.IGNORECASE,
 )
 """A question without its sign, what was, or what somebody else says: none of them wishes for anything."""
+_THIS_ONCE: Final = re.compile(
+    r"\b(?:answer\w*|repl(?:y|ies)|questions?|antwort\w*|beantwort\w*|fragen?)\b", re.IGNORECASE
+)
+"""“Answer that with Opus”: for this one answer, and not for every run of a job."""
 _FOR_ELSE: Final = re.compile(
     r"\b(?:tell|remind|ask|write|sag|frag\w*|schreib\w*|erinner\w*|how|what|wie|was|if|unless|falls|wenn|about|über"
     r"|meetings?|calls?|appointments?|termin\w*|treffen)\b",
@@ -69,15 +74,9 @@ _TAKES: Final = (
 _NUMBER: Final = r"(?:\s+\d+(?:\.\d+)*)?"
 _GOES_ON: Final = (
     r"(?=\s*(?:$|[,;.!?)]|(?:for|and|with|at|on|from|now|again|please|instead|here|today|every|each|in|high|low|medium|"
-    r"max|extra|für|und|mit|ab|jetzt|wieder|bitte|hier|heute|jede\w*|im|laufen|machen|erledigen|nehmen|nutzen)\b))"
+    r"max|extra|für|und|mit|ab|jetzt|wieder|bitte|hier|heute|jede\w*|im|laufen|machen|erledigen|nehmen|nutzen|nach|nachdenken)\b))"
 )
-"""What may follow the name of a model: “use fable style” is about something else."""
-_AND_MORE: Final = (
-    rf"(?!\s+(?:and|und)\s+(?!(?:with|at|mit|auf)\b|(?:{'|'.join(_EFFORTS.values())})\b))"
-    r"(?!\s+(?:for|für)\s+(?!(?:this|that|it|das|dies\w*|(?:the|your|den|die|deinen?)\s+(?:jobs?|tasks?|auftrag|aufgabe))\b))"
-)
-"""Behind the dearest, “and” leads only to an effort and “for” to the job: “take fable and song from the library” and
-“take fable for the children” are about books."""
+"""What may follow a model or an effort: “use fable style” and “high effort intervals” are about something else."""
 _ENOUGH: Final = r"\s+(?:is enough|is fine|will do|does it|reicht|genügt)\b"
 _EFFORT: Final = r"(?:effort|thinking|(?:denk)?aufwand)"
 _OF_A_JOB: Final = (
@@ -87,8 +86,6 @@ _OF_A_JOB: Final = (
     rf"(?:(?:{'|'.join(_EFFORTS.values())})\s+)?{_EFFORT}\b"
 )
 """An effort is one of a job only where the piece says so: “bike tours with maximum effort” are something else."""
-_LONG: Final = 300
-"""A message longer than this is read by hand for the dearest: hz can't tell whose words all of it are."""
 
 
 def _theirs(message: str) -> str:
@@ -101,7 +98,7 @@ def _wish(message: str, *forms: str, about: str = "") -> bool:
     return any(
         not _FOR_ELSE.search(each, 0, hit.start()) and of_it.search(each, 0, hit.end())
         for each in pieces
-        if not _TELLS.search(each)
+        if not _TELLS.search(each) and not _THIS_ONCE.search(each)
         for hit in found.finditer(each)
     )
 
@@ -114,11 +111,10 @@ def _kept(message: str, name: str) -> str:
     return re.sub(rf"\b{_WITHOUT}{name}\b", " ", message, flags=re.IGNORECASE)
 
 
-def names_model(message: str, words: "Iterable[str]", *, dearest: bool = False) -> bool:
+def names_model(message: str, words: "Iterable[str]") -> bool:
     """Whether the person wishes for this model, by one of the `words` that tell it from the others."""
     name = _one_of(words)
-    ends = f"{_NUMBER}{_AND_MORE if dearest else ''}{_GOES_ON}"
-    return _wish(_kept(message, name), rf"\b{_TAKES}{name}\b{ends}", rf"\b{name}{_NUMBER}{_ENOUGH}")
+    return _wish(_kept(message, name), rf"\b{_TAKES}{name}\b{_NUMBER}{_GOES_ON}", rf"\b{name}{_NUMBER}{_ENOUGH}")
 
 
 def names_effort(message: str, effort: "Effort", words: "Iterable[str]" = ()) -> bool:
@@ -126,7 +122,7 @@ def names_effort(message: str, effort: "Effort", words: "Iterable[str]" = ()) ->
     much, name = f"(?:{_EFFORTS[effort]})", _one_of(words)
     return _wish(
         _kept(message, much),
-        rf"\b{much}\s+{_EFFORT}\b(?!\s+(?:into|in)\b)",
+        rf"\b{much}\s+{_EFFORT}\b(?!\s+in\b){_GOES_ON}",
         rf"\b{_EFFORT}\s+(?:(?:level|to|on|at|of|is|auf|von)\s+)*{much}\b",
         rf"\b{name}{_NUMBER}\s*,?\s*(?:(?:at|on|and|mit|auf|und)\s+)?{much}(?=\s*(?:$|[,;.!?]|please|bitte))",
         about=rf"\b{name}\b|{_OF_A_JOB}",
@@ -138,9 +134,4 @@ def mentions(message: str, word: str) -> bool:
     return re.search(rf"\b(?:{_EFFORTS.get(word, re.escape(word))})\b", message, re.IGNORECASE) is not None
 
 
-def is_long(message: str) -> bool:
-    """Whether the message is too long to take a word in it for a wish for the dearest."""
-    return len(message) > _LONG
-
-
-__all__ = ["is_long", "mentions", "names_effort", "names_model"]
+__all__ = ["mentions", "names_effort", "names_model"]

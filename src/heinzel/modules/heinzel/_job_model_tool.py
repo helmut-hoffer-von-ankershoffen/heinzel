@@ -1,8 +1,10 @@
 """The tool with which a person has one job done by another model: “do this one with Opus, high effort” (ADR 0227).
 
 What the person names counts at once, with an Undo. A Heinzel that finds by itself that a job needs more asks with a
-card, and never for the models and efforts that only a person chooses. A choice that costs no more than now counts at
-once either way. Once somebody else's words are in the chat, each of them waits on a card.
+card, and a choice that costs no more than now counts at once either way. The models and efforts that only a person
+chooses always wait on a card, and there is none unless the person spoke of them: no reading of a message is sure
+enough to let the dearest run in every run from now on. Once somebody else's words are in the chat, each of them waits
+on a card.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -23,7 +25,7 @@ from heinzel.kernel import Effort
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_choice import JobChoices
 from heinzel.modules.heinzel._job_model import JobModel, in_words, one_of_both, words_in
-from heinzel.modules.heinzel._job_named import is_long, mentions, names_effort, names_model
+from heinzel.modules.heinzel._job_named import mentions, names_effort, names_model
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._model import BaseModel
@@ -101,9 +103,10 @@ class JobModelTool:
                 "description": "Which model does one job and how hard it thinks there, in every run from now on: for "
                 "“do this one with Opus, high effort” or “Haiku is enough for the weather”. The job has to be there "
                 "already; for a new one make it first. What your person named counts at once; what you find better "
-                "yourself and costs more stands on a card. For quick, normal and thorough, or for hz to choose again, "
-                "use `thinking` of heinzel_change; for your answers here, think_change. With no model and no effort "
-                "it says what the job runs on and what there is.",
+                "yourself and costs more stands on a card, and so do the dearest models and an effort above high. "
+                "For quick, normal and thorough, or for hz to choose again, use `thinking` of heinzel_change; for "
+                "your answers here, think_change. With no model and no effort it says what the job runs on and what "
+                "there is.",
                 "schema": {"type": "object", "properties": properties, "additionalProperties": False},
             }
         ]
@@ -137,16 +140,16 @@ class JobModelTool:
         if after == job:
             msg = f"That is so already: it runs on {in_words(chosen)}"
             raise HeinzelError(msg)
-        named, dear = self._named(choices, chosen), choices.by_hand_only(chosen)
-        if dear and not named and not self._spoken_of(choices, chosen):
+        dear = choices.by_hand_only(chosen)
+        if dear and not self._spoken_of(choices, chosen):
             msg = (
                 f"Only your person chooses {dear} for a job: in their own words here, or on the page of the job. By "
                 "yourself take no more than high, and none of the dearest models. Say so if it matters to them"
             )
             raise HeinzelError(msg)
-        named = named and not (dear and is_long(self._message))
         weighed = choices.weigh(now, choices.runs(after))
-        if self._message and not self._heard() and (named or not weighed.more):
+        at_once = not dear and (not weighed.more or self._named(choices, chosen))
+        if self._message and not self._heard() and at_once:
             before = self._crew.stand(one.session)
             author = Author("heinzel", asked.why, self._turn)
             self._journal.update(one.session, job.job_id, fields, author, saw=job)
@@ -187,8 +190,7 @@ class JobModelTool:
     def _wished(self, choices: JobChoices, one: JobModel) -> frozenset[str]:
         """The words of a model where the person wishes for it, else none."""
         words = self._words(choices, one)
-        dearest = bool(choices.by_hand_only(one))
-        return words if names_model(self._message, words, dearest=dearest) else frozenset()
+        return words if names_model(self._message, words) else frozenset()
 
     def _spoken_of(self, choices: JobChoices, chosen: JobModel) -> bool:
         """Whether what only a person chooses stands in their message at all: then it may be asked for with a card."""

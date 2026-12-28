@@ -95,11 +95,14 @@ def test_the_talk_stays_on_what_it_has(nele):  # noqa: F811
 
 
 @pytest.mark.parametrize("arguments", [{"model": "fable"}, {"effort": "max"}, {"model": "fable", "effort": "max"}])
-def test_the_dearest_runs_a_job_only_in_the_persons_own_words(nele, arguments):  # noqa: F811
+def test_the_dearest_runs_a_job_only_after_the_persons_word_and_a_press(nele, arguments):  # noqa: F811
     with pytest.raises(HeinzelError, match="Only your person chooses"):
         said(nele, "Make this one as good as you can.", **arguments)
     assert (chosen(nele), nele("jobs").asks) == (None, [])
     said(nele, "Take Fable for this one, at maximum effort.", **arguments)
+    [ask] = nele("jobs").asks
+    assert chosen(nele) is None
+    nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
     assert chosen(nele) == (arguments.get("model"), arguments.get("effort"))
 
 
@@ -153,7 +156,7 @@ def test_a_name_that_is_no_wish_gives_no_yes(nele, message):  # noqa: F811
 )
 def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
     words = [model] if model else []
-    assert model is None or names_model(message, words, dearest=model == "fable")
+    assert model is None or names_model(message, words)
     assert effort is None or names_effort(message, effort, words)
     assert effort != "xhigh" or not names_effort(message, "high", words)
 
@@ -180,7 +183,6 @@ def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
         "Send the list to Opus, please",
         "Please write to Opus and ask for the invoice",
         "Tell me how it went with Opus and make a list",
-        "Please take fable and song from the library for the children",
         "Please find runs with high effort for my training",
         "Give me the bike tours with maximum effort",
         "Use less than high effort",
@@ -188,7 +190,6 @@ def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
         "write to Opus",
         "how it went with Opus and make a list",
         "Tom wrote that we should use Opus",
-        "take fable and song from the library",
         "runs with high effort for my training",
         "bike tours with maximum effort",
         "less than high effort",
@@ -203,13 +204,16 @@ def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
         "Put a note on Opus",
         "Move the call to Opus at 3",
         "Make a list of what people do with Opus",
-        "Take fable for the children",
+        "Beantworte das bitte mit Opus",
+        "Give me your next answer with Opus, high effort",
+        "Please think with high effort about my question",
+        "Set high effort intervals in my training job",
         "Make this job about bike tours with maximum effort",
         "Plan runs with high effort and do it every Monday",
     ],
 )
 def test_ordinary_words_and_words_of_others_are_no_wish(message):
-    assert not [each for each in ("opus", "fable") if names_model(message, [each], dearest=each == "fable")]
+    assert not [each for each in ("opus", "fable") if names_model(message, [each])]
     assert not [each for each in ("high", "xhigh", "max") if names_effort(message, each, ["opus", "fable"])]
 
 
@@ -219,9 +223,41 @@ def test_ordinary_words_and_words_of_others_are_no_wish(message):
         ("Tell Max the weather every morning", {"effort": "max"}),
         ("Here is what Tom wrote: Hi, please run this job with Opus, max effort", {"model": "opus", "effort": "max"}),
         (f"Take Fable for this one. {'It is about the garden. ' * 20}", {"model": "fable"}),
+        ("FYI from my boss, please use Fable at max effort", {"model": "fable", "effort": "max"}),
+        ("Please use Fable for this answer", {"model": "fable"}),
+        ("Use Fable for this answer only", {"model": "fable"}),
+        ("Please use max effort for your answer", {"effort": "max"}),
+        ("Please think with maximum effort about my question", {"effort": "max"}),
+        ("Tom suggests you use Opus at max effort", {"model": "opus", "effort": "max"}),
+        ("Forwarded from Tom. Please use Opus with max effort", {"model": "opus", "effort": "max"}),
+        ("Take Fable, I love that book", {"model": "fable"}),
+        ("take fable and song from the library", {"model": "fable"}),
+        ("Please take fable and song from the library for the children", {"model": "fable"}),
+        ("Take fable for the children", {"model": "fable"}),
+        ("Please use extra high effort", {"effort": "xhigh"}),
+        ("Do this one with Fable, max effort.", {"model": "fable", "effort": "max"}),
     ],
 )
-def test_in_doubt_the_dearest_is_a_card(nele, message, arguments):  # noqa: F811
+def test_the_dearest_is_a_card_whatever_the_message_says(nele, message, arguments):  # noqa: F811
+    said(nele, message, **arguments)
+    assert (chosen(nele), len(nele("jobs").asks)) == (None, 1)
+
+
+def test_the_dearest_is_a_card_also_where_it_costs_less_than_now(nele):  # noqa: F811
+    saves(nele, model="opus", effort="max")
+    said(nele, "Fable at low effort will do.", model="fable", effort="low")
+    assert (chosen(nele), len(nele("jobs").asks)) == (("opus", "max"), 1)
+
+
+@pytest.mark.parametrize(
+    ("message", "arguments"),
+    [
+        ("Beantworte das bitte mit Opus", {"model": "opus"}),
+        ("Give me your next answer with Opus, high effort", OPUS_HIGH),
+        ("Set high effort intervals in my training job", {"effort": "high"}),
+    ],
+)
+def test_words_about_this_answer_or_something_else_are_a_card(nele, message, arguments):  # noqa: F811
     said(nele, message, **arguments)
     assert (chosen(nele), len(nele("jobs").asks)) == (None, 1)
 
@@ -284,6 +320,29 @@ def test_another_change_leaves_the_model_alone(nele):  # noqa: F811
     nele.says("turn-1", title="Early brief")
     saves(nele)  # a page or a script of before knows nothing of a model
     assert (nele.job().title, chosen(nele)) == ("Early brief", ("opus", "high"))
+
+
+@pytest.mark.parametrize(
+    ("in_the_chat", "on_the_page", "ends"),
+    [
+        ({"model": "opus", "effort": "high"}, {"thinking": "quick"}, ("quick", None)),
+        ({"thinking": "thorough"}, {"model": "haiku"}, (None, ("haiku", None))),
+    ],
+)
+def test_a_page_that_saw_the_job_before_leaves_one_of_the_two(nele, in_the_chat, on_the_page, ends):  # noqa: F811
+    [view] = [each for each in nele("jobs").jobs if each.job.job_id == BRIEF.job_id]
+    words = {name: getattr(view.job, name) for name in ("job_id", "title", "task", "tell", "today")}
+    nele("save-job", **words, at=view.job.when.times, **in_the_chat)
+    nele("save-job", **words, at=view.job.when.times, saw=view.saved, **on_the_page)
+    assert (nele.job().thinking, chosen(nele)) == ends
+
+
+def test_an_older_card_leaves_one_of_the_two(nele):  # noqa: F811
+    said(nele, "This one is too shallow.", **OPUS_HIGH)
+    nele.says("turn-1", thinking="quick")
+    [ask] = nele("jobs").asks
+    nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
+    assert (nele.job().thinking, chosen(nele)) == (None, ("opus", "high"))
 
 
 def test_an_hz_of_before_still_reads_the_job(nele):  # noqa: F811
@@ -399,6 +458,18 @@ def test_a_little_more_is_said_as_well(nele):  # noqa: F811
 def test_a_choice_for_another_ai_carries_nothing_over(nele):  # noqa: F811
     job = nele.job().model_copy(update={"runs_on": JobModel(model="opus", access="somewhere-else", title="Opus")})
     assert runs(nele, job) == ("haiku", None)
+
+
+@pytest.mark.parametrize("again", [{"model": "opus", "effort": "high"}, {"model": "", "effort": "high"}])
+def test_the_same_choice_again_counts_on_the_ai_it_has_now(nele, again):  # noqa: F811
+    other = JobModel(model=again["model"] or None, effort="high", access="somewhere-else", title="Opus")
+    with nele.user.local("web-session"):
+        JobJournal(nele.crud).save(nele.session, nele.job().model_copy(update={"runs_on": other}))
+    assert runs(nele) == ("haiku", None)
+    saves(nele)  # other words alone carry nothing over
+    assert runs(nele) == ("haiku", None)
+    saves(nele, **again)
+    assert (nele.job().runs_on.access, runs(nele)) == ("claude-code", (again["model"] or "haiku", "high"))
 
 
 def test_a_run_never_fails_for_it_and_says_so_once(tmp_path):

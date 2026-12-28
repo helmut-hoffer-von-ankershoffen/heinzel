@@ -381,6 +381,7 @@ extend-glob = [
   "_dream_check.py",
   "_dream_day.py",
   "_guessed.py",
+  "_job_named.py",
   "_local_mind_rules.py",
   "_note_kit.py",
   "_note_text.py",
@@ -450,6 +451,7 @@ juli = "juli"
 juni = "juni"
 marmelade = "marmelade"
 marz = "marz"
+modell = "modell"
 nd = "nd"
 oder = "oder"
 oktober = "oktober"

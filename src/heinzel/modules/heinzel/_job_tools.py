@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_tools",
     "heinzel.modules.heinzel._asked_for",
     "heinzel.modules.heinzel._change_models",
+    "heinzel.modules.heinzel._job_card_words",
     "heinzel.modules.heinzel._job_day_tool",
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
@@ -54,6 +55,7 @@ from heinzel.modules.heinzel._artifact_pages import Word
 from heinzel.modules.heinzel._artifact_tools import ArtifactTools
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import Author
+from heinzel.modules.heinzel._job_card_words import ANEW, CARD, ONTO
 from heinzel.modules.heinzel._job_day_tool import NEW_THINKING, THINKING, Day, DayTool, day_tool, named_fields
 from heinzel.modules.heinzel._job_fields import ChangedMeanwhileError, different
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
@@ -122,16 +124,6 @@ if TYPE_CHECKING:
     type NewTimes = Callable[[JobWhen], JobWhen] | None
 
 _STATE: Final[dict[bool, NewState]] = {True: "pause", False: "resume"}
-_CARD: Final = (
-    "It stands on a card right below your answer. Nothing of it happens before the person presses the button on it; "
-    "words in the chat are no yes. Say in one short sentence that the card is there and that its button starts it, and "
-    "name what you chose yourself, like the time. Don't repeat what the card says."
-)
-_NOT_THIS: Final = (
-    "If that is not what your person asked for, don't tell them to wait or to ask again: call this tool once more now"
-)
-_ANEW: Final = f"{_NOT_THIS}, with the same name and all they asked for, and the new card takes the place of this one."
-_ONTO: Final = f"{_NOT_THIS}. What you name replaces what the card says, and what you leave out stays on it."
 _TIMES: Final[dict[str, JsonValue]] = {
     "every_minutes": {
         "type": "integer",
@@ -593,7 +585,7 @@ class JobTools:
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
         runs = when_in_words(job.when)
         said = f"{runs[:1].upper()}{runs[1:]}" if job.when != before.when else ""
-        return f"{self._waits('Your job is', said)} It would run {runs}. {_ANEW}"
+        return f"{self._waits('Your job is', said)} It would run {runs}. {ANEW}"
 
     def _change_other(self, change: OtherChange, said: "Mapping[str, JsonValue]") -> str:
         fields = named_fields(said, "title", "task", "tell", "today", "thinking", "skill")
@@ -614,9 +606,9 @@ class JobTools:
             itself=itself,
         )
         if (other := ask.other) is None:  # a question about another one always says about whom
-            return _CARD
+            return CARD
         # Its title and its own way to write its name may be a stranger's words, so this chat hears only its own.
-        stands = f" The job would run {when_in_words(other.job.when)}. {_ONTO}" if other.job else ""
+        stands = f" The job would run {when_in_words(other.job.when)}. {ONTO}" if other.job else ""
         head = f"The change of {change.name} stands on a card right below your answer.{stands}"
         return f"{head} {one_press(would(change.name, ask, other))}"
 
@@ -738,7 +730,7 @@ class JobTools:
         job, access = timeless(job), Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)
-        holds = f"The card says: {new.name}, “{job.title}” runs {when_in_words(when)}. {_ANEW}"
+        holds = f"The card says: {new.name}, “{job.title}” runs {when_in_words(when)}. {ANEW}"
         return f"{self._ask(asked, access, new.why, new.needs())} {holds}"
 
     def _ask_access(self, more: _AskAccess) -> str:
@@ -770,7 +762,7 @@ class JobTools:
         if name:
             self._cards[name] = ask.ask_id
         missing = what_is_missing(self._kernel, access) if self._kernel is not None else []
-        said = " ".join([_CARD, *([f"Say this too: {' '.join(missing)}"] if missing else [])])
+        said = " ".join([CARD, *([f"Say this too: {' '.join(missing)}"] if missing else [])])
         return said + found(access)
 
     def _listed(self) -> str:

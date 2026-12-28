@@ -23,7 +23,6 @@ __lazy_modules__ = [
 import contextlib
 import hashlib
 import json
-import os
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -40,7 +39,9 @@ from heinzel.modules.heinzel._job_fields import (
     as_read,
     as_stored,
     beside,
+    changed_in,
     different,
+    placed,
     still_as_seen,
     words_alone,
 )
@@ -103,17 +104,6 @@ def digest_of(asked: "Asked | JsonValue") -> str:
     fields = as_stored(asked) if isinstance(asked, BaseModel) else asked
     text = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def placed(access: Access) -> Access:
-    """What it may use with every folder as the real path it leads to, for that is what the person approves."""
-    may = [
-        each.model_copy(update={"folder": os.path.realpath(os.path.expanduser(each.folder))})  # noqa: PTH111 - `~/` only
-        if isinstance(each, MayFolder)
-        else each
-        for each in access.may
-    ]
-    return Access.model_validate({"may": [each.model_dump() for each in may]})
 
 
 def seen[M: BaseModel](model: M) -> M:
@@ -380,7 +370,7 @@ class JobJournal:
             msg = "This is not the job you saw; look at it again before you change it"
             raise HeinzelError(msg)
         seen_then = self._job(session, record)
-        return self.update(session, job.job_id, different(seen_then, job), author, saw=seen_then)[1].job
+        return self.update(session, job.job_id, changed_in(seen_then, job), author, saw=seen_then)[1].job
 
     def save(self, session: str, job: HeinzelJob, author: Author = THE_PERSON) -> HeinzelJob:
         """Keep a new or a changed job; it counts at once. The job as it stands then.
@@ -595,7 +585,7 @@ class JobJournal:
             self._unmake(ask_id)
         author = Author(ask.by, ask.why, asked=True, after_reading=ask.after_reading)
         if yes and ask.job is not None and ask.was is not None:
-            self.update(session, ask.job.job_id, different(ask.was, ask.job), author, saw=ask.was)
+            self.update(session, ask.job.job_id, changed_in(ask.was, ask.job), author, saw=ask.was)
         if yes and ask.role is not None:
             self.set_role(session, ask.role.words, author, saw=ask.was_role)
         changed = Others(self, session).carry_out(ask) if yes and ask.other is not None else None

@@ -35,7 +35,7 @@ from heinzel.modules.heinzel import _new_self
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._job_fields import different
+from heinzel.modules.heinzel._job_fields import changed_in, different
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
@@ -340,7 +340,7 @@ class Others:
         if other.itself is not None or other.job_is is not None:
             changes = _new_self.do(self._journal, ask, other)
             return ChangedHeinzel(session_id=other.session_id, name=other.name, changes=changes)
-        fields = different(ask.was, other.job) if ask.was is not None and other.job is not None else {}
+        fields = changed_in(ask.was, other.job) if ask.was is not None and other.job is not None else {}
         author = Author(asked=True, after_reading=ask.after_reading)
         jobs = [
             (job.job_id, before != now)
