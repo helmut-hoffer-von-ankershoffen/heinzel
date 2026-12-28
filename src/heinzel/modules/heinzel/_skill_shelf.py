@@ -778,6 +778,15 @@ class SkillShelf:
         off = self.off()
         return [each for each in found if heinzel not in off.get(each.id, ())]
 
+    def used_in(self, turn: str) -> list[Known]:
+        """The skills an answer or a run went by."""
+        if not turn or not self.own.is_dir():
+            return []
+        with self._alone() as db:
+            rows = db.execute("SELECT skill FROM uses WHERE turn = ? ORDER BY number", (turn,)).fetchall()
+            found = [db.execute("SELECT * FROM skills WHERE id = ?", (row["skill"],)).fetchone() for row in rows]
+            return [known_of(row) for row in found if row is not None]
+
     def used(self, known: Known, use: SkillUse) -> None:
         """Note that a Heinzel opened a skill; in one answer it counts once."""
         with self._alone() as db:
