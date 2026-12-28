@@ -14890,6 +14890,8 @@ export interface components {
              * @enum {string}
              */
             kind: "work-items" | "mail" | "calendar" | "documents";
+            /** @description Where a yes lets it read, as far as hz knows now: every account, and what is wrong. */
+            source?: components["schemas"]["JobSource"] | null;
         };
         /**
          * DataRight

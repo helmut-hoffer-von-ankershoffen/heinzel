@@ -10713,6 +10713,17 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a yes lets it read, as far as hz knows now: every account, and what is wrong."
           }
         },
         "required": [

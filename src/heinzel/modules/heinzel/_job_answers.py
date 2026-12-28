@@ -29,7 +29,7 @@ from heinzel.spec._capability_types import Requirement
 from heinzel.spec._chat_tool_contracts import AUTHENTICATION
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._run_changes import CardState, FromRun
-from heinzel.spec._text import redact_emails
+from heinzel.spec._text import display_name, redact_emails
 from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
@@ -76,9 +76,12 @@ def answers_mail(access: Access) -> bool:
 
 def can_answer(kernel: Kernel) -> bool:
     """Whether hz has a mailbox here through which an answer could go out."""
-    if _operation(kernel, SEND) is None or not kernel.provides(CapabilityView):
-        return False
-    adapter, problem = kernel.resolve(CapabilityView).serves(Requirement.parse("mail:write"))
+    return _operation(kernel, SEND) is not None and kernel.provides(CapabilityView) and _can_send(kernel)
+
+
+def _can_send(kernel: Kernel, mailbox: str | None = None) -> bool:
+    """Whether an answer could go out through `mailbox`, or through any that the person chose."""
+    adapter, problem = kernel.resolve(CapabilityView).serves(Requirement(MAIL, frozenset({"write"}), mailbox))
     return adapter is not None and problem is None
 
 
@@ -121,17 +124,23 @@ def whom_for(kernel: Kernel, sign: str) -> _Whom:
     """Whom hz answers for the mail with that sign; what it says of a failure holds no address.
 
     Raises:
-        ChatToolError: If there is no such mail, or nobody to answer.
+        ChatToolError: If there is no such mail, nobody to answer, or its mailbox can't send.
     """
     if (operation := _operation(kernel, _WHOM)) is None:
         msg = "Nothing was done: hz can't answer mails here."
         raise ChatToolError(msg)
     try:
         with kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
-            return cast("_Whom", kernel.invoke(operation, which=sign))
+            whom = cast("_Whom", kernel.invoke(operation, which=sign))
     except HeinzelError as exc:
         msg = f"Nothing was done: {redact_emails(clean_text(str(exc)))}"
         raise ChatToolError(msg) from None
+    # An answer leaves from the mailbox its mail is in, and another one may be the one that can send (ADR 0200).
+    if whom.mailbox and not _can_send(kernel, whom.mailbox):
+        name = display_name(whom.mailbox)
+        msg = f"Nothing was done: hz may only read the mail in {name}, so no answer can go out from there."
+        raise ChatToolError(msg)
+    return whom
 
 
 def on_a_card(kernel: Kernel, chat: str, whom: _Whom, words: str, made: FromRun) -> None:

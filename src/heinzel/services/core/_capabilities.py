@@ -121,7 +121,15 @@ class Capabilities:
         self.in_flight = _InFlight(self.fan_out_cap)
 
     def adapter_for(self, requirement: Requirement) -> tuple[Adapter | None, str | None]:
-        """The adapter that serves `requirement` (pinned or bound), and why it can't, if it can't."""
+        """The adapter that serves `requirement` (pinned or bound), and why it can't, if it can't.
+
+        With several bound (ADR 0161) it is the first that can: one that is not there or only reads takes nothing from
+        the others (ADR 0200). When none can, the first bound says why, as it does when no mode is asked for.
+        """
+        if requirement.adapter is None and requirement.modes:
+            for adapter in self._serving(requirement.capability, requirement.modes):
+                if requirement.modes <= adapter.let.modes:
+                    return adapter, None
         name = requirement.adapter or self.bound(requirement.capability)
         if name is None or name == NO_ADAPTER:
             return None, "no adapter bound"

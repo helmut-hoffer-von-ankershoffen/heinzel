@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { CONNECTORS, displayName } from "@/layout/settingsSections";
 import { cn } from "@/lib/utils";
-import { accessWords, nameOf, onlyReads, placeIn } from "./access";
+import { accessWords, nameOf, onlyReads, placeIn, readFrom } from "./access";
 import { PlaceWords } from "./PlaceWords";
 import { useCalendars } from "./queries";
 import { useReader } from "./thisHz";
@@ -54,8 +54,6 @@ function named(titles: readonly string[]): string {
   return together(shown.map(seen));
 }
 
-const providerName = (provider: string) => seen(displayName(provider));
-
 type SourceProps = { may: May; home?: string; source?: Source };
 
 export const sourceOf = (may: May, sources: readonly Source[]) =>
@@ -70,12 +68,7 @@ function useSource({ may, source }: SourceProps): { from: string; without: strin
   const { read = [], switched_off = [], problem = "", sources_note = "" } = (isCalendar && data) || {};
   const unread = source?.problem || problem || "";
   const names = named(read);
-  // Several connectors, and several accounts of one, may be read at once: a yes is a yes to each, so each is named, also
-  // while one can't be read.
-  const accounts = source?.accounts ?? [];
-  const connectors = source?.provider
-    ? together(accounts.length ? accounts.map(seen) : [source.provider, ...(source.beside ?? [])].map(providerName))
-    : "";
+  const connectors = together(readFrom(source));
   const off = switched_off.length ? t("jobs.access.off", { names: named(switched_off) }) : "";
   const others = source?.others.length
     ? t("jobs.access.others", { names: named(source.others.map((other) => displayName(other))) })

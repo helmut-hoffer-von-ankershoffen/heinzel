@@ -53,8 +53,11 @@ keys then also decides which key is used, and no caller has to change.
    Removing or renaming an account first stops its sign-in that is still open, so nothing comes back afterwards.
 5. A connector keeps each account's sign-in apart and never falls back to another one. What it stores where stands in
    its own documentation.
-6. The card before a yes names every account that is read, and says which one is signed out while the others are read.
-   A yes for an hour covers the accounts it was asked over; one added later ends it.
+6. The card before a yes names every account that is read, and says which one is signed out while the others are read:
+   the card for a job or for more access, and the question in the chat, where *For an hour* and *Always* are pressed.
+   With one account the question says no more than before. A yes for an hour covers the accounts it was asked over; one
+   added later ends it. One that was there and is let read during the hour ends it up to 30 seconds late, for so long hz
+   keeps what a connector said of its sign-in.
 
 **What a person hands over**
 
@@ -72,9 +75,9 @@ keys then also decides which key is used, and no caller has to change.
    again on the way back. So a mail finds back to its mailbox after a restart too. With one bound, ids are untouched.
    A mail whose adapter names no account, for it reads only one, carries the connector's name. A name that accounts of
    two connectors share carries the connector too: `Family (Google)`. A connector that is chosen but not there, for its
-   plugin is missing or did not load, is one of the failures.
+   plugin is missing or did not load, is one of the failures, also when it is the first of the list.
 11. A reply goes to the connector that holds the mail. A new draft goes to the first one that can write. One that only
-    reads says so when it is asked to write.
+    reads says so when it is asked to write, and a Heinzel hears it before an answer stands on a card.
 12. `read_several` is an optional read: hz asks each connector for its own mails, and reads one after the other where a
     connector lacks it. The files of a mail (`attachment`, `attachments`) are optional too, and come from the connector
     that holds the mail.
@@ -85,6 +88,9 @@ keys then also decides which key is used, and no caller has to change.
 - Good: another vendor gets several accounts by adding one small protocol.
 - Bad: an id a program kept from before the second mail connector was switched on is refused, with a sentence on how to
   name it.
+- Bad: the short sign of a mail is made from its id, so it changes with the second mail connector too. "One mail gets
+  one answer" (ADR 0197) then no longer knows the answers from before that day, and a Heinzel may write a second one; it
+  still waits for a press.
 - Bad: a configuration with a list for `mail` can't be read by an older hz, as with documents (ADR 0161).
 - Bad: which connector serves `mail` counts from hz's next start. So the first mailbox of a further connector is read
   after a restart, and the last one is asked for until then; the connector's page says so and has the button.
@@ -95,8 +101,9 @@ keys then also decides which key is used, and no caller has to change.
 `tests/unit/modules/connector_sign_in_test.py` holds the sign-in rules, `tests/unit/kernel/multi_adapter_test.py` the
 routing, `tests/integration/mail_test.py` that a mailbox that fails is named, and
 `tests/unit/modules/heinzel_job_two_accounts_test.py` a brief over two accounts, from the run to Today. What the card
-names is in `tests/unit/modules/heinzel_several_sources_test.py`. That one account's token never serves another is
-tested in the plugin that keeps it.
+names is in `tests/unit/modules/heinzel_several_sources_test.py`, and what the question in the chat names, with the mail
+of two connectors in both orders, in `tests/unit/modules/heinzel_two_connectors_test.py`. That one account's
+token never serves another is tested in the plugin that keeps it.
 
 ## More Information
 
