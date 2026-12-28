@@ -7252,6 +7252,123 @@
         "title": "ClaudeSummary",
         "type": "object"
       },
+      "ClaudeTask": {
+        "description": "A scheduled task as it stands at Claude.",
+        "properties": {
+          "about": {
+            "default": "",
+            "description": "Its own short description.",
+            "title": "About",
+            "type": "string"
+          },
+          "changes": {
+            "default": false,
+            "description": "Whether it may change files in its folders without asking.",
+            "title": "Changes",
+            "type": "boolean"
+          },
+          "cron": {
+            "default": "",
+            "description": "Its times, as a cron line in local time; empty: once, or by hand.",
+            "title": "Cron",
+            "type": "string"
+          },
+          "folders": {
+            "description": "The folders it was given.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "in_cloud": {
+            "default": false,
+            "description": "Whether it runs in Claude's cloud by now.",
+            "title": "In Cloud",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it ran last.",
+            "title": "Last Run"
+          },
+          "on": {
+            "default": true,
+            "description": "Whether it is on at Claude.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "once": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one moment at which it runs.",
+            "title": "Once"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why hz can't read all of it; empty when it can.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "description": "The whole prompt, word for word.",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where it is: `code`, `cowork`, or `told` by an agent.",
+            "enum": [
+              "code",
+              "cowork",
+              "told"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its name there.",
+            "title": "Title",
+            "type": "string"
+          },
+          "tools": {
+            "description": "The tools it may use for good.",
+            "items": {
+              "$ref": "#/components/schemas/ToolUsed"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "title"
+        ],
+        "title": "ClaudeTask",
+        "type": "object"
+      },
       "Cleared": {
         "description": "What is left of the words of a text.",
         "properties": {
@@ -7724,6 +7841,41 @@
           "until"
         ],
         "title": "CommandView",
+        "type": "object"
+      },
+      "Compared": {
+        "description": "The latest results of both, the newest first.",
+        "properties": {
+          "claude": {
+            "description": "Those of the old task.",
+            "items": {
+              "$ref": "#/components/schemas/RunResult"
+            },
+            "title": "Claude",
+            "type": "array"
+          },
+          "heinzel": {
+            "description": "Those of the Heinzel.",
+            "items": {
+              "$ref": "#/components/schemas/RunResult"
+            },
+            "title": "Heinzel",
+            "type": "array"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why hz has none of the old task.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/ScheduledTask"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "title": "Compared",
         "type": "object"
       },
       "CompiledContract": {
@@ -21851,6 +22003,55 @@
         "title": "Navigate",
         "type": "object"
       },
+      "Need": {
+        "description": "One thing the task needs.",
+        "properties": {
+          "has": {
+            "description": "Whether a Heinzel has it once the person has pressed.",
+            "title": "Has",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "What kind of thing.",
+            "enum": [
+              "times",
+              "command",
+              "folder",
+              "web",
+              "search",
+              "connector",
+              "data",
+              "notice",
+              "alert",
+              "memory",
+              "length",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "description": "How, or what is missing, in hz's words.",
+            "maxLength": 600,
+            "title": "Says",
+            "type": "string"
+          },
+          "what": {
+            "description": "Which one, such as a program, a folder or a connector.",
+            "maxLength": 300,
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "what",
+          "has"
+        ],
+        "title": "Need",
+        "type": "object"
+      },
       "Neighbour": {
         "description": "A Heinzel of another workspace, as that one said last.",
         "properties": {
@@ -30342,6 +30543,46 @@
         "title": "RunOperation",
         "type": "object"
       },
+      "RunResult": {
+        "description": "What came of one run.",
+        "properties": {
+          "at": {
+            "description": "When it began.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it took.",
+            "title": "Seconds"
+          },
+          "text": {
+            "default": "",
+            "description": "What it said at the end.",
+            "title": "Text",
+            "type": "string"
+          },
+          "went": {
+            "default": "",
+            "description": "Why there is no text, or why it is not whole; else empty.",
+            "title": "Went",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "RunResult",
+        "type": "object"
+      },
       "SamplerState": {
         "additionalProperties": false,
         "description": "How the sampler runs: its rate, its own cost and how exact its shares are.",
@@ -31088,6 +31329,160 @@
           "status"
         ],
         "title": "ScheduledNotificationView",
+        "type": "object"
+      },
+      "ScheduledTask": {
+        "description": "A task on the list, with how far a Heinzel is with it.",
+        "properties": {
+          "about": {
+            "default": "",
+            "description": "Its own short description.",
+            "title": "About",
+            "type": "string"
+          },
+          "changed": {
+            "default": false,
+            "description": "Whether the prompt or the times at Claude are others since.",
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "heinzel": {
+            "default": "",
+            "description": "What that Heinzel is called.",
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "job_id": {
+            "default": "",
+            "description": "Its job.",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "key": {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the old one ran last.",
+            "title": "Last Run"
+          },
+          "on": {
+            "description": "Whether the old one is on, as far as hz can see.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "paused": {
+            "default": false,
+            "description": "Whether that job is paused: then nobody may be doing it.",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why hz can't read all of it.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "proposed_by": {
+            "default": "",
+            "description": "The agent that proposed it.",
+            "title": "Proposed By",
+            "type": "string"
+          },
+          "sees": {
+            "default": true,
+            "description": "Whether hz sees by itself when the old one is off; else the person says so.",
+            "title": "Sees",
+            "type": "boolean"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Heinzel that does it now.",
+            "title": "Session Id"
+          },
+          "source": {
+            "description": "Where it is: `code`, `cowork`, or `told` by an agent.",
+            "enum": [
+              "code",
+              "cowork",
+              "told"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "description": "`found`, `proposed` by an agent, on `trial` beside the old one, or `moved`: the old one is off.",
+            "enum": [
+              "found",
+              "proposed",
+              "trial",
+              "moved"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its name.",
+            "title": "Title",
+            "type": "string"
+          },
+          "when": {
+            "description": "Its times in words.",
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "title",
+          "when",
+          "on",
+          "state"
+        ],
+        "title": "ScheduledTask",
+        "type": "object"
+      },
+      "ScheduledTasks": {
+        "description": "The scheduled tasks hz knows of.",
+        "properties": {
+          "problems": {
+            "description": "What hz could not read, in plain words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "tasks": {
+            "description": "Those on this Mac, and told.",
+            "items": {
+              "$ref": "#/components/schemas/ScheduledTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "title": "ScheduledTasks",
         "type": "object"
       },
       "SearchAnswered": {
@@ -35779,6 +36174,119 @@
         "title": "TagJoin",
         "type": "object"
       },
+      "TakenOver": {
+        "description": "What a press has made.",
+        "properties": {
+          "job_id": {
+            "description": "Its job.",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel that does it now.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/ScheduledTask"
+          }
+        },
+        "required": [
+          "task",
+          "session_id",
+          "job_id"
+        ],
+        "title": "TakenOver",
+        "type": "object"
+      },
+      "TakeoverPlan": {
+        "description": "What one press would make of a task.",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "All the Heinzel may use by itself after the press."
+          },
+          "digest": {
+            "description": "What the press must name.",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "heinzel": {
+            "description": "What the new Heinzel is called.",
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job as it would be; null when it can't be one."
+          },
+          "limits": {
+            "description": "What holds for every run of a Heinzel.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "needs": {
+            "description": "What it needs, the missing things first.",
+            "items": {
+              "$ref": "#/components/schemas/Need"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "new_when": {
+            "default": "",
+            "description": "The times the job would have, in words.",
+            "title": "New When",
+            "type": "string"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why it can't be taken over; empty when it can.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "same_times": {
+            "default": false,
+            "description": "Whether both come at the same times.",
+            "title": "Same Times",
+            "type": "boolean"
+          },
+          "skill": {
+            "default": "",
+            "description": "The skill the prompt becomes when it is too long for a job.",
+            "title": "Skill",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/ClaudeTask"
+          },
+          "when": {
+            "description": "The old times in words.",
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "when",
+          "heinzel",
+          "digest"
+        ],
+        "title": "TakeoverPlan",
+        "type": "object"
+      },
       "TalkAsk": {
         "description": "What a Heinzel asks about the talk: another model, or to think harder than High.",
         "properties": {
@@ -38638,6 +39146,29 @@
           "text"
         ],
         "title": "ToolReference",
+        "type": "object"
+      },
+      "ToolUsed": {
+        "description": "A tool somebody allowed this task for good.",
+        "properties": {
+          "name": {
+            "description": "Its name at Claude, such as `Bash`.",
+            "maxLength": 256,
+            "title": "Name",
+            "type": "string"
+          },
+          "rule": {
+            "default": "",
+            "description": "For what, such as `git status:*`; empty: for all.",
+            "maxLength": 1000,
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ToolUsed",
         "type": "object"
       },
       "ToolWork": {
@@ -43800,6 +44331,101 @@
         "title": "heinzel_note_undo_Input",
         "type": "object"
       },
+      "heinzel_offer_scheduled_task_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "What the agent is called.",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Agent",
+            "type": "string"
+          },
+          "changes": {
+            "default": false,
+            "description": "Whether it changes files in them.",
+            "title": "Changes",
+            "type": "boolean"
+          },
+          "cron": {
+            "default": "",
+            "description": "Its times as a cron line of five fields in local time; or empty.",
+            "maxLength": 200,
+            "title": "Cron",
+            "type": "string"
+          },
+          "folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folders it works in, as full paths.",
+            "title": "Folders"
+          },
+          "prompt": {
+            "description": "The whole prompt.",
+            "maxLength": 60000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Title",
+            "type": "string"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tools it uses, by Claude's names, like Bash.",
+            "title": "Tools"
+          }
+        },
+        "required": [
+          "agent",
+          "title",
+          "prompt"
+        ],
+        "title": "heinzel_offer_scheduled_task_Input",
+        "type": "object"
+      },
+      "heinzel_old_task_is_off_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "heinzel_old_task_is_off_Input",
+        "type": "object"
+      },
       "heinzel_pause_agent_schedule_Input": {
         "additionalProperties": false,
         "properties": {
@@ -44454,6 +45080,31 @@
         "title": "heinzel_propose_skill_sharing_Input",
         "type": "object"
       },
+      "heinzel_propose_takeover_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "What the agent is called.",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Agent",
+            "type": "string"
+          },
+          "key": {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "agent"
+        ],
+        "title": "heinzel_propose_takeover_Input",
+        "type": "object"
+      },
       "heinzel_publish_draft_workflow_Input": {
         "additionalProperties": false,
         "properties": {
@@ -44490,6 +45141,22 @@
           "approval_proof"
         ],
         "title": "heinzel_publish_draft_workflow_Input",
+        "type": "object"
+      },
+      "heinzel_put_away_takeover_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "heinzel_put_away_takeover_Input",
         "type": "object"
       },
       "heinzel_queue_agent_notification_Input": {
@@ -46162,6 +46829,29 @@
           "line_id"
         ],
         "title": "heinzel_take_out_of_summary_Input",
+        "type": "object"
+      },
+      "heinzel_take_over_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "The digest of the plan you read.",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "key": {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "digest"
+        ],
+        "title": "heinzel_take_over_Input",
         "type": "object"
       },
       "heinzel_todo_change_Input": {
@@ -49724,6 +50414,73 @@
         ]
       }
     },
+    "/heinzel/claude-task": {
+      "get": {
+        "description": "Show what a scheduled task does, when, what it needs, and which of that a Heinzel has.",
+        "operationId": "heinzel_claude_task",
+        "parameters": [
+          {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The task, as `claude-tasks` names it; no name of an account.",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoverPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what a scheduled task does, when, what it needs, and which of that a Heinzel has.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/claude-tasks": {
+      "get": {
+        "description": "List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each.",
+        "operationId": "heinzel_claude_tasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledTasks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/coming": {
       "get": {
         "description": "Show what all your Heinzels do by themselves in the next days, by day and time.",
@@ -49914,6 +50671,51 @@
           }
         },
         "summary": "List what your Heinzels run on this Mac now, and what they ran in the last seven days.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/compare-takeover": {
+      "get": {
+        "description": "Show the latest results of a scheduled task and of the Heinzel that does it too.",
+        "operationId": "heinzel_compare_takeover",
+        "parameters": [
+          {
+            "description": "The task, as `claude-tasks` names it; no name of an account.",
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The task, as `claude-tasks` names it; no name of an account.",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Compared"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show the latest results of a scheduled task and of the Heinzel that does it too.",
         "tags": [
           "heinzel"
         ]
@@ -53627,6 +54429,90 @@
         ]
       }
     },
+    "/heinzel/offer-scheduled-task": {
+      "post": {
+        "description": "Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.",
+        "operationId": "heinzel_offer_scheduled_task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_offer_scheduled_task_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledTask"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/old-task-is-off": {
+      "post": {
+        "description": "Say that you switched the old task off, where hz can't see it; hz switches nothing off at Claude.",
+        "operationId": "heinzel_old_task_is_off",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_old_task_is_off_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledTask"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say that you switched the old task off, where hz can't see it; hz switches nothing off at Claude.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/outside-agents": {
       "get": {
         "description": "List the outside agents that give your Heinzels tasks, with their last use and what they may hear.",
@@ -54497,6 +55383,48 @@
         ]
       }
     },
+    "/heinzel/propose-takeover": {
+      "post": {
+        "description": "Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses.",
+        "operationId": "heinzel_propose_takeover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_propose_takeover_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledTask"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/publish-draft-workflow": {
       "post": {
         "description": "Publish only the exact standing draft grant approved through the trusted human boundary.",
@@ -54534,6 +55462,48 @@
           }
         },
         "summary": "Publish only the exact standing draft grant approved through the trusted human boundary.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/put-away-takeover": {
+      "post": {
+        "description": "Put an agent's suggestion about a scheduled task away.",
+        "operationId": "heinzel_put_away_takeover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_put_away_takeover_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledTasks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put an agent's suggestion about a scheduled task away.",
         "tags": [
           "heinzel"
         ]
@@ -57338,6 +58308,48 @@
           }
         },
         "summary": "Take a line of yours out of a chat's summary again.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/take-over": {
+      "post": {
+        "description": "Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is.",
+        "operationId": "heinzel_take_over",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_take_over_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakenOver"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is.",
         "tags": [
           "heinzel"
         ]

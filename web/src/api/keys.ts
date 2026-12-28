@@ -59,6 +59,13 @@ export const keys = {
     artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
     nights: (session: string) => ["heinzel", "nights", session] as const,
     outsideAgents: ["heinzel", "outside-agents"],
+    /** The scheduled tasks of Claude that a Heinzel takes over. */
+    takeover: {
+      all: ["heinzel", "takeover"],
+      list: ["heinzel", "takeover", "list"],
+      plan: (task: string) => ["heinzel", "takeover", "plan", task] as const,
+      compared: (task: string) => ["heinzel", "takeover", "compared", task] as const,
+    },
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
     /** What is on the alert screen now, and what each Heinzel may bring up on it. */
     alerts: ["heinzel", "alerts"],

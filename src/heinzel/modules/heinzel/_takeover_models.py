@@ -57,6 +57,9 @@ class ScheduledTask(BaseModel):
     about: str = Field(default="", description="Its own short description.")
     when: str = Field(description="Its times in words.")
     on: bool = Field(description="Whether the old one is on, as far as hz can see.")
+    sees: bool = Field(
+        default=True, description="Whether hz sees by itself when the old one is off; else the person says so."
+    )
     last_run: AwareDatetime | None = Field(default=None, description="When the old one ran last.")
     state: State = Field(
         description="`found`, `proposed` by an agent, on `trial` beside the old one, or `moved`: the old one is off."

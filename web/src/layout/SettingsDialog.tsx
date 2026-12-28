@@ -12,6 +12,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { Switch } from "@/components/ui/switch";
+import { ScheduledTasks } from "@/heinzel/takeover/ScheduledTasks";
 import { type MessageKey, t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
@@ -359,7 +360,9 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
             </div>
           </>
         ) : current === FROM_CLAUDE ? (
-          <FromClaudeSection />
+          <FromClaudeSection>
+            <ScheduledTasks />
+          </FromClaudeSection>
         ) : current === CONNECTORS ? (
           <ConnectorsSection
             connectors={nav.connectors}

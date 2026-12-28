@@ -19,7 +19,7 @@ export const outside = {
     "They find a Heinzel, give it a task and ask how far it is. What it would change or send still waits for your own press.",
   "outside.here": "Programs on this Mac",
   "outside.overHttp": "Also agents with a token, from the next start of hz",
-  "outside.connect": "To connect Claude Code, run this once in a terminal:",
+  "outside.connect": "The command that connects Claude Code:",
   "outside.none": "None yet.",
   "outside.unavailable": "Couldn't load the agents. Reload to try.",
   "outside.unknown": "AI company not known",

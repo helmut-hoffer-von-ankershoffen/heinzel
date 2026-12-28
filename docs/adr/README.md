@@ -216,6 +216,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0245](0245-a-heinzel-brings-an-alert-up-only-at-its-persons-word.md) A Heinzel brings an alert up only at its person's word | proposed · 26 Dec<br>partial |  |
 | [0246](0246-files-and-skills-are-the-same-on-all-macs-of-a-person.md) Files and skills are the same on all Macs of a person, and words in them are found on each | proposed · 26 Dec<br>partial |  |
 | [0247](0247-an-outside-agent-gives-a-heinzel-a-task.md) An outside agent gives a Heinzel a task | proposed · 26 Dec<br>partial |  |
+| [0250](0250-a-heinzel-takes-over-a-scheduled-task-of-claude-beside-the-old-one-first.md) A Heinzel takes over a scheduled task of Claude, beside the old one first | proposed · 28 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

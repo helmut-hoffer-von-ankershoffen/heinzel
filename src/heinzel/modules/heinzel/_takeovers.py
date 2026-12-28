@@ -134,6 +134,7 @@ class Takeovers:
             about=task.about,
             when=times_of(task.cron, task.once, datetime.now(UTC)).words,
             on=not off,
+            sees=seen,
             last_run=task.last_run,
             state=("moved" if off else "trial") if doing else "proposed" if kept.by else "found",
             proposed_by=kept.by,

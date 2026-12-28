@@ -1517,6 +1517,166 @@ Module `heinzel`. Read-only. Result: `OwnTimes {session_id: string, entries: lis
 }
 ```
 
+## `heinzel_claude_tasks`
+
+List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each.
+
+Module `heinzel`. Read-only. Result: `ScheduledTasks {tasks: list[ScheduledTask], problems: list[string]}`.
+
+```json
+{
+  "properties": {},
+  "title": "heinzel_claude_tasksArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_claude_task`
+
+Show what a scheduled task does, when, what it needs, and which of that a Heinzel has.
+
+Module `heinzel`. Read-only. Result: `TakeoverPlan {task: ClaudeTask, when: string, job: HeinzelJob \| null, new_when: string, same_times: boolean, needs: list[Need], access: Access, skill: string, heinzel: string, limits: list[string], problem: string, digest: string}`.
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "The task, as `claude-tasks` names it; no name of an account.",
+      "pattern": "^[a-f0-9]{16}$",
+      "title": "Key",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "title": "heinzel_claude_taskArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_propose_takeover`
+
+Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses.
+
+Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'code' \| 'cowork' \| 'told', title: string, about: string, when: string, on: boolean, sees: boolean, last_run: string \| null, state: 'found' \| 'proposed' \| 'trial' \| 'moved', proposed_by: string, session_id: string \| null, heinzel: string, job_id: string, paused: boolean, changed: boolean, problem: string}`.
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "The task, as `claude-tasks` names it; no name of an account.",
+      "pattern": "^[a-f0-9]{16}$",
+      "title": "Key",
+      "type": "string"
+    },
+    "agent": {
+      "description": "What the agent is called.",
+      "maxLength": 60,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+      "title": "Agent",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "agent"
+  ],
+  "title": "heinzel_propose_takeoverArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_offer_scheduled_task`
+
+Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.
+
+Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'code' \| 'cowork' \| 'told', title: string, about: string, when: string, on: boolean, sees: boolean, last_run: string \| null, state: 'found' \| 'proposed' \| 'trial' \| 'moved', proposed_by: string, session_id: string \| null, heinzel: string, job_id: string, paused: boolean, changed: boolean, problem: string}`.
+
+```json
+{
+  "properties": {
+    "agent": {
+      "description": "What the agent is called.",
+      "maxLength": 60,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+      "title": "Agent",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+      "title": "Title",
+      "type": "string"
+    },
+    "prompt": {
+      "description": "The whole prompt.",
+      "maxLength": 60000,
+      "minLength": 1,
+      "title": "Prompt",
+      "type": "string"
+    },
+    "cron": {
+      "default": "",
+      "description": "Its times as a cron line of five fields in local time; or empty.",
+      "maxLength": 200,
+      "title": "Cron",
+      "type": "string"
+    },
+    "tools": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The tools it uses, by Claude's names, like Bash.",
+      "title": "Tools"
+    },
+    "folders": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The folders it works in, as full paths.",
+      "title": "Folders"
+    },
+    "changes": {
+      "default": false,
+      "description": "Whether it changes files in them.",
+      "title": "Changes",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "agent",
+    "title",
+    "prompt"
+  ],
+  "title": "heinzel_offer_scheduled_taskArguments",
+  "type": "object"
+}
+```
+
 ## `heinzel_list`
 
 List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run.
