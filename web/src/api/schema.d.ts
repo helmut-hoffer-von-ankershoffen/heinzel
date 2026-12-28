@@ -9996,6 +9996,12 @@ export interface components {
          */
         AlertsUp: {
             /**
+             * Hide Titles
+             * @description Whether the Mac's window says only who has something, as `org.countdown.hide_titles` sets it.
+             * @default false
+             */
+            hide_titles: boolean;
+            /**
              * Next
              * @description When to look again without being told: then one comes back. None: nothing waits.
              */

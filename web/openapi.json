@@ -2348,6 +2348,12 @@
       "AlertsUp": {
         "description": "What stands on the one screen for alerts now.",
         "properties": {
+          "hide_titles": {
+            "default": false,
+            "description": "Whether the Mac's window says only who has something, as `org.countdown.hide_titles` sets it.",
+            "title": "Hide Titles",
+            "type": "boolean"
+          },
           "next": {
             "anyOf": [
               {

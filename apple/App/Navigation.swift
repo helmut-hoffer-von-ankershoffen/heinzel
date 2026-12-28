@@ -179,6 +179,31 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         """
 
     var countdownEndpoint: Endpoint { endpoint }
+
+    /// One request of the alerts window through this page's signed-in session (ADR 0245): the body hz answered with,
+    /// or nil. A `body` makes it a POST. The session token stays in the page.
+    func alertRequest(_ path: String, body: String? = nil, post: Bool = false) async -> Data? {
+        guard isSelected(), let workspace, workspace.url.map(endpoint.owns) == true,
+              let value = try? await inspectWorkspace(
+                in: workspace, arguments: ["path": path, "body": body ?? "", "post": post || body != nil], body: """
+                    const response = await fetch(path, {
+                        ...options, method: post ? 'POST' : 'GET',
+                        headers: { ...options.headers, 'Content-Type': 'application/json' },
+                        ...(body ? { body } : {})
+                    });
+                    return response.ok ? await response.text() : null;
+                    """) as? String,
+              self.workspace === workspace, value.utf8.count <= 131_072 else { return nil }
+        return Data(value.utf8)
+    }
+
+    /// Has the page go where an alert leads; hz made the path.
+    func openAlert(route: String) {
+        guard let workspace, workspace.url.map(endpoint.owns) == true,
+              let data = try? JSONEncoder().encode(route) else { return }
+        workspace.evaluateJavaScript("window.dispatchEvent(new CustomEvent('hz:alert-open', { detail: { route: "
+            + String(decoding: data, as: UTF8.self) + " } }))", completionHandler: nil)
+    }
     #endif
 
     func openChat(_ request: HeinzelChatRequest) {

@@ -223,6 +223,9 @@ reads it afresh, so no restart is needed. A calendar must be connected.
 Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.swift`, run with the flag check by
 `tests/integration/apple_attention_test.py`.
 
+The same kind of window shows what a Heinzel was asked to alert to ([ADR 0245](../docs/adr/0245-a-heinzel-brings-an-alert-up-only-at-its-persons-word.md),
+`App/AlertPanel.swift`, Mac only), with the probe `tests/AlertPanelTests.swift` in the same test file.
+
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace. The app does not ask for the camera. Before files in a chat (`heinzel_things`) are switched on, its camera entitlement and `NSCameraUsageDescription` have to come back: without them taking a photo ends the app on iPhone and iPad. A file field opens the Mac's file panel. The page reads `heinzelDesktop.addFiles` to know an app that can do this. A chat's Screenshot (`heinzelDesktop.screenshot`, [ADR 0233](../docs/adr/0233-a-screenshot-goes-into-the-message-by-one-press.md)) starts the Mac's `screencapture` and needs Screen & System Audio Recording for an area; a window from the system's picker needs no permission, nor does Apple's picker of screenshots on iPhone and iPad.
 
 **Workspace audio**, which the Electron app offers, is not available here. In a macOS 27.0.1 playback probe,

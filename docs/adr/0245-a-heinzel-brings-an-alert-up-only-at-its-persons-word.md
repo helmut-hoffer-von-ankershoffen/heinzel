@@ -64,9 +64,18 @@ decides who may interrupt, and whoever watches something only says what happened
   page that isn't private, such as "No PRs of hz merged from 17:00 to 18:00", stands there as it is (ADR 0238). A page
   that shows the screen marks the notice as shown. The notice offers no answer into the chat, and the phone treats it as
   important.
-- **Over other apps on the Mac** the app shows the same screen in a window like the countdown's, without a sound and
-  without taking the keyboard. It asks hz through the open page. It stays away while hz itself is in front, while the
-  countdown's window is up and while the screen is locked; when others see the screen it says only who has something.
+- **Over other apps on the Mac** the app shows what is up in a window of its own, built like the countdown's, on every
+  screen and space, without a sound and without taking the keyboard. It asks hz through the workspace's page, which the
+  app holds also with no window open. There the page shows no screen of its own; a browser, and an app from before, keep
+  it. Its answers are "Later", "Seen" (the "Got it" of the page) and, with one alert or on each line, "Open the talk",
+  or "Open" for what is no talk. Escape means "Later" once the window was clicked. It stays away while the countdown of
+  a meeting stands (a card of an invitation does not count) and while the screen is locked. When others see the screen
+  it says only who has something; "Hide titles" of the countdown comes with the alerts, so it holds before the countdown
+  was read and with it off. A notice counts as shown only when a key or the pointer of the Mac was used within the last
+  minute, so a phone still gets it from somebody who is away. It shows the alerts of the workspace that is selected.
+  "Take it back" is not on it: that stands on the Heinzel's page. Its buttons rest for 700 ms, also after the lock
+  screen; a press right after it closed goes to what lies under it. A card on the page that asks does not hold it back:
+  it covers no page and takes no key from one.
 - **Words of others** stand in quotes under their writer's name, as plain text, without characters nobody sees.
 
 ### Consequences

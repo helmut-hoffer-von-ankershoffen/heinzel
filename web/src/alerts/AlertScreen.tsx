@@ -50,28 +50,32 @@ function useMayStand(wanted: boolean): boolean {
   return wanted && stands;
 }
 
-/** "Open" pressed in the Mac app's window over other apps: the page answers it and goes there. */
-function useOpenFromApp(up: AlertView[]) {
+/** "Open" pressed in the Mac app's window over other apps: the app has answered it, the page goes there. */
+function useOpenFromApp() {
   const navigate = useNavigate();
-  const { mutate } = useAnswerAlerts();
   useEffect(() => {
     const open = (event: Event) => {
-      const id = (event as CustomEvent<{ alert_id?: string } | null>).detail?.alert_id;
-      const alert = up.find((each) => each.alert_id === id);
-      if (!alert) return;
-      mutate({ alert_ids: [alert.alert_id], answer: "open" });
-      navigate(alert.route);
+      const route = (event as CustomEvent<{ route?: unknown } | null>).detail?.route;
+      if (typeof route === "string" && /^\/(?![/\\])/.test(route)) navigate(route);
     };
     window.addEventListener("hz:alert-open", open);
     return () => window.removeEventListener("hz:alert-open", open);
-  }, [up, mutate, navigate]);
+  }, [navigate]);
 }
+
+/** The Mac app shows the alerts in its own window over all apps; an app from before has none and keeps this screen. */
+const appShowsThem = () =>
+  (window as Window & { heinzelDesktop?: { alertWindow?: boolean } }).heinzelDesktop?.alertWindow === true;
 
 const NONE: AlertView[] = [];
 
 export function AlertScreen() {
+  useOpenFromApp();
+  return appShowsThem() ? null : <PageScreen />;
+}
+
+function PageScreen() {
   const up = useAlerts().data?.up ?? NONE;
-  useOpenFromApp(up);
   const stands = useMayStand(up.length > 0);
   const [closing, setClosing] = useState(false);
   const was = useRef(false);
