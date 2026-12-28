@@ -41,6 +41,7 @@ def test_list_show_export_sync_and_unexport(settings, tmp_path):
     assert code == 0, listed
     assert {(s["name"], s["source"]) for s in listed["skills"]} == {
         ("explain-heinzel", "core"),
+        ("make-a-native-widget", "core"),
         ("make-a-page", "core"),
         ("review-notes", "plugin"),
     }
@@ -57,7 +58,7 @@ def test_list_show_export_sync_and_unexport(settings, tmp_path):
     code, removed = hz(k, "system", "skill", "unexport", "--all-skills")
     assert (code, sorted(i["name"] for i in removed["items"])) == (
         0,
-        ["explain-heinzel", "make-a-page", "review-notes"],
+        ["explain-heinzel", "make-a-native-widget", "make-a-page", "review-notes"],
     )
 
 

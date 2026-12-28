@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._meeting_beside",
+    "heinzel.modules.org._meetings_round",
     "heinzel.modules.org._outside_errors",
     "heinzel.modules.org._reminder_looks",
     "heinzel.modules.org._reminder_reads",
@@ -101,7 +102,8 @@ from heinzel.modules.org._invitation_service import (
 from heinzel.modules.org._invitation_service import answer as answer_invited
 from heinzel.modules.org._meeting_beside import cards, editable, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
-from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
+from heinzel.modules.org._meetings_cache import MeetingsCache
+from heinzel.modules.org._meetings_round import Asks, one_round
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._outside_errors import posted
 from heinzel.modules.org._profile import ProfileService, ask_profile
@@ -570,13 +572,8 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     counting, known = countdown_enabled(), going_on(kernel)
     adapter = view.serves(CALENDAR)[0]
     key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, known)
-    loaders = Loaders(
-        agenda=lambda: kernel.call(reminder_agenda if known else agenda),
-        week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
-        # The countdown's own read, with your zone and address: else a card's revision is not the one an act needs.
-        events=(lambda: kernel.call(attention_events)) if counting else None,
-        speaker=lambda: speaker(kernel),
-    )
+    asks = Asks(reminder_agenda if known else agenda, attention_events if counting else None, around=known)
+    loaders = one_round(kernel, calendar, view, choice, lambda: local_now(settings.timezone), asks)
     reads = cache.reads(key, loaders)
     shown = cards(reads, Now(now, settings.email), _writes(kernel, view))
     return shown.model_copy(update={"invitations": waiting(*_invited(kernel, view))})
