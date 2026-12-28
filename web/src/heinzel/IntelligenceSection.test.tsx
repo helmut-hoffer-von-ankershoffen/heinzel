@@ -137,6 +137,19 @@ describe("IntelligenceSection", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  it("takes a press while the one before is being saved: the newest wins", async () => {
+    const server = serve(view("medium"));
+    show();
+    await screen.findByRole("radiogroup", { name: "How hard it thinks" });
+    const press = (name: string) => fireEvent.click(within(levels()).getByRole("radio", { name }));
+    press("Thoroughly");
+    press("Normally");
+    await waitFor(() => expect(server.saved).toHaveLength(2));
+    expect(server.saved[1]).toMatchObject({ level: "medium", expected_revision: 4 });
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true");
+  });
+
   it("moves and saves with the arrow keys", async () => {
     const server = serve(view("medium"));
     show();
