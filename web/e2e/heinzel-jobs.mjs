@@ -191,6 +191,7 @@ function workspace({
   files = [],
   ai = "claude-code",
   widgets = [],
+  own = [],
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const limit = { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false };
@@ -426,7 +427,7 @@ function workspace({
     "/api/heinzel/restore": session,
     "/api/heinzel/own-schedule": (_, query) => ({
       session_id: query.get("session_id"),
-      entries: [],
+      entries: own,
       today: 0,
       a_day: 48,
     }),
@@ -797,6 +798,7 @@ async function watch(options) {
 async function ranOn(options) {
   const named = (words, more = {}) => ({ words, now: null, chosen: "", why: "", instead: "", problem: null, ...more });
   const GONE = "Sonnet 5.5 is not offered any more, so it runs on Sonnet 5.6, medium.";
+  const DEARER = "Haiku 5.5 is not offered any more, so it runs on Sonnet 5.6, low. That costs clearly more.";
   const view = (job, runs_on, hours) => ({ job, state: "on", next_run: at(hours), last_run: run("run-1"), runs_on });
   const hz = workspace({
     jobs: [
@@ -808,6 +810,17 @@ async function ranOn(options) {
         5,
       ),
     ],
+    own: [
+      {
+        ...{
+          entry_id: "own-choir",
+          line: "Reminds you of the choir, every Wednesday at 18:00",
+          prompt: "Remind them.",
+        },
+        ...{ state: "on", next_at: at(6), done: 0, by_person: false, after_reading: false, standing: false },
+        runs_on: named("Sonnet 5.6, low", { chosen: "Haiku 5.5, low", instead: DEARER }),
+      },
+    ],
   });
   hz.now.runs = [
     run("run-1", { ran_on: runsOn("claude-sonnet-5-6", "Sonnet 5.6", "medium") }),
@@ -818,6 +831,7 @@ async function ranOn(options) {
   await rowOf(page, talks.title).getByText("Runs on Opus 5.6, high").waitFor();
   const card = rowOf(page, blog.title);
   await card.getByText(GONE).waitFor();
+  await page.getByText(DEARER).waitFor(); // on the closed row of its own schedule
   await sound("list");
   await openRow(press, card, blog.title);
   await card.getByText("Chosen for it: Sonnet 5.5, medium").waitFor();
@@ -832,6 +846,23 @@ async function ranOn(options) {
     await card.getByText(words).waitFor();
   }
   await sound("open");
+  assert.deepEqual(errors, []);
+  await context.close();
+  await chosenBefore(options);
+}
+
+/** A card about a job whose version is gone: what was chosen is not what does it now. */
+async function chosenBefore(options) {
+  const chosen = (model, title, effort) => ({ model, title, effort, access: "claude-code", tier: null, why: "" });
+  const was = { ...talks, runs_on: chosen("claude-haiku-5-4", "Haiku 5.4", "low") };
+  const wish = asked("f", { was, job: { ...talks, runs_on: chosen("opus", "Opus 5.6", "high") } });
+  const hz = workspace({ jobs: [{ job: was, state: "on", next_run: at(5), last_run: null }], asks: [wish] });
+  const opening = { ...options, view: "today", name: "ran-on-card", hz };
+  const { page, context, sound, errors } = await opened(options.browser, opening);
+  const card = page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
+  await card.getByText("Chosen until now: Haiku 5.4 · Low").waitFor();
+  await card.getByText("Now it runs on Haiku 5.5.").waitFor();
+  await sound("asks");
   assert.deepEqual(errors, []);
   await context.close();
 }
