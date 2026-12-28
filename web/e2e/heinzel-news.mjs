@@ -203,11 +203,19 @@ try {
     const last = await main
       .locator("header svg[data-view]")
       .first()
-      .evaluate(({ dataset: { hat, shirt } }) => ({ hat, shirt }));
+      .evaluate(async (figure) => {
+        // The click is over before the page has drawn it.
+        for (let frame = 0; frame < 2; frame += 1) await new Promise((done) => requestAnimationFrame(done));
+        const { hat, shirt } = figure.dataset;
+        return { hat, shirt };
+      });
+    let has = null;
     await until(async () => {
-      const { appearance } = await now();
-      return appearance.hat === last.hat && appearance.shirt === last.shirt;
-    }, "hz has the last press").catch((error) => assert.fail(`${error.message}, but refused: ${refused}`));
+      has = (await now()).appearance;
+      return has.hat === last.hat && has.shirt === last.shirt;
+    }, "hz has the last press").catch((error) =>
+      assert.fail(`${error.message}: shown ${last.hat}/${last.shirt}, kept ${has?.hat}/${has?.shirt}, no: ${refused}`),
+    );
     return last;
   };
   const pressed = [];
