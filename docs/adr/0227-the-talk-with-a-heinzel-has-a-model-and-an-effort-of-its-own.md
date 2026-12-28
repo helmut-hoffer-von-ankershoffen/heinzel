@@ -64,12 +64,15 @@ watches.
     children. So a model counts only behind a word that takes it, and an effort beside "effort" or behind the model.
     What is quoted, stands behind a colon, is a question, says no or is about this one answer counts for nothing. In
     doubt it is a card. There is an Undo, as for every change (ADR 0198).
-    An effort named alone keeps the model chosen for the job, or the one on the card that waits. A model named alone
-    thinks at its usual effort. A model the person names instead takes the waiting card about another one back.
+    An effort named alone changes only the effort of what the job runs on now, whoever chose that: also where that is a
+    simple choice, such as thorough. A model on a card is not what the job runs on. Where the person spoke of it, the
+    card gets the effort too; what the Heinzel only suggested counts for nothing. Another model named alone thinks at its
+    usual effort, and the one the job runs on already changes nothing. A model the person names takes the waiting card
+    about another one back. The table of all cases stands in `_job_model_rule.py`, and its test goes through it.
 11. **By itself a Heinzel suggests.** What costs no more than now counts at once, more is a card. A model beyond the
     levels and an effort above High it can't even suggest, unless the person spoke of it, and then it is always a card:
     no reading of a message is sure enough for the dearest in every run. After words of somebody else each of them is a
-    card.
+    card. Nothing it finds by itself takes the place of a card with the person's own wish.
 12. **No run fails for its model.** Where it is not offered any more, the same family under a new number does it, else
     the family beside it, else the middle level, but never the dearest in the place of another. An effort the model
     doesn't take becomes the nearest below. A choice for one way to the AI carries nothing over to another. The report
@@ -95,7 +98,8 @@ prompt that is kept belongs to one model, so the first answer after a change rea
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_talk_model_test.py`, `tests/unit/modules/heinzel_job_model_test.py` and `tests/integration/levels_claude_test.py`. In an hz of its own,
+`tests/unit/modules/heinzel_talk_model_test.py`, `tests/unit/modules/heinzel_job_model_test.py`,
+`tests/unit/modules/heinzel_job_model_rule_test.py` and `tests/integration/levels_claude_test.py`. In an hz of its own,
 through Claude Code: Haiku, Sonnet at Low and Haiku again in one talk, each answer with the right `ran_on`; "think
 harder", taken back with Undo; and a card for Max.
 

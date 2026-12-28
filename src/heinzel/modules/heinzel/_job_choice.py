@@ -116,6 +116,26 @@ class JobChoices:
             title=short(offer.label) if offer is not None else "",
         )
 
+    def kept(self, job: "HeinzelJob") -> str | None:
+        """The model an effort alone goes with: the one the job runs on now, where a choice for this job brought it.
+
+        None where hz chooses the model: it goes on choosing, and an effort alone changes nothing about which one.
+        """
+        chosen: JobModel | None = getattr(job, "runs_on", None)
+        named = chosen.model if chosen is not None and chosen.access in {None, self.access} else None
+        if named is None and getattr(job, "thinking", None) is None:
+            return None
+        now = self.runs(job)
+        return now.model if now is not None else named
+
+    def with_effort(self, job: "HeinzelJob", effort: "Effort") -> JobModel:
+        """The choice of a job where only the effort is said: what it runs on now stays, whoever chose that.
+
+        Raises:
+            HeinzelError: If that model doesn't take the effort.
+        """
+        return self.chosen(self.kept(job), effort) or JobModel(effort=effort, access=self.access)
+
     def by_hand_only(self, chosen: JobModel) -> str:
         """What of this choice no Heinzel makes by itself, in words; empty when it may."""
         marked = self._marked()

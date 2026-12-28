@@ -156,7 +156,9 @@ class Others:
             msg = f"Nobody is called “{name}”. There are: {names}. Ask your person in one short sentence whom they mean"
             raise HeinzelError(msg)
         if len(found) > 1 and job:
-            found = [each for each in found if any(_same(own.job.title, job) for own in each.jobs)]
+            found = [
+                each for each in found if any(own.job.job_id == job or _same(own.job.title, job) for own in each.jobs)
+            ]
         if len(found) != 1:
             titles = _named(own.job.title for each in living if _same(each.name, name) for own in self.told(each))
             msg = (
