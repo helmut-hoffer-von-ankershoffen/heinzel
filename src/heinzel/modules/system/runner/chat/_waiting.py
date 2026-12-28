@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._unsure",
 ]
 
+import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Final, TypedDict
@@ -40,6 +41,10 @@ REPLACED: Final = "A newer one took its place."
 TOO_OLD: Final = "Nobody pressed it for a week, so it is gone."
 TAKEN_BACK: Final = "The yes it was prepared under does not stand any more, so it is gone. Nothing was done."
 PREPARED: Final = "One of its jobs prepared this while nobody watched."
+FOR_A_TASK: Final = "It prepared this while nobody watched."
+"""For a change from a task of an outside agent (ADR 0247), which the note on the card names."""
+_TASK_RUN: Final = "/run-out-"
+"""What the run of such a task has in its name."""
 READ: Final = "It had read your {read} before, so words of yours may be in it."
 REPLACES: Final = "It takes the place of an older one."
 WRITTEN_ANEW: Final = "Its text was written anew."
@@ -107,8 +112,12 @@ def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None
         return yes is None or yes.get((action.place, action.stamp)) == action.yes
 
     def kind(action: ChatAction) -> tuple[str, ...]:
-        # Two answers to two mails are two things; the same letter written again by a later run is one.
-        return action.run.partition("/")[0], action.module, action.operation, but_for_its_text(action)
+        # Two answers to two mails are two things; the same letter written again by a later run is one. A job does the
+        # same each time; what tasks ask for is another thing each time, unless all of it is the same.
+        what = but_for_its_text(action)
+        if not what and _TASK_RUN in action.run:
+            what = json.dumps(action.arguments, sort_keys=True)
+        return action.run.partition("/")[0], action.module, action.operation, what
 
     _written_anew(actions)
     of_runs = [action for action in actions if action.run]
@@ -126,7 +135,7 @@ def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None
         after = [READ.format(read=action.read)] if action.read else []
         said = [
             action.more,
-            PREPARED,
+            FOR_A_TASK if _TASK_RUN in action.run else PREPARED,
             *after,
             *([REPLACES] if action.status == "pending" and kind(action) in replaced else []),
             *(

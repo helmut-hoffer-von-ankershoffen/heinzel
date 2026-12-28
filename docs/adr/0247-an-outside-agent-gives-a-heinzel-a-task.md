@@ -99,6 +99,9 @@ Chosen option: **a task with a record and a run of its own**.
     task says which agent wanted it. The Heinzel hears only that the card waits, for its report goes out.
     One change of a task is one card: a reminder at the same times and in nearly the same words, or a new Heinzel of the
     same name, is the card that stands. If only the times are the same, hz asks the Heinzel back once.
+    A change at a connected place (ADR 0197) names the agent as well, and the task waits for it like for any other. Two
+    different changes there stand side by side; the very same one again takes the place of the older card. The agent
+    hears when nobody pressed one for a week, and when one failed after the press.
 
 ### Consequences
 
@@ -112,8 +115,8 @@ Chosen option: **a task with a record and a run of its own**.
 ### Confirmation
 
 `tests/unit/modules/heinzel_outside_test.py`, `heinzel_outside_ask_test.py`, `heinzel_outside_cards_test.py`,
-`heinzel_outside_rights_test.py`, `heinzel_outside_state_test.py`, `heinzel_outside_shell_test.py` and
-`tests/unit/heads/crew_server_test.py`.
+`heinzel_outside_rights_test.py`, `heinzel_outside_state_test.py`, `heinzel_outside_shell_test.py`,
+`heinzel_outside_places_test.py` and `tests/unit/heads/crew_server_test.py`.
 
 Not built: topics, files of a result, and a task for a Heinzel on a linked computer (`crew_find` names it and says
 that it can't be reached from here).

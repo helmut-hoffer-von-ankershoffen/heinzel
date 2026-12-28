@@ -172,6 +172,7 @@ export function ActionCard({
             {t("chat.card.through", { server: through })}
           </p>
         )}
+        {action.note && <p className="[overflow-wrap:anywhere]">{action.note}</p>}
         {!proposalTitle && action.more && <p>{action.more}</p>}
         {!proposalTitle && !action.does && (
           <code className="block rounded bg-background p-2 text-xs [overflow-wrap:anywhere]">{action.command}</code>

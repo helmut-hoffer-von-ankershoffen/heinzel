@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._outside_agents",
     "heinzel.modules.heinzel._outside_ask",
+    "heinzel.modules.heinzel._outside_places",
     "heinzel.modules.heinzel._outside_same",
     "heinzel.modules.heinzel._outside_switch",
     "heinzel.modules.heinzel._outside_turn",
@@ -61,6 +62,7 @@ from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_ask import ask_for_hearing, note_wanted
 from heinzel.modules.heinzel._outside_journal import Known, OutsideJournal
+from heinzel.modules.heinzel._outside_places import ASKED, left_by, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_same import Suggested
 from heinzel.modules.heinzel._outside_switch import lets_in
 from heinzel.modules.heinzel._outside_turn import (
@@ -85,6 +87,7 @@ from heinzel.services.core._held_work import go_on
 from heinzel.services.core._left_programs import born
 from heinzel.services.core._logging import log_event
 from heinzel.services.core._private_control import private_read
+from heinzel.spec._helper_note import ASKED_BY
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -273,6 +276,8 @@ class OutsideTasks(JobRuns):
         state = "failed" if outcome == "failed" else state
         kinds = self._kinds(events, work.run_id, work.task.kinds)
         cards = [each for each in open_cards(events) if each not in work.asked]
+        if work.tools is not None and work.tools.unread.waits:  # a change at a place stands elsewhere
+            cards += left_by(self._kernel, work.session, work.run_id)
         # First the card, then the end: an agent that looks in between never hears that nobody was asked.
         self._ask(work.task.key, report, kinds)
         self.journal.end(work.task.key, work.run_id, state, report, why=why, kinds=kinds, cards=cards)
@@ -310,6 +315,7 @@ class OutsideTasks(JobRuns):
 
     async def _answer(self, work: _Work) -> SessionMessage:
         """One turn for the task."""
+        ASKED_BY.set(ASKED.format(agent=work.task.agent_name))  # each card this turn leaves says so
         turn = self._turn_for(work)
         still = partial(self._require_still, work.task, self._journal.access(work.session))
         turn.tools.still = still
@@ -369,10 +375,19 @@ class OutsideTasks(JobRuns):
         heard = task.runs[-1].until if task.runs else 0
         new = [str(said.get("task") or said.get("text", "")) for line, said in words[heard:] if line.theirs]
         tools.came = quoted(task.agent_name, new)
-        decided = pressed(self._crud.repository.control_read(session).events, task.cards)
+        there = placed(self._kernel, session, task.cards)
+        decided = pressed(self._crud.repository.control_read(session).events, task.cards) | pressed_at(there)
         who, now = _known_as(self._crud, session), datetime.now(UTC)
         return OutsideTurn(
-            said_to(who, task.agent_name, asked, talk, now, pressed_words([yes for yes, _ in decided.values()])),
+            said_to(
+                who,
+                task.agent_name,
+                asked,
+                talk,
+                now,
+                pressed_words([yes for yes, _ in decided.values()]),
+                [*not_made(there).values()],
+            ),
             tools,
             kinds_of(access),
             JOB,
@@ -431,7 +446,8 @@ class OutsideTasks(JobRuns):
                 continue
             events = self._crud.repository.control_read(task.heinzel).events
             kinds = self._kinds(events, run.run_id, task.kinds)
-            journal.end(task.key, run.run_id, "failed", "", why=CUT_OFF, kinds=kinds)
+            cards = left_by(self._kernel, task.heinzel, run.run_id)
+            journal.end(task.key, run.run_id, "failed", "", why=CUT_OFF, kinds=kinds, cards=cards)
             work = _Work(task, run.run_id)
             ended = work.run().model_copy(update={"outcome": "failed", "reason": CUT_OFF})
             self._say_failure(task.heinzel, work.job(), ended)  # else it would hold up what the person writes
