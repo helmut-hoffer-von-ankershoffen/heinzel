@@ -4,6 +4,9 @@ import json
 import subprocess
 import sys
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 from urllib.parse import parse_qs, urlsplit
@@ -27,6 +30,36 @@ pytestmark = pytest.mark.e2e
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@contextmanager
+def served(kernel, monkeypatch) -> Iterator[str]:
+    """A real web server of this kernel on a port of its own; yields the link that signs a browser in."""
+
+    class RecordedServer(uvicorn.Server):
+        instances: ClassVar[list[uvicorn.Server]] = []
+
+        def __init__(self, config):
+            super().__init__(config)
+            self.instances.append(self)
+
+    monkeypatch.setattr(uvicorn, "Server", RecordedServer)
+    ready, urls = threading.Event(), []
+
+    def announce(value):
+        urls.append(value)
+        ready.set()
+
+    server = threading.Thread(target=lambda: web.serve(kernel, port=0, browser=False, announce=announce), daemon=True)
+    server.start()
+    try:
+        assert ready.wait(scaled(15))
+        yield urls[0]
+    finally:
+        if RecordedServer.instances:
+            RecordedServer.instances[0].should_exit = True
+        server.join(scaled(15))
+        assert not server.is_alive()
+
+
 @pytest.mark.timeout(600)
 def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monkeypatch):
     known_person(monkeypatch)
@@ -47,25 +80,8 @@ def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monke
     assert created.status_code == 200
     session = created.json()["session_id"]
 
-    class RecordedServer(uvicorn.Server):
-        instances: ClassVar[list[uvicorn.Server]] = []
-
-        def __init__(self, config):
-            super().__init__(config)
-            self.instances.append(self)
-
-    monkeypatch.setattr(uvicorn, "Server", RecordedServer)
-    ready, urls = threading.Event(), []
-
-    def announce(value):
-        urls.append(value)
-        ready.set()
-
-    server = threading.Thread(target=lambda: web.serve(kernel, port=0, browser=False, announce=announce), daemon=True)
-    server.start()
-    try:
-        assert ready.wait(scaled(15))
-        token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
+    with served(kernel, monkeypatch) as url:
+        token = parse_qs(urlsplit(url).fragment).get("token", [""])[0]
         assert token
         result = subprocess.run(
             [
@@ -74,7 +90,7 @@ def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monke
                 "exec",
                 "node",
                 "e2e/chat-profile-color.mjs",
-                urls[0],
+                url,
                 session,
             ],
             cwd=ROOT,
@@ -89,8 +105,47 @@ def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monke
         assert snapshot["appearance"] == look
         assert snapshot["name"] == "Original"
         assert snapshot["profile_revision"] == 2
-    finally:
-        if RecordedServer.instances:
-            RecordedServer.instances[0].should_exit = True
-        server.join(scaled(15))
-        assert not server.is_alive()
+
+
+@pytest.mark.timeout(600)
+def test_what_somebody_else_changed_is_seen_at_once_in_every_browser(make_kernel, tmp_path, monkeypatch):
+    """No press, no reload, no focus: a real hz says on its stream that a Heinzel is another one now."""
+    known_person(monkeypatch)
+    kernel = make_kernel(builtins=True)
+    kernel.bind(Notifications, MountedNotices())
+    client = web_client(kernel, tmp_path)  # a server of its own, as the one of a terminal or of another device
+    green = {"age": "old", "beard": "long", "hat": "green", "shirt": "rose", "build": "round", "accessories": []}
+    now = client.post(
+        "/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new", "name": "Helmi", "appearance": green}
+    ).json()
+    session, took = now["session_id"], []
+    looks = [("Helmi", "green"), ("Fritz", "blue"), ("Helmi", "green")]
+    with served(kernel, monkeypatch) as url:
+        walk = [sys.executable, str(ROOT / "scripts/web_build.py"), "exec", "node", "e2e/changed-elsewhere.mjs"]
+        with subprocess.Popen(
+            [*walk, url, session, *(word for look in looks for word in look)],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as windows:
+            assert windows.stdout is not None
+            for number, (name, hat) in enumerate(looks):
+                if number:
+                    body = {"session_id": session, "request_id": f"look-{number}", "name": name}
+                    body |= {"expected_revision": now["profile_revision"], "appearance": {**green, "hat": hat}}
+                    answer = client.post("/api/heinzel/profile", headers=AUTH, json=body)
+                    assert answer.status_code == 200, answer.text
+                    now = answer.json()
+                began = time.monotonic()
+                for line in windows.stdout:
+                    if line.startswith('{"shown"'):
+                        assert json.loads(line) == {"shown": name}
+                        break
+                else:
+                    token = parse_qs(urlsplit(url).fragment)["token"][0]
+                    assert windows.stderr is not None
+                    pytest.fail(windows.stderr.read().replace(token, "<redacted-session>"))
+                took.append(time.monotonic() - began)
+        assert windows.returncode == 0
+    assert max(took[1:]) < scaled(6), took  # the list alone is read again after twenty seconds at the earliest

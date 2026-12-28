@@ -316,7 +316,7 @@ async function phone() {
   if (pictures) await page.screenshot({ path: `${pictures}/phone-chat-${engine}.png` });
   await press(page, "Open Helmi");
   await page.getByRole("heading", { level: 1, name: "Helmi" }).waitFor();
-  await everywhere(hz, "phone-page", [{ page, many: 3 }]);
+  await everywhere(hz, "phone-page", [{ page, many: 3, words: ["#choir"] }]);
   if (pictures) await page.screenshot({ path: `${pictures}/phone-page-${engine}.png` });
   await context.close();
 }
