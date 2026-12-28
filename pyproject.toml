@@ -394,6 +394,7 @@ extend-glob = [
   "_skill_lines.py",
   "_skill_learn.py",
   "_skill_text.py",
+  "_skill_wish.py",
   "_skill_words.py",
   "_task_times.py",
   "_tool_search.py",

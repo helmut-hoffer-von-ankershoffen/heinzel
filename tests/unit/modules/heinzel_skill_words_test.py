@@ -51,7 +51,7 @@ HEADS = {
     "a name and to somebody": "Otto Beispiel\nMon 12/28/2026 10:00 AM\nTo: Ada Example\n\n",
     "French": "De : Otto Beispiel\nEnvoyé : lundi 28 décembre 2026 10:00\nÀ : Ada\nObjet : Le rapport\n\n",
     "French, copied": "Otto Beispiel\nlun. 28 déc. 2026 10:00\nà moi\n\n",
-    "Spanish": "De: Otto Beispiel\nEnviado el: lunes, 28 de diciembre de 2026\nPara: Ada\nAsunto: Informe\n\n",
+    "Spanish": "De: Otto Beispiel\nEnviado el: lunes, 28 de diciembre de 2026\nPara: Ada\nAsunto: La lista\n\n",
     "Portuguese": "De: Otto Beispiel\nEnviada em: segunda-feira\nPara: Ada\nAssunto: Relatório\n\n",
     "Italian": "Da: Otto Beispiel\nInviato: lunedì 28 dicembre 2026\nA: Ada\nOggetto: Il rapporto\n\n",
     "Dutch": "Van: Otto Beispiel\nVerzonden: maandag 28 december 2026\nAan: Ada\nOnderwerp: Rapport\n\n",

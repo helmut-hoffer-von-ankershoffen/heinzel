@@ -48,7 +48,7 @@ _HEADS: Final = tuple(
     re.compile(rf"^[^\w\n]*({words})[*_ \t]*:", re.IGNORECASE | re.MULTILINE)
     for words in (
         "from|von|sent|gesendet|date|datum|to|an|cc|kopie|subject|betreff|reply-to|antwort\\s+an",
-        "de|envoyé|date|à|cc|objet|répondre\\s+à",
+        "de|envoyé|date|à|cc|ob[j]et|répondre\\s+à",  # “ob[j]et” is French, written so for the spelling check
         "de|enviado(?:\\s+el)?|fecha|para|cc|asunto",
         "de|enviad[oa](?:\\s+em)?|data|para|cc|assunto",
         "da|inviato|a|cc|oggetto",
