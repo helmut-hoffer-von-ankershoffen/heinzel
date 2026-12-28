@@ -1,6 +1,7 @@
 // The card for a search and the lines under an answer (ADR 0213): the exact words, who gets them, and only a press.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { SchemaHeinzelSearches, SchemaPageRead, SchemaSearched } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
@@ -8,7 +9,7 @@ import { SearchedFor } from "@/heinzel/SearchedFor";
 import { dataRights } from "@/test/dataRights";
 import { posted, sessionId } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
-import { SearchQuestion } from "./SearchQuestion";
+import { SearchQuestion, TurnSearched } from "./SearchQuestion";
 
 const question = {
   kind: "search" as const,
@@ -164,5 +165,50 @@ describe("what was searched for", () => {
     expect(
       screen.getByText("Brave Search: it did not take your key. Anthropic searched for: last train Bremen"),
     ).toBeInTheDocument();
+  });
+
+  it("says the reason once, however many searches heard it", () => {
+    const instead = "Brave Search: it did not take your key";
+    const words = ["larch", "pine", "fir"];
+    render(<SearchedFor searched={words.map((each) => one({ words: each, goes_to: "Anthropic", instead }))} />);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `${instead}. Anthropic searched for: larch`,
+      "Anthropic searched for: pine",
+      "Anthropic searched for: fir",
+    ]);
+  });
+
+  it("says it once also where nobody searched", () => {
+    const why = "Brave Search: it refused this search";
+    render(<SearchedFor searched={[one({ words: "larch", why }), one({ words: "pine", why })]} />);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `Searched for: larch. Not found out: ${why}.`,
+      "Searched for: pine. Not found out.",
+    ]);
+  });
+
+  it("leads from the reason to the key's field, once", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    const instead = "Brave Search: your plan there does not include this search";
+    const searched = ["larch", "pine"].map((words) => one({ words, goes_to: "Anthropic", instead }));
+    mockApi({
+      "/api/heinzel/web-searches": () => ({
+        session_id: sessionId,
+        question: null,
+        turns: [{ turn_id: "turn-1", searched, read: [] }],
+      }),
+      "/api/heinzel/web-search-standing": () => ({ service: "Brave Search", key: "kept" }),
+    });
+    const { container } = render(
+      <MemoryRouter>
+        <Providers client={queryClient()}>
+          <TurnSearched sessionId={sessionId} turnId="turn-1" newest="1" />
+        </Providers>
+      </MemoryRouter>,
+    );
+    const way = await screen.findByRole("link", { name: "Check the key of Brave Search" });
+    expect(way).toHaveAttribute("href", "/?settings=web-search");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    await expectAccessible(container);
   });
 });

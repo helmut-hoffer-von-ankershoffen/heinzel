@@ -32240,6 +32240,27 @@
         "title": "SearchStanding",
         "type": "object"
       },
+      "SearchTried": {
+        "description": "How one try of the key went; nothing that the search found.",
+        "properties": {
+          "says": {
+            "description": "How it went, in hz's own words.",
+            "title": "Says",
+            "type": "string"
+          },
+          "works": {
+            "description": "Whether the service searched with your key.",
+            "title": "Works",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "works",
+          "says"
+        ],
+        "title": "SearchTried",
+        "type": "object"
+      },
       "Searched": {
         "description": "One search of a Heinzel, without anything it found.",
         "properties": {
@@ -47642,6 +47663,12 @@
         "title": "heinzel_topic_write_Input",
         "type": "object"
       },
+      "heinzel_try_web_search_key_Input": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "heinzel_try_web_search_key_Input",
+        "type": "object"
+      },
       "heinzel_undo_change_Input": {
         "additionalProperties": false,
         "properties": {
@@ -59732,6 +59759,48 @@
           }
         },
         "summary": "List the topics a Heinzel follows and those it writes to.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/try-web-search-key": {
+      "post": {
+        "description": "Try your search key with one paid search for fixed words, and keep nothing of the answer.\n\nRaises:\n    HeinzelError: If there is no service, or it is not you who pressed in the app.",
+        "operationId": "heinzel_try_web_search_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_try_web_search_key_Input",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchTried"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Try your search key with one paid search for fixed words, and keep nothing of the answer.",
         "tags": [
           "heinzel"
         ]

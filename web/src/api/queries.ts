@@ -134,6 +134,14 @@ export const useWebSearchKey = () => {
     onSettled: () => askDoctorAgain(client),
   });
 };
+/** One paid search with fixed words, to see whether the kept key works (ADR 0226); only a press makes it. */
+export const useTryWebSearchKey = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/heinzel/try-web-search-key", { body: {} })),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.webSearchStanding }),
+  });
+};
 /** `hz heinzel take-back-data`: it ends for an answer that is being written, too. */
 export const useTakeBackData = (sessionId: string) => {
   const client = useQueryClient();

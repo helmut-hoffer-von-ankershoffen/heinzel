@@ -85,6 +85,13 @@ class HeinzelSearches(BaseModel):
     turns: list[TurnSearches] = Field(description="What its newest answers searched for, oldest first.")
 
 
+class SearchTried(BaseModel):
+    """How one try of the key went; nothing that the search found."""
+
+    works: bool = Field(description="Whether the service searched with your key.")
+    says: str = Field(description="How it went, in hz's own words.")
+
+
 class SearchStanding(BaseModel):
     """Who searches the web for your Heinzels, and how much is left this month."""
 

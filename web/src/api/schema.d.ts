@@ -4779,6 +4779,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/try-web-search-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try your search key with one paid search for fixed words, and keep nothing of the answer.
+         * @description Try your search key with one paid search for fixed words, and keep nothing of the answer.
+         *
+         *     Raises:
+         *         HeinzelError: If there is no service, or it is not you who pressed in the app.
+         */
+        post: operations["heinzel_try_web_search_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/undo-change": {
         parameters: {
             query?: never;
@@ -27587,6 +27610,22 @@ export interface components {
             used: number;
         };
         /**
+         * SearchTried
+         * @description How one try of the key went; nothing that the search found.
+         */
+        SearchTried: {
+            /**
+             * Says
+             * @description How it went, in hz's own words.
+             */
+            says: string;
+            /**
+             * Works
+             * @description Whether the service searched with your key.
+             */
+            works: boolean;
+        };
+        /**
          * Searched
          * @description One search of a Heinzel, without anything it found.
          */
@@ -36416,6 +36455,8 @@ export interface components {
              */
             topic: string;
         };
+        /** heinzel_try_web_search_key_Input */
+        heinzel_try_web_search_key_Input: Record<string, never>;
         /** heinzel_undo_change_Input */
         heinzel_undo_change_Input: {
             /**
@@ -37484,6 +37525,7 @@ export type SchemaScheduledNotificationView = components['schemas']['ScheduledNo
 export type SchemaSearchAnswered = components['schemas']['SearchAnswered'];
 export type SchemaSearchQuestion = components['schemas']['SearchQuestion'];
 export type SchemaSearchStanding = components['schemas']['SearchStanding'];
+export type SchemaSearchTried = components['schemas']['SearchTried'];
 export type SchemaSearched = components['schemas']['Searched'];
 export type SchemaSelfChatStatus = components['schemas']['SelfChatStatus'];
 export type SchemaSelfChatUse = components['schemas']['SelfChatUse'];
@@ -37778,6 +37820,7 @@ export type SchemaHeinzelTakeOutOfSummaryInput = components['schemas']['heinzel_
 export type SchemaHeinzelTodoChangeInput = components['schemas']['heinzel_todo_change_Input'];
 export type SchemaHeinzelTopicFollowInput = components['schemas']['heinzel_topic_follow_Input'];
 export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_write_Input'];
+export type SchemaHeinzelTryWebSearchKeyInput = components['schemas']['heinzel_try_web_search_key_Input'];
 export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
 export type SchemaHeinzelUndoOfferedInput = components['schemas']['heinzel_undo_offered_Input'];
@@ -45251,6 +45294,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TopicsOf"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_try_web_search_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["heinzel_try_web_search_key_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchTried"];
                 };
             };
             /** @description Validation Error */

@@ -2,13 +2,15 @@
 // chat (ADR 0213, 0241). The words or the address are its own and stand here exactly as they would go out; hz sends these
 // and no others. Only a press here does.
 import { useId, useRef } from "react";
-import { useAnswerWebSearch, useWebSearches } from "@/api/queries";
+import { useAnswerWebSearch, useWebSearches, useWebSearchStanding } from "@/api/queries";
 import type { HeinzelLook } from "@/components/heinzel";
+import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { CARD, CardHead } from "@/heinzel/jobs/QuestionCard";
 import { seen } from "@/heinzel/jobs/words";
 import { SearchedFor } from "@/heinzel/SearchedFor";
 import { t } from "@/i18n";
+import { WEB_SEARCH } from "@/layout/connectorSearch";
 import { cn } from "@/lib/utils";
 
 /**
@@ -101,5 +103,9 @@ export function SearchQuestion({
 export function TurnSearched({ sessionId, turnId, newest }: { sessionId: string; turnId: string; newest: string }) {
   const { data } = useWebSearches(sessionId, newest);
   const turn = data?.turns.find(({ turn_id }) => turn_id === turnId);
-  return <SearchedFor searched={turn?.searched ?? []} read={turn?.read ?? []} />;
+  const failed = turn?.searched.some(({ why, instead }) => why || instead) ?? false;
+  const service = useWebSearchStanding(failed).data?.service;
+  const to = useSettingsTarget(WEB_SEARCH);
+  const mend = failed && service ? { service, to } : undefined;
+  return <SearchedFor searched={turn?.searched ?? []} read={turn?.read ?? []} mend={mend} />;
 }

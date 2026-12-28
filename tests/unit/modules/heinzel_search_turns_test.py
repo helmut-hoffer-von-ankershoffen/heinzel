@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import nullcontext
 from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
@@ -340,6 +341,26 @@ def test_only_the_person_s_own_press_in_the_app_sends_the_words(make_kernel, aut
             assert run(kernel, "answer-web-search", **pressed).message == f"Yes, search the web for “{WORDS}”."
     with user.local("cli"):
         assert (run(kernel, "web-searches", session_id=session).question is None) is counts
+
+
+@pytest.mark.parametrize(
+    ("authentication", "caller", "may"),
+    [
+        ("web-session", Caller("person", "web-session", attended=True), True),
+        ("web-session", Caller("agent", "web-session", attended=True), False),
+        ("cli", None, False),
+        ("api-bearer", None, False),
+    ],
+)
+def test_only_the_person_s_own_press_tries_the_key(make_kernel, authentication, caller, may):
+    from heinzel import CurrentUser
+
+    kernel = make_kernel(builtins=True)
+    user = kernel.resolve(CurrentUser)
+    at = CallIdentity(user.owner(), authentication, "browser", "hz-web", ALL)
+    said = "There is no search service to try" if may else "Only you decide|only ever a press"
+    with user.using(at), calling(caller) if caller else nullcontext(), pytest.raises(HeinzelError, match=said):
+        run(kernel, "try-web-search-key")
 
 
 # The search a plugin's model brings -----------------------------------------------------------------------------------

@@ -426,6 +426,8 @@ export const heinzel = {
   "data.readNot": "Not read ({why}):",
   "data.searched": "{who} searched for: {words}",
   "data.searchedInstead": "{why}. {who} searched for: {words}",
+  "data.searchedNotAgain": "Searched for: {words}. Not found out.",
+  "data.searchedMend": "Check the key of {service}",
   "data.searchedNothing": "{said}. Nothing found.",
   "data.searchedNot": "Searched for: {words}. Not found out: {why}.",
   "data.unavailable": "Couldn't load what your Heinzel asks you. Reload to try.",
