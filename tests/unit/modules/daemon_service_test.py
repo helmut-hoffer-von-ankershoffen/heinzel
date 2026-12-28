@@ -2508,8 +2508,9 @@ def test_every_other_manager_command_over_ssh_stays_desktop_only(make, bin_dir, 
     command = ["/bin/launchctl", *arguments]
     asked = _over_ssh(service, [_gui_domain()])
     for handover in (False, True):
-        with pytest.raises(HeinzelError, match="background service belongs to the desktop session"):
+        with pytest.raises(HeinzelError, match="background service belongs to the desktop session") as refused:
             service.owned_manager_command(command, handover=handover)
+        assert getattr(refused.value, "outside_desktop_session", False)
     assert command not in asked
 
 
