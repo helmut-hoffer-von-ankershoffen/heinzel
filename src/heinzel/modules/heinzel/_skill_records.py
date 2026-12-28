@@ -10,12 +10,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._skill_folder import Contents
-from heinzel.modules.heinzel._skill_models import SkillNeed, SkillState, SkillVersion
+from heinzel.modules.heinzel._skill_models import SkillHow, SkillNeed, SkillState, SkillVersion
 from heinzel.modules.heinzel._skill_text import SkillText, cleaned, needs_in, taken_apart
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import (
@@ -31,6 +31,29 @@ _THEIRS: Final = 200
 """The most letters of a stranger's description that go along with every talk."""
 
 
+MOST_SAID: Final = 3
+"""So many messages of the person a version can rest on."""
+
+
+class SkillSaid(BaseModel):
+    """Where the person said what a version rests on: the place of the message, never its words."""
+
+    session: str
+    seq: int
+
+
+@dataclass(frozen=True, slots=True)
+class Reason:
+    """Whose idea a version was, whether it had the person's yes on a card, and where they said what it rests on."""
+
+    how: SkillHow = ""
+    yes: bool = False
+    said: tuple[SkillSaid, ...] = ()
+
+
+NO_REASON: Final = Reason()
+
+
 class Kept(BaseModel):
     """One version, whole."""
 
@@ -44,6 +67,10 @@ class Kept(BaseModel):
     undoes: int | None = None
     after_reading: bool = False
     """Whether its writer had read private data or a stranger's words: it may repeat them, also after the yes."""
+    how: SkillHow = ""
+    yes: bool = False
+    said: list[SkillSaid] = Field(default_factory=list[SkillSaid], max_length=MOST_SAID)
+    """These three are empty in a version from before they were kept, and in one that took something back."""
 
     def seen(self) -> SkillVersion:
         """The same without its text."""
@@ -55,6 +82,8 @@ class Kept(BaseModel):
             why=self.why,
             undoes=self.undoes,
             after_reading=self.after_reading,
+            how=self.how,
+            yes=self.yes,
         )
 
 
@@ -209,10 +238,13 @@ def known_of(row: sqlite3.Row) -> Known:
 
 
 __all__ = [
+    "NO_REASON",
     "ChangedMeanwhileError",
     "Kept",
     "Known",
     "Opened",
+    "Reason",
+    "SkillSaid",
     "ThereAlreadyError",
     "about_of",
     "checked",

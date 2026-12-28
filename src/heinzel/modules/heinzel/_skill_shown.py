@@ -7,6 +7,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._skill_learn",
+    "heinzel.modules.heinzel._skill_made",
     "heinzel.modules.heinzel._skill_text",
 ]
 
@@ -19,6 +21,8 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._own_journal import OwnJournal
+from heinzel.modules.heinzel._skill_learn import learns
+from heinzel.modules.heinzel._skill_made import Places
 from heinzel.modules.heinzel._skill_models import HeinzelSkills, SkillRow, SkillShown, SkillUse, SkillUser
 from heinzel.modules.heinzel._skill_shelf import IN_TRASH, Known, SkillShelf
 from heinzel.modules.heinzel._skill_text import needs_in, taken_apart, title_of
@@ -29,6 +33,7 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._other_heinzels import Living
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._skill_folder import Contents
+    from heinzel.modules.heinzel._skill_models import Learns
 
     type JobsOf = Callable[[Living], list[tuple[str, str]]]
 
@@ -61,8 +66,17 @@ def _users(
         jobs = [title for title, skill in of(one) if skill == name]
         if mine or jobs or one.session in off:
             last = mine[0].at if mine else None
-            is_off = one.session in off
-            user = SkillUser(heinzel=one.session, name=one.name, times=len(mine), last=last, jobs=jobs, off=is_off)
+            runs = [each.went for each in mine if each.job]
+            user = SkillUser(
+                heinzel=one.session,
+                name=one.name,
+                times=len(mine),
+                last=last,
+                jobs=jobs,
+                off=one.session in off,
+                well=runs.count("well"),
+                wrong=runs.count("wrong"),
+            )
             found.append(user)
     return found
 
@@ -90,34 +104,56 @@ def _row(known: Known, uses: Sequence[SkillUse], off: set[str], living: "Sequenc
     )
 
 
+def _with_makers(row: SkillRow, shelf: SkillShelf, known: Known, places: Places) -> SkillRow:
+    """The same with who made it and who wrote what counts."""
+    first, last = shelf.first_and_last(known)
+    made = places.of(first) if first is not None else None
+    now = made if known.version == 1 else places.of(last) if last is not None else None
+    return row.model_copy(update={"made": made, "now": now})
+
+
+def _learns(crud: "SessionCrud", heinzel: str) -> "Learns":
+    try:
+        return learns(crud, heinzel)
+    except (HeinzelError, OSError, ValueError):
+        return learns(crud, "")
+
+
 def listed(kernel: "Kernel", crud: "SessionCrud", shelf: SkillShelf, *, away: bool, heinzel: str) -> HeinzelSkills:
-    """All skills, those that wait first; or those in the trash. `heinzel`: only those this one can use or used."""
+    """All skills, those that wait first; or those in the trash. `heinzel`: for this one, with what it is told."""
     every = [each for each in shelf.all() if (each.state == "retired") is away]
     uses, off = (shelf.uses(), shelf.off()) if every else (dict[str, list[SkillUse]](), dict[str, set[str]]())
     living = Others(JobJournal(crud), "").living() if every else []
     of = _jobs_of(crud, shelf)
-    rows = [_row(each, uses.get(each.id, ()), off.get(each.id, set()), living, of) for each in every]
+    places = Places(crud)
+    rows = [
+        _with_makers(_row(each, uses.get(each.id, ()), off.get(each.id, set()), living, of), shelf, each, places)
+        for each in every
+    ]
     if not away and kernel.provides(Skills):
         rows += _comes_with(kernel.resolve(Skills), {each.name for each in rows})
-    if heinzel:
-        rows = [each for each in rows if each.state == "on"]
     rows.sort(key=lambda each: (each.state != "waits", each.name))
-    return HeinzelSkills(skills=rows, folder=str(shelf.folder.root), problems=[] if away else shelf.problems())
+    return HeinzelSkills(
+        skills=rows,
+        folder=str(shelf.folder.root),
+        problems=[] if away else shelf.problems(),
+        learns=_learns(crud, heinzel),
+    )
 
 
 def _comes_with(service: Skills, hidden: set[str]) -> list[SkillRow]:
-    """Those a plugin or a team brings, which are only read here."""
+    """Those a plugin, a team or the person's own skill folder brings, which are only read here."""
     return [
         SkillRow(
             name=each.name,
             title=title_of(each.name),
             description=each.description,
             state="on",
-            comes_with=(each.module or "").partition(".")[0] or "hz",
+            comes_with="personal" if each.source == "personal" else (each.module or "").partition(".")[0] or "hz",
             files=each.files,
         )
         for each in service.index(service.chat_allowed())
-        if each.source not in {"core", "personal"} and each.name not in hidden
+        if each.source != "core" and each.name not in hidden
     ]
 
 
@@ -128,14 +164,15 @@ def shown(crud: "SessionCrud", shelf: SkillShelf, known: Known, number: int | No
     row = _row(
         known, uses, shelf.off().get(known.id, set()), Others(JobJournal(crud), "").living(), _jobs_of(crud, shelf)
     )
+    places = Places(crud)
     return SkillShown(
-        **row.model_dump(exclude={"description"}),
+        **_with_makers(row, shelf, known, places).model_dump(exclude={"description"}),
         description=opened.text.description,
         text=opened.text.body,
         head=opened.text.shown(),
         texts=opened.texts,
         left_out=list(known.left_out),
-        versions=[each.seen() for each in shelf.versions(known)],
+        versions=[places.of(each) for each in shelf.versions(known)],
         uses=uses[:_LAST],
         print=known.print,
         folder=str(shelf.folder.root / known.name),
