@@ -26,7 +26,7 @@ from heinzel.testing._timing import scaled
 from tests.unit.modules import long_turn_test
 from tests.unit.modules.long_turn_test import LOOK, Desk, FakeClaude, finish, results, say
 
-pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits", "without_claude_code")]
 
 HELPER = "mcp__hz__helper"
 size = long_turn_test.size

@@ -78,6 +78,20 @@ def may_see(asked: Asked, turn: Turn) -> None:
         raise NeedsYesError(msg)
 
 
+def may_begin_in_a_copy(asked: Asked, turn: Turn) -> None:
+    """Let a command begin in a Heinzel's own copy of code only without the network, and while somebody watches.
+
+    Raises:
+        HeinzelError: If it asks for the network.
+        NeedsYesError: If nobody watches this turn.
+    """
+    if asked.network is not False:
+        msg = "In a copy of code a command has no network. Fetch what you need into `Files` with one that has it"
+        raise HeinzelError(msg)
+    if turn.watched is not True:
+        raise NeedsYesError(not_there(turn))
+
+
 def no_network(turn: Turn) -> str:
     if not turn.watched:
         return (
@@ -121,4 +135,4 @@ def _marked_by_their_heads(notes: Path) -> tuple[Path, ...]:
     return tuple(found) if len(found) <= OF_ALL * 20 else (notes,)
 
 
-__all__ = ["NeedsYesError", "Turn", "closed_notes", "may_see", "no_network", "not_there"]
+__all__ = ["NeedsYesError", "Turn", "closed_notes", "may_begin_in_a_copy", "may_see", "no_network", "not_there"]

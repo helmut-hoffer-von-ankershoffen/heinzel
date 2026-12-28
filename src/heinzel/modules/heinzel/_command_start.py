@@ -1,4 +1,4 @@
-"""Starting the keeper of a command: a small process of its own that starts, watches and ends it (ADR 0224).
+"""Starting a command: its programs, and its keeper, a small process of its own that watches and ends it (ADR 0224).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -44,6 +45,17 @@ def programs() -> dict[str, Path]:
             name: at for name, at in real.items() if name not in {"git", "python3"} or at.parent != Path("/usr/bin")
         }
     return real
+
+
+def with_programs(openings: fence.Openings, home: Path) -> fence.Openings:
+    """The same with the private folder of the command, and with programs that lie outside of every open folder."""
+    tools, apart = [*fence.toolchains(), *map(Path, ("/usr/bin", "/bin"))], list[Path]()
+    for name, place in programs().items():
+        real = place.resolve()
+        if name == "rg" and not any(real.is_relative_to(each) for each in tools):
+            (home / "bin" / name).symlink_to(real)
+            apart.append(real)
+    return replace(openings, home=home, programs=tuple(apart))
 
 
 def service_of(crud: "SessionCrud") -> int:
@@ -104,4 +116,4 @@ def keep(folder: Path, out: Path) -> int:
     return read
 
 
-__all__ = ["keep", "programs", "prove", "service_of"]
+__all__ = ["keep", "programs", "prove", "service_of", "with_programs"]

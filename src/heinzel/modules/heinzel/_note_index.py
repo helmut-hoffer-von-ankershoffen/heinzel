@@ -182,6 +182,11 @@ class NoteIndex:
         finally:
             db.close()
 
+    @property
+    def is_there(self) -> bool:
+        """Whether there is an index; without one no words of a note are in it."""
+        return self._file.exists()
+
     def wipe(self) -> None:
         """Take out what files that are gone said, also from what the index has not written into its file yet.
 
@@ -190,12 +195,14 @@ class NoteIndex:
         """
         db = self._fresh()
         try:
-            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            busy = bool(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])  # it says so and raises nothing
         except sqlite3.DatabaseError:
-            msg = "The index of the notes is in use; try again"
-            raise HeinzelError(msg) from None
+            busy = True
         finally:
             db.close()
+        if busy:
+            msg = "The index of the notes is in use; try again"
+            raise HeinzelError(msg)
 
     def _fresh(self) -> sqlite3.Connection:
         """The index as the files are now; a damaged one is made anew, for it holds nothing that is not in a file.

@@ -86,6 +86,7 @@ LEFT: Final = timedelta(seconds=30)
 """A message that has woken nobody for so long has lost the process that wanted to."""
 AT_ONCE: Final = 4
 """How many Heinzels one process wakes at the same time."""
+GONE: Final = "It was deleted for good"
 JOB: Final = "messages"
 """What such a turn is counted as, beside the Heinzel's own jobs."""
 _places = threading.BoundedSemaphore(AT_ONCE)
@@ -232,6 +233,9 @@ class MessageWakes(JobRuns):
             try:
                 if not self._messages.facts().wakes(session, datetime.now(UTC), self._at_once(session)):
                     return
+                if self._crud.repository.was_deleted(session):  # nothing is left to hold while it works
+                    self._holds(session, GONE)
+                    return
                 # It does not move away before the end of its turn is told.
                 with self._messages.waking(session), _places, at_work(self._crud, session):
                     if not self._once(session, ends):
@@ -254,6 +258,8 @@ class MessageWakes(JobRuns):
 
     def _why_not(self, session: str, facts: "MessageFacts", *, at_most: bool = False) -> str:
         """Why it can't be woken now, for whoever wrote to it; empty when it can."""
+        if session not in self._crud.repository.reserved_session_ids():
+            return GONE
         if is_retired(self._crud.repository.control_read(session).events):
             return "It is retired"
         if problem := self._chat.access_problem(session):

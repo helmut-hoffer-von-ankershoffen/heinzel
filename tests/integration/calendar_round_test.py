@@ -6,10 +6,8 @@ from datetime import UTC, datetime, timedelta
 from itertools import count as count_up
 
 import pytest
-from fastapi.testclient import TestClient
 
 from heinzel import CalendarSource, Config, Event, HeinzelError, Module, NotSupportedError, Window
-from heinzel.heads import web
 from heinzel.modules import org
 from heinzel.modules.org import _attention_service, _reminder_reads
 from heinzel.modules.org._attention_service import FEATURE
@@ -17,6 +15,7 @@ from heinzel.modules.org._invitation_service import InvitationReads
 from heinzel.modules.org._meetings_cache import FRESH, MeetingsCache
 from heinzel.services.core._afresh import HEADER
 from heinzel.testing import scaled
+from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
 
@@ -73,8 +72,7 @@ class World:
         monkeypatch.setattr(_reminder_reads, "online", lambda: True)
         # The invitations have a read of their own, nine days ahead, every two minutes at most: not this round.
         monkeypatch.setattr(InvitationReads, "events", lambda *_: None)
-        app = web.build(self.kernel, port=8000, token=TOKEN, static=None)
-        self.client = TestClient(app, base_url="http://127.0.0.1:8000")
+        self.client = WebHarness(self.kernel, token=TOKEN, port=8000).client()
 
     def held(self, calendar: str) -> list[Event]:
         start = self.now + timedelta(minutes=30 + int(calendar))

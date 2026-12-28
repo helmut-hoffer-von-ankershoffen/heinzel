@@ -1,8 +1,9 @@
 // The chat's one bar: the way back where the chat has the whole screen, the picture that leads to all that can be
-// changed about this Heinzel, its name with ▾ that opens your Heinzels, New Heinzel and the search of this chat, "Look
-// inside", and Close. Under the name stands what it does right now, and nothing at all while nothing is going on.
+// changed about this Heinzel, its name with ▾ that opens your Heinzels, the search of this chat, New Heinzel and
+// deleting this one for good, "Look inside", and Close. Under the name stands what it does right now, and nothing at all
+// while nothing is going on.
 // The list keeps the keyboard path of the session switcher: Escape closes it and the focus returns; Tab out closes too.
-import { Brain, ChevronDown, type LucideIcon, Plus, Search, X } from "lucide-react";
+import { Brain, ChevronDown, type LucideIcon, Plus, Search, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
@@ -19,6 +20,7 @@ import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { ActivityFace } from "@/heinzel/ActivityFace";
 import { activityPose, sessionWord } from "@/heinzel/activity";
+import { DeleteForGood } from "@/heinzel/DeleteForGood";
 import { moodHere, moodWord, tellsMood } from "@/heinzel/mood";
 import { NeighbourRows } from "@/heinzel/NeighbourRow";
 import { t } from "@/i18n";
@@ -165,6 +167,7 @@ export function HeinzelHeader({
 }: Readonly<Props>) {
   const { back } = useContext(ChatPlaceContext);
   const [switchOpen, setSwitchOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // The state word follows the backend while the chat stays open: asked again every 20 s and when a turn ends.
   const sessions = useHeinzelSessions(true, ACTIVITY_POLL_MS);
   const { refetch } = sessions;
@@ -338,7 +341,35 @@ export function HeinzelHeader({
         >
           {t("oneChat.new")}
         </MenuRow>
+        <MenuRow
+          icon={Trash2}
+          onClick={() => {
+            setSwitchOpen(false);
+            setDeleting(true);
+          }}
+        >
+          {t("gone.open", { name })}
+        </MenuRow>
       </Menu>
+      {deleting && (
+        <DeleteForGood
+          sessionId={sessionId}
+          name={name}
+          retired={listed?.state === "retired"}
+          opener={switchTrigger}
+          onClose={() => setDeleting(false)}
+          onGone={() => {
+            setDeleting(false);
+            onClose();
+            if (largeIn(pathname) === sessionId) return navigate("/heinzel", { replace: true });
+            setParams((current) => {
+              const next = new URLSearchParams(current);
+              clearChatLink(next);
+              return next;
+            });
+          }}
+        />
+      )}
       <span className="flex-1" />
       <Button
         ref={inside.button}

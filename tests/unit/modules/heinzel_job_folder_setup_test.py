@@ -5,12 +5,14 @@ import time
 
 import pytest
 
-from heinzel.modules.heinzel import _job_runs
+from heinzel.modules.heinzel import _chat_parts, _job_runs
 from heinzel.modules.heinzel._change_models import THE_PERSON
 from heinzel.modules.heinzel._command_beside import about_in
 from heinzel.modules.heinzel._command_ending import FOLDER as COMMANDS
 from heinzel.modules.heinzel._folder_commands import FolderCommands
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._job_asks_first import NAME
+from heinzel.modules.heinzel._job_left import going
 from heinzel.modules.heinzel._job_records import PAUSED
 from heinzel.modules.heinzel._job_setup import FixedWord, JobSetup
 from heinzel.testing import scaled
@@ -120,6 +122,29 @@ def test_what_ends_a_run_ends_the_command_asked_first_and_no_turn_begins(garden,
     if does is press_stop:
         assert [each.stopping for each in said] == [True]
         assert garden.notices.sent == [], "who pressed Stop needs no notice of it"
+
+
+def test_deleting_the_heinzel_for_good_ends_the_command_asked_first_before_anything_goes(garden):
+    garden.garden(**asks("echo $$ > pid; sleep 40; touch late"))
+    garden.begin()
+    runs = []
+    ran = threading.Thread(target=lambda: runs.append(garden.carry_out()))
+    ran.start()
+    deletion = HeinzelDeletion(garden.crud, None, None, garden.kernel)
+    try:
+        until = time.monotonic() + SOON
+        while not (garden.folder / "pid").exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        assert going(garden.state, garden.session) == [garden.handed[-1][1]]
+        assert "has just begun" in _chat_parts.HOLDS[1](deletion, garden.session)
+        with deletion._silent(garden.session):
+            assert going(garden.state, garden.session) == []
+            assert gone((garden.folder / "pid").read_text())
+    finally:
+        ran.join()
+    assert [each.reason for each in runs] == ["You stopped it before the Heinzel began"]
+    assert garden.prompts == [], "no AI was asked"
+    assert sorted(each.name for each in garden.folder.iterdir()) == ["beds.txt", "pid"]
 
 
 def test_a_stop_before_its_process_began_ends_the_run(garden):

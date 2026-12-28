@@ -70,9 +70,11 @@ export function SessionField({ chat }: { chat: DurableChat }) {
       />
       {foreignHead && !headShown && headWaits && (
         // Its bubble is on another page of the conversation, so it is named here, where the person would write on.
-        <section aria-label={t("oneChat.earlier")} className="min-h-0 space-y-1 overflow-y-auto p-3 text-sm">
-          <p className="line-clamp-2 break-words">{foreignHead.text}</p>
-          {waitingLine("head", false)}
+        <section aria-label={t("oneChat.earlier")} className="min-h-0 shrink-[999] overflow-y-auto text-sm">
+          <div className="space-y-1 p-3">
+            <p className="line-clamp-2 break-words">{foreignHead.text}</p>
+            {waitingLine("head", false)}
+          </div>
         </section>
       )}
       {query.data?.state === "retired" ? (
@@ -83,45 +85,50 @@ export function SessionField({ chat }: { chat: DurableChat }) {
       ) : (
         <form
           ref={composerForm}
-          className="chat-panel-composer min-h-0 space-y-2 overflow-y-auto p-3"
+          className="chat-panel-composer flex min-h-0 flex-col overflow-y-auto p-3"
           onSubmit={(event) => {
             event.preventDefault();
             sendDraft();
           }}
         >
-          {wrongAi && (
-            <WrongAiLine
-              wrong={wrongAi}
-              settings={aiSettings}
-              page={openPath(sessionId, "ai")}
-              name={heinzelName}
-              sessionId={sessionId}
-            />
-          )}
-          {recoveryBlocked ? (
-            <div className="space-y-2 text-sm" role="alert">
-              <p>{t("durable.draftUnreadable")}</p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (resolveRecovery()) setError(false);
-                }}
-              >
-                {t("durable.clearUnreadableDraft")}
-              </Button>
-            </div>
-          ) : storageError ? (
-            <p className="text-sm" role="alert">
-              {t("durable.preservationFailed")}
-            </p>
-          ) : null}
-          {error && !pending && (
-            <p role="alert" className="text-sm">
-              {t("durable.failed")}
-            </p>
-          )}
+          {/* It may come while somebody writes, with the keyboard open: where both don't fit, this gets shorter and
+              scrolls, never the field below it. The space to the field is in it and goes with it. The margin leaves its
+              buttons' focus rings whole. */}
+          <div className="-mx-1 -mt-1 min-h-0 shrink-[999] space-y-2 overflow-y-auto px-1 pt-1 after:block after:h-2 empty:hidden">
+            {wrongAi && (
+              <WrongAiLine
+                wrong={wrongAi}
+                settings={aiSettings}
+                page={openPath(sessionId, "ai")}
+                name={heinzelName}
+                sessionId={sessionId}
+              />
+            )}
+            {recoveryBlocked ? (
+              <div className="space-y-2 text-sm" role="alert">
+                <p>{t("durable.draftUnreadable")}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (resolveRecovery()) setError(false);
+                  }}
+                >
+                  {t("durable.clearUnreadableDraft")}
+                </Button>
+              </div>
+            ) : storageError ? (
+              <p className="text-sm" role="alert">
+                {t("durable.preservationFailed")}
+              </p>
+            ) : null}
+            {error && !pending && (
+              <p role="alert" className="text-sm">
+                {t("durable.failed")}
+              </p>
+            )}
+          </div>
           <ChatField
             sessionId={sessionId}
             name={heinzelName}
@@ -179,12 +186,12 @@ export function SessionField({ chat }: { chat: DurableChat }) {
             }}
           />
           {meanwhile.failed && (
-            <p role="alert" className="text-sm">
+            <p role="alert" className="mt-2 text-sm">
               {t("durable.failed")}
             </p>
           )}
           {stopFailed && (
-            <p role="alert" className="text-sm">
+            <p role="alert" className="mt-2 text-sm">
               {t("chat.stopFailed")}
             </p>
           )}

@@ -2,7 +2,7 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""Run named steps quietly: one line per passing step, the tail of the output of a failing one.
+"""Run named steps quietly: one line per passing step, the failures and the tail of the output of a failing one.
 
 Make targets call this so that people and agents read `✓ lint 3.1s` instead of pages of tool output, and so that a
 failure is never hidden behind a pipe: the exit code is the failing step's.
@@ -13,6 +13,9 @@ together, then d. Results print in the declared order; the first failure cancels
 Every step is killed after `STEP_TIMEOUT` seconds (default 600). `VERBOSE=1` runs everything in order and streams.
 Every finished step prints its duration, and warns when it took over 85 percent of its cap: the smaller of
 `STEP_TIMEOUT` and the one `--session-timeout` of its command.
+
+Of a failing pytest the errors and failures come first with their tracebacks, of bounded length; the list of its skipped
+tests is left out.
 
 Usage: uv run --script scripts/steps.py "name=command" ["&name=command" ...]
 """
@@ -30,12 +33,20 @@ from dataclasses import dataclass, field
 from typing import IO
 
 TAIL = 40
+FAILURE_LINES = 240  # for the tracebacks of all failures together
+LEAST_LINES = 24  # for one of them; what then finds no room is only counted, its name stands in pytest's summary
+WIDTH = 500
 POLL = 0.05
 STOP_GRACE = 0.5
 REAP_TIMEOUT = 2.0
 WARN_SHARE = 0.85
 SESSION_TIMEOUT = re.compile(r"--session-timeout=(\d+)")
 ANSI = re.compile(r"\x1b\x5b[0-9;?]*[A-Za-z]")  # \x5b is `[`: written out so Copier sees none of its delimiters
+SECTION = re.compile(r"=+ (.+) =+")  # pytest's headings
+FAILED_SECTIONS = {"ERRORS", "FAILURES"}
+FAILURE = re.compile(r"_{3,} .+ _{3,}|_ .+ _")  # the heading of one failure; a long name leaves one underscore
+CAPTURED = re.compile(r"-+ Captured .+ -+")
+SKIPPED = re.compile(r"SKIPPED \[\d+\] ")
 # `uv run --script` points VIRTUAL_ENV at this script's own environment; steps run project commands (`uv run ...`),
 # which would warn on every step that it doesn't match the project's .venv.
 ENV = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"} | {
@@ -43,6 +54,50 @@ ENV = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"} 
     "FORCE_COLOR": "",
     "UV_NO_PROGRESS": "1",
 }
+
+
+def failures_of(lines: list[str]) -> tuple[list[list[str]], list[str]]:
+    """Pytest's errors and failures, each with its heading, and the other lines without the skipped tests."""
+    failures: list[list[str]] = []
+    others: list[str] = []
+    seen = inside = False
+    for line in lines:
+        if section := SECTION.fullmatch(line):
+            inside = False
+            seen = seen or section.group(1) in FAILED_SECTIONS
+            if section.group(1) not in FAILED_SECTIONS:
+                others.append(line)
+        elif seen and FAILURE.fullmatch(line) and set(line) != {"_", " "}:
+            inside = True
+            failures.append([line])
+        elif inside:
+            failures[-1].append(line)
+        elif not SKIPPED.match(line):
+            others.append(line)
+    return failures, others
+
+
+def shortened(lines: list[str], most: int) -> list[str]:
+    """At most `most` lines: the beginning and, longer, the end, where a traceback says what went wrong."""
+    if len(lines) <= most:
+        return lines
+    first = most // 4
+    last = most - first - 1
+    return [*lines[:first], f"… {len(lines) - first - last} lines left out", *lines[-last:]]
+
+
+def tracebacks(failures: list[list[str]]) -> list[str]:
+    """The failures one after the other, so many lines of each that all find room."""
+    shown = failures[: FAILURE_LINES // LEAST_LINES]
+    result: list[str] = []
+    for index, failure in enumerate(shown):
+        most = (FAILURE_LINES - len(result)) // (len(shown) - index)  # what a short one leaves goes to the next ones
+        captured = next((at for at, line in enumerate(failure) if CAPTURED.fullmatch(line)), len(failure))
+        output = shortened(failure[captured:], most // 3)
+        result += [*shortened(failure[:captured], most - len(output)), *output]
+    if len(failures) > len(shown):
+        result.append(f"… {len(failures) - len(shown)} more failures")
+    return [line if len(line) <= WIDTH else f"{line[:WIDTH]}…" for line in result]
 
 
 @dataclass
@@ -96,7 +151,7 @@ class Step:
         print(f"{prefix}{self.name} took {self.seconds:.0f}s, over {WARN_SHARE:.0%} of its {cap:.0f}s cap", flush=True)
 
     def report(self) -> None:
-        """One line, plus the tail of the output for a failure."""
+        """One line; for a failure also what failed in pytest, and the tail of the output."""
         if self.process is None:
             print(f"- {self.name} cancelled", flush=True)
             return
@@ -105,10 +160,12 @@ class Step:
         if self.code and self.note != "cancelled":
             self.output.seek(0)
             lines = ANSI.sub("", self.output.read()).rstrip().splitlines()
-            if (hidden := len(lines) - TAIL) > 0:
-                print(f"  … {hidden} earlier lines; rerun with VERBOSE=1 or run: {self.command}")
-            if lines:
-                print("\n".join(f"  {line}" for line in lines[-TAIL:]), flush=True)
+            failures, others = failures_of(lines)
+            shown = [*tracebacks(failures), *others[-TAIL:]]
+            if (hidden := len(lines) - len(shown)) > 0:
+                print(f"  … {hidden} other lines; rerun with VERBOSE=1 or run: {self.command}")
+            if shown:
+                print("\n".join(f"  {line}" for line in shown), flush=True)
 
 
 def groups(argv: list[str]) -> list[list[Step]]:

@@ -89,6 +89,22 @@ describe("the header's list", () => {
   });
 });
 
+describe("deleting for good from the chat's own menu", () => {
+  it("asks first, and does nothing by itself", async () => {
+    const { calls } = mockApi({
+      "/api/heinzel/sessions": { sessions: [row(id)] },
+      "/api/heinzel/deletion-preview": { session_id: id, name: "Helmi", jobs: [], files: 0 },
+    });
+    show(false);
+    await userEvent.click(await screen.findByRole("button", { name: /^Helmi.*Switch Heinzel$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete Helmi for good…" }));
+    const question = within(await screen.findByRole("alertdialog", { name: "Delete Helmi for good?" }));
+    await userEvent.click(question.getByRole("button", { name: "Keep Helmi" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  });
+});
+
 describe("the header's state", () => {
   it("says nothing while nothing goes on, and what it does with the working face while a turn runs", async () => {
     mockApi({ "/api/heinzel/sessions": { sessions: [row(id)] } });
@@ -146,6 +162,6 @@ describe("the header's state", () => {
     await user.click(await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
     expect(within(within(list).getByRole("button", { name: /Fritz/ })).getByText("Working")).toBeInTheDocument();
-    expect(within(within(list).getByRole("button", { name: /Helmi/ })).getByText("Retired")).toBeInTheDocument();
+    expect(within(within(list).getByRole("button", { name: /^Helmi/ })).getByText("Retired")).toBeInTheDocument();
   });
 });

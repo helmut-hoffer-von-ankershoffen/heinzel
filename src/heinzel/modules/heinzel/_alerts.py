@@ -216,6 +216,19 @@ class Alerts:
             gone = board.drop(lambda up: (up.alert.session_id, _id(up.alert.key)) == (heinzel, right_id))
         self._withdraw(each.notice_key for each in gone)
 
+    def forget(self, heinzel: str) -> None:
+        """Take off all that is up in the name of a Heinzel that is deleted for good; it needs nothing of its record.
+
+        Raises:
+            HeinzelError: If the list of alerts can't be read or written now.
+        """
+        if not self.board.path.parent.is_dir():
+            return
+        with self.board.changed(self._clock()) as board:
+            gone = board.drop(lambda up: up.alert.session_id == heinzel)
+            self.board.sweep()
+        self._withdraw(each.notice_key for each in gone)
+
     def _read(self, heinzel: str, event: SessionEvent | None) -> AlertRight | None:
         """The right a record holds; None when its text is damaged or is for another key: then nothing comes up."""
         if event is None:

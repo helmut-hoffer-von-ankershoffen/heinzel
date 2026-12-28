@@ -11,10 +11,20 @@ import stat
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter
 
-from heinzel import CurrentUser, HeinzelError, SessionHead, SessionProjector, SessionRead, SessionStore, SessionWriter
+from heinzel import (
+    CurrentUser,
+    HeinzelError,
+    SessionEvent,
+    SessionHead,
+    SessionProjector,
+    SessionRead,
+    SessionStore,
+    SessionWriter,
+)
 from heinzel.kernel import Authentication
 from heinzel.modules.heinzel._left_writer import LeftWriter
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
@@ -25,11 +35,23 @@ _REQUEST = TypeAdapter(RequestId)
 _DIGEST = TypeAdapter(Digest)
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
+_DELETING = "creation.deleting"
+_DELETED = "creation.deleted"
+"""Catalog records of a deletion (ADR 0148); every catalog reader skips them."""
+# Per-Heinzel folders, removed in this order; the main journal goes last so a partial deletion is never a live turn.
+# `channel-processing` is only left from releases that had channel delivery.
+SESSION_NAMESPACES = ("channel-processing", "control", "main")
+
 
 def _identifier(now: datetime) -> str:
     # ULID is a 48-bit UTC millisecond timestamp followed by 80 cryptographically random bits.
     value = (int(now.timestamp() * 1000) << 80) | secrets.randbits(80)
     return "hz-" + "".join(_ALPHABET[(value >> (5 * shift)) & 31] for shift in reversed(range(26)))
+
+
+def _sessions_of(events: list[SessionEvent], kinds: set[str]) -> set[str]:
+    """The session ids named by catalog records of these kinds."""
+    return {str(event.data.get("session_id")) for event in events if event.kind in kinds}
 
 
 def _verified(read: SessionRead) -> SessionRead:
@@ -79,12 +101,141 @@ class PersonalSessionRepository:
 
     def _owned(self, session_id: str) -> None:
         _SESSION.validate_python(session_id)
-        if not any(
-            event.kind == "creation.reserved" and event.data.get("session_id") == session_id
-            for event in self._catalog().events
-        ):
+        if session_id not in self.reserved_session_ids():
             msg = "No such personal Heinzel for the authenticated owner"
             raise HeinzelError(msg)
+
+    def was_deleted(self, session_id: str) -> bool:
+        """Whether this id is one that was deleted for good here, or is being deleted."""
+        return self._gone(session_id)
+
+    def _gone(self, session_id: str) -> bool:
+        return session_id in _sessions_of(self._catalog().events, {_DELETING, _DELETED})
+
+    def _still_owned(self, session_id: str) -> None:
+        """Re-check after a shared ledger lock is won, so no record lands after a deletion started (ADR 0148).
+
+        Raises:
+            HeinzelError: If the session was deleted while this writer waited.
+        """
+        if self._gone(session_id):
+            msg = "No such personal Heinzel for the authenticated owner"
+            raise HeinzelError(msg)
+
+    def unsettled_target_intents(self, session_id: str) -> int:
+        """How many document appends this Heinzel started without a recorded outcome, across every target fence."""
+        store = self._store("draft-targets")
+        try:
+            targets = [head.session for head in store.heads()]
+        except FileNotFoundError:
+            return 0
+        count = 0
+        for target in targets:
+            events = _verified(store.read(target)).events
+            settled = {
+                event.key for event in events if event.kind in {"draft.target-settled", "draft.target-set-aside"}
+            }
+            count += sum(
+                1
+                for event in events
+                if event.kind == "draft.target-intent"
+                and event.data.get("session") == session_id
+                and event.key not in settled
+            )
+        return count
+
+    @contextmanager
+    def _writer(self, namespace: str, session_id: str, *, wait: bool) -> Generator[SessionWriter]:
+        """Open an owned session writer; one that waited past a deletion removes what it recreated and refuses.
+
+        Yields:
+            The active writer of a session that is still owned.
+
+        Raises:
+            HeinzelError: If the session is not owned, or was deleted while this writer waited.
+        """
+        self._owned(session_id)
+        with self._store(namespace).writer(session_id, wait=wait) as writer:
+            if self._gone(session_id):
+                writer.remove()
+                msg = "No such personal Heinzel for the authenticated owner"
+                raise HeinzelError(msg)
+            yield writer
+
+    def deletion_state(self, session_id: str) -> Literal["live", "deleting", "deleted"]:
+        """Where a reserved session stands in deletion (ADR 0148).
+
+        Raises:
+            HeinzelError: If the session was never reserved by this owner.
+        """
+        _SESSION.validate_python(session_id)
+        events = self._catalog().events
+        mine = [event for event in events if event.data.get("session_id") == session_id]
+        if not any(event.kind == "creation.reserved" for event in mine):
+            msg = "No such personal Heinzel for the authenticated owner"
+            raise HeinzelError(msg)
+        kinds = {event.kind for event in mine}
+        return "deleted" if _DELETED in kinds else "deleting" if _DELETING in kinds else "live"
+
+    def deleted_at(self, session_id: str) -> datetime | None:
+        """When this owner's session was deleted for good, from its tombstone."""
+        return self._marked_at(session_id, _DELETED)
+
+    def deleting_since(self, session_id: str) -> datetime | None:
+        """When the deletion of this owner's session began, from its mark."""
+        return self._marked_at(session_id, _DELETING)
+
+    def _marked_at(self, session_id: str, kind: str) -> datetime | None:
+        events = self._catalog().events
+        return next((e.ts for e in events if e.kind == kind and e.data.get("session_id") == session_id), None)
+
+    def pending_deletions(self) -> tuple[str, ...]:
+        """Sessions whose deletion started and has not finished, oldest first."""
+        events = self._catalog().events
+        done = _sessions_of(events, {_DELETED})
+        return tuple(
+            dict.fromkeys(
+                _SESSION.validate_python(event.data.get("session_id"))
+                for event in events
+                if event.kind == _DELETING and event.data.get("session_id") not in done
+            )
+        )
+
+    def mark_deleting(self, session_id: str) -> None:
+        """Record the intent to delete before anything is removed; from now on the session is refused everywhere.
+
+        The caller holds this session's main and control writers.
+        """
+        self._owned(session_id)
+        catalog = self._store("catalog")
+        data: dict[str, JsonValue] = {"session_id": session_id}
+        with catalog.writer("creations", wait=True) as writer:
+            writer.append(_DELETING, key=f"delete:{session_id}", data=data)
+
+    def remove_session_store(self, namespace: str, session_id: str) -> None:
+        """Remove one per-Heinzel folder of a session marked for deletion; an absent folder is already done.
+
+        Raises:
+            HeinzelError: If the session is not being deleted or the namespace is not a per-Heinzel one.
+        """
+        if namespace not in SESSION_NAMESPACES or self.deletion_state(session_id) == "live":
+            msg = "Only a Heinzel marked for deletion can lose its stores"
+            raise HeinzelError(msg)
+        with self._store(namespace).writer(session_id, wait=True) as writer:
+            writer.remove()
+
+    def mark_deleted(self, session_id: str) -> None:
+        """Record the content-free tombstone once every per-Heinzel store is gone.
+
+        Raises:
+            HeinzelError: If the deletion was never started.
+        """
+        if self.deletion_state(session_id) == "live":
+            msg = "Only a Heinzel marked for deletion can be recorded as deleted"
+            raise HeinzelError(msg)
+        catalog = self._store("catalog")
+        with catalog.writer("creations", wait=True) as writer:
+            writer.append(_DELETED, key=f"deleted:{session_id}", data={"session_id": session_id})
 
     def reserve(self, request_id: str, payload_hash: str) -> str:
         """Reserve a stable identity before initialization; replay repairs an interrupted creation.
@@ -102,7 +253,11 @@ class PersonalSessionRepository:
                 if prior.kind != "creation.reserved" or prior.data.get("payload_hash") != payload_hash:
                     msg = "This creation request already identifies different Heinzel details"
                     raise HeinzelError(msg)
-                return _SESSION.validate_python(prior.data["session_id"])
+                session_id = _SESSION.validate_python(prior.data["session_id"])
+                if session_id in _sessions_of(records, {_DELETING, _DELETED}):
+                    msg = "This creation request made a Heinzel that was deleted; use a new request to create one"
+                    raise HeinzelError(msg)
+                return session_id
             session_id = _identifier(self.clock())
             writer.append(
                 "creation.reserved", key=request_id, data={"session_id": session_id, "payload_hash": payload_hash}
@@ -113,7 +268,7 @@ class PersonalSessionRepository:
         """Let a Heinzel that another workspace made belong to this owner, by the id it has; again changes nothing.
 
         Raises:
-            HeinzelError: If the id is none, or the catalog is damaged.
+            HeinzelError: If the id is none, it was deleted for good here, or the catalog is damaged.
         """
         _SESSION.validate_python(session_id)
         _REQUEST.validate_python(request_id)
@@ -123,6 +278,9 @@ class PersonalSessionRepository:
                 events = _verified(catalog.read("creations")).events
             except FileNotFoundError:
                 events = []
+            if session_id in _sessions_of(events, {_DELETING, _DELETED}):
+                msg = "This Heinzel was deleted for good here, so it can't come back"
+                raise HeinzelError(msg)
             if not any(e.kind == "creation.reserved" and e.data.get("session_id") == session_id for e in events):
                 digest = hashlib.sha256(request_id.encode()).hexdigest()
                 data: dict[str, JsonValue] = {"session_id": session_id, "payload_hash": digest}
@@ -136,17 +294,18 @@ class PersonalSessionRepository:
         return None
 
     def reserved_session_ids(self) -> tuple[str, ...]:
-        """List every owner-reserved session, including incomplete creations.
+        """List every owner-reserved session, including incomplete creations, but none deleted or being deleted.
 
         Raises:
             HeinzelError: If the owner catalog is damaged or contains invalid identities.
         """
         events = self._catalog().events
+        gone = _sessions_of(events, {_DELETING, _DELETED})
         return tuple(
             dict.fromkeys(
                 _SESSION.validate_python(event.data.get("session_id"))
                 for event in events
-                if event.kind == "creation.reserved"
+                if event.kind == "creation.reserved" and event.data.get("session_id") not in gone
             )
         )
 
@@ -157,6 +316,9 @@ class PersonalSessionRepository:
             HeinzelError: If owned journals are missing, unsafe or absent from the owner catalog.
         """
         expected = set(sessions)
+        events = self._catalog().events
+        # A deletion in progress may still have folders, under their names or renamed hidden (ADR 0148).
+        tolerated = _sessions_of(events, {_DELETING, _DELETED}) - expected
         base = os.open(self.current.directory.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             try:
@@ -168,7 +330,7 @@ class PersonalSessionRepository:
                             msg = "The owner session stores need repair"
                             raise HeinzelError(msg)
                         for namespace in ("main", "control"):
-                            self._verify_reserved_namespace(owner, namespace, expected)
+                            self._verify_reserved_namespace(owner, namespace, expected, tolerated)
                     finally:
                         os.close(owner)
                 finally:
@@ -181,12 +343,14 @@ class PersonalSessionRepository:
             os.close(base)
 
     @staticmethod
-    def _verify_reserved_namespace(owner: int, namespace: str, expected: set[str]) -> None:
+    def _verify_reserved_namespace(owner: int, namespace: str, expected: set[str], tolerated: set[str]) -> None:
         try:
             with PersonalSessionRepository._private_store(owner, namespace) as root:
                 found: set[str] = set()
                 with os.scandir(root) as entries:
                     for entry in entries:
+                        if entry.name.removeprefix(".removed-") in tolerated:
+                            continue
                         if entry.is_symlink() or (
                             entry.name.startswith("hz-") and not entry.is_dir(follow_symlinks=False)
                         ):
@@ -230,11 +394,7 @@ class PersonalSessionRepository:
 
     def heads(self) -> list[SessionHead]:
         """Only owned agent spines; the separate catalog and inbox roots are never extra sessions."""
-        owned = {
-            _SESSION.validate_python(event.data.get("session_id"))
-            for event in self._catalog().events
-            if event.kind == "creation.reserved"
-        }
+        owned = set(self.reserved_session_ids())
         return [head for head in self._store("main").heads() if head.session in owned]
 
     def budget_read(self, session_id: str) -> SessionRead:
@@ -268,6 +428,7 @@ class PersonalSessionRepository:
         self._owned(session_id)
         _DIGEST.validate_python(target)
         with self._store("draft-targets").writer("target-" + target, wait=wait) as writer:
+            self._still_owned(session_id)
             yield writer
 
     def is_draft_target_writer(self, session_id: str, target: str, writer: SessionWriter) -> bool:
@@ -289,6 +450,7 @@ class PersonalSessionRepository:
         """
         self._owned(session_id)
         with self._store("budget").writer("reservations", wait=True) as writer:
+            self._still_owned(session_id)
             yield writer
 
     def subscription_read(self, session_id: str) -> SessionRead:
@@ -308,6 +470,7 @@ class PersonalSessionRepository:
         """
         self._owned(session_id)
         with self._store("subscription").writer("slots", wait=True) as writer:
+            self._still_owned(session_id)
             yield writer
 
     def main_read(self, session_id: str) -> SessionRead:
@@ -370,8 +533,7 @@ class PersonalSessionRepository:
         Yields:
             The owner's active main writer; it adds nothing for one that has left by a move.
         """
-        self._owned(session_id)
-        with self._store("main").writer(session_id, wait=wait) as writer, self._asking(writer) as asking:
+        with self._writer("main", session_id, wait=wait) as writer, self._asking(writer) as asking:
             yield asking
 
     @contextmanager
@@ -394,8 +556,7 @@ class PersonalSessionRepository:
         Yields:
             The owner's short control writer; it adds nothing for one that has left by a move.
         """
-        self._owned(session_id)
-        with self._store("control").writer(session_id, wait=True) as writer, self._asking(writer) as asking:
+        with self._writer("control", session_id, wait=True) as writer, self._asking(writer) as asking:
             yield asking
 
     @contextmanager
@@ -405,8 +566,7 @@ class PersonalSessionRepository:
         Yields:
             The owner's short control writer.
         """
-        self._owned(session_id)
-        with self._store("control").writer(session_id, wait=True) as writer:
+        with self._writer("control", session_id, wait=True) as writer:
             yield writer
 
     def body(self, session_id: str, body_id: str, *, expected_hash: str, control: bool = False) -> list[JsonValue]:

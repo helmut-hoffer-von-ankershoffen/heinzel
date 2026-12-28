@@ -326,7 +326,15 @@ def drafted(service: DaemonService) -> list[JobRun]:
     """What one tick ran as the service runs it, without hz's own jobs, which look at their own times."""
     own = {
         f"heinzel:{name}"
-        for name in ("alerts-later", "files-tidy", "job-runs-left", "messages-left", "outside-left", "prune")
+        for name in (
+            "alerts-later",
+            "deletions-finish",
+            "files-tidy",
+            "job-runs-left",
+            "messages-left",
+            "outside-left",
+            "prune",
+        )
     }
     with service._kernel.resolve(CurrentUser).local("daemon"):
         runs = [run for run in service.tick().runs if run.job.startswith("heinzel:")]

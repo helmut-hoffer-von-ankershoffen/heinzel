@@ -16,6 +16,7 @@ from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
 from heinzel.modules.heinzel._artifact_models import Artifact, Countdown
 from heinzel.modules.heinzel._given_folders import folders_of
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._made_files import MadeThings, _back, _undo
 from heinzel.modules.heinzel._move_forget import forget, moving
 from heinzel.modules.heinzel._move_record import COMES, STAYS
@@ -25,6 +26,8 @@ from heinzel.modules.heinzel._skill_back import SkillButtons
 from heinzel.modules.heinzel._skill_learn import BY_ITSELF, WROTE, Ideas, learns
 from heinzel.modules.heinzel._space_record import Change
 from heinzel.modules.heinzel._thing_journal import ThingJournal
+from heinzel.services.core._notifications import HeinzelNoticeRemoval
+from heinzel.services.session._chat_services import DamagedChat, PersonalChatRemoval
 from tests.unit.modules.heinzel_between_support import two  # noqa: F401
 from tests.unit.modules.heinzel_moves_home_test import (  # noqa: F401
     FIRST,
@@ -34,6 +37,30 @@ from tests.unit.modules.heinzel_moves_home_test import (  # noqa: F401
     person,
     view,
 )
+
+
+class _Chats(PersonalChatRemoval):
+    """A runner without chats."""
+
+    def remove_personal(self, session_id: str) -> int:
+        return 0
+
+    def damaged(self) -> list[DamagedChat]:
+        return []
+
+    def remove_damaged(self, name: str) -> None:
+        raise AssertionError(name)
+
+    def sweep(self) -> None:
+        """There is nothing."""
+
+
+class _Notices(HeinzelNoticeRemoval):
+    """No notices."""
+
+    def forget_heinzel(self, session_id: str) -> int:
+        return 0
+
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -338,6 +365,45 @@ def test_a_move_asked_for_while_it_is_deleted_never_begins(person: Removal):  # 
     [one] = person.moves["larch"].store.all_leaving()
     assert (one.state, one.name) == ("stays", "")
     assert person.places() == ["larch"]
+
+
+def deletion_at(side) -> HeinzelDeletion:
+    """As hz builds it for that workspace, with everybody who has a word in it."""
+    return HeinzelDeletion(side.sessions, _Chats(), _Notices(), side.kernel)
+
+
+def test_one_on_its_way_is_not_deleted_for_good_and_goes_on(person: Removal):  # noqa: F811
+    person.go(rounds=1)
+    with person.larch.user.local("cli"), pytest.raises(HeinzelError, match="Nothing was deleted: It is moving"):
+        deletion_at(person.larch).delete(person.helmi)
+    person.two.rounds(4)
+    assert person.places() == ["birch"]
+
+
+def test_deleted_for_good_at_the_old_home_it_lives_on_and_never_comes_back_there(person: Removal):  # noqa: F811
+    person.says(person.larch, 1, "Nele is allergic to nuts.", "I keep that in mind.")
+    person.go()
+    with person.birch.user.local("cli"):
+        asked = deletion_at(person.birch).preview(person.helmi)
+        assert (asked.came_from, asked.lives_on) == ("larch", "")
+    with person.larch.user.local("cli"):
+        old = deletion_at(person.larch)
+        asked = old.preview(person.helmi)
+        assert (asked.came_from, asked.lives_on, asked.jobs) == ("", "birch", [])
+        assert old.delete(person.helmi).deleted_at
+        assert person.larch.sessions.repository.was_deleted(person.helmi)
+    person.two.rounds(2)
+    assert person.places() == ["birch"]
+    assert person.chat(person.birch) == ["Nele is allergic to nuts.", "I keep that in mind."]
+
+    person.go(person.birch, rounds=6)
+
+    assert person.places() == ["birch"], "it stays where it is, and works there"
+    assert "deleted for good there" in view(person.birch, person.helmi).says
+    with person.larch.user.local("cli"):
+        assert person.larch.sessions.repository.deletion_state(person.helmi) == "deleted"
+        with pytest.raises(HeinzelError, match="deleted for good here"):
+            person.larch.sessions.repository.take_in(person.helmi, "move-again")
 
 
 def test_deleting_one_that_never_moved_makes_no_list_of_moves(person: Removal):  # noqa: F811

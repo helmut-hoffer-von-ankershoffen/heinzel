@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._command_keeper",
     "heinzel.modules.heinzel._command_kept",
     "heinzel.modules.heinzel._command_mark",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._space_record",
 ]
 
@@ -33,6 +34,7 @@ from heinzel.modules.heinzel._command_ending import FOLDER, STOPPING, alone, end
 from heinzel.modules.heinzel._command_keeper import again
 from heinzel.modules.heinzel._command_kept import forgotten
 from heinzel.modules.heinzel._command_mark import end_inside
+from heinzel.modules.heinzel._repository_copy import forget_copies
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._space_record import NOBODY, RECORDS
 
@@ -56,6 +58,7 @@ def forget(crud: "SessionCrud", session_id: str) -> None:
     _folder_rehearsal.forget(state, session)
     for place in (state / RECORDS).glob("*/space.sqlite"):
         _blank(place, session)
+    forget_copies(state, session)
 
 
 def _remove(mine: Path) -> None:

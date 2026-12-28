@@ -6,8 +6,14 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { GivenFolders } from "./GivenFolders";
 
 const session = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const garden = { path: "/Users/mira/Documents/Garden", name: "Garden", change: false, why: "" };
-const letters = { path: "/Users/mira/Letters", name: "Letters", change: true, why: "It is no longer there." };
+const garden = { path: "/Users/mira/Documents/Garden", name: "Garden", change: false, why: "", history: false };
+const letters = {
+  path: "/Users/mira/Letters",
+  name: "Letters",
+  change: true,
+  why: "It is no longer there.",
+  history: false,
+};
 
 function shown(folders: (typeof garden)[] | null) {
   let now = folders ?? [];
@@ -49,6 +55,11 @@ it("shows each folder with what Pip may do in it, and changes that with one pres
   // One that can't be used says why, and has only the way back.
   expect(screen.getByText("It is no longer there.")).toBeInTheDocument();
   expect(screen.queryByRole("radiogroup", { name: "Letters" })).not.toBeInTheDocument();
+});
+
+it("says of a folder under git, also one given long ago, that all ever committed can be read", async () => {
+  shown([garden, { ...garden, path: "/Users/mira/shop", name: "Shop", history: true }]);
+  expect(await screen.findAllByText(/Pip can make a copy of it and read all that was ever committed/)).toHaveLength(1);
 });
 
 it("takes one back, says so, and keeps the keyboard near", async () => {

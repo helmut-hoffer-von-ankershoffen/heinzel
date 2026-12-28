@@ -299,7 +299,7 @@ class JobRuns:
             return self._carry_out(session, job, run, ends)
         context = contextvars.copy_context()
         work = threading.Thread(
-            target=context.run, args=(self._carry_out, session, job, run, ends), name="hz-job-now", daemon=True
+            target=context.run, args=(self._in_the_back, session, job, run, ends), name="hz-job-now", daemon=True
         )
         work.start()
         return run
@@ -324,18 +324,29 @@ class JobRuns:
         return run
 
     def work(self, session: str, run_id: str, leaving: Callable[[], bool], until: Callable[[datetime], None]) -> None:
-        """Carry out a run that was handed to this process, once; `until` hears when its time is over.
-
-        `leaving` says that this process is about to end.
-        """
+        """Carry out a run handed to this process, once; `until` hears its latest end, `leaving` says that hz ends."""
         if (taken := self.folders.take(session, run_id)) is None:
             return
         run, job, over = taken
         until(over)
-        if job is None:  # removed in the moment between: nobody waits for a word about it
+        if job is not None:
+            self._in_the_back(session, job, run, leaving, over)
+        else:  # removed in the moment between: nobody waits for a word about it
             self._journal.end_run(session, run.model_copy(update={"outcome": "failed", "reason": "The job is gone"}))
-            return
-        self._carry_out(session, job, run, leaving, over)
+
+    def _in_the_back(
+        self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool], over: datetime | None = None
+    ) -> None:
+        """Carry out a run nobody waits for; one whose Heinzel is deleted for good meanwhile has nowhere to end.
+
+        Raises:
+            HeinzelError: If the end of the run can't be written down, though its Heinzel is there.
+        """
+        try:
+            self._carry_out(session, job, run, ends, over)
+        except HeinzelError:
+            if self._crud.repository.deletion_state(session) == "live":
+                raise
 
     def _notice(self, session: str, run_id: str, job: HeinzelJob) -> RunNotice:
         """The run's one notice; it keeps the words to itself also when nobody can tell what the Heinzel may use."""

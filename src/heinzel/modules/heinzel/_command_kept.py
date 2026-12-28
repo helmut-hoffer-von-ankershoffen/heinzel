@@ -125,4 +125,10 @@ def forgotten() -> None:
         _READ.pop(place, None)
 
 
-__all__ = ["KEPT", "Old", "every", "forgotten", "is_packed", "old", "opened", "pack", "printed_in"]
+def forget(session: str) -> None:
+    """Hold nothing more of the commands of a Heinzel that was deleted for good."""
+    for place in [each for each in list(_READ) if each.parent.name == session]:
+        _READ.pop(place, None)
+
+
+__all__ = ["KEPT", "Old", "every", "forget", "forgotten", "is_packed", "old", "opened", "pack", "printed_in"]

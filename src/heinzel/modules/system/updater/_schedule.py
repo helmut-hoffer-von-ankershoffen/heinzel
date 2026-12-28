@@ -206,10 +206,9 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
         self._read_settings = settings or self._reread
         self._run_update = update or self._update
         self.development = development(kernel.settings.state_dir) if callable(development) else development
-        self._lock = threading.Lock()
+        self._lock, self._stop = threading.Lock(), threading.Event()
         # One person-asked look at a time; a press meanwhile waits for it and shares its answer.
         self._recheck_lock = threading.Lock()
-        self._stop = threading.Event()
         self._runs = _runs_at_work.RunsAtWork(kernel.settings.state_dir)
         folder = kernel.settings.state_dir / "web"
         self._path = folder / FILENAME
@@ -221,6 +220,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
         """The last skip line logged per decision (why off, check failed, hz held back): each kept once per change."""
         self._looked: tuple[datetime, bool, bool] | None = None
         """When hz and the plugins were last asked for news, and whether each answered; this process only."""
+        self._repositories: tuple[list[str], dict[str, str]] = ([], {})
         self._error: str | None = None
         """Why the last look for news, or the last automatic update, failed; this process only."""
         self._waited: list[str] = []
@@ -454,6 +454,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
             core.record(plan, plugins, now)
             if news is not None:
                 _schedule_release.record_plugins(plan, news)
+                self._repositories = (news.bare, news.unread)
             self._settle_calm(plan, now, settings, news, core)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")

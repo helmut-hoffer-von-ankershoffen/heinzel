@@ -5,6 +5,8 @@ export const folders = {
   "folders.change": "Look and change",
   "folders.may": "What may {name} do in it?",
   "folders.until": "{name} has it until you take it back: inside {name}, under Customize.",
+  "folders.history":
+    "This folder is under git. {name} can make a copy of it and read all that was ever committed there, also hidden and deleted files.",
   "folders.takeBack": "Take back",
   "folders.takeBackName": "Take back {folder}",
   "folders.taken": "Taken back. {name} can't open it any more.",

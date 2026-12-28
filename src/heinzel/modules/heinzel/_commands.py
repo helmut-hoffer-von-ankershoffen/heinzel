@@ -17,11 +17,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
     "heinzel.modules.heinzel._command_room",
     "heinzel.modules.heinzel._command_start",
     "heinzel.modules.heinzel._command_switch",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_closed",
@@ -61,12 +63,21 @@ from heinzel.modules.heinzel._command_ending import (
 )
 from heinzel.modules.heinzel._command_known import KEPT, Known, Reach, Running
 from heinzel.modules.heinzel._command_mark import running
-from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
+from heinzel.modules.heinzel._command_may import (
+    NeedsYesError,
+    Turn,
+    closed_notes,
+    may_begin_in_a_copy,
+    may_see,
+    no_network,
+    not_there,
+)
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
-from heinzel.modules.heinzel._command_start import keep, programs, prove, service_of
+from heinzel.modules.heinzel._command_start import keep, prove, service_of, with_programs
 from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
+from heinzel.modules.heinzel._repository_copy import copy_at
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._skill_closed import lay_for_a_command, skills_for_commands
@@ -295,7 +306,7 @@ class Commands:
         except (HeinzelError, OSError):
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        openings = self._with_programs(openings, home)
+        openings = with_programs(openings, home)
         about = Command(
             id=name,
             session=self._session,
@@ -337,7 +348,13 @@ class Commands:
         going.append(Known(about, None, asked.background))
 
     def reach(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
-        """What this command may use.
+        """What this command may use, by where it begins; `_in_a_copy` and `_in_the_space` say what they refuse."""
+        if given is not None and given.code:
+            return self._in_a_copy(one, turn, given)
+        return self._in_the_space(one, turn, given)
+
+    def _in_the_space(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
+        """What a command may use that begins in the shared files, or in a folder its person gave.
 
         Raises:
             HeinzelError: If it asks for what no command may.
@@ -433,6 +450,8 @@ class Commands:
         notes = (shared_folder(self._kernel.settings) / NOTES).resolve()
         if at.is_relative_to(notes) and at.is_dir():
             return at, None, NOTES
+        if at.is_dir() and (copy := copy_at(self._kernel.settings, self._crud, self._session, at)) is not None:
+            return at, copy, copy.name
         given = [
             each for each in folders_of(self._crud, self._session) if not each.why and at.is_relative_to(each.path)
         ]
@@ -448,23 +467,21 @@ class Commands:
             raise HeinzelError(msg)
         return at, innermost, innermost.name
 
-    def _with_programs(self, openings: fence.Openings, home: Path) -> fence.Openings:
-        """The same with the private folder of the command, and with programs that lie outside of every open folder."""
-        tools, apart = [*fence.toolchains(), *map(Path, ("/usr/bin", "/bin"))], list[Path]()
-        for name, place in programs().items():
-            real = place.resolve()
-            if name == "rg" and not any(real.is_relative_to(each) for each in tools):
-                (home / "bin" / name).symlink_to(real)
-                apart.append(real)
-        return fence.Openings(
-            home,
-            change=openings.change,
-            look=openings.look,
-            given=openings.given,
-            closed=openings.closed,
-            programs=tuple(apart),
-            network=openings.network,
-        )
+    def _in_a_copy(self, one: Running, turn: Turn, copy: GivenTo) -> Reach:
+        """What a command may use that begins in the Heinzel's own copy of a code folder: that copy and nothing else.
+
+        A stranger's words are no obstacle, for nothing of its person's can be changed from there and nothing gets out.
+        They stay marked: as soon as one file in the copy may hold some, whatever is printed there may.
+
+        Raises:
+            HeinzelError: If it asks for the network.
+            NeedsYesError: If nobody watches this turn.
+        """
+        may_begin_in_a_copy(one.asked, turn)
+        strange = one.asked.marked or self.record(copy.path).closed(GIVEN) != ()
+        outside = STRANGER if strange else max(turn.heard, GIVEN)
+        printed = tuple(self._outputs(each) for each in range(outside + 1))
+        return Reach(fence.Openings(self._mine, (copy.path,), printed, code=(copy.path,)), outside, read=True)
 
     def _outputs(self, outside: int) -> Path:
         place = self._mine / f"printed-{outside}"

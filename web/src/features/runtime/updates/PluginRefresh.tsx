@@ -26,9 +26,25 @@ export function PluginRefresh({ name }: Readonly<{ name: string }>) {
       </p>
     );
   const state = check.data;
-  if (check.isPending)
-    return <p className="mt-1 text-xs text-muted-foreground">{t("updates.refreshChecking", { name })}</p>;
-  if (state?.state === "blocked")
+  // A look that failed changed nothing: said quietly, with a way to look again.
+  if (!state && check.isError)
+    return (
+      <div data-row-actions="" className="mt-1 text-xs break-words text-muted-foreground">
+        <p>{t("updates.refreshUnknown", { name })}</p>
+        {check.error instanceof ApiError && <p>{check.error.message}</p>}
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-1 min-h-[44px] min-w-[44px]"
+          aria-label={t("updates.lookAgainFor", { name })}
+          onClick={() => void check.refetch()}
+        >
+          {t("updates.lookAgain")}
+        </Button>
+      </div>
+    );
+  if (!state) return <p className="mt-1 text-xs text-muted-foreground">{t("updates.refreshChecking", { name })}</p>;
+  if (state.state === "blocked")
     return (
       <div data-row-actions="" className="mt-1 text-xs break-words">
         <p>{state.reason}</p>
@@ -37,20 +53,18 @@ export function PluginRefresh({ name }: Readonly<{ name: string }>) {
     );
   return (
     <div data-row-actions="" className="mt-1">
-      {state && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-auto min-h-[44px] min-w-[44px] text-left whitespace-normal"
-          disabled={update.isPending}
-          onClick={() => update.mutate()}
-        >
-          {t("updates.refresh", { name })}
-        </Button>
-      )}
-      {(check.isError || update.isError) && (
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-auto min-h-[44px] min-w-[44px] text-left whitespace-normal"
+        disabled={update.isPending}
+        onClick={() => update.mutate()}
+      >
+        {t("updates.refresh", { name })}
+      </Button>
+      {update.isError && (
         <p role="alert" className="text-xs break-words text-bad">
-          {update.error instanceof ApiError ? update.error.message : t("updates.refreshFailed", { name })}
+          {t("updates.refreshFailed", { name, reason: update.error.message })}
         </p>
       )}
     </div>
