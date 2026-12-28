@@ -3181,7 +3181,7 @@ export interface paths {
          * @description Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.
          *
          *     Raises:
-         *         HeinzelError: If it isn't you in the app, or the widget was changed meanwhile.
+         *         HeinzelError: If it isn't you in the app, widgets are switched off, or this one was changed meanwhile.
          */
         post: operations["heinzel_put_on_devices"];
         delete?: never;

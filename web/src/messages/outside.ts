@@ -19,7 +19,7 @@ export const outside = {
     "They find a Heinzel, give it a task and ask how far it is. What it would change or send still waits for your own press.",
   "outside.here": "Programs on this Mac",
   "outside.overHttp": "Also agents with a token, from the next start of hz",
-  "outside.connect": "To connect Claude Code, run this once in a terminal:",
+  "outside.connect": "To connect Claude Code, copy this command and run it once:",
   "outside.connectFar":
     "On another Mac of yours run this one. In place of MAC goes the name by which ssh reaches this Mac without a password:",
   "outside.none": "None yet.",
