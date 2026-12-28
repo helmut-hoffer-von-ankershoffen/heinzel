@@ -10,6 +10,7 @@ HPKE ciphertext. The relay stores route → install, token, environment and topi
 | `PUT /v1/routes/{route}` `{token, environment, topic}` | Registers or rotates a device's APNs token |
 | `DELETE /v1/routes/{route}` | Unregisters it |
 | `POST /v1/push` `{route, ciphertext, collapse, kind}` | `alert` (placeholder text, `mutable-content`) or `background` |
+| `POST /v1/widget-pushes` `{route}` | Makes a device's widgets look again; not with `WIDGET_PUSHES = "0"` |
 
 Every request is signed: headers `Heinzel-Install`, `Heinzel-Timestamp` (Unix seconds, within five minutes) and
 `Heinzel-Signature`, Ed25519 over `heinzel-push-v1`, the method, the path, the timestamp and the body's hex SHA-256,
@@ -20,6 +21,17 @@ days and install keys after 90 unless registered again. The relay never throws; 
 The APNs key is Production-only and topic-specific (`APNS_TOPIC`, `team.heinzel.apple`): the relay accepts only
 `production` routes of that topic. TestFlight and App Store builds receive pushes; Debug and development builds use
 the APNs sandbox and can't, until a separate sandbox key is added.
+
+### Widgets
+
+On in `wrangler.toml`. With `WIDGET_PUSHES = "0"` the relay refuses a widget's route and doesn't know the path. A device may
+have a second route, with the token Apple gives its widgets and the topic `APNS_TOPIC.push-type.widgets`. The push to it
+is always `{"aps": {"content-changed": true}}`: no ciphertext, no card, no count, no name. The relay and Apple learn
+only when something changed on a device. At most one a minute and 100 a day go to a device, 500 a day from an install
+and 2,000 a day from all of them, counted apart from the notices, which keep all of theirs. An install none of whose
+widget pushes Apple took yet gets five a day, and all of these together 200, so made-up tokens never use up what real
+devices need; the relay keeps one mark that an install is past that. A route keeps its topic. The APNs key must serve that
+topic before Apple takes such a push; no app registers a widget's route yet.
 
 ## Test
 

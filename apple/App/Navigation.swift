@@ -341,7 +341,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         let invalidation = ActivityWidgetData.invalidation
         guard let refreshToken = widgetActivation == nil ? ActivityWidgetData.legacyRefreshToken() : ActivityWidgetData.refreshToken() else { return }
         guard widgetContextCurrent else { return }
-        let refreshActivation = widgetActivation
+        let refreshActivation = renewedActivation
         // The session and device tokens stay inside WebKit.
         guard let scope = ActivityWidgetData.currentScope(for: endpoint.origin) else { return }
         let details = ActivityWidgetData.requestedDetails(scope: scope)
@@ -551,15 +551,29 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         #endif
     }
 
-    private var widgetContextCurrent: Bool {
-        ActivityWidgetData.currentActivation() == widgetActivation
+    /// What the activation this page was loaded with is by now: itself, or what renewals made of just that one, as the
+    /// widget's own list says. Another pairing is never taken up here; it gets a page of its own.
+    private var renewedActivation: ActivityCatalog.Activation? {
+        guard let loaded = widgetActivation, let current = ActivityWidgetData.currentActivation(), current != loaded,
+              HeinzelCardStore.renewed(loaded, into: current, root: HeinzelCardStore.sharedRoot) else { return widgetActivation }
+        return current
     }
 
-    /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload.
+    private var widgetContextCurrent: Bool {
+        ActivityWidgetData.currentActivation() == renewedActivation
+    }
+
+    /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload. An app
+    /// that comes back after more than an hour gives the widgets a new credential.
     @objc private func resumeWidgetRenewal() {
         guard let workspace, !enrolling, hasCommittedWorkspace, case .idle = provisionalLoad,
-              let store = WidgetCredentialStore.configured(),
-              ActivityCatalog.pendingEnrollment(url: store.catalogURL) != nil else { return }
+              let store = WidgetCredentialStore.configured() else { return }
+        #if os(iOS)
+        let due = HeinzelCardHost.pageIsDue(ActivityCatalog.activation(url: store.catalogURL), after: 3600)
+        #else
+        let due = false
+        #endif
+        guard due || ActivityCatalog.pendingEnrollment(url: store.catalogURL) != nil else { return }
         attemptedEnrollment = false
         scheduleWidgetEnrollment(in: workspace, revision: documentRevision)
     }
@@ -580,7 +594,20 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard current() else { return }
             let fingerprint = await WidgetEnrollmentTransport.pairedDeviceFingerprint(in: view, endpoint: endpoint.origin, isCurrent: current)
             guard current() else { return }
+            #if os(iOS)
+            // Whatever comes of it below: from here on the widget keeps its credential up without the page.
+            var issued = false
+            let before = ActivityCatalog.activation(url: store.catalogURL) ?? ActivityCatalog.pendingEnrollment(url: store.catalogURL)?.previous
+            defer {
+                if let fingerprint, current() {
+                    HeinzelCardHost.opened(endpoint: endpoint.origin.absoluteString, fingerprint: fingerprint,
+                                           before: before?.credentialGeneration == nil ? nil : before, issued: issued)
+                }
+            }
+            let enrollment = WidgetFencedEnrollment(store: store, follows: before.map { $0.credentialGeneration != nil && $0 == renewedActivation } ?? false)
+            #else
             let enrollment = WidgetFencedEnrollment(store: store)
+            #endif
             let coordinator = WidgetEnrollmentCoordinator(enrollment: enrollment)
             let result: WidgetEnrollmentOutcome
             if let pending = ActivityCatalog.pendingEnrollment(url: store.catalogURL) {
@@ -616,7 +643,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 if let active, active.endpoint != endpoint.origin.absoluteString { return }
                 if let active, active.credentialGeneration != nil {
                     guard let existing = store.renewalCredential(expected: active) else { return }
-                    if existing.expiresAt.timeIntervalSinceNow > 3600 { return }
+                    #if os(iOS)
+                    let due = HeinzelCardHost.pageIsDue(active, after: 600)
+                    #else
+                    let due = false
+                    #endif
+                    if existing.expiresAt.timeIntervalSinceNow > 3600, !due { return }
                 }
                 guard store.keychain.preflight(), current() else { return }
                 guard let expected = active ?? ActivityCatalog.activate(url: store.catalogURL, endpoint: endpoint.origin.absoluteString) else { return }
@@ -625,6 +657,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard current() else { return }
             if case .backendUnsupported = result { reportWidgetBackendUnsupported(true) }
             if case .installed = result { reportWidgetBackendUnsupported(false) }
+            #if os(iOS)
+            if case .installed = result { issued = true }
+            #endif
             if case .identityMismatch(let clear) = result {
                 if clear.revoked { ActivityWidgetData.didInvalidate(); ActivityWidgetData.reload() }
                 if !clear.stale && !clear.complete { ActivityWidgetData.reportClearFailure("the previous workspace's widget sign-in could not be removed") }
@@ -674,7 +709,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             let issue = await WorkspaceWebSession.issue(in: view, for: endpoint, requireRenderedShell: false)
             guard isSelected(), workspace === view, revision == documentRevision, !requiresVerification(),
                   let issue else { return }
-            if issue.revokesAccess, let widgetActivation {
+            if issue.revokesAccess, let widgetActivation = renewedActivation {
                 _ = WidgetCredentialStore.invalidateShared(widgetActivation)
                 ActivityWidgetData.reload()
             }
@@ -1533,7 +1568,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     """) as? Bool
                 guard isSelected(), workspace === webView, revision == documentRevision, currentNavigation === navigation else { return }
                 if needsSignIn == true {
-                    if let widgetActivation { _ = WidgetCredentialStore.invalidateShared(widgetActivation); ActivityWidgetData.reload() }
+                    if let widgetActivation = renewedActivation { _ = WidgetCredentialStore.invalidateShared(widgetActivation); ActivityWidgetData.reload() }
                     reportError(.signIn)
                 } else if needsSignIn == false {
                     ready()
