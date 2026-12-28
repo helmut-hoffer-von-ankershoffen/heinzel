@@ -6,6 +6,7 @@ export const own = {
   "own.byYou": "You paused it, so it rests until you start it again.",
   "own.standing": "Every Heinzel does this by itself. You can pause it.",
   "own.prompt": "The words it wakes with:",
+  "own.sound": "Tell me with a sound",
   "own.pauseLabel": "Pause: {line}",
   "own.resumeLabel": "Resume: {line}",
   "own.removeLabel": "Remove: {line}",

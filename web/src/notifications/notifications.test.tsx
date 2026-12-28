@@ -23,6 +23,7 @@ const notice: SchemaNotice = {
   at: "2026-10-21T10:00:00Z",
   due: "2026-10-21T10:00:00Z",
   popup: true,
+  with_sound: false,
   held: null,
   delivered_by: null,
   delivered_at: null,
@@ -98,6 +99,22 @@ describe("native system notices", () => {
       });
       expect(registration).not.toHaveBeenCalled();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks the Apple app for the sound only for a window nobody sees", async () => {
+    const notices = vi.fn(async (_request: object) => true);
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.stubGlobal("heinzelDesktop", { notices });
+    try {
+      await popUp({ ...notice, with_sound: true }, vi.fn()); // the page makes it itself
+      seen.mockReturnValue("hidden");
+      await popUp({ ...notice, with_sound: true }, vi.fn());
+      await popUp(notice, vi.fn());
+      expect(notices.mock.calls.map(([request]) => "sound" in request)).toEqual([false, true, false]);
+    } finally {
+      seen.mockRestore();
       vi.unstubAllGlobals();
     }
   });
@@ -271,7 +288,7 @@ describe("desktop notifications", () => {
     const { container } = renderSettings();
     const sound = await screen.findByRole("switch", { name: "Play a sound for new notifications" });
     expect(sound).not.toBeChecked();
-    expect(screen.getByText("A short ding while this app is open, apart from your music.")).toBeInTheDocument();
+    expect(screen.getByText(/^A short ding while this app is open, apart from your music\./)).toBeInTheDocument();
     await user.click(sound);
     await waitFor(() => expect(sound).toBeChecked());
     expect(localStorage.getItem("hz.notification-sound")).toBe("on");

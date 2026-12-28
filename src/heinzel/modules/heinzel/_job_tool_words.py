@@ -60,6 +60,7 @@ class Change(Times):
     task: str | None = None
     tell: Tell | None = None
     today: bool | None = None
+    with_sound: bool | None = None
     paused: bool | None = None
     until: datetime | None = None
     thinking: Thinking | Literal["auto"] | None = None
@@ -74,6 +75,7 @@ class OtherChange(Times):
     task: str | None = None
     tell: Tell | None = None
     today: bool | None = None
+    with_sound: bool | None = None
     thinking: Thinking | Literal["auto"] | None = None
     skill: str | None = None
     state: NewState | None = None
@@ -98,6 +100,7 @@ class Propose(Times, Uses):
     thinking: Thinking | None = None
     skill: str | None = None
     today: bool = False
+    with_sound: bool = False
     look: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     why: str = Field(default="", max_length=600)
 

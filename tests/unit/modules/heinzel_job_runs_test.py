@@ -65,9 +65,10 @@ class Notices:
     def switched_off(self, _kind) -> bool:
         return self.off
 
-    def emit_once(self, _kind, title, body, *, order=None, where=None, **more) -> bool:
+    def emit_once(self, _kind, title, body, *, order=None, where=None, with_sound=False, **more) -> bool:
         self.sent.append((title, body))
-        self.more.append(more | {"order": order} | ({"where": where} if where else {}))
+        asked = ({"where": where} if where else {}) | ({"with_sound": True} if with_sound else {})
+        self.more.append(more | {"order": order} | asked)
         return True
 
 

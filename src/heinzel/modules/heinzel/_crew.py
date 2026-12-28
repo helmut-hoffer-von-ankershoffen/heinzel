@@ -27,6 +27,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_talk",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import contextlib
@@ -60,6 +61,7 @@ from heinzel.modules.heinzel._said_language import by_person
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_talk import moment_said
+from heinzel.modules.heinzel._with_sound import rings
 
 if TYPE_CHECKING:
     from heinzel.kernel import Kernel
@@ -280,6 +282,7 @@ class Crew:
             {
                 **job.job.model_dump(mode="json", include={"title", "task", "tell", "today"}),
                 **({"thinking": level} if (level := getattr(job.job, "thinking", None)) else {}),
+                **({"with_sound": True} if rings(job.job) else {}),
                 **({"skill": skill} if (skill := getattr(job.job, "skill", None)) else {}),
                 "runs": when_in_words(job.job.when),
                 "state": paused_for_the_model(job.until) if job.paused else "on",

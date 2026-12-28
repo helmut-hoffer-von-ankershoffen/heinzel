@@ -282,11 +282,11 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         expires: datetime | None = None,
         order: str | None = None,
         where: Literal["phone", "here", "both"] | None = None,
+        with_sound: bool = False,
     ) -> bool:
         """Persist a notice and replay key together, independent of repeat policy and display retention."""
-        if not (self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)):
-            return False
-        if expires is not None and (expires.tzinfo is None or expires.utcoffset() is None):
+        wanted = self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)
+        if not wanted or (expires is not None and (expires.tzinfo is None or expires.utcoffset() is None)):
             return False
         now = self._clock()
 
@@ -302,6 +302,7 @@ class NotifyService(Waiting, Places, DeviceActionPort):
                 key=key,
                 order=order,
                 where=where,
+                with_sound=with_sound,
                 at=now,
                 due=decision.due,
                 expires=expires,
@@ -487,7 +488,7 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         waiting = self._valid_calendars(waiting, now)
         instant = self._clock()
         waiting = [n for n in waiting if n.expires is None or instant < n.expires]
-        return policy.within_rate(self.settings, notices, waiting, now)
+        return self.calm(policy.within_rate(self.settings, notices, waiting, now))
 
     def _valid_calendars(self, notices: list[Notice], now: datetime) -> list[Notice]:
         """Refresh the provider before a calendar notice is offered or claimed, failing closed."""
@@ -512,10 +513,9 @@ class NotifyService(Waiting, Places, DeviceActionPort):
 
     def _calendar_permitted(self, by: Delivery | None = None) -> bool:
         """Refresh consent and the policy at a presentation boundary, failing closed."""
-        if not self.enabled(NoticeKind.CALENDAR):
-            return False
         return (
-            not self.settings.quiet
+            self.enabled(NoticeKind.CALENDAR)
+            and not self.settings.quiet
             and (not self.settings.working_hours or policy.next_start(self.hours, self._clock()) is None)
             and (by is not Delivery.DAEMON or self.settings.native)
         )

@@ -47,9 +47,13 @@ NEW_THINKING: Final["JsonValue"] = {
 }
 
 
+OF_A_JOB: Final = ("title", "task", "tell", "today", "with_sound", "thinking", "skill")
+"""What a wish says about a job, but for its times."""
+
+
 def named_fields(said: "Mapping[str, JsonValue]", *names: str) -> dict[str, Any]:
-    """What `said` names of a job; `auto` is no level, so that hz chooses again; an empty skill is none."""
-    fields = {name: said[name] for name in names if name in said}
+    """What `said` names of a job, or only these `names`; `auto` is no level, so hz chooses again; "" is no skill."""
+    fields = {name: said[name] for name in names or OF_A_JOB if name in said}
     return fields | {name: None for name, none in (("thinking", "auto"), ("skill", "")) if fields.get(name) == none}
 
 

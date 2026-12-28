@@ -163,6 +163,7 @@ class NoteTools(ThingTools):
             watched=self._typed,
             asks_alert=self._asks_alert,
             stranger=self._maybe_not_theirs,
+            may_sound=self._may_sound,
         )
         kit = or_none(lambda: NoteKit(NoteBook(kernel), turn))
         if kit is not None:
@@ -181,7 +182,16 @@ class NoteTools(ThingTools):
 
     def _maybe_not_theirs(self, topic: str) -> bool:
         """Whether an alert to this topic may be somebody else's wish; not when the very message asks for it."""
-        return bool(not self._may_ask() or self._outside()) and not self._asks_alert(topic)
+        return self._others_words() and not self._asks_alert(topic)
+
+    def _others_words(self) -> bool:
+        return bool(not self._may_ask() or self._outside())
+
+    def _may_sound(self) -> bool:
+        """Whether a sound is the person's own wish: nobody else's words are here, or the very message asks for it."""
+        from heinzel.modules.heinzel._alert_word import asks_sound  # noqa: PLC0415 - only for an alert
+
+        return self._typed() and (not self._others_words() or asks_sound(self._message))
 
     def _those(self, names: Sequence[str]) -> list[tuple[str, str]]:
         """The Heinzels of this workspace with these names; none: this one.

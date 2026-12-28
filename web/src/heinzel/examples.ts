@@ -17,6 +17,7 @@ export const EMPTY_JOB: HeinzelJob = {
   when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null, but: null },
   tell: "every-time",
   today: false,
+  with_sound: false,
   thinking: null,
   skill: null,
 };

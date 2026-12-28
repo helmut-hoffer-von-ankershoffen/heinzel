@@ -98,6 +98,7 @@ export function JobWords({
 }) {
   const problem = useId();
   const today = useId();
+  const sound = useId();
   const rhythm = rhythmIn(job.when);
   const timed = rhythm !== "hour" && rhythm !== "other";
   return (
@@ -202,6 +203,17 @@ export function JobWords({
         />
         <span id={today}>{t("page.self.today")}</span>
       </div>
+      {job.tell !== "never" && (
+        <div className="flex min-h-11 items-center gap-3">
+          <Switch
+            labelledBy={sound}
+            on={job.with_sound}
+            disabled={false}
+            onToggle={() => onChange({ with_sound: !job.with_sound }, false)}
+          />
+          <span id={sound}>{t("page.self.sound")}</span>
+        </div>
+      )}
       <details className="group">
         <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-muted-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden className="size-4 group-open:rotate-90" />

@@ -108,7 +108,7 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
         guard await confirm(), !authorizationCancelled, workspaceIsCurrent() else {
             return await status(for: endpoint)
         }
-        if (try? await center.requestAuthorization(options: [.alert])) == true,
+        if (try? await center.requestAuthorization(options: [.alert, .sound])) == true,
            !authorizationCancelled, workspaceIsCurrent() {
             enabled.insert(key)
             NotificationCenter.default.post(name: Self.changed, object: nil)
@@ -131,6 +131,8 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        // Only for a notice its person asked a sound for, and only where the page can't make it: it says so.
+        if value["sound"] as? Bool == true { content.sound = .default }
         content.userInfo = ["workspace": key, "path": path]
         do {
             try await center.add(UNNotificationRequest(identifier: key + ":" + id, content: content, trigger: nil))

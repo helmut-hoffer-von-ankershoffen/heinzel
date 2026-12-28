@@ -202,6 +202,12 @@ class Notice(BaseModel):
         "decides.",
         exclude_if=lambda value: value is None,
     )
+    with_sound: bool = Field(
+        default=False,
+        description="Whether its person asked for a sound with it: then it makes one also where the switch for all "
+        "notices is off, never in quiet mode, and only when it pops up.",
+        exclude_if=lambda value: value is False,
+    )
     at: AwareDatetime = Field(description="When it was recorded.")
     due: AwareDatetime = Field(description="When it may pop up: `at`, or the next start of your working hours.")
     expires: AwareDatetime | None = Field(default=None, description="Exclusive deadline for showing this notice.")
@@ -284,11 +290,13 @@ class Notifications:
         expires: datetime | None = None,
         order: str | None = None,
         where: NoticePlace | None = None,
+        with_sound: bool = False,
     ) -> bool:
         """Atomically persist one notice and its durable key, or recognize the previously recorded key.
 
         With `order` its person ordered it for this time, such as the time every hour, and the order names for what:
-        only quiet mode holds it, and it takes the place of the one before.
+        only quiet mode holds it, and it takes the place of the one before. `with_sound`: its person asked for a sound
+        with it, which changes nothing about whether and when it comes.
         """
         raise NotImplementedError
 

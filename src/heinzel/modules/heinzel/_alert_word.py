@@ -51,6 +51,16 @@ _OTHERS: Final = re.compile(
 """“She says you should alert me”: somebody else's wish, told by the person."""
 
 
+_SOUND: Final = re.compile(
+    r"\b(?:with\s+(?:an?\s+|some\s+)?(?:\w+\s+)?|mit\s+(?:einem\s+|etwas\s+)?(?:\w+\s+)?"
+    r"|(?:make|play|add|give|use)\s+(?:me\s+)?(?:an?|some)\s+(?:\w+\s+)?"
+    r"|(?:mach|spiel|gib|lass)\w*\s+(?:\w+\s+){0,2}?(?:einen|e[i]n)\s+(?:\w+\s+)?)"
+    r"(?:sounds?|chime|ding|beep|ton|signalton|klang|klingelton|geräusch)\b",
+    re.IGNORECASE,
+)
+"""“With a sound”, “make a short sound”, “mit Ton”; not “when it sounds good” or “without a sound”."""
+
+
 def _named(text: str) -> set[str]:
     """The topics that stand in it: those with #, and only without any the ones that are called a topic."""
     for form in (_TAG, _AFTER_ITS_WORD, _BEFORE_ITS_WORD):
@@ -84,4 +94,15 @@ def asks_alert(message: str, topic: str) -> bool:
     return bool(asking) and named == {_root(topic)} and not _PASSED_ON.search(message)
 
 
-__all__ = ["asks_alert"]
+def asks_sound(message: str) -> bool:
+    """Whether the person asks here for a sound: they themselves, in words of their own."""
+    own = _QUOTED.sub(" ", _LINK.sub(" ", message))
+
+    def theirs(piece: str) -> bool:
+        found = _SOUND.search(piece)
+        return found is not None and wished(_WHEN.sub(" ", piece)) and not _OTHERS.search(piece[: found.start()])
+
+    return any(map(theirs, split(own))) and not _PASSED_ON.search(message)
+
+
+__all__ = ["asks_alert", "asks_sound"]

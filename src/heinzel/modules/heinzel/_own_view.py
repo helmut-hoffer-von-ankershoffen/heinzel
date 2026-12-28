@@ -68,4 +68,5 @@ def _time(each: Kept, facts: OwnFacts, now: datetime) -> OwnTime:
         by_person=entry.rests(now) and pause is not None and pause.by == "person",
         after_reading=entry.after_reading,
         standing=standing,
+        with_sound=None if standing or entry.tell == "never" else entry.with_sound,
     )

@@ -140,6 +140,9 @@ class HeinzelJob(_Fixed):
         default="needs-you", description="When it sends a notification; the report is in the chat every time."
     )
     today: bool = Field(default=False, description="Whether its latest report stands on Today.")
+    with_sound: bool = Field(
+        default=False, description="Whether its notifications come with a sound, as the person asked for it."
+    )
     thinking: Thinking | None = Field(
         default=None,
         description="How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.",

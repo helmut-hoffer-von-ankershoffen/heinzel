@@ -192,12 +192,21 @@ class Topics:
         return TopicAlerts(self._kernel, self.now)
 
     def alert(  # noqa: PLR0913 - as the port of alerts
-        self, session: str, topic: str, *, watched: bool, stranger: bool, asks_now: bool, author: Author
+        self,
+        session: str,
+        topic: str,
+        *,
+        watched: bool,
+        stranger: bool,
+        asks_now: bool,
+        author: Author,
+        with_sound: bool | None = None,
     ) -> None:
         """Let hz alert the person to what is new there, in this Heinzel's name; it is not woken for that itself.
 
         `watched`: they typed it in the app; `stranger`: the turn holds somebody else's words; `asks_now`: the
-        very message asks for it, so it comes at once for some hours also in their quiet hours.
+        very message asks for it, so it comes at once for some hours also in their quiet hours; `with_sound`: whether
+        they want a sound with it.
 
         Raises:
             HeinzelError: If it is not their own word.
@@ -210,7 +219,8 @@ class Topics:
             )
             raise HeinzelError(msg)
         stood = topic in self.alerts.of(session)
-        self.alerts.begin(session, topic, watched=watched, stranger=stranger, asks_now=asks_now, author=author)
+        theirs = {"watched": watched, "stranger": stranger, "asks_now": asks_now}
+        self.alerts.begin(session, topic, **theirs, with_sound=with_sound, author=author)
         if topic in self.follows(session):
             self._follow(session, topic, stop=True)
         if author.turn and not stood:

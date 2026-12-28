@@ -256,3 +256,11 @@ announced version. Release notices recorded before conditions existed resolve by
 whichever process wrote them. `hz system notify resolve` reports stale ones on a store that verifies and resolves them
 with `--apply`. The cause: an "hz X is available" notice stayed on Today after X was installed, because the recording
 process worded and compared it with its own in-memory version and nothing withdrew it.
+
+**Amendment: a sound a person asked for.** `sound` stays the one switch for all notices, off by default. A notice may
+also carry `with_sound`: its person asked for a sound with this job, reminder or alert. Heinzel Notifier then makes its
+sound with `sound` off too, and the open page makes its short tone once, only in a visible page, whatever the browser's
+own switch says. The Mac app makes it for a page nobody sees. `with_sound` never changes whether or when a notice comes:
+what quiet mode or the working hours hold makes no sound while it is held, and quiet mode switched on later takes the
+sound off what still waits. A notice pushed to a device sounds as the device is set, with or without it (ADR 0176).
+No operation plays a sound by itself. An hz from before the field shows the notice without it.

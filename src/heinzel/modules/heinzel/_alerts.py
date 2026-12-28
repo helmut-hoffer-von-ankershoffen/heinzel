@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_notice",
     "heinzel.modules.heinzel._notice_identity",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -43,6 +44,7 @@ from heinzel.modules.heinzel._alert_models import (
 )
 from heinzel.modules.heinzel._change_models import THE_PERSON, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_notice import _emitter  # pyright: ignore[reportPrivateUsage] - one rule for an older hz
 from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -50,6 +52,8 @@ from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
+
+    from heinzel import SessionWriter
 
 ALERT_ALLOWED: Final = "alert.allowed"
 """The person's word for one key, new or changed; the newest one counts."""
@@ -150,6 +154,7 @@ class Alerts:
         stranger: bool,
         at_night: bool = False,
         asks_now: bool = False,
+        with_sound: bool | None = None,
         author: Author = THE_PERSON,
     ) -> AlertRight:
         """Keep the person's "alert me" for `key`; `what` names it for them. Said again, it is changed.
@@ -162,6 +167,7 @@ class Alerts:
         the text of a link, nor what hz writes at a press. Only that, or the Yes on a card, begins a time in which the
         quiet hours do not hold it (`awake_until`), or begins it anew: one asked for in the evening would else come up
         on the next working day. Without it a time that runs stays as it is.
+        `with_sound`: whether they want a sound with it; None: as it is. The caller knows that this is their own word.
 
         Raises:
             HeinzelError: If it is not their own word, the Heinzel is retired, or it has too many.
@@ -187,16 +193,35 @@ class Alerts:
                 new = _awake_until(now, self._zone)
                 # A caller that tried again a moment later begins nothing anew.
                 until = until if until is not None and timedelta(0) <= new - until < timedelta(minutes=1) else new
-            right = right.model_copy(update={"awake_until": until})
+            loud = before is not None and before.with_sound if with_sound is None else with_sound is True
+            right = right.model_copy(update={"awake_until": until, "with_sound": loud})
             if right == before:
                 return right
             if _id(right.key) not in there and len(there) >= MAX_RIGHTS:
                 msg = f"There are {MAX_RIGHTS} things it alerts for already; end one first"
                 raise HeinzelError(msg)
-            body = immutable_body(writer, "alert-right", right.model_dump(mode="json"), control=True)
-            data: dict[str, JsonValue] = {**body.model_dump(mode="json"), "right_id": _id(right.key)}
-            writer.append(ALERT_ALLOWED, turn=author.turn, data={**data, **self._marks(writer, author)})
+            self._keep(writer, right, author)
         return right
+
+    def _keep(self, writer: "SessionWriter", right: AlertRight, author: Author) -> None:
+        body = immutable_body(writer, "alert-right", right.model_dump(mode="json"), control=True)
+        data: dict[str, JsonValue] = {**body.model_dump(mode="json"), "right_id": _id(right.key)}
+        writer.append(ALERT_ALLOWED, turn=author.turn, data={**data, **self._marks(writer, author)})
+
+    def sound(self, heinzel: str, right_id: str, *, on: bool, author: Author = THE_PERSON) -> None:
+        """Let what comes up for one right make a sound, or none again; everything else about it stays.
+
+        Raises:
+            HeinzelError: If there is no such right any more.
+        """
+        with self._crud.repository.control_writer(heinzel) as writer:
+            events = self._crud.repository.control_read(heinzel).events
+            right = None if is_retired(events) else self._read(heinzel, standing_rights(events).get(right_id))
+            if right is None:
+                msg = "This alert does not stand any more; look at the list again"
+                raise HeinzelError(msg)
+            if right.with_sound is not on:
+                self._keep(writer, right.model_copy(update={"with_sound": on}), author)
 
     def end(self, heinzel: str, key: str, author: Author = THE_PERSON) -> None:
         """Take the word back; one that is gone already changes nothing. Anybody may: it only makes things quieter."""
@@ -304,7 +329,7 @@ class Alerts:
     def _tell(self, alert: Alert, key: str, *, order: str | None, outside: bool = False) -> Notice | None:
         """The notice beside the screen, for the phone and for when no page is open: hz's own words only."""
         notices = self._kernel.resolve(Notifications)
-        notices.emit_once(
+        _emitter(notices, order=order, with_sound=self._rings(alert))(
             NoticeKind.HEINZEL,
             alert.title if outside else alert.name,
             alert.line if outside else f"{alert.name} has something for you.",
@@ -312,9 +337,14 @@ class Alerts:
             command="hz heinzel alerts",
             key=key,
             helper=notice_helper(self._crud, alert.session_id, "an alert you asked for"),
-            order=order,
         )
         return next((each for each in notices.recent(50) if each.key == key), None)
+
+    def _rings(self, alert: Alert) -> bool:
+        """Whether its person wants a sound with it, as the right stands now: taken back, the next one makes none."""
+        with contextlib.suppress(HeinzelError, OSError):
+            return any(each.key == alert.key and each.with_sound for each in self.allowed(alert.session_id))
+        return False
 
     def up(self) -> AlertsUp:
         """What stands on the screen now; nothing for a right that is gone."""

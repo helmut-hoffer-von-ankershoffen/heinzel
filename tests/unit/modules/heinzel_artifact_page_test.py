@@ -371,6 +371,13 @@ def test_an_alert_that_was_taken_back_stays_silent(live):
     assert len(live.hour(0)[1]) == 1
 
 
+def test_an_alert_of_a_page_makes_a_sound_only_when_the_person_typed_it(live):
+    live.whole_talk()
+    assert [each.with_sound for each in live_alerts(live)] == [False]
+    live.say(f"{SAY[3]} With a sound.", stranger=True, do="change", rules=[EQUALS_0])
+    assert [each.with_sound for each in live_alerts(live)] == [True]
+
+
 def test_what_the_person_did_not_type_waits_for_their_press(live):
     live.say(SAY[0], stranger=True, do="make", shows="page", title="PRs", html=CHART, data=[DAYS])
     assert live.card().artifact.places == ["chat"]

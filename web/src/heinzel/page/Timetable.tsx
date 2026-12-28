@@ -41,6 +41,7 @@ function glance(
   const said = last && last.outcome !== "running" ? last : null;
   const wrong = said?.outcome === "failed" || said?.outcome === "skipped";
   return {
+    sound: job.with_sound && job.tell !== "never" ? t("page.self.withSound") : null,
     days: oneTime(job.when) ? `${dayWords(job.when.days)}${butWords(job.when.but)}` : whenWords(job.when),
     next:
       state === "paused"
@@ -150,7 +151,7 @@ function Row({
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState(false);
   const clock = useRef<HTMLButtonElement>(null);
-  const { days, next, last, wrong } = glance(view, jobs, name, waits);
+  const { days, next, sound, last, wrong } = glance(view, jobs, name, waits);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
   const failure = attempt.error ?? change.error;
   const time = oneTime(job.when);
@@ -214,7 +215,7 @@ function Row({
               ? t("page.self.working")
               : retired
                 ? days
-                : (off || held ? [next, days] : [days, next]).filter(Boolean).join(" · ")}
+                : [...(off || held ? [next, days] : [days, next]), sound].filter(Boolean).join(" · ")}
           </p>
           {last && !open && <p className={cn("line-clamp-3 [overflow-wrap:anywhere]", wrong && "text-warn")}>{last}</p>}
         </div>

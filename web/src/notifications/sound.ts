@@ -4,6 +4,9 @@ const PLAYED = "hz.notification-sound.played";
 const MAX_PLAYED = 200;
 
 let context: AudioContext | null = null;
+/** Audio ran once after a gesture, so it may be resumed without another one. */
+let unlocked = false;
+let playing = 0;
 const seenThisTab = new Set<string>();
 
 function audioContextConstructor(): typeof AudioContext | undefined {
@@ -46,10 +49,24 @@ export async function primeNotificationSound(): Promise<boolean> {
   try {
     context ??= new AudioContextConstructor();
     if (context.state !== "running") await context.resume();
+    unlocked ||= context.state === "running";
     return context.state === "running";
   } catch {
     return false;
   }
+}
+
+/** Audio rests while nothing may play it: a context that runs all day keeps the computer awake. */
+async function rest(): Promise<void> {
+  if (!notificationSoundEnabled() && playing === 0 && context?.state === "running")
+    await context.suspend().catch(() => undefined);
+}
+
+/** On the first gesture, also with the preference off: a notice somebody asked a sound for may come later. */
+export async function unlockNotificationSound(): Promise<boolean> {
+  const ready = await primeNotificationSound();
+  await rest();
+  return ready;
 }
 
 export async function setNotificationSoundEnabled(enabled: boolean): Promise<boolean> {
@@ -73,6 +90,11 @@ function playDing(): boolean {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(0.12, now + 0.018);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    playing += 1;
+    oscillator.onended = () => {
+      playing -= 1;
+      void rest();
+    };
     oscillator.connect(gain);
     gain.connect(context.destination);
     oscillator.start(now);
@@ -98,19 +120,21 @@ async function claimNotice(id: string): Promise<boolean> {
   return claim();
 }
 
-/** A list refresh is not a new notice; call only for the stream's `notice` event. */
-export async function dingForNotice(id: string, expires?: string | null): Promise<boolean> {
+/** A list refresh is not a new notice; call only for the stream's `notice` event. `asked`: this one with a sound. */
+export async function dingForNotice(id: string, expires?: string | null, asked = false): Promise<boolean> {
   if (seenThisTab.has(id)) return false;
   seenThisTab.add(id);
-  if (!notificationSoundEnabled() || document.visibilityState !== "visible") return false;
+  const may = () => (asked || notificationSoundEnabled()) && document.visibilityState === "visible";
+  if (!may()) return false;
   try {
     if (!(await claimNotice(id))) return false;
+    if (unlocked) await primeNotificationSound();
   } catch {
     return false;
   }
   // A queued Web Lock or suspended tab may resume after this meeting's boundary.
   if (expires && !(Date.now() < Date.parse(expires))) return false;
-  if (!notificationSoundEnabled() || document.visibilityState !== "visible") return false;
+  if (!may()) return false;
   // Consume the ID even when browser autoplay policy suspended audio: reconnects must never replay an old notice.
   return playDing();
 }
@@ -119,7 +143,9 @@ export async function dingForNotice(id: string, expires?: string | null): Promis
 export function dingForStreamEvent(
   event:
     | { event: "changed"; latest: string | null }
-    | { event: "notice"; notice: { id: string; expires?: string | null } },
+    | { event: "notice"; notice: { id: string; expires?: string | null; with_sound?: boolean } },
 ): Promise<boolean> {
-  return event.event === "notice" ? dingForNotice(event.notice.id, event.notice.expires) : Promise.resolve(false);
+  if (event.event !== "notice") return Promise.resolve(false);
+  const { id, expires, with_sound: asked } = event.notice;
+  return dingForNotice(id, expires, asked === true);
 }

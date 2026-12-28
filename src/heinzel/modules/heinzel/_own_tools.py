@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._alert_word",
     "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._own_ask",
@@ -19,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._said_changes",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import json
@@ -32,6 +34,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
 from pydantic import BeforeValidator, ConfigDict, Field
 
 from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._alert_word import asks_sound
 from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
@@ -59,6 +62,7 @@ from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._with_sound import SOUND, refuse_unheard
 from heinzel.services.core import _jobs_changed
 from heinzel.spec._model import BaseModel
 
@@ -127,6 +131,7 @@ class Wake(BaseModel):
     times: int | None = Field(default=None, ge=0, le=1000)
     tell: Tell | None = None
     where: Where | None = None
+    with_sound: bool | None = None
     skill: str | None = Field(default=None, max_length=100)
     ends_when: str | None = Field(default=None, max_length=MAX_WHAT)
     paused_until: _Moment | None = None
@@ -340,6 +345,7 @@ def _schema() -> "dict[str, JsonValue]":
             "description": "Where that notification comes, only when your person said so: “on my phone” is phone. "
             "Otherwise leave it out, and hz picks the place where they are.",
         },
+        "with_sound": SOUND,
         "skill": text(
             "The skill whose steps you go by each time, by its name; then prompt says in one sentence what for. "
             "Empty: none any more."
@@ -522,6 +528,7 @@ class OwnTools:
             when=when,
             tell=said.tell or "needs-you",
             where=said.where,
+            with_sound=self._sound(said) is True,
             skill=said.skill or None,
             ends_when=self._named_end(said) if when.once is None else None,
             after_reading=self._heard(),
@@ -542,6 +549,7 @@ class OwnTools:
                 raise HeinzelError(msg)
             if each.entry.model_dump(include=same) == entry.model_dump(include=same) and not each.over(now):
                 return f"{HAVE}: {self._line(each, now)}."
+        refuse_unheard(entry, {"with_sound": entry.with_sound})
         self._refuse_never(entry, now)
         self._refuse_unknown(when)
         if self._asks:
@@ -559,6 +567,7 @@ class OwnTools:
         if not self._watched:
             refuse_to_end(each, said.do, when, now, said.tell)
         fields = self._named(said, when) if said.do == "change" else {}
+        refuse_unheard(each.entry, fields)
 
         def change(entry: OwnEntry) -> OwnEntry:
             if said.do == "pause":
@@ -588,19 +597,30 @@ class OwnTools:
         Raises:
             HeinzelError: If it names nothing, or an end its person did not name.
         """
-        named = {"what": said.what, "prompt": said.prompt, "tell": said.tell, "when": when}
+        named: dict[str, Any] = {"what": said.what, "prompt": said.prompt, "tell": said.tell, "when": when}
         named["where"] = (
             said.where if self._watched else None
         )  # only its person says where: a run could make it quieter
+        named["with_sound"] = self._sound(said)
         fields: dict[str, Any] = {name: value for name, value in named.items() if value is not None}
         if said.skill is not None:
             fields["skill"] = said.skill or None
         if said.ends_when is not None and self._watched:
             fields["ends_when"] = self._named_end(said)
         if not fields:
-            msg = "Say what changes: what, prompt, tell, where, skill or the times"
+            msg = "Say what changes: what, prompt, tell, where, with_sound, skill or the times"
             raise HeinzelError(msg)
         return fields
+
+    def _sound(self, said: Wake) -> bool | None:
+        """Whether a sound goes with it; None when nobody who may say so said it, and it stays as it is.
+
+        Only its person asks for one, never a run. Once somebody else's words are here it stands on the card that waits
+        for them, or in the message they have just typed.
+        """
+        if not self._watched or not said.with_sound:
+            return said.with_sound if self._watched else None
+        return True if self._asks or not self._heard() or asks_sound(self._words) else None
 
     def _named_end(self, said: Wake) -> str | None:
         """The end its person named in their own words; a run names none."""

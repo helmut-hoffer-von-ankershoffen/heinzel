@@ -399,6 +399,7 @@ describe("Today's notices", () => {
     at: new Date().toISOString(),
     due: new Date().toISOString(),
     popup: true,
+    with_sound: false,
   };
   const list = { notices: [notice], waiting: 0, native: "macOS notifications" };
 

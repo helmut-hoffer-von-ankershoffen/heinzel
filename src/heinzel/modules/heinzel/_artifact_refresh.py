@@ -407,11 +407,13 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
     looks: "Mapping[str, Got] | None" = None,
     told: "Iterable[Rule]" = (),
     author: Author | None = None,
+    *,
+    with_sound: bool | None = None,
 ) -> None:
     """After a page was made, changed or taken away: keep its first values, wake the service, and set who may alert.
 
     A right to alert is made only for a rule in `told`, those the person asked for or said yes to just now, and ends
-    with the rule.
+    with the rule. `with_sound`: whether they want a sound with it; None: as it is.
 
     Raises:
         HeinzelError: If this Heinzel may alert of too many things already.
@@ -434,7 +436,8 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
     for key in {rule_key(artifact, rule) for rule in told} & wanted.keys() if stands else ():
         # Their own word was looked for in what they typed (`Word.may_tell`), so nobody else's can be it.
         what = in_words(wanted[key])
-        alerts.allow(session, key, what, watched=True, stranger=False, asks_now=not by.asked, author=by)
+        mine = {"watched": True, "stranger": False, "asks_now": not by.asked}
+        alerts.allow(session, key, what, **mine, with_sound=with_sound, author=by)
 
 
 def brought_back(kernel: "Kernel", crud: SessionCrud, session: str, *, pressed: bool) -> None:

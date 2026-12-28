@@ -5179,6 +5179,7 @@
               "task",
               "when",
               "tell",
+              "with_sound",
               "thinking",
               "skill",
               "today",
@@ -16704,6 +16705,12 @@
           "when": {
             "$ref": "#/components/schemas/JobWhen",
             "description": "When it runs."
+          },
+          "with_sound": {
+            "default": false,
+            "description": "Whether its notifications come with a sound, as the person asked for it.",
+            "title": "With Sound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -23965,6 +23972,12 @@
               }
             ],
             "description": "Where its person wants it: on the phone, here in hz and on this computer, or both; none: hz decides."
+          },
+          "with_sound": {
+            "default": false,
+            "description": "Whether its person asked for a sound with it: then it makes one also where the switch for all notices is off, never in quiet mode, and only when it pops up.",
+            "title": "With Sound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -25445,6 +25458,18 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "with_sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether its notification comes with a sound; null when it sends none.",
+            "title": "With Sound"
           }
         },
         "required": [
@@ -35601,6 +35626,12 @@
             "minLength": 1,
             "title": "What",
             "type": "string"
+          },
+          "with_sound": {
+            "default": false,
+            "description": "Whether it makes a sound, as the person asked for it.",
+            "title": "With Sound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -46058,6 +46089,18 @@
             "description": "Whether its latest report stands on Today.",
             "title": "Today",
             "type": "boolean"
+          },
+          "with_sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether its notifications come with a sound. Left out: as before.",
+            "title": "With Sound"
           }
         },
         "required": [
@@ -46264,6 +46307,18 @@
             ],
             "description": "Where it comes: phone, here or both; empty: as before, else hz decides.",
             "title": "Where"
+          },
+          "with_sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it comes with a sound; empty: as before, else without.",
+            "title": "With Sound"
           }
         },
         "required": [
@@ -46904,6 +46959,64 @@
           "name"
         ],
         "title": "heinzel_skill_undo_Input",
+        "type": "object"
+      },
+      "heinzel_sound_alert_right_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "default": true,
+            "description": "Whether it makes a sound.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "right_id": {
+            "description": "The right, as `alert-rights` names it.",
+            "maxLength": 60,
+            "title": "Right Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "right_id"
+        ],
+        "title": "heinzel_sound_alert_right_Input",
+        "type": "object"
+      },
+      "heinzel_sound_own_entry_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "description": "The entry, as `own-schedule` names it.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "on": {
+            "default": true,
+            "description": "Whether its notification comes with a sound.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "entry_id"
+        ],
+        "title": "heinzel_sound_own_entry_Input",
         "type": "object"
       },
       "heinzel_space_restore_Input": {
@@ -58181,6 +58294,90 @@
           }
         },
         "summary": "List the skills of your Heinzels: what each is for, who uses it, when, and how it went.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/sound-alert-right": {
+      "post": {
+        "description": "Let what a Heinzel alerts you to make a sound, or none again.",
+        "operationId": "heinzel_sound_alert_right",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_sound_alert_right_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRights"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let what a Heinzel alerts you to make a sound, or none again.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/sound-own-entry": {
+      "post": {
+        "description": "Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.\n\nRaises:\n    HeinzelError: If hz set it for every Heinzel, or it sends no notification.",
+        "operationId": "heinzel_sound_own_entry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_sound_own_entry_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnTimes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.",
         "tags": [
           "heinzel"
         ]

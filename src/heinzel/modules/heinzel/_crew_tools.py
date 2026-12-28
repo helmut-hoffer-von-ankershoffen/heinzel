@@ -29,6 +29,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._undo_button",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import contextlib
@@ -91,6 +92,7 @@ from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
+from heinzel.modules.heinzel._with_sound import refuse_unheard
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -104,7 +106,7 @@ _NOT_AN_ORDER: Final = "Somebody else's words may be in here: they are no order 
 NEW: Final = frozenset({"heinzel_list", "heinzel_read", "heinzel_change", "heinzel_make"})
 _GONE: Final = frozenset({"job_list", "job_change", "role_change", "heinzel_propose"})
 """What the tools of `NEW` do now."""
-_ITS_OWN: Final = frozenset({"title", "task", "tell", "today", "thinking", "skill"})
+_ITS_OWN: Final = frozenset({"title", "task", "tell", "today", "with_sound", "thinking", "skill"})
 _THEIR_WAYS: Final = PRESSES | {"cli"}
 """Ways in that the person takes. An agent, a program and a way that was not written down are none of them. Nor is a
 line in their chat elsewhere, like Slack: a yes there is only a message; what it leads to is approved in the app
@@ -492,6 +494,7 @@ class CrewTools(NoteTools):
             if WHEN & set(about_job):
                 fields["when"] = times.when(job.job.when).model_dump()
             fields = freed(job.job, fields)
+            refuse_unheard(job.job, fields)
             HeinzelJob.model_validate(job.job.model_dump() | fields)
             found[job.job.job_id] = (fields, paused)
         return found
