@@ -12,8 +12,10 @@ __lazy_modules__ = [
     "heinzel.modules.system.claude._known_lists",
     "heinzel.modules.system.claude._launch",
     "heinzel.modules.system.claude._left",
+    "heinzel.modules.system.claude._models",
     "heinzel.modules.system.claude._offers",
     "heinzel.modules.system.claude._own_list",
+    "heinzel.modules.system.claude._scan",
     "heinzel.modules.system.claude._sources",
 ]
 
