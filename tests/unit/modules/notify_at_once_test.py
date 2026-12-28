@@ -362,7 +362,7 @@ def arguments(make) -> Callable[..., list[list[str]]]:
     """What the Mac's notifier is started with for one notice; nothing is shown and nothing is heard."""
 
     def ask(*, quiet_later: bool = False, order: str | None = None, with_sound: bool = False, **settings):
-        clock, asked, key = Clock(), [], f"tea-{quiet_later}"
+        clock, asked, key = Clock(), [], f"tea-{quiet_later}-{with_sound}"
         service = make(clock, Screen(clock), **settings)
         notifier = SimpleNamespace(name="fixture", clicks=True, post=lambda *_, **more: asked.append(more["sound"]))
         service._notifier = notifier
@@ -390,6 +390,7 @@ def test_a_notice_somebody_asked_a_sound_for_makes_one_though_the_switch_for_all
 def test_quiet_mode_wins_over_a_sound(arguments, make):
     assert arguments(with_sound=True, order="tea", quiet=True) == []
     assert arguments(with_sound=True, quiet_later=True) == [False]
+    assert arguments(sound=True, quiet_later=True) == [False]
     clock = Clock()
     service = make(clock, Screen(clock))
     service.emit_once(NoticeKind.HEINZEL, "Tea", "", route="/", command="hz", key="coffee", with_sound=True)

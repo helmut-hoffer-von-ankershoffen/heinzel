@@ -89,6 +89,7 @@ def fitted(notice: Notice, route: str, now: datetime, extra: Mapping[str, object
         "heinzel": notice.helper.name if notice.helper is not None else None,
         "actions": actions(notice),
         **({"important": True} if is_alert(notice) else {}),
+        **({"sound": True} if notice.with_sound else {}),  # nothing is pushed in quiet mode
         **(extra or {}),
     }
     body = notice.body

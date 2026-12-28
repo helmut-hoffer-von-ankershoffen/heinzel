@@ -132,8 +132,9 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
         content.title = title
         content.body = body
         // Only for a notice its person asked a sound for, and only where the page can't make it: it says so.
-        if value["sound"] as? Bool == true { content.sound = .default }
-        content.userInfo = ["workspace": key, "path": path]
+        let sounds = value["sound"] as? Bool == true
+        if sounds { content.sound = .default }
+        content.userInfo = ["workspace": key, "path": path].merging(sounds ? ["sound": "1"] : [:]) { $1 }
         do {
             try await center.add(UNNotificationRequest(identifier: key + ":" + id, content: content, trigger: nil))
             return true
@@ -170,7 +171,14 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        notification.request.content.userInfo["attention"] == nil ? [.banner, .list] : [.banner, .list, .sound]
+        Self.presentation(of: notification.request.content)
+    }
+
+    /// While the app is in front: a sound only for a meeting, and where the page asked the app to make it. A push has
+    /// none here, for the open page makes it.
+    nonisolated static func presentation(of content: UNNotificationContent) -> UNNotificationPresentationOptions {
+        let sounds = content.userInfo["attention"] != nil || content.userInfo["sound"] != nil
+        return sounds ? [.banner, .list, .sound] : [.banner, .list]
     }
 
     nonisolated func userNotificationCenter(

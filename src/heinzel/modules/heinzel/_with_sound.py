@@ -44,4 +44,10 @@ def refuse_unheard(before: object, fields: "Mapping[str, object]") -> None:
         raise HeinzelError(msg)
 
 
-__all__ = ["SOUND", "WITH", "WITHOUT", "refuse_unheard", "rings"]
+def hearable[T](job: T) -> T:
+    """A new job, refused as a changed one is when it would have a sound and no notification to go with it."""
+    refuse_unheard(job, {"with_sound": getattr(job, "with_sound", False)})
+    return job
+
+
+__all__ = ["SOUND", "WITH", "WITHOUT", "hearable", "refuse_unheard", "rings"]

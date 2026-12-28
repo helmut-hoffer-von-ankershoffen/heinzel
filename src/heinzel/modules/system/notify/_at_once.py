@@ -98,8 +98,13 @@ class AtOnce(Gathered):
         return [n.model_copy(update={"with_sound": False}) for n in notices] if self.settings.quiet else notices
 
     def _asked_for_a_sound(self, notice: "Notice") -> bool:
-        """Whether its person wants a sound with this one; quiet mode wins, and an older hz in memory knows no such."""
-        return getattr(notice, "with_sound", False) is True and not self.settings.quiet
+        """Whether its person wants a sound with this one; an older hz in memory knows no such."""
+        return getattr(notice, "with_sound", False) is True
+
+    def _sounds(self, notice: "Notice") -> bool:
+        """Whether it makes a sound here: for the switch for all or for its own wish, and never in quiet mode."""
+        wanted = self.settings.sound or self._asked_for_a_sound(notice)
+        return wanted and not self.settings.quiet and not silent(notice)
 
     def post_due(self, *, trying: bool = False) -> int:
         """Pop up what is due, unless an app shows notices; how many went.
@@ -129,7 +134,7 @@ class AtOnce(Gathered):
                     body,
                     url=url,
                     helper=notice.helper,
-                    sound=(self.settings.sound or self._asked_for_a_sound(notice)) and not silent(notice),
+                    sound=self._sounds(notice),
                     ident=notice.id,
                     thread=notice.route,
                 )

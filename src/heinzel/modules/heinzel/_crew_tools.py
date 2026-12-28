@@ -92,7 +92,7 @@ from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
-from heinzel.modules.heinzel._with_sound import refuse_unheard
+from heinzel.modules.heinzel._with_sound import hearable, refuse_unheard
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -473,7 +473,7 @@ class CrewTools(NoteTools):
             {"job_id": job_id_for(str(said["title"])), "when": when, **_fields(said)}
             | ({} if "tell" in said else {"tell": "every-time"})
         )
-        job = timeless(job)
+        job = timeless(hearable(job))
         if job.job_id in now.jobs:
             msg = f"It has a job called “{job.title}” already: change that one, or give this one another title"
             raise HeinzelError(msg)

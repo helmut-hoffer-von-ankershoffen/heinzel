@@ -103,18 +103,44 @@ describe("native system notices", () => {
     }
   });
 
-  it("asks the Apple app for the sound only for a window nobody sees", async () => {
+  it("asks the Apple app for the sound only where the page did not make it", async () => {
     const notices = vi.fn(async (_request: object) => true);
-    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     vi.stubGlobal("heinzelDesktop", { notices });
     try {
-      await popUp({ ...notice, with_sound: true }, vi.fn()); // the page makes it itself
-      seen.mockReturnValue("hidden");
-      await popUp({ ...notice, with_sound: true }, vi.fn());
-      await popUp(notice, vi.fn());
-      expect(notices.mock.calls.map(([request]) => "sound" in request)).toEqual([false, true, false]);
+      const loud = { ...notice, with_sound: true };
+      await popUp(loud, vi.fn()); // the page makes it itself
+      await popUp(loud, vi.fn(), undefined, true);
+      expect(notices.mock.calls.map(([request]) => "sound" in request)).toEqual([false, true]);
     } finally {
-      seen.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("hands the app the sound of a notice that comes to a page nobody has pressed yet", async () => {
+    const notices = vi.fn(async ({ action }: { action: string }) =>
+      action === "take" ? null : action !== "status" || "on",
+    );
+    vi.stubGlobal("heinzelDesktop", { notices });
+    const line = JSON.stringify({ ...notice, id: "loud-1", with_sound: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        request.url.includes("popups=true")
+          ? new Response(`event: notice\ndata: ${line}\n\n`, { status: 200 })
+          : new Response(null, { status: 401 }),
+      ),
+    );
+    try {
+      const { unmount } = render(
+        <MemoryRouter>
+          <NoticeLocation />
+        </MemoryRouter>,
+      );
+      await waitFor(() =>
+        expect(notices).toHaveBeenCalledWith(expect.objectContaining({ action: "show", sound: true })),
+      );
+      unmount();
+    } finally {
       vi.unstubAllGlobals();
     }
   });

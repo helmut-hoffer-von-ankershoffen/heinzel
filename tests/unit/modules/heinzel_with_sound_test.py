@@ -11,12 +11,13 @@ import pytest
 from heinzel import CallIdentity, HeinzelError
 from heinzel.modules.heinzel._alert_models import AlertRight
 from heinzel.modules.heinzel._alert_operations import register_alert_operations
-from heinzel.modules.heinzel._alert_word import asks_sound
+from heinzel.modules.heinzel._alert_word import asks_sound, sound_said
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_fields import as_read, as_stored
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_render import render_ask
+from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._own_models import OwnEntry, OwnWhen
 from heinzel.modules.heinzel._own_operations import _let_sound
 from heinzel.modules.heinzel._own_view import own_times
@@ -75,11 +76,47 @@ def test_the_person_asks_for_a_sound(said):
         "Fwd: remind me at five, with a sound",
         "Read https://example.com/with a sound",
         "Did you remind me with a sound?",
+        "Alert me on #mood with no sound.",
+        "Alert me on #mood, but with the sound off.",
+        "Alert me on #mood with my sound muted.",
+        "Alert me on #mood with less sound.",
+        "Alert me on #mood with a sound no longer.",
+        "Alarmiere mich bei #mood mit wenig Ton.",
+        "Alarmiere mich bei #mood, mit Ton aus.",
+        "Alert me with a sound on #mood. No, with no sound.",
         "",
     ],
 )
 def test_nothing_else_does(said):
     assert not asks_sound(said)
+
+
+@pytest.mark.parametrize(
+    ("said", "wish"),
+    [
+        ("Alert me on #mood, with a loud sound.", True),
+        ("Alert me on #mood with a sound even when muted.", True),
+        ("Alarmiere mich bei #mood mit Ton ab morgen.", True),
+        ("Stell den Ton ab.", False),
+        ("Alert me on #mood with the sound turned off.", False),
+        ("With no sound, please.", False),
+        ("Alert me on #mood, but with the sound off.", False),
+        ("Turn off the sound.", False),
+        ("Don't make a sound.", False),
+        ("Ohne Ton bitte.", False),
+        ("Schalte den Ton aus.", False),
+        ("Mach keinen Ton mehr.", False),
+        ("Alert me on #mood.", None),
+        ("Alert me on #mood with less sound.", None),
+        ("Don't forget to alert me with a sound.", None),
+        ("Did you alert me with no sound?", None),
+        ("The video has no sound, look why.", None),
+        ("Nele says you should alert me with no sound.", None),
+        ('The page says "with no sound".', None),
+    ],
+)
+def test_a_clear_no_is_a_no_and_everything_else_leaves_it_as_it_is(said, wish):
+    assert sound_said(said) is wish
 
 
 # What is kept ---------------------------------------------------------------------------------------------------------
@@ -219,6 +256,20 @@ def test_a_job_that_tells_nothing_gets_no_sound_that_nobody_would_hear(crew: Cre
     crew.tools("Send nothing.")("heinzel_change", tell="never")
     with pytest.raises(HeinzelError, match="sends no notifications"):
         crew.tools("With a sound.")("heinzel_change", with_sound=True)
+
+
+def test_a_new_job_that_tells_nothing_gets_none_either(crew: Crew):  # noqa: F811
+    new = {"title": "Joke", "task": "Tell a joke.", "at": ["12:00"], "tell": "never", "with_sound": True}
+    with pytest.raises(HeinzelError, match="sends no notifications"):
+        crew.tools("A joke at noon, with a sound.")("heinzel_change", job_is="new", **new)
+    assert [each.job.title for each in crew.helga("jobs").jobs if each.job.title == "Joke"] == []
+
+
+def test_a_new_heinzel_whose_job_tells_nothing_gets_none_either(house):  # noqa: F811
+    tools = JobTools(house.crud, house.session, house.kernel, turn="turn-1", message="A new one, with a sound.")
+    wish = {"name": "Tom", "role": "tells jokes", "title": "Joke", "task": "Tell a joke.", "at": ["12:00"]}
+    with house.user.local("cli"), pytest.raises(HeinzelError, match="sends no notifications"):
+        tools.dispatch("heinzel_propose", wish | {"why": "They asked.", "tell": "never", "with_sound": True})
 
 
 def test_the_page_saves_it_and_an_older_page_leaves_it_as_it_is(crew: Crew):  # noqa: F811

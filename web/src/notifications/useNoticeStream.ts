@@ -19,11 +19,15 @@ export function noticePath(notice: Pick<SchemaNotice, "id" | "route">): string {
   return `${route}${route.includes("?") ? "&" : "?"}event=${encodeURIComponent(notice.id)}`;
 }
 
-/** Pop up a notification through the service worker, else from the page; whether it was shown. */
+/**
+ * Pop up a notification through the service worker, else from the page; whether it was shown. `sound`: the Apple app
+ * makes the sound its person asked for, as the page could not (`dingForNotice`).
+ */
 export async function popUp(
-  notice: Pick<SchemaNotice, "id" | "title" | "body" | "route" | "expires" | "with_sound">,
+  notice: Pick<SchemaNotice, "id" | "title" | "body" | "route" | "expires">,
   navigate: NavigateFunction,
   registration: () => Promise<ServiceWorkerRegistration | null> = workerRegistration,
+  sound = false,
 ): Promise<boolean> {
   const path = noticePath(notice);
   const options = {
@@ -39,8 +43,6 @@ export async function popUp(
       const expires = notice.expires ? Date.parse(notice.expires) : null;
       if (expires !== null && !(Date.now() < expires)) return false;
       const { id, title, body } = notice;
-      // A page in sight makes the sound itself; the app makes it for a window nobody sees.
-      const sound = notice.with_sound === true && document.visibilityState !== "visible";
       return (await native({ action: "show", id, title, body, path, expires, ...(sound && { sound }) })) === true;
     }
     const worker = await registration();
@@ -123,13 +125,16 @@ export function useNoticeStream() {
           updateLine.told();
           return;
         }
-        void dingForStreamEvent(event);
+        const native = nativeNotices() !== undefined;
+        const ding = dingForStreamEvent(event, native);
         if (event.event === "changed") {
           window.dispatchEvent(new CustomEvent("hz:notices", { detail: { latest: event.latest } }));
           return;
         }
         window.dispatchEvent(new CustomEvent("hz:notice", { detail: event.notice }));
-        void popUp(event.notice, navigate).then((shown) => {
+        // Only in the app the notice waits for the page's sound, for the app makes the one the page could not.
+        const show = (by: boolean | "app") => popUp(event.notice, navigate, workerRegistration, by === "app");
+        void (native && event.notice.with_sound ? ding.then(show) : show(false)).then((shown) => {
           if (shown) void api.POST("/system/notify/ack", { params: { query: { ids: event.notice.id } } });
         });
       },
