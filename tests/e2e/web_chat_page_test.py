@@ -1,4 +1,4 @@
-"""Mounted Heinzel's page: open it from More, rename with Undo, pause at once and resume only on confirmation."""
+"""Open a Heinzel large from its chat, rename it with Undo, pause at once and resume only on confirmation."""
 
 import json
 import os

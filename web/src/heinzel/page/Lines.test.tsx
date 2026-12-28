@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderPage, sessionId, snapshot } from "@/test/heinzelPage";
 import { heinzelJobs, job, reads, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
-import { Lines } from "./Lines";
+import { HistoryLine, Lines } from "./Lines";
 
 const access = {
   selected: "claude-code",
@@ -38,6 +38,8 @@ function shown(
     skills?: Record<string, boolean>;
     always?: string[];
     hours?: { kind: string; until: string }[];
+    /** The line that an address names. */
+    row?: string;
   } = {},
 ) {
   const jobs = heinzelJobs({
@@ -102,10 +104,15 @@ function shown(
     },
     "/api/heinzel/changes": { session_id: sessionId, changes: more.changes ?? [], more: false },
   });
-  return renderPage(<Lines snapshot={snapshot} jobs={jobs} />);
+  return renderPage(
+    <>
+      <Lines snapshot={snapshot} jobs={jobs} row={more.row} />
+      <HistoryLine snapshot={snapshot} jobs={jobs} />
+    </>,
+  );
 }
 
-describe("the lines of a Heinzel's page", () => {
+describe("what a Heinzel works with", () => {
   it("says what it may look at", async () => {
     shown({ may: reads("calendar", "mail") });
     expect(
@@ -193,14 +200,14 @@ describe("the lines of a Heinzel's page", () => {
 
   it.each([
     [{ billing: "plan" }, "Helmi thinks with Claude, an AI", "Your subscription to Claude pays for Helmi"],
-    [{ billing: "api" }, "Helmi thinks with Claude, an AI", "This month Helmi cost you about $0.90"],
+    [{ billing: "api" }, "Helmi thinks with Claude, an AI", "This month Helmi cost you about 90 cents"],
     // Who pays is known only for the AI hz uses where nothing else is chosen; what it cost is known anyway.
     [{ billing: "plan", provider: "larch" }, "Helmi thinks with Larch, an AI", "Your subscription pays for Helmi"],
   ])("says which AI it thinks with and who pays, and a press shows what it used: %o", async (more, thinks, pays) => {
     const { container } = shown(more);
     expect(await screen.findByRole("button", { name: thinks })).toBeVisible();
     await userEvent.click(await screen.findByRole("button", { name: pays }));
-    expect(await screen.findByText("about $0.90 for 3 answers")).toBeVisible();
+    expect(await screen.findByText("about 90 cents for 3 answers")).toBeVisible();
     await expectAccessible(container);
   });
 
@@ -219,10 +226,19 @@ describe("the lines of a Heinzel's page", () => {
     expect(line.closest("button") !== null).toBe(changes.length > 0);
   });
 
-  it("says that nothing changed yet, and retires it behind a press that names it", async () => {
-    shown({ billing: "plan" });
+  it("says that nothing changed yet", async () => {
+    shown();
     expect(await screen.findByText("History: nothing changed yet")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Pause or retire Helmi" }));
-    expect(await screen.findByRole("button", { name: "Retire Helmi" })).toBeVisible();
+  });
+
+  it.each([
+    ["use", "Helmi asks before looking at anything"],
+    ["ai", "Helmi thinks with Claude, an AI"],
+    ["cost", "Your subscription to Claude pays for Helmi"],
+    ["alerts", "Helmi alerts you at once to “New in #mood”"],
+  ])("stands open at %s when an address names it, and no other line does", async (row, says) => {
+    shown({ billing: "plan", alerts: ["New in #mood"], row });
+    expect(await screen.findByRole("button", { name: says })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1);
   });
 });

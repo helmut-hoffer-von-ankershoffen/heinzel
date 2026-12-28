@@ -52,7 +52,7 @@ export function OwnRow({
   return (
     <li
       data-comes={entry.entry_id}
-      className={cn("text-sm sm:text-base", entry.standing && "text-foreground/80 sm:text-sm")}
+      className={cn("text-sm @lg:text-base", entry.standing && "text-foreground/80 @lg:text-sm")}
     >
       <details open={opened} className="group">
         <summary className={SUMMARY}>

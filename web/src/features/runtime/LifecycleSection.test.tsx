@@ -1,4 +1,4 @@
-// Pause, resume, retire and restore on the Heinzel's page: pause at once with Undo; resume, retire and restore only
+// Pause, resume, retire and restore inside a Heinzel: pause at once with Undo; resume, retire and restore only
 // after a full confirmation, and the resume only through hz's own approval of exactly that schedule.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -57,15 +57,16 @@ describe("pause and retire", () => {
       "/api/system/runner/chat/propose-schedule-control": approval(),
     });
     renderPage(<HeinzelPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Pause or retire Helmi" }));
-    const section = within(await screen.findByRole("region", { name: "Retire" }));
-    expect(section.getByText("Running · on its schedule")).toBeInTheDocument();
-    fireEvent.click(section.getByRole("button", { name: "Pause" }));
-    expect(await section.findByText("Paused · nothing runs until you resume")).toBeInTheDocument();
+    const checkIn = () => screen.findByRole("region", { name: "Helmi's check-in" });
+    expect(within(await checkIn()).getByText("Helmi looks in on this chat every so often.")).toBeInTheDocument();
+    fireEvent.click(within(await checkIn()).getByRole("button", { name: "Pause" }));
+    // It says of itself alone that it is paused: the jobs have their own switches.
+    const words = "Helmi's check-in is paused. Its jobs have their own switches.";
+    expect(await screen.findByText(words)).toBeInTheDocument();
     expect(posted(calls, "/heinzel/schedule-control")).toHaveLength(1);
     // Focus moves to what changed, since the Pause button is gone.
-    await waitFor(() => expect(section.getByText("Paused · nothing runs until you resume")).toHaveFocus());
-    fireEvent.click(section.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByText(words)).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(await screen.findByRole("alertdialog", { name: "Resume Helmi?" })).toBeInTheDocument();
     await waitFor(() => expect(posted(calls, "/propose-schedule-control")).toHaveLength(1));
     expect(posted(calls, "/chat/confirm")).toHaveLength(0);
@@ -92,7 +93,7 @@ describe("pause and retire", () => {
         return approval("done");
       },
     });
-    renderPage(<LifecycleSection snapshot={paused} />);
+    renderPage(<LifecycleSection snapshot={paused} part="checkIn" />);
     const resume = screen.getByRole("button", { name: "Resume" });
     fireEvent.click(resume);
     const dialog = within(await screen.findByRole("alertdialog", { name: "Resume Helmi?" }));
@@ -122,7 +123,7 @@ describe("pause and retire", () => {
       "/api/system/runner/chat/propose-schedule-control": approval(),
       "/api/system/runner/chat/decline": approval("declined"),
     });
-    renderPage(<LifecycleSection snapshot={paused} />);
+    renderPage(<LifecycleSection snapshot={paused} part="checkIn" />);
     const resume = screen.getByRole("button", { name: "Resume" });
     fireEvent.click(resume);
     const dialog = within(await screen.findByRole("alertdialog"));
@@ -139,7 +140,7 @@ describe("pause and retire", () => {
       "/api/heinzel/session": paused,
       "/api/system/runner/chat/propose-schedule-control": { status: 409, body: { error: "stale" } },
     });
-    renderPage(<LifecycleSection snapshot={paused} />);
+    renderPage(<LifecycleSection snapshot={paused} part="checkIn" />);
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     const dialog = within(await screen.findByRole("alertdialog"));
     expect(await dialog.findByRole("alert")).toHaveTextContent("That did not work. Try again.");
@@ -154,7 +155,7 @@ describe("pause and retire", () => {
       "/api/system/runner/chat/propose-schedule-control": approval(),
       "/api/system/runner/chat/confirm": approval("failed"),
     });
-    renderPage(<LifecycleSection snapshot={paused} />);
+    renderPage(<LifecycleSection snapshot={paused} part="checkIn" />);
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     const dialog = within(await screen.findByRole("alertdialog"));
     const confirm = dialog.getByRole("button", { name: "Resume Helmi" });
@@ -173,7 +174,7 @@ describe("pause and retire", () => {
         return { ...snapshot, state: "retired" };
       },
     });
-    renderPage(<LifecycleSection snapshot={snapshot} />);
+    renderPage(<LifecycleSection snapshot={snapshot} part="retire" />);
     fireEvent.click(screen.getByRole("button", { name: "Retire Helmi" }));
     const dialog = within(await screen.findByRole("alertdialog", { name: "Retire Helmi?" }));
     expect(dialog.getByText(/does nothing any more/)).toBeInTheDocument();
@@ -194,8 +195,8 @@ describe("pause and retire", () => {
       "/api/heinzel/session": snapshot,
       "/api/heinzel/restore": snapshot,
     });
-    renderPage(<LifecycleSection snapshot={retired} />);
-    expect(screen.getByText("Everything Helmi did is kept.")).toBeInTheDocument();
+    renderPage(<LifecycleSection snapshot={retired} part="restore" />);
+    expect(screen.getByText("Helmi is retired. Everything Helmi did is still here.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retire Helmi" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Bring Helmi back" }));
@@ -207,16 +208,18 @@ describe("pause and retire", () => {
 
   it("says when a pause did not work, and leaves the Heinzel as it was", async () => {
     mockApi({ "/api/heinzel/schedule-control": { status: 409, body: { error: "stale" } } });
-    renderPage(<LifecycleSection snapshot={snapshot} />);
+    renderPage(<LifecycleSection snapshot={snapshot} part="checkIn" />);
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("That did not work. Try again.");
-    expect(screen.getByText("Running · on its schedule")).toBeInTheDocument();
+    expect(screen.getByText("Helmi looks in on this chat every so often.")).toBeInTheDocument();
   });
 
   it("has nothing to pause without a schedule", () => {
-    renderPage(<LifecycleSection snapshot={{ ...snapshot, schedule: null }} />);
+    renderPage(<LifecycleSection snapshot={{ ...snapshot, schedule: null }} part="retire" />);
     expect(
-      screen.getByText("Helmi stops and leaves your list. What Helmi did stays, and you can bring Helmi back."),
+      screen.getByText(
+        "Retired, Helmi stops and leaves your list. What Helmi did stays, and you can bring Helmi back.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retire Helmi" })).toBeInTheDocument();
@@ -228,7 +231,7 @@ describe("pause and retire", () => {
       "/api/system/runner/chat/propose-schedule-control": approval(),
       "/api/system/runner/chat/confirm": approval("uncertain"),
     });
-    renderPage(<LifecycleSection snapshot={paused} />);
+    renderPage(<LifecycleSection snapshot={paused} part="checkIn" />);
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     const dialog = within(await screen.findByRole("alertdialog"));
     const confirm = dialog.getByRole("button", { name: "Resume Helmi" });
@@ -245,7 +248,7 @@ describe("pause and retire", () => {
       "/api/system/runner/chat/propose-schedule-control": approval(),
       "/api/system/runner/chat/decline": approval("declined"),
     });
-    const view = renderPage(<LifecycleSection snapshot={paused} />);
+    const view = renderPage(<LifecycleSection snapshot={paused} part="checkIn" />);
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     const dialog = within(await screen.findByRole("alertdialog"));
     await waitFor(() => expect(dialog.getByRole("button", { name: "Resume Helmi" })).toBeEnabled());
@@ -257,7 +260,7 @@ describe("pause and retire", () => {
   it("keeps Tab inside the confirmation", async () => {
     mockApi({});
     const user = userEvent.setup();
-    renderPage(<LifecycleSection snapshot={snapshot} />);
+    renderPage(<LifecycleSection snapshot={snapshot} part="retire" />);
     await user.click(screen.getByRole("button", { name: "Retire Helmi" }));
     const dialog = await screen.findByRole("alertdialog");
     within(dialog).getByRole("button", { name: "Retire Helmi" }).focus();
@@ -285,7 +288,7 @@ describe("pause and retire", () => {
     // StrictMode mounts, unmounts and mounts again: two approvals are prepared, the first is declined, never the second.
     renderPage(
       <StrictMode>
-        <LifecycleSection snapshot={paused} />
+        <LifecycleSection snapshot={paused} part="checkIn" />
       </StrictMode>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));

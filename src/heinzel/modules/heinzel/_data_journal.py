@@ -274,7 +274,7 @@ def press(crud: SessionCrud, session: str, question: str, answer: Answer) -> Mes
         kept: dict[str | None, Mapping[str, Any]] = {e.key: e.data for e in events if e.kind == ANSWERED}
         answers: dict[str | None, Answer] = {key: cast("Answer", data.get("answer")) for key, data in kept.items()}
         if answers.get(question, answer) != answer:
-            msg = "This question has another answer already; you can change it on the Heinzel's page"
+            msg = "This question has another answer already; you can change it inside the Heinzel, under Customize"
             raise HeinzelError(msg)
         request = follow_up_id(asked.turn)
         if question not in answers:

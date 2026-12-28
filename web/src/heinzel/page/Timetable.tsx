@@ -1,18 +1,21 @@
 // What a Heinzel does by itself: a row for each thing, with its time large at the left. The time is pressed to pick
 // another one, the switch turns the row off until it is switched on again, and the row opens for everything else.
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Clock, Play, Plus, Trash2, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useSearchParams } from "react-router";
+import { toTop } from "@/chat/inside/holdPlace";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { StableInput } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { EMPTY_JOB } from "@/heinzel/examples";
+import { ExampleList } from "@/heinzel/ExampleList";
+import { EMPTY_JOB, type Example, examplesFor } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
-import { useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
+import { beginWith, useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
 import { Saved } from "@/heinzel/jobs/Saved";
 import type { HeinzelJobs, JobView, JobWhen } from "@/heinzel/jobs/types";
 import { UndoChange } from "@/heinzel/jobs/UndoChange";
@@ -143,6 +146,9 @@ function Row({
   const id = useId();
   const { job } = view;
   const [open, setOpen] = useState(opened);
+  useEffect(() => {
+    if (opened) setOpen(true);
+  }, [opened]);
   const [removing, setRemoving] = useState(false);
   const back = useRef<HTMLElement>(null);
   const change = useChangeJob(sessionId);
@@ -158,7 +164,7 @@ function Row({
   /** It is switched on, and something else keeps it from working: nowhere does it say "On" then. */
   const held = waits !== null && !off;
   return (
-    <li data-comes={job.job_id} className="text-sm sm:text-base">
+    <li data-comes={job.job_id} className="text-sm @lg:text-base">
       <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 p-3">
         {retired ? (
           <span className="text-base font-semibold tabular-nums">{time}</span>
@@ -408,10 +414,41 @@ function NewRow({
   );
 }
 
-/** The name in the address of the job, or the entry of its own schedule, that a link leads to. */
-export const OPEN = "open";
+/** Three things to press while it does nothing by itself. */
+function ToBegin({
+  sessionId,
+  jobs,
+  labelledBy,
+  onBegun,
+}: {
+  sessionId: string;
+  jobs: HeinzelJobs;
+  labelledBy: string;
+  onBegun: (id: string) => void;
+}) {
+  const client = useQueryClient();
+  const begin = useMutation({
+    mutationFn: (example: Example) => beginWith(client, sessionId, example),
+    onSuccess: onBegun,
+  });
+  return (
+    <>
+      <ExampleList
+        examples={examplesFor(jobs)}
+        labelledBy={labelledBy}
+        busy={begin.isPending}
+        onPick={(one) => begin.mutate(one)}
+      />
+      {begin.isError && (
+        <p role="alert" className="text-sm">
+          {t("messageBox.notBegun")}
+        </p>
+      )}
+    </>
+  );
+}
 
-/** Without any of it yet the box above it is the way to begin, and here one can still fill it in. */
+/** Without any of it yet, three examples are the way to begin; one can also say it in the chat, or fill it in here. */
 export function Timetable({
   sessionId,
   name,
@@ -419,11 +456,17 @@ export function Timetable({
   retired = false,
   waits = null,
   begun,
+  wanted = null,
+  onExample,
 }: {
   sessionId: string;
   name: string;
   jobs: HeinzelJobs;
   retired?: boolean;
+  /** The job, or the entry of its own schedule, that a link leads to. */
+  wanted?: string | null;
+  /** An example was pressed and set up: the id of its job. */
+  onExample?: (id: string) => void;
   /** Why nothing here is done at its time now, in words: nobody is signed in, or the day's limit is reached. */
   waits?: string | null;
   /** The id of what a press on an example has just set up. */
@@ -433,7 +476,6 @@ export function Timetable({
   const heading = useRef<HTMLHeadingElement>(null);
   const [writing, setWriting] = useState(false);
   const [made, setMade] = useState<string | null>(null);
-  const wanted = useSearchParams()[0].get(OPEN);
   const list = useRef<HTMLUListElement>(null);
   const own = useOwnSchedule(sessionId);
   // A retired one wakes no more. Who asked for a reminder can't know which of the two it became: it is one list.
@@ -452,7 +494,7 @@ export function Timetable({
   useEffect(() => {
     if (!there) return;
     const row = [...(list.current?.children ?? [])].find((one) => one.getAttribute("data-comes") === wanted);
-    row?.scrollIntoView?.({ block: "center" });
+    if (row instanceof HTMLElement) toTop(row);
   }, [there, wanted]);
   if (none && retired) return null;
   return (
@@ -461,7 +503,14 @@ export function Timetable({
         {t(retired ? "page.self.did" : "page.self", { name })}
       </h2>
       {none && !writing && !missing && !own.isPending && (
-        <p className="text-sm text-foreground/80 sm:text-base">{t("page.self.nothing", { name })}</p>
+        <div className="flex flex-col items-start gap-2">
+          <p id={`${title}-nothing`} className="text-sm text-foreground/80 @lg:text-base">
+            {t("page.self.nothing", { name })}
+          </p>
+          {onExample && (
+            <ToBegin sessionId={sessionId} jobs={jobs} labelledBy={`${title}-nothing`} onBegun={onExample} />
+          )}
+        </div>
       )}
       {!none && (
         <ul ref={list} className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">

@@ -1,8 +1,8 @@
 // What a Heinzel has in mind now (ADR 0242): how full its AI's room is, one bar in the colours of its parts, and a line
 // for each part with its tokens and its share, the largest first. A line opens, says what it is in plain words and names
 // its things, each with the one thing one can do about it. Below: when the older part is summed up, and the press that
-// does it now. The AI's own count is said as it is, all that hz works out from it is "about". The same view is the
-// window over the message field, a block of the side panel and one of the Heinzel's page.
+// does it now. The AI's own count is said as it is, all that hz works out from it is "about". It stands
+// in the tab "Now".
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,13 +10,13 @@ import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { timeOfDay } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
-import { cents, type Pays } from "./money";
+import type { Pays } from "./money";
+import { NextPrice } from "./NextPrice";
 import {
   itemName,
   kilo,
   moreRoom,
   needsYou,
-  nextCost,
   oneNumber,
   pages,
   percentOf,
@@ -206,7 +206,7 @@ function Bar({ parts, limit }: { parts: readonly Filled[]; limit: number }) {
 function Waiting({ room, actions }: { room: Room; actions: RoomActions }) {
   const [open, setOpen] = useState(false);
   const list = useId();
-  if (room.waiting.length === 0) return null;
+  if (room.waiting.length === 0 || room.on_demand < 1) return null;
   return (
     <li>
       <NavRow aria-expanded={open} aria-controls={list} onClick={() => setOpen((was) => !was)} className={PRESS}>
@@ -276,7 +276,7 @@ function SumUp({ name, room, actions }: { name: string; room: Room; actions: Roo
         <span className="block h-full rounded-full bg-series-1" style={{ width: `${talkPercent(room)}%` }} />
       </div>
       <p className="text-xs text-muted-foreground">
-        {t("room.until.means", { talk: kilo(room.talk), room: kilo(room.talk_room) })} {roomWords(name, room)}.
+        {t("room.until.means", { talk: kilo(room.talk), room: kilo(room.talk_room) })}
       </p>
       {room.lengths.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -339,7 +339,6 @@ export function RoomView({ sessionId, name, room: read, actions, pays }: Readonl
   const { limit, used } = room;
   const filled = room.parts.filter(isFilled).sort((a, b) => b.tokens - a.tokens);
   const older = room.summed_up > 0;
-  const next = pays === "use" ? nextCost(room) : null;
   const onNotes = older ? () => setReading((was) => !was) : undefined;
   const kept = room.parts.find(({ kind }) => kind === "reserve")?.tokens ?? 0;
   const how = moreRoom(room);
@@ -364,6 +363,8 @@ export function RoomView({ sessionId, name, room: read, actions, pays }: Readonl
             : t("room.guessed")}
         </p>
       </div>
+      <p className="text-sm">{roomWords(name, room)}.</p>
+      <NextPrice name={name} room={room} pays={pays} />
       {yours && <p className="text-sm">{t("room.left.do")}</p>}
       <ul className="flex flex-col">
         {filled.map((part) => (
@@ -395,9 +396,6 @@ export function RoomView({ sessionId, name, room: read, actions, pays }: Readonl
         </p>
       )}
       {how && <p className="text-sm text-muted-foreground">{t(how)}</p>}
-      {next !== null && (
-        <p className="text-sm">{t(next < 0.005 ? "room.next.little" : "room.next.about", { money: cents(next) })}</p>
-      )}
       <SumUp name={name} room={room} actions={actions} />
       {(older || (room.summed_up_at && !actions.sums)) && (
         <div className="flex flex-wrap items-center gap-2">

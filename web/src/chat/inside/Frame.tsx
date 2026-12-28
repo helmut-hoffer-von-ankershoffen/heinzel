@@ -67,7 +67,20 @@ export function Frame({ form, label, opener, onClose, fits = false, children }: 
     return pullShut(sheet, "down", onClose);
   }, [form, onClose]);
   const { head, foot, right } = useBetween(pane, form);
-  const { panel, width } = useContext(ChatPlaceContext);
+  // What stands in it may be put there from elsewhere, so the focus is heard where it is, not through React.
+  useEffect(() => {
+    const box = pane.current;
+    if (!box) return;
+    const enters = () => setWithin(true);
+    const leaves = (event: FocusEvent) => setWithin(box.contains(event.relatedTarget as Node | null));
+    box.addEventListener("focusin", enters);
+    box.addEventListener("focusout", leaves);
+    return () => {
+      box.removeEventListener("focusin", enters);
+      box.removeEventListener("focusout", leaves);
+    };
+  }, []);
+  const { width } = useContext(ChatPlaceContext);
   const place = {
     column: { width },
     above: {
@@ -93,13 +106,10 @@ export function Frame({ form, label, opener, onClose, fits = false, children }: 
         ref={pane}
         aria-label={label}
         data-form={form}
-        onFocus={() => setWithin(true)}
-        onBlur={(event) => setWithin(event.currentTarget.contains(event.relatedTarget as Node | null))}
         style={place}
         className={cn(
           "inside-panel absolute z-20 flex flex-col bg-background outline-none",
-          form === "column" && "inset-y-0 border-border",
-          form === "column" && (panel === "right" ? "right-0 border-l" : "left-0 border-r"),
+          form === "column" && "inset-y-0 right-0 border-l border-border",
           form === "above" && "overflow-hidden rounded-2xl border border-border shadow-xl",
           form === "sheet" && "inset-x-0 bottom-0 rounded-t-2xl border border-border shadow-xl",
         )}

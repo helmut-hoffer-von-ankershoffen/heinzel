@@ -367,3 +367,23 @@ it("goes along with a late row also where the phone brought the chat to the fron
   resized();
   expect(list.scrollTop).toBe(580);
 });
+
+it("keeps the message being read at the upper edge when the list gets another width", () => {
+  const { list, end, view } = conversation(500, 500, 2000);
+  // Two long messages: narrower, each of them needs half as much room again.
+  let each = 1000;
+  const row = (at: number) => {
+    const element = list.appendChild(document.createElement("div"));
+    element.getBoundingClientRect = () => new DOMRect(0, at * each - list.scrollTop, 300, each);
+  };
+  row(0);
+  row(1);
+  stayAtEnd(list, end);
+  list.scrollTop = 1100; // a tenth into the second
+  list.dispatchEvent(new Event("scroll"));
+  each = 1500;
+  view.content = 3000;
+  view.width = 200;
+  resized();
+  expect(list.scrollTop).toBe(1650);
+});

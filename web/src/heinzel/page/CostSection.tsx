@@ -1,7 +1,8 @@
-// What a Heinzel cost, on its page: this month in all as the words of its line; below it each of its jobs and the talk
+// What a Heinzel cost, inside it: this month in all as the words of its line; below it each of its jobs and the talk
 // with its person, and how much the jobs may use in a day. The numbers are hz's own record of every request
 // (`hz ai usage`).
 import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaUsageRow } from "@/api/schema";
@@ -85,8 +86,12 @@ export function CostSection({ sessionId, name }: { sessionId: string; name: stri
   const stands = useHeinzelJobs(sessionId).data;
   const all = usage.data?.breakdowns.heinzel?.find((row) => row.key === sessionId);
   const jobs = (usage.data?.breakdowns.job ?? []).filter((row) => row.key.startsWith(`${sessionId}/`));
+  const heading = useId();
   return (
-    <div className="flex flex-col gap-3">
+    <section aria-labelledby={heading} className="flex flex-col gap-3">
+      <h4 id={heading} className="text-sm font-medium">
+        {t("page.cost", { name })}
+      </h4>
       {all && all.covered_usd > 0 && <p className="text-sm">{t("page.cost.worth")}</p>}
       {all && <Month all={all} jobs={jobs} />}
       {stands && stands.jobs.length > 0 ? (
@@ -94,6 +99,6 @@ export function CostSection({ sessionId, name }: { sessionId: string; name: stri
       ) : (
         !all && <p className="text-sm text-muted-foreground">{t("page.cost.onlyChat", { name })}</p>
       )}
-    </div>
+    </section>
   );
 }

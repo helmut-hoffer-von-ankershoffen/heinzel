@@ -14,7 +14,7 @@ import { t } from "@/i18n";
 const MAX_TASK = 6000;
 const MAX_TITLE = 80;
 const MORNING = "07:00";
-const FIELD = "min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-base sm:text-sm";
+const FIELD = "min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-base @lg:text-sm";
 const RHYTHMS = ["day", "weekdays", "week", "hour"] as const;
 type Rhythm = (typeof RHYTHMS)[number] | "other";
 const TELLS: readonly Tell[] = ["every-time", "needs-you", "never"];

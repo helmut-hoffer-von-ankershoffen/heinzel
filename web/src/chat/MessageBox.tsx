@@ -10,6 +10,7 @@ import { keys } from "@/api/keys";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
+import { ExampleList } from "@/heinzel/ExampleList";
 import { type Example, examplesFor } from "@/heinzel/examples";
 import { beginWith } from "@/heinzel/jobs/queries";
 import { Figure } from "@/heinzel/LookEditor";
@@ -183,20 +184,7 @@ export function MessageBox({
           <p id={`${field}-examples`} className="text-sm text-foreground/80 sm:text-base">
             {t("messageBox.examples", { name: to?.name ?? fresh.name })}
           </p>
-          <ul aria-labelledby={`${field}-examples`} className="flex flex-wrap gap-2">
-            {examples.map((one) => (
-              <li key={one.says}>
-                <Button
-                  type="button"
-                  disabled={busy}
-                  className="h-auto min-h-11 rounded-2xl px-3 py-2 text-left font-normal whitespace-normal"
-                  onClick={() => begin(one)}
-                >
-                  {one.says}
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <ExampleList examples={examples} labelledBy={`${field}-examples`} busy={busy} onPick={begin} />
         </div>
       )}
     </form>

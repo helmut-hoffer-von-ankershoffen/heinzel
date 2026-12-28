@@ -68,7 +68,9 @@ it("says each entry in a line with its next time, and opens to the words it wake
 
 it("says that nothing comes by itself only once both were read and hold nothing", async () => {
   show(hz());
-  expect(await screen.findByText("Nothing yet. Helga only answers when you write.")).toBeVisible();
+  expect(
+    await screen.findByText("Nothing yet. Helga only answers when you write. Try one, or tell Helga in the chat:"),
+  ).toBeVisible();
 });
 
 it("puts jobs and reminders in one list, the soonest first and what every Heinzel does at night last", async () => {
@@ -110,7 +112,9 @@ it("removes an entry after one question, and the keyboard goes on at the heading
   await userEvent.click(screen.getByRole("button", { name: `Remove: ${LINE}` }));
   const asked = await screen.findByRole("alertdialog", { name: "Remove this from its schedule?" });
   await userEvent.click(within(asked).getByRole("button", { name: "Remove" }));
-  expect(await screen.findByText("Nothing yet. Helga only answers when you write.")).toBeVisible();
+  expect(
+    await screen.findByText("Nothing yet. Helga only answers when you write. Try one, or tell Helga in the chat:"),
+  ).toBeVisible();
   expect(screen.queryByText(LINE)).toBeNull();
   await waitFor(() => expect(screen.getByRole("heading", { name: "What Helga does by itself" })).toHaveFocus());
 });

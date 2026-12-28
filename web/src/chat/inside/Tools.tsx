@@ -1,5 +1,6 @@
 // "What it can use", by place: your calendars, your mail, the web, then your connectors with the rows of Settings and of
-// the plus. A press on a line shows the single things; with hundreds of them, a field finds the place.
+// the plus. A press on a line shows the single things; with hundreds of them, a field finds the place. A line only says
+// whether it asks first: a lasting yes is taken back in one place, above these lines (`heinzel/jobs/ChatData.tsx`).
 import {
   AppWindow,
   Bot,
@@ -12,8 +13,8 @@ import {
   Puzzle,
   Users,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { useDataRights, useTakeBackData } from "@/api/queries";
+import { useState } from "react";
+import { useDataRights } from "@/api/queries";
 import type { SchemaChatToolPlace } from "@/api/schema";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
@@ -80,13 +81,11 @@ function Place({
   item,
   find,
   note,
-  children,
 }: {
   sessionId: string;
   item: SchemaChatToolPlace;
   find: string;
   note: string | undefined;
-  children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -100,7 +99,6 @@ function Place({
       />
       {open && (
         <div className="flex flex-col gap-2 pt-1 pb-3 pl-7">
-          {children}
           <Things sessionId={sessionId} place={item.place} find={find} />
         </div>
       )}
@@ -114,7 +112,6 @@ export function Tools({ sessionId, name, onLeave }: Readonly<Props>) {
   const read = useChatTools(sessionId);
   const connectors = useToolPlaces(sessionId);
   const rights = useDataRights(sessionId);
-  const back = useTakeBackData(sessionId);
   const [typed, setTyped] = useState("");
   if (!read.data) return <NotYet read={read} failed={t("inside.failed")} />;
   const places = read.data.places.filter((item) => !item.connected);
@@ -141,28 +138,10 @@ export function Tools({ sessionId, name, onLeave }: Readonly<Props>) {
           className="min-h-11"
         />
       )}
-      {back.isError && (
-        <p role="alert" className="text-sm">
-          {t("inside.tools.askAgainFailed")}
-        </p>
-      )}
       {own.length > 0 && (
         <ul className="flex flex-col">
           {own.map((item) => (
-            <Place key={item.place} sessionId={sessionId} item={item} find={find} note={noteOf(item)}>
-              {item.data && always(item) && (
-                <Button
-                  type="button"
-                  data-pane-action
-                  size="sm"
-                  className="self-start"
-                  disabled={back.isPending}
-                  onClick={() => item.data && back.mutate(item.data)}
-                >
-                  {t("inside.tools.askAgain")}
-                </Button>
-              )}
-            </Place>
+            <Place key={item.place} sessionId={sessionId} item={item} find={find} note={noteOf(item)} />
           ))}
         </ul>
       )}

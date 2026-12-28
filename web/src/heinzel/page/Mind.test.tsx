@@ -1,6 +1,7 @@
 // What a Heinzel remembers: only what somebody has written, read at one press, changed without losing a word.
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
 import { expect, it } from "vitest";
 import { linkedText } from "@/heinzel/mind";
 import { posted, renderPage, sessionId } from "@/test/heinzelPage";
@@ -35,13 +36,29 @@ function shown(first: object, saved?: (part: { text: string }) => object) {
   const show = (next: object) => {
     now = next;
   };
-  return { ...api, show, ...renderPage(<Mind sessionId={sessionId} name="Helmi" back={{ current: null }} />) };
+  return { ...api, show, ...renderPage(<Works />) };
 }
+/** The list it is one line of, with the heading that takes the focus once the line is gone. */
+function Works() {
+  const heading = useRef<HTMLHeadingElement>(null);
+  return (
+    <>
+      <h2 ref={heading} tabIndex={-1}>
+        What Helmi works with
+      </h2>
+      <ul>
+        <Mind sessionId={sessionId} name="Helmi" back={heading} />
+      </ul>
+    </>
+  );
+}
+const open = async () => userEvent.click(await screen.findByRole("button", { name: "What Helmi remembers" }));
 
-it("has a line for each part somebody wrote, and leaves out what stands elsewhere on the page", async () => {
+it("has a line for each part somebody wrote, and leaves out what stands elsewhere", async () => {
   const { container, calls } = shown(page());
-  expect(await screen.findByRole("heading", { name: "What Helmi remembers" })).toBeVisible();
+  await open();
   expect(screen.getAllByRole("button").map((row) => row.textContent)).toEqual([
+    "What Helmi remembers",
     "What Helmi knows about youYou like short answers. · Tea, not coffee · Nele is your sister",
     "Who Helmi works withNobody yet.",
     "RecipesSoup.",
@@ -52,6 +69,7 @@ it("has a line for each part somebody wrote, and leaves out what stands elsewher
 
 it("opens a part to read, and saves what the person changed there", async () => {
   const { calls } = shown(page(), ({ text }) => page(text));
+  await open();
   const row = await screen.findByRole("button", { name: /^What Helmi knows about you/ });
   await userEvent.click(row);
   expect(row).toHaveAttribute("aria-expanded", "true");
@@ -84,6 +102,7 @@ it("keeps the person's words when the Heinzel wrote there meanwhile, and shows b
     show(theirs);
     return { status: 409, body: { error: "Helmi changed this meanwhile" } };
   });
+  await open();
   await userEvent.click(await screen.findByRole("button", { name: /^What Helmi knows about you/ }));
   await userEvent.click(screen.getByRole("button", { name: "Change it" }));
   await userEvent.type(screen.getByRole("textbox"), "!");
@@ -96,18 +115,21 @@ it("keeps the person's words when the Heinzel wrote there meanwhile, and shows b
   expect(await posted(calls, "/heinzel/note-section-save")[1]?.json()).toMatchObject({ before: "You moved house." });
 });
 
-it("takes the line away with its last word, and keeps the keyboard in the list", async () => {
+it("takes a part away with its last word, and keeps the keyboard among the others", async () => {
   shown(page(), ({ text }) => page(text));
+  await open();
   await userEvent.click(await screen.findByRole("button", { name: /^What Helmi knows about you/ }));
   await userEvent.click(screen.getByRole("button", { name: "Change it" }));
   await userEvent.clear(screen.getByRole("textbox"));
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: /^What Helmi knows/ })).toBeNull());
-  await waitFor(() => expect(screen.getByRole("heading", { name: "What Helmi remembers" })).toHaveFocus());
+  const other = screen.getByRole("button", { name: /^Who Helmi works with/ });
+  await waitFor(() => expect(other.closest("[tabindex='-1']")).toHaveFocus());
 });
 
 it("offers no change for a part hz does not take back, and lets nothing lead into hz where words may be a stranger's", async () => {
   shown(page(YOU, true));
+  await open();
   expect(await screen.findByText("Some of this may be somebody else's words.")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /^What Helmi knows about you/ }));
   expect(screen.getByText("Nele")).toBeVisible();
@@ -121,9 +143,9 @@ it.each([
   ["it has written nothing", { ...page(""), sections: page("").sections.slice(0, 5) }],
   ["hz keeps no such page yet", { status: 404, body: { detail: "Not Found" } }],
 ])("shows nothing while %s", async (_, answer) => {
-  const { calls, container } = shown(answer);
+  const { calls } = shown(answer);
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
-  expect(container).toBeEmptyDOMElement();
+  expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
 });
 
 it("turns a link from file to file into one the app opens, and leaves every other link alone", () => {

@@ -191,7 +191,7 @@ def refused(read: str, *, already: str) -> str:
     if read:
         return (
             f"you read or heard {read} in this chat, so here nothing is taken back in words. Tell your person to press "
-            "the Undo button: it stands with the change on the Heinzel's page"
+            "the Undo button: it stands with the change inside the Heinzel, under Done"
         )
     return already
 

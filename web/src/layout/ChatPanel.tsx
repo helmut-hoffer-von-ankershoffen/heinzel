@@ -10,6 +10,7 @@ import { standing } from "@/api/standing";
 import { DurableSession } from "@/chat/DurableSession";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
 import { FirstHeinzel } from "@/chat/FirstHeinzel";
+import { largeIn } from "@/chat/inside/parts";
 import { BareHead } from "@/chat/inside/WayBack";
 import { settleFirstHeinzel } from "@/chat/startRequest";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,9 @@ export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => vo
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
   const linked = params.get("chat");
-  const durableId = linked && isDurableSession(linked) ? linked : null;
+  // Where a Heinzel's large view is on the page, the chat is that Heinzel's: words meant for it never go to another one.
+  const itsPage = largeIn(pathname);
+  const durableId = linked && isDurableSession(linked) && (!itsPage || linked === itsPage) ? linked : null;
   // The list is read only without a link: it names the default Heinzel, or says there is none yet.
   const heinzels = useHeinzelSessions(durableId === null);
   // While the splash is up (hz isn't answering, or is restarting) it already says what is wrong: the panel's error is
@@ -58,10 +61,8 @@ export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => vo
         </div>
       </>
     );
-  // On a Heinzel's page the chat is that Heinzel's: else words meant for it go to the one talked to before.
-  const [, itsPage] = /^\/heinzel\/(hz-[^/]+)$/.exec(pathname) ?? [];
   const sessions = heinzels.data?.sessions ?? [];
-  const here = sessions.some((one) => one.session_id === itsPage && one.state !== "retired") ? itsPage : undefined;
+  const here = sessions.some((one) => one.session_id === itsPage) ? itsPage : undefined;
   const fallback = here ?? defaultHeinzel(sessions, rememberedHeinzel());
   if (fallback) return chat(fallback);
   return (

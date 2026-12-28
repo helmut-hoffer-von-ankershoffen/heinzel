@@ -352,8 +352,9 @@ try {
   await schedules.getByText(/Approved; the daemon must be running/).waitFor();
   await schedules.getByRole("button", { name: "Pause future turns" }).click();
   await schedules.getByText(/Every 5 minutes · paused/).waitFor();
-  // The chat's suggested look waits on the Heinzel's page; Take it applies it at once, with Undo.
+  // The chat's suggested look waits under "Customize"; Take it applies it at once, with Undo.
   const own = page.locator("main");
+  await own.getByRole("tab", { name: "Customize" }).press("Enter");
   // The page shows it at once and hz has it a moment later: read hz only then.
   const saved = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/heinzel/profile" && response.request().method() === "POST",
@@ -361,7 +362,7 @@ try {
   await own.getByRole("button", { name: "Take it" }).click();
   assert.equal((await saved).status(), 200);
   await own.getByRole("button", { name: "Undo" }).waitFor();
-  await own.getByRole("heading", { level: 1, name: "Mira" }).waitFor();
+  await own.getByRole("heading", { level: 1, name: "Inside Mira" }).waitFor();
   const state = await page.evaluate(async () => {
     const session = new URLSearchParams(location.search).get("chat");
     const authorization = `Bearer ${sessionStorage.getItem("hz.token")}`;

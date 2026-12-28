@@ -1,8 +1,8 @@
-// The room of one chat for its sign, its window and the side panel: read once an answer is there and again after each,
+// The room of one chat for the gauge in its field and for "Inside NAME": read once an answer is there and again after each,
 // and moved by the numbers that come along while an answer grows.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaSessionMessage } from "@/api/schema";
@@ -28,14 +28,12 @@ const STEP = 100;
 export const grownTokens = (text: string): number => Math.floor(tokensOf(text) / STEP) * STEP;
 
 /**
- * The room of a chat, and whether its window is open. `ask`: also before the first answer, as in the side panel.
+ * The room of a chat. `ask`: also before the first answer, as inside the Heinzel.
  * `growing`: about how much of the answer is written already (`grownTokens`).
  */
 export function useRoom(sessionId: string, messages: readonly SchemaSessionMessage[], ask: boolean, growing = 0) {
   const newest = messages.at(-1)?.id ?? "";
   const [live, setLive] = useState<(LiveRoom & { newest: string }) | null>(null);
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
   const now = useRef(newest);
   now.current = newest;
   const answered = messages.some(({ role }) => role === "assistant");
@@ -60,13 +58,6 @@ export function useRoom(sessionId: string, messages: readonly SchemaSessionMessa
     room: room ?? null,
     /** The sign has something to show: an answer is there. */
     shown: answered && !!room?.talk_room,
-    open,
-    button,
-    toggle: () => setOpen((was) => !was),
-    close: () => {
-      setOpen(false);
-      button.current?.focus();
-    },
     hear: (event: { event: string; data: unknown }) => {
       const heard = liveRoom(event);
       if (heard) setLive({ ...heard, newest: now.current });
@@ -82,13 +73,20 @@ const messageRow = (seq: number) => document.getElementById(`message-${seq}`);
 export function useRoomActions(
   sessionId: string,
   messages: readonly SchemaSessionMessage[],
-  leave: () => void,
-  /** The talk may not be on the screen, as on its page: then nothing leads to a message. */
-  apart = false,
+  {
+    leave,
+    apart,
+    customize,
+  }: {
+    leave: () => void;
+    /** The talk may not be on the screen: then nothing leads to a message. */
+    apart: boolean;
+    /** Opens "Customize" with a job, or with what it helps with. */
+    customize: (what: string) => void;
+  },
 ): RoomActions {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
   const connectors = useSettingsTarget(CONNECTORS);
   const plugins = useSettingsTarget(PLUGINS);
   const change = useMutation({
@@ -120,10 +118,9 @@ export function useRoomActions(
   return {
     act: ({ can, id }: RoomItem) => {
       if (can === "remove" && id) return change.mutate({ file: id });
+      if (can === "open-job" || can === "change-role") return customize(id ?? "");
       leave();
-      if (can === "connection-settings") return void navigate(connectors);
-      if (can === "plugin-settings") return void navigate(plugins);
-      void navigate({ pathname: `/heinzel/${sessionId}`, search: params.toString() });
+      void navigate(can === "plugin-settings" ? plugins : connectors);
     },
     switchOff: ({ what, id, name }) => {
       if (what !== "mcp-server") return null;

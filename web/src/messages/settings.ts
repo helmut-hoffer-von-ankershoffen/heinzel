@@ -147,7 +147,8 @@ export const settings = {
   "settings.expert": "Expert mode",
   "settings.theme": "Theme",
   "aiAccess.title": "AI access",
-  "aiAccess.intro": "The AI all your Heinzels think with. On the page of one you can choose another for it alone.",
+  "aiAccess.intro":
+    "The AI all your Heinzels think with. You can choose another for one of them alone: inside it, under Customize.",
   "aiAccess.inUse": "In use",
   "aiAccess.notForHeinzels": "Heinzels can't work through it yet.",
   "aiAccess.goesTo": "What you write and what your Heinzels read goes to {who}.",
