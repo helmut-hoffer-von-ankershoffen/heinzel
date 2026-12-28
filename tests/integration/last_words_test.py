@@ -9,8 +9,9 @@ from fastapi.testclient import TestClient
 
 from heinzel import Config, CurrentUser
 from heinzel.heads import web
+from heinzel.modules.heinzel._job_models import DayAsk, HeinzelAsk
 from heinzel.modules.heinzel._job_tools import JobTools
-from heinzel.modules.heinzel._last_words import ROOM, first_words, question_in
+from heinzel.modules.heinzel._last_words import ASKED, ROOM, _asked, first_words, question_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest, SessionMessage
@@ -48,6 +49,16 @@ def test_a_message_becomes_one_plain_line(text, line):
 )
 def test_a_question_is_shown_and_not_what_comes_before_it(text, question):
     assert question_in(text) == question
+
+
+def test_every_kind_of_question_has_words_of_its_own():
+    about = {name for name, field in HeinzelAsk.model_fields.items() if field.default is None}
+    assert about - {"was", "look", "heard", "problem"} == set(ASKED), "a new kind of question says what it is about"
+    assert len(set(ASKED.values())) == len(ASKED)
+    for kind in set(ASKED) - {"day"}:
+        assert _asked(HeinzelAsk.model_construct(**{kind: kind})) == ASKED[kind]
+    assert _asked(HeinzelAsk.model_construct(day=DayAsk(usd=5))) == ASKED["day"]
+    assert _asked(HeinzelAsk.model_construct(day=DayAsk(go_on=True))) == "Its jobs used up the day. Go on?"
 
 
 def test_a_long_message_ends_between_two_words():

@@ -40,6 +40,18 @@ ROOM: Final = 180
 MOST: Final = 40
 EARLIER: Final = 3
 """Lines of the talk before the latest message."""
+ASKED: Final = {
+    "heinzel": "May a new Heinzel start?",
+    "day": "May the limit of its jobs change?",
+    "other": "May it change another Heinzel?",
+    "access": "May it use more of your data?",
+    "talk": "May it answer with another model?",
+    "wake": "May it wake itself at a set time?",
+    "skill": "May it change its skills?",
+    "job": "May it change its job?",
+    "role": "May it change what it is there for?",
+}
+"""What each kind of question is about, by its field of `HeinzelAsk`."""
 _SPOKEN: Final = frozenset({"message.accepted", "message.replied"})
 _FENCE: Final = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\Z)")
 _LINK: Final = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
@@ -96,15 +108,9 @@ def question_in(text: str) -> str:
 
 def _asked(ask: "HeinzelAsk") -> str:
     """What the question is about; the words themselves are read in the chat, beside the buttons."""
-    if ask.heinzel is not None:
-        return "May a new Heinzel start?"
-    if ask.day is not None:
+    if ask.day is not None and ask.day.usd is None and not ask.day.no_limit:
         return "Its jobs used up the day. Go on?"
-    if ask.other is not None:
-        return "May it change another Heinzel?"
-    if ask.access is not None:
-        return "May it use more of your data?"
-    return "May it change its job?" if ask.job is not None else "May it change what it is there for?"
+    return next((words for kind, words in ASKED.items() if getattr(ask, kind) is not None), "Waits for your answer")
 
 
 def _of_one(crud: SessionCrud, session: str) -> LastWords:
