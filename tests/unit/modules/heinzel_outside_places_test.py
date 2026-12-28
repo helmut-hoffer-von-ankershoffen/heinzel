@@ -5,7 +5,6 @@ Everything in here is made up.
 
 import json
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -198,18 +197,19 @@ def test_the_chat_knows_the_runs_of_a_task_by_their_name():
 # When the person takes the right back ---------------------------------------------------------------------------------
 
 
-def test_a_right_that_was_taken_back_ended_once_and_not_at_every_look(asked):
+def test_a_right_that_was_taken_back_ended_once_and_not_at_every_look(asked, monkeypatch):
     """Else each look finds a change, and an agent that waits for one asks in a loop."""
     task = asked.wants("Dune")
     at = asked.take_back()
     told = asked.look(task)
     assert (told["state"], told["waits_for"], told["why"]) == ("declined", [], LOST)
     assert datetime.fromisoformat(told["changed_at"]) == at
-    time.sleep(0.01)
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    monkeypatch.setattr("heinzel.modules.system.runner.chat._store.now", lambda: later)
     assert asked.look(task) == told
     assert [card.decided for card in asked.cards] == [at]
-    later = {"task": task, "since": told["changed_at"]}
-    assert checked(asked.crew, LARCH, "task_look", later)["tasks"] == []
+    news = checked(asked.crew, LARCH, "task_look", {"task": task, "since": told["changed_at"]})
+    assert news["tasks"] == []
 
 
 def test_a_look_waits_after_a_right_was_taken_back(asked, monkeypatch):
