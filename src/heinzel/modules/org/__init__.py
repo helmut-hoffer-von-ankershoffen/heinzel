@@ -20,7 +20,7 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -81,8 +81,8 @@ from heinzel.modules.org._calendar_answered import CalendarAnswered
 from heinzel.modules.org._coming import register as register_coming
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
-    check_events,
     contract_status,
+    read_contract,
     render_contract,
 )
 from heinzel.modules.org._countdown_shown import countdown_shown, note_reader, to_remind
@@ -296,7 +296,7 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     health_feature="attention_countdown",
 )
 def reminder_agenda(calendar: Calendar, kernel: Kernel, settings: OrgSettings) -> Agenda:
-    """The agenda the reminders go by, also while a calendar can't be read; without what you answered already."""
+    """The agenda the reminders go by, also while a calendar can't be read; without what you answered."""
     now = local_now(settings.timezone)
     return to_remind(kernel.call(known_agenda, calendar=calendar, events=attention_events, now=now))
 
@@ -601,25 +601,7 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
 )
 def calendar_contract(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> CalendarContractReport:
     """Read this week through your calendar connector; report what fills contract 2 and what is wrong."""
-    adapter, problem = view.serves(CALENDAR)
-    if adapter is None or problem is not None:
-        return CalendarContractReport(
-            contract=CALENDAR_CONTRACT,
-            problems=[f"No calendar connector can be read: {problem or 'none is bound'}. {view.fix('calendar')}"],
-        )
-    now = local_now(settings.timezone)
-    monday = now.date() - timedelta(days=now.weekday())
-    window = Window(
-        since=datetime.combine(monday, time(), tzinfo=now.tzinfo),
-        until=datetime.combine(monday + timedelta(days=7), time(), tzinfo=now.tzinfo),
-    )
-    try:
-        events = calendar.events(window)
-    except Exception as exc:  # noqa: BLE001 - a connector that breaks the contract is the finding
-        return CalendarContractReport(
-            contract=CALENDAR_CONTRACT, adapter=adapter, problems=[f"Reading the week failed: {exc}"[:300]]
-        )
-    return check_events(events).model_copy(update={"adapter": adapter})
+    return read_contract(calendar, view, local_now(settings.timezone))
 
 
 # The web stream accepts large selections in its authenticated JSON body without putting opaque IDs in the URL.
@@ -793,6 +775,7 @@ def setup(settings: OrgSettings, prompter: Prompter, editor: ConfigEditor) -> No
 
 
 __all__ = [
+    "CALENDAR_CONTRACT",
     "ROLES",
     "Agenda",
     "Config",
@@ -803,6 +786,7 @@ __all__ = [
     "SyncItem",
     "SyncReport",
     "SyncService",
+    "Window",
     "answer_invitation",
     "location_editable",
     "module",

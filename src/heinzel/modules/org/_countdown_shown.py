@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_choosing",
+    "heinzel.modules.org._attention_service",
     "heinzel.modules.org._attention_store",
     "heinzel.modules.org._reminder_service",
 ]
