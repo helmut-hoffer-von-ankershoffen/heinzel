@@ -249,6 +249,23 @@ sdk.startPointing && h(sdk.Button, { onClick: () => sdk.startPointing?.() }, "Po
 
 ## Show the useful feature
 
+While you build, look at your page as hz shows it, with your theme, your tabs and your data:
+
+```bash
+hz shot acme/board --width 440 --dark
+hz shot acme/board --width 744 --height 900 --out board.png
+hz shot acme/board --width 744 --open library
+```
+
+`hz shot` opens the page in a browser of its own, without a window, and writes a PNG of the whole page. The web app
+must run in the background, and Google Chrome, Chromium, Microsoft Edge or Brave must be installed. `--open` shows your
+view with `slot="panel"` open in the footer, as after a press on its button: hz opens it by the address
+(`?panel=acme:library`) and presses nothing.
+
+The browser may only look: hz refuses every request that would change something, and the command names those the page
+tried. Nothing is written over: when the file is there, the next free name is taken, such as `board-2.png`. `--json`
+gives the file, its size and these notes. The picture shows your data, so read it before you share it.
+
 Use the [screenshot playbook](SCREENSHOT_PLAYBOOK.md) to plan real UI and CLI scenes with fictional data, review
 privacy and legibility, and verify the rendered gallery before publication.
 
@@ -780,6 +797,18 @@ This verifies the original tag, source commit, workflow attestation and artifact
 bytes. It does not rebuild from newer `main`. Private releases do not use this public-registry resume path.
 Never overwrite a released version; change the owning version for a new release. `uv publish --dry-run dist/*`
 can rehearse artifact validation locally without uploading.
+
+To see when a computer gets the release, ask its hz:
+
+```bash
+hz system plugin list --json
+hz system plugin look
+```
+
+`list` names for each plugin the installed `version`, the one `offered` on that computer's channel and why it `waits`,
+the running web server's `last_look` and `next_look`, and the `look_error` of the last one. `look` asks for a look now,
+at most once a minute, and says what it found. It installs nothing: the channel, the waiting time, pins and the calm
+moment decide about a new version as always. An agent may run both.
 
 ## Install from another repository
 

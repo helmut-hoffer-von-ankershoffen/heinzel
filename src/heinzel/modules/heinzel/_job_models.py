@@ -283,6 +283,11 @@ class HeinzelAsk(BaseModel):
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
     state: Literal["open", "yes", "no"] = Field(default="open", description="How it stands.")
+    guessed: list[str] = Field(
+        default_factory=list[str],
+        description="What nobody said of when and how it reaches the person, by the names of the tool that made the "
+        "card, such as `at` or `tell`: the Heinzel says so, or hz found it. Only for showing.",
+    )
     has: Access = Field(default_factory=Access, description="What it may use today, to show what is new.")
     problem: str | None = Field(
         default=None,

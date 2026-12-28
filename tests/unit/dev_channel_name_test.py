@@ -275,6 +275,7 @@ OTHER_EDGE = re.compile(
     r"[ _-]edge\b|\bedge to edge\b|\bLONGEST_EDGE\b|\bat the edge of\b|\bedge cases?\b"
     r"|Chrome(?:, |/)Edge\b|\bGraphEdge\b|`needs` edge|graph has an edge|edge leads to|iOS-to-verdict edge|iOS edge"
     r"|no_edge_to_or_from|anonymous(?: download |-)edge|flapping edge|and edge blocks|/edge-certificates/"
+    r"|\bMicrosoft Edge\b|\bmicrosoft-edge\b"
 )
 """What the word is about elsewhere: a border, a browser, a graph, a content network. Say which one and it may stay."""
 SCREENS = re.compile(

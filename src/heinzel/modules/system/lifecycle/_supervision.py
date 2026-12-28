@@ -6,7 +6,7 @@ import os
 import re
 import secrets
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -105,6 +105,17 @@ def _status(
     return {**_schedule(check_schedule), **_origins(web_origins)}
 
 
+type Verbs = Mapping[str, Callable[[str], dict[str, JsonValue]]]
+"""More commands of the control socket, each with what answers it; the words after the command are its argument."""
+
+
+def _other(verb: str, argument: str, verbs: Verbs, identity: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The answer of one of `verbs`, with who says it; to every other command, that it is unknown."""
+    if verb not in verbs:
+        return {"error": "Unknown local web command."}
+    return {**identity, **verbs[verb](argument)}
+
+
 def _link(make: Callable[[], str]) -> dict[str, JsonValue]:
     """The sign-in link for the answer, or why there is none, in words."""
     try:
@@ -130,6 +141,7 @@ class SupervisedWeb:
         register_bridge: Callable[[str], bool] | None = None,
         check_schedule: Callable[[], dict[str, JsonValue]] | None = None,
         web_origins: Callable[[], list[str]] | None = None,
+        verbs: Verbs | None = None,
     ) -> None:
         """Publish only after the server starts and only for its exact owned installation.
 
@@ -137,6 +149,7 @@ class SupervisedWeb:
         hand on, with a token of its own.
         `check_schedule` adds the automatic updates' next check and holds to `status` (`AutoUpdater.check_schedule`),
         `web_origins` the origins this server's policy has loaded now (`LocalWebRuntime.loaded_origins`).
+        `verbs` are more commands: what the updater knows of plugin releases, and a session for a picture of a page.
 
         Raises:
             HeinzelError: If the installed generation or port does not match.
@@ -172,7 +185,7 @@ class SupervisedWeb:
                 # `hz ui attach` hands over the desktop app's browser-bridge token; the reply never echoes it.
                 return {**self.identity, "version": version, "bridge": register_bridge(argument)}
             if command not in {"status", "restart", *links}:
-                return {"error": "Unknown local web command."}
+                return _other(verb, argument, verbs or {}, self.identity)
             response = {
                 **self.identity,
                 "version": version,
@@ -222,6 +235,7 @@ class WebPublication:
     check_schedule: Callable[[], dict[str, JsonValue]] | None = None
     web_origins: Callable[[], list[str]] | None = None
     new_url: Callable[[], str] | None = None
+    verbs: Verbs | None = None
 
     def publish(
         self, announce: Callable[[str], None], *, browser: bool, opener: Callable[[str], object] | None = None
@@ -249,6 +263,7 @@ class WebPublication:
                 register_bridge=self.register_bridge,
                 check_schedule=self.check_schedule,
                 web_origins=self.web_origins,
+                verbs=self.verbs,
             )
         except (OSError, ValueError, HeinzelError) as exc:
             # Publication can contain a session bearer: log fixed categories, never exception text or paths.

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { plainValues } from "./plainValue";
 
-const value = (name: string, text: string, own = false) => ({ name, value: text, own });
+const value = (name: string, text: string, own = false) => ({ name, value: text, own, guessed: false });
 const read = (...values: ReturnType<typeof value>[]) =>
   plainValues(values, "Europe/Berlin").map(({ name, value: text }) => `${name}: ${text}`);
 

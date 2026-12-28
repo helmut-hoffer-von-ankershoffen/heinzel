@@ -140,6 +140,7 @@
     "Changed paths": [
       "Select the lane, Linux for a push to main and macOS for its coalesced dispatch",
       "Select bounded scheduled main maintenance",
+      "Fetch the history",
       "Run the complete CI workload without an external admission plan",
       "Heinzel Notifier is built always, except on a pull request that leaves its sources alone"
     ],
@@ -232,6 +233,7 @@
       "Linux Electron native window smoke test"
     ],
     "End-to-end cli (ubuntu-24.04)": [
+      "Fetch the history",
       "Run make test-e2e SUITE=cli"
     ],
     "End-to-end supervised (ubuntu-24.04)": [
@@ -322,6 +324,7 @@
       "Resolve the aggregate base and any explicit batch delegation"
     ],
     "Optional source plugins": [
+      "Fetch the history",
       "Run make --no-print-directory -C .plugin-tooling plan BASE=\"$BASE\" CONTRACT=\"$CONTRACT\" > plan.json"
     ],
     "Performance tests": [
@@ -332,6 +335,7 @@
       "Build core artifacts for isolated consumer checks"
     ],
     "Plugin template": [
+      "Fetch the history",
       "Run make template-test AUDIT=1"
     ],
     "Plugins in the browser": [
@@ -345,6 +349,7 @@
       "Run make quarantine-check"
     ],
     "Secret scan": [
+      "Fetch the history",
       "Scan the history for credentials (gitleaks pinned in scripts/tools.toml, checksum verified)"
     ],
     "Test (ubuntu-24.04, Python 3.15, integration-1)": [
@@ -471,5 +476,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "379e757aa1c8ed449d301e01985acda65bdcda95b1c8b4a01fe55523147af3cf"
+  "workflow_sha256": "0bf942271b6cf0c10271f8082ba18565a1851d94dd1288f30ac503208d8c21fa"
 }

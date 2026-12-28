@@ -347,10 +347,10 @@ class WebService(WebRegistration):
 
         Asked like `update_schedule`. A web server from before 0.9.59 tells no `origins`: it reads as unavailable.
         """
-        return parse_web_facts(self._verified_status())
+        return parse_web_facts(self.verified_answer())
 
-    def _verified_status(self) -> dict[str, JsonValue] | None:
-        """The live `status` answer of the verified owned web server (as `status` checks it); None on any doubt."""
+    def verified_answer(self, command: str = "status") -> dict[str, JsonValue] | None:
+        """The live answer of the verified owned web server (checked as `status` does) to `command`; None on doubt."""
         try:
             record = self._record()
             if record is None or self._transition_needed() or self.historical_record(record):
@@ -358,7 +358,7 @@ class WebService(WebRegistration):
             loaded, pid = self._manager(record, status=True)
             if not loaded or pid is None:
                 return None
-            return self._control(record, pid, "status")
+            return self._control(record, pid, command)
         except (OSError, ValueError, HeinzelError, subprocess.SubprocessError):
             return None
 
@@ -367,7 +367,7 @@ class WebService(WebRegistration):
 
         Verified as `status` is (loaded service, process, published runtime); any doubt is unavailable, never guessed.
         """
-        return schedule_of(self._verified_status())
+        return schedule_of(self.verified_answer())
 
     def install(self, port: int, *, dry_run: bool = False, progress: Progress | None = None) -> WebChange:
         """Install the web service under one exclusive lifecycle writer.

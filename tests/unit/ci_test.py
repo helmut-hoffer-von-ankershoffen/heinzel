@@ -98,6 +98,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
         'echo "$GATE_SHA256  sonar_gate.py"': "waits for Sonar's quality gate, standard library only, bytes pinned",
         "python3 -I scripts/linux_refused.py": "ends a Mac job before anything is installed, standard library only",
+        "python3 -I scripts/fetch_history.py": "brings a runner's checkout the history its job reads",
         "python3 -I scripts/sonar_ratings.py": "judges Sonar's overall-code ratings, standard library only",
         "echo 'selected=true'": "selects complete CI directly without an external plan",
         'if [ "$GITHUB_REPOSITORY" != helmut-hoffer-von-ankershoffen/heinzel ]': (

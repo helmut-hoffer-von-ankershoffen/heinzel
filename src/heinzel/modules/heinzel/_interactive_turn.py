@@ -465,7 +465,8 @@ class InteractiveTurn(TurnRecords):
                     name != "web_fetch" or bool(arguments.get("save_as"))
                 )
                 with work.step(own_step(name, arguments), writes=writes) as wanted:
-                    return own.dispatch(name, arguments) if wanted is not None else ENDING
+                    answer = own.dispatch(name, arguments) if wanted is not None else ENDING
+                return answer if writes else things.said.keep(answer, arguments)
 
             def recorded(call: int, name: str, status: str, about: str = "") -> None:
                 self._direct_event(session_id, turn, call, name, status, about, looks=call in looked)
@@ -475,6 +476,7 @@ class InteractiveTurn(TurnRecords):
                     pictures=not isinstance(model, ClaudeSubscriptionModel),  # it takes text tool results only
                     record=recorded,
                     work=work,
+                    heard=things.said_with(toolbox),
                 )
                 if toolbox is not None
                 else []

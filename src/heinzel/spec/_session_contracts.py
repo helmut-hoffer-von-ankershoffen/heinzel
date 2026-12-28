@@ -59,6 +59,8 @@ class ProposedCall:
     """The run that asks for it while nobody watches, and for which place; none for a turn in a chat (ADR 0197)."""
     instead: str = ""
     """The proposal of the same session whose text this one has written anew; it takes that one's place."""
+    guessed: list[str] = field(default_factory=list[str])
+    """Those of its arguments whose value nobody said (`services/session/_guessed.py`); only for showing."""
 
 
 @_published(_CHAT)

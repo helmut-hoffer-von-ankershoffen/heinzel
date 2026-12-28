@@ -3875,7 +3875,7 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 
 List installed plugins, enabled or not, with their source and the modules and adapters they bring.
 
-Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, installed_from: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook']}`.
+Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, installed_from: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook'], offered: string \| null, waits: string \| null, last_look: string \| null, next_look: string \| null, look_error: string \| null, no_look: string \| null}`.
 
 ```json
 {
@@ -3888,6 +3888,20 @@ Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: stri
     }
   },
   "title": "system_plugin_listArguments",
+  "type": "object"
+}
+```
+
+## `system_plugin_look`
+
+Ask the updater to look for new plugin releases now, and say what it found; this installs nothing.
+
+Module `system.plugin`. Changes state. Result: `PluginLook {looked: boolean, message: string, last_look: string \| null, next_look: string \| null, look_error: string \| null, offered: dict[string, string], waits: dict[string, string]}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_plugin_lookArguments",
   "type": "object"
 }
 ```

@@ -172,6 +172,7 @@ def test_opening_updates_does_not_restart_the_countdown_but_an_install_still_hol
     [
         ("PUT", "/api/_web/device", [("POST", ""), ("DELETE", ""), ("DELETE", "whole=true"), ("PUT", "whole=true")]),
         ("POST", "/api/system/channel", [("POST", "to=dev"), ("POST", "to=dev&yes=true"), ("POST", "yes=true")]),
+        ("POST", "/api/system/plugin/look", [("DELETE", ""), ("POST", "any=thing")]),
     ],
 )
 def test_what_a_page_says_as_it_opens_is_no_work_and_a_change_of_the_same_thing_is(method, path, changes):

@@ -10,8 +10,10 @@ from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import jwt
+import psutil
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -24,7 +26,7 @@ from heinzel.heads import mcp as mcp_head
 from heinzel.heads.api import _auth, _serve
 from heinzel.heads.mcp import _auth as _mcp_auth
 from heinzel.heads.mcp import _schedule_approval, _tools
-from heinzel.heads.web import _browser_bridge, _lifecycle, _updates
+from heinzel.heads.web import _browser_bridge, _lifecycle, _pictures, _updates
 from heinzel.kernel import HeinzelError
 from heinzel.modules.ai.access import _chatgpt
 from heinzel.modules.heinzel import (
@@ -42,6 +44,7 @@ from heinzel.modules.heinzel import _draft_workflow_operations as _draft_operati
 from heinzel.modules.heinzel import _service as _playbook_service
 from heinzel.modules.org import _attention_consent, _attention_service, _attention_store, _reminder_service
 from heinzel.modules.org._attention_drafts import Writes
+from heinzel.modules.shot import _who
 from heinzel.modules.system.claude import _scan
 from heinzel.modules.system.client import _mcp_tokens
 from heinzel.modules.system.config import _service as _config_service
@@ -53,7 +56,7 @@ from heinzel.modules.system.ui._models import SaveOnClick
 from heinzel.modules.ui.browser.cookie import _app_list
 from heinzel.services.core import _approval, _claude_code
 from heinzel.services.core._attention_models import Blind, CalendarEvents, Unread
-from heinzel.services.core._identity import CurrentUser, Principal
+from heinzel.services.core._identity import Authentication, CurrentUser, Principal
 from heinzel.services.core._local_web import LocalWebRuntime
 from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, holes, ids, inner
 
@@ -1076,6 +1079,155 @@ ACCESS = [
 ]
 
 
+# ------------------------------------------------------------------------------------------------ a picture of a page
+
+
+def ask_picture_session(evidence, _world):
+    """What the web head takes a token for, once it opened a session for one picture."""
+    now = [0.0]
+    pictures = _pictures.Pictures(lambda: now[0])
+    token = pictures.open()
+    for _ in range(evidence["opened later"]):
+        pictures.open()
+    if evidence["ended"]:
+        pictures.end(token)
+    now[0] = evidence["after"]
+    server = _pictures.Pictures(lambda: now[0]) if evidence["restarted"] else pictures
+    key = server.accept(evidence["presented"](token))
+    assert key is None or type(key) is _kit.PictureKey, "any other key opens more than looking"
+    return key
+
+
+def ask_command_line(evidence, _world):
+    _who.require_person(signed_in(evidence["who"]))
+    return "passed"
+
+
+def running(*command, pid=5, terminal=None):
+    """One process: its command and its terminal, or how reading them fails."""
+    return {"pid": pid, "command": list(command), "terminal": terminal}
+
+
+def hidden(pid):
+    """A process that only its own account may read."""
+    return {"pid": pid, "command": psutil.AccessDenied(pid), "terminal": psutil.AccessDenied(pid)}
+
+
+def ask_started_by(evidence, _world):
+    """`hz shot` below these processes, its own first; `server` is the number the web server gave."""
+
+    def process(one):
+        return SimpleNamespace(
+            pid=one["pid"], cmdline=lambda: give(one["command"]), terminal=lambda: give(one["terminal"])
+        )
+
+    _who.require_no_service(evidence["server"], lambda: [process(one) for one in give(evidence["above"])])
+    return "passed"
+
+
+SHOT = running("/x/bin/python3", "/x/bin/hz", "shot", "heinzel")
+PROGRAM, LAUNCHD = running("/Applications/Editor", pid=6), hidden(1)
+DAEMON = running("/x/heinzel/bin/python3", "-m", "heinzel", "system", "daemon", "serve", pid=7)
+WEB, WEB_PID = running("/x/bin/python3", "/x/bin/hz", "ui", "serve", "--port", "1", pid=80), 80
+JOB = running("/x/bin/python3", "/x/bin/hz", "system", "daemon", "run-job", "acme:look", pid=8)
+
+PICTURES = [
+    Gate(
+        function=_pictures.Pictures.accept,
+        ask=ask_picture_session,
+        good=lambda: Case(
+            presented=str,
+            after=_pictures.LASTS_SECONDS - 1,
+            ended=False,
+            restarted=False,
+            **{"opened later": _pictures.AT_ONCE - 1},
+        ),
+        also={
+            "no token": (("presented",), lambda _: ""),
+            "another token": (("presented",), lambda _: "k" * 43),
+            "a cut token": (("presented",), lambda token: token[:-1]),
+            "a token and more": (("presented",), lambda token: f"{token} "),
+            "what the server keeps of it": (("presented",), _pictures.key_of),
+            "its time is over": (("after",), _pictures.LASTS_SECONDS),
+            "a time that is no number": (("after",), float("nan")),
+            "its picture is taken": (("ended",), True),
+            "the server started again": (("restarted",), True),
+            "too many came after it": (("opened later",), _pictures.AT_ONCE),
+        },
+    ),
+    Gate(
+        function=_kit.picture_refusal,
+        ask=lambda e, _: _kit.picture_refusal(e["method"], e["path"]),
+        good=lambda: Case(method="GET", path="/api/heinzel/list"),
+        parts=[("method",)],
+        also={
+            **{f"a {method}": (("method",), method) for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "get")},
+            "the notices, which it could claim": (("path",), "/api/system/notify/stream"),
+            "the notices outside /api": (("path",), "/system/notify/stream"),
+            "the notices with slashes at the end": (("path",), "/api/system/notify/stream//"),
+        },
+        refused=bool,
+        crash="a request's method and path are text",
+    ),
+    Gate(
+        function=_who.require_person,
+        ask=ask_command_line,
+        good=lambda: Case(who=identity("cli")),
+        parts=[("who", "authentication")],
+        also={
+            "nobody": (("who",), HeinzelError("no trusted head authenticated this call")),
+            "who it is can't be read": (("who",), OSError("denied")),
+            **{f"by {way}": (("who", "authentication"), way) for way in get_args(Authentication) if way != "cli"},
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=_who.require_no_service,
+        ask=ask_started_by,
+        good=lambda: Case(server=WEB_PID, above=[SHOT, PROGRAM, LAUNCHD]),
+        also={
+            "the background service": (("above", 1), DAEMON),
+            "a job whose service is gone": (("above", 1), JOB),
+            "the web server": (("above", 1), WEB),
+            "the web server under another name": (("above", 1), running("renamed", pid=WEB_PID)),
+            "the web server, which can't be read": (("above", 1), hidden(WEB_PID)),
+            "the web server gave no number": ((), Case(server=None, above=[SHOT, WEB, LAUNCHD])),
+            "hz itself is the service": (("above", 0), DAEMON),
+            "a program of the service": (("above",), [SHOT, PROGRAM, DAEMON, LAUNCHD]),
+            "a process between them can't be read": (("above",), [SHOT, hidden(9), DAEMON, LAUNCHD]),
+            "a process between them is over": (
+                ("above",),
+                [SHOT, PROGRAM | {"command": psutil.NoSuchProcess(6)}, DAEMON, LAUNCHD],
+            ),
+            "the processes can't be read": (("above",), psutil.AccessDenied(5)),
+            "no process at all": (("above",), []),
+            "a process that can't be read": (("above", 1), hidden(9)),
+        },
+        refusal=HeinzelError,
+        fine={
+            "above: no process at all": "`_chain` begins with this very process",
+            "above.1: a process that can't be read": "another account's, as launchd is above every program: "
+            "hz's services run as the person, who can read their own",
+        },
+    ),
+    Gate(
+        function=_who.require_no_service,
+        ask=ask_started_by,
+        good=lambda: Case(server=WEB_PID, above=[SHOT, running("/bin/zsh", terminal="/dev/ttys001"), WEB, LAUNCHD]),
+        also={
+            "no terminal between them": (("above", 1, "terminal"), None),
+            "an empty terminal": (("above", 1, "terminal"), ""),
+            "the terminal can't be read": (("above", 1, "terminal"), psutil.AccessDenied(5)),
+            "the terminal is above the service": (
+                ("above",),
+                [SHOT, WEB, running("/bin/zsh", terminal="/dev/ttys001"), LAUNCHD],
+            ),
+            "the service has a terminal": (("above", 1), WEB | {"terminal": "/dev/ttys001"}),
+        },
+        refusal=HeinzelError,
+    ),
+]
+
 # ------------------------------------------------------------------------------------------------ without a question
 
 
@@ -1470,7 +1622,7 @@ LONGER = [
     ),
 ]
 
-GATES = [*INSIDE, *LONGER, *APPROVALS, *SAVED, *READS, *ACCESS, *QUESTIONS]
+GATES = [*INSIDE, *LONGER, *APPROVALS, *SAVED, *READS, *ACCESS, *PICTURES, *QUESTIONS]
 
 
 @pytest.mark.parametrize("gate", GATES, ids=ids(GATES))

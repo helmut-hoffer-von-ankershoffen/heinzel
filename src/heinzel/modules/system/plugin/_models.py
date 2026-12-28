@@ -159,6 +159,29 @@ class PluginInfo(BaseModel):
         "In the web app `Capability` means such a feature of its own, while `capabilities` above names "
         "the integration interfaces (tracker, calendar, ...) a connector implements.",
     )
+    offered: str | None = Field(
+        default=None,
+        description="The newest version the updater found for it on this channel (`hz system channel`), when that is "
+        "newer than `version`; none when it found nothing newer.",
+    )
+    waits: str | None = Field(
+        default=None,
+        description="Why the offered version is not installed yet, or why hz does not look for one; none when it "
+        "installs in a moment.",
+    )
+    last_look: datetime | None = Field(
+        default=None, description="When the running web server last looked for plugin releases; none before the first."
+    )
+    next_look: datetime | None = Field(
+        default=None, description="When it looks next; `hz system plugin look` asks for a look now."
+    )
+    look_error: str | None = Field(
+        default=None, description="Why its last look for plugin releases failed; none when it went well."
+    )
+    no_look: str | None = Field(
+        default=None,
+        description="Why no next look is known: automatic updates are off, or no running web server answered.",
+    )
 
 
 class AvailablePlugin(BaseModel):

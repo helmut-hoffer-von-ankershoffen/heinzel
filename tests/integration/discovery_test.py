@@ -23,6 +23,7 @@ def test_discovers_builtin_modules_and_submodules():
         "mail",
         "org",
         "org.countdown",
+        "shot",
         "suggest",
         "system",
         "system.agent",

@@ -9,7 +9,7 @@ import json
 import re
 import shlex
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from pydantic import JsonValue
 from pydantic_core import to_jsonable_python
@@ -104,11 +104,16 @@ def _row(name: str, value: JsonValue) -> ActionValue:
     return ActionValue(name=f"{name} ({entries})" if entries > 1 else name, value=_text(value))
 
 
-def _values(arguments: Mapping[str, JsonValue], parameters: tuple[inspect.Parameter, ...] = ()) -> list[ActionValue]:
+def _values(
+    arguments: Mapping[str, JsonValue],
+    parameters: tuple[inspect.Parameter, ...] = (),
+    guessed: Collection[str] = (),
+) -> list[ActionValue]:
     """Every value it would run with, and a default the proposal leaves to the operation.
 
     An empty value is among them where it does something: where one has to be, or where it takes away what the operation
-    would do by itself. One that is the operation's own default only names a field nobody filled in.
+    would do by itself. One that is the operation's own default only names a field nobody filled in. One in `guessed`
+    is marked: nobody said it.
     """
     defaults: dict[str, JsonValue] = to_jsonable_python(
         {each.name: each.default for each in parameters if each.default is not inspect.Parameter.empty}, fallback=str
@@ -120,7 +125,8 @@ def _values(arguments: Mapping[str, JsonValue], parameters: tuple[inspect.Parame
     held = {name: value for name, value in given.items() if name not in idle or value != idle[name]}
     names = Counter(map(_name, held))
     # Two arguments may read alike (`to`, `To`): then each goes by its exact name, so that both are told apart.
-    return [_row(_name(name) if names[_name(name)] == 1 else show_unseen(name), value) for name, value in held.items()]
+    rows = [(name, _row(_name(name) if names[_name(name)] == 1 else show_unseen(name), held[name])) for name in held]
+    return [row.model_copy(update={"guessed": True}) if name in guessed and not row.own else row for name, row in rows]
 
 
 def spoken(kernel: Kernel | None, action: ChatAction) -> tuple[str, str, list[ActionValue]]:
@@ -128,27 +134,28 @@ def spoken(kernel: Kernel | None, action: ChatAction) -> tuple[str, str, list[Ac
 
     The words are empty for an operation hz no longer knows: the card then shows the command.
     """
+    guessed: list[str] = getattr(action, "guessed", [])  # an hz that updated itself may hold one without (ADR 0180)
     if action.module.startswith(FOUND_MODULE):
         # As people read them, `reserve_book` of `town-library`; Details has both exactly.
         tool = " ".join(clean_text(action.operation).replace("_", " ").replace("-", " ").split())
         server = display_name(" ".join(clean_text(_server(action)).split()))
-        return f"use “{tool}” of the connected server “{server}”", "", _values(action.arguments)
+        return f"use “{tool}” of the connected server “{server}”", "", _values(action.arguments, guessed=guessed)
     if action.module == BROWSER_MODULE:
         # Its other arguments are a ref and a fingerprint, which tell a person nothing; hz's own gate wrote the
         # sentence. It quotes how a typed text starts: all of it is what they say yes to.
         typed = {name: value for name, value in action.arguments.items() if name == "text"}
-        return "do this on a web page", "", [_row("What", action.command), *_values(typed)]
+        return "do this on a web page", "", [_row("What", action.command), *_values(typed, guessed=guessed)]
     found = _known(kernel, action.module, action.operation)
     if found is None:
-        return "", "", _values(action.arguments)
+        return "", "", _values(action.arguments, guessed=guessed)
     _kernel, let, path, parameters = found
     arguments = action.arguments
     if action.module == "heinzel":
         parameters = tuple(each for each in parameters if not _BOOKKEEPING.fullmatch(each.name))
         arguments = {name: value for name, value in arguments.items() if not _BOOKKEEPING.fullmatch(name)}
     if (action.module, action.operation) == ANSWER:
-        return "send this answer to a mail", "", _values(arguments, parameters)
-    return *_wish(let.summary, path), _values(arguments, parameters)
+        return "send this answer to a mail", "", _values(arguments, parameters, guessed)
+    return *_wish(let.summary, path), _values(arguments, parameters, guessed)
 
 
 def letter(action: ChatAction) -> Letter | None:

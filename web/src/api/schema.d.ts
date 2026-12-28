@@ -6795,7 +6795,9 @@ export interface paths {
          * List installed plugins, enabled or not, with their source and the modules and adapters they bring.
          * @description List installed plugins, enabled or not, with their source and the modules and adapters they bring.
          *
-         *     `fresh` reads the installed environment in a separate interpreter; the default keeps this process's loaded
+         *     Each also says which newer version the updater offers on this channel, why that waits, when the running web server
+         *     looks for releases next, and the error of its last look. `fresh` reads the installed environment in a separate
+         *     interpreter; the default keeps this process's loaded
          *     inventory. Reading fresh metadata does not load new plugin code into this server or remove a required restart.
          *
          *     Raises:
@@ -6804,6 +6806,33 @@ export interface paths {
         get: operations["system_plugin_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/plugin/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the updater to look for new plugin releases now, and say what it found; this installs nothing.
+         * @description Ask the updater to look for new plugin releases now, and say what it found; this installs nothing.
+         *
+         *     The running web server looks, as it does by itself every half hour (every minute on Dev), and at most once a
+         *     minute. What it finds installs or waits by its own rules as always: the channel, the waiting time, pins and the
+         *     calm moment.
+         *
+         *     Raises:
+         *         HeinzelError: If no running web server answers, or automatic updates are off here.
+         */
+        post: operations["system_plugin_look"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8992,6 +9021,12 @@ export interface components {
          * @description One value an action would run with, as a person reads it.
          */
         ActionValue: {
+            /**
+             * Guessed
+             * @description Whether nobody said it: the Heinzel assumed it.
+             * @default false
+             */
+            guessed: boolean;
             /**
              * Name
              * @description What it is, in plain words, e.g. `Title`.
@@ -11650,6 +11685,11 @@ export interface components {
              * @default
              */
             does: string;
+            /**
+             * Guessed
+             * @description Those of the arguments whose value the person never said, such as an end or an address: the Heinzel says so, or hz found it. Only for showing; empty for a card from before hz looked.
+             */
+            guessed?: string[];
             /**
              * Id
              * @description The action's id in its session, e.g. `a1`.
@@ -17422,6 +17462,11 @@ export interface components {
              * @description What the press must name.
              */
             digest: string;
+            /**
+             * Guessed
+             * @description What nobody said of when and how it reaches the person, by the names of the tool that made the card, such as `at` or `tell`: the Heinzel says so, or hz found it. Only for showing.
+             */
+            guessed?: string[];
             /** @description What it may use today, to show what is new. */
             has?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
             /**
@@ -23240,10 +23285,20 @@ export interface components {
              */
             kinds?: ("connector" | "theme" | "capability" | "playbook")[];
             /**
+             * Last Look
+             * @description When the running web server last looked for plugin releases; none before the first.
+             */
+            last_look?: string | null;
+            /**
              * Layers
              * @description Layers its modules declare.
              */
             layers?: components["schemas"]["PluginLayer"][];
+            /**
+             * Look Error
+             * @description Why its last look for plugin releases failed; none when it went well.
+             */
+            look_error?: string | null;
             /**
              * Modules
              * @description Qualified names of the modules the plugin provides, enabled or not.
@@ -23254,6 +23309,21 @@ export interface components {
              * @description The name without `heinzel-`: its command group (`hz <name>`).
              */
             name: string;
+            /**
+             * Next Look
+             * @description When it looks next; `hz system plugin look` asks for a look now.
+             */
+            next_look?: string | null;
+            /**
+             * No Look
+             * @description Why no next look is known: automatic updates are off, or no running web server answered.
+             */
+            no_look?: string | null;
+            /**
+             * Offered
+             * @description The newest version the updater found for it on this channel (`hz system channel`), when that is newer than `version`; none when it found nothing newer.
+             */
+            offered?: string | null;
             /**
              * Playbooks
              * @description Modules that bring a playbook; empty while it is disabled.
@@ -23300,6 +23370,11 @@ export interface components {
              * @description Installed version, from the distribution's metadata as installed now; `0.0.0` only when the plugin says so itself (one not released yet).
              */
             version: string;
+            /**
+             * Waits
+             * @description Why the offered version is not installed yet, or why hz does not look for one; none when it installs in a moment.
+             */
+            waits?: string | null;
         };
         /**
          * PluginLayer
@@ -23326,6 +23401,51 @@ export interface components {
              * @description The site layer it names, if any.
              */
             site: string | null;
+        };
+        /**
+         * PluginLook
+         * @description What came of asking the updater to look for plugin releases now.
+         */
+        PluginLook: {
+            /**
+             * Last Look
+             * @description When the updater last looked for plugin releases.
+             */
+            last_look?: string | null;
+            /**
+             * Look Error
+             * @description Why the last look failed; none when it went well.
+             */
+            look_error?: string | null;
+            /**
+             * Looked
+             * @description Whether the look asked for is over; if not, it goes on in the web server.
+             */
+            looked: boolean;
+            /**
+             * Message
+             * @description What happened, in one plain message.
+             */
+            message: string;
+            /**
+             * Next Look
+             * @description When it looks next by itself.
+             */
+            next_look?: string | null;
+            /**
+             * Offered
+             * @description Each plugin with a newer version on this channel, mapped to it.
+             */
+            offered?: {
+                [key: string]: string;
+            };
+            /**
+             * Waits
+             * @description Why a plugin's newer version is not installed yet, in plain words.
+             */
+            waits?: {
+                [key: string]: string;
+            };
         };
         /**
          * PluginNeed
@@ -35846,6 +35966,7 @@ export type SchemaPluginChange = components['schemas']['PluginChange'];
 export type SchemaPluginEvent = components['schemas']['PluginEvent'];
 export type SchemaPluginInfo = components['schemas']['PluginInfo'];
 export type SchemaPluginLayer = components['schemas']['PluginLayer'];
+export type SchemaPluginLook = components['schemas']['PluginLook'];
 export type SchemaPluginNeed = components['schemas']['PluginNeed'];
 export type SchemaPluginOperation = components['schemas']['PluginOperation'];
 export type SchemaPluginPage = components['schemas']['PluginPage'];
@@ -46468,6 +46589,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_plugin_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginLook"];
                 };
             };
         };

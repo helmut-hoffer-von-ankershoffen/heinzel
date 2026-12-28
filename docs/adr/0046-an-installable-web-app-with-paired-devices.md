@@ -217,3 +217,26 @@ the access tokens made there.
 - **Using the session counts as using the device**, so an app that never shows its device token does not go unused.
 - **Confirmation**: `tests/integration/web_removed_device_test.py`, `tests/integration/web_renewed_device_test.py`,
   `tests/unit/heads/web_sign_ins_test.py` and `web/src/pwa/pwa.test.ts`.
+
+**A session that may only look.**
+
+`hz shot` writes a picture of a page as the person sees it, so a browser hz starts must read what the person's page
+reads. It gets a session of its own and never the person's.
+
+- **Made for one picture.** The web server makes it on its private control socket, for a program of the same person on
+  the same computer. It ends with the picture, after two minutes at the latest and with the server. It is in memory only.
+- **It may only look.** The server answers its `GET` and `HEAD` and refuses everything else, the notice stream too: a page
+  that hears a notice could claim it. It opens no terminal, no `/mcp` and no browser bridge, pairs no device, makes no
+  link and does not count as someone using hz.
+- **The browser refuses first.** Every request passes hz before it is sent. What is no read, and what is not hz's own
+  server, never leaves the browser. The page holds a stand-in instead of the token; hz puts the real one into the
+  request. So no page, address, argument, file or log has it.
+- **No line past that gate.** A call between browsers (WebRTC) speaks UDP, which passes neither the gate nor a proxy. So
+  hz takes it, WebSocket and WebTransport away in the page, its frames and their workers; a sandboxed frame has a process
+  of its own and gets the same as soon as it begins. The browser does not hold such a frame back until then, so it is
+  also started with calls allowed through its proxy only, where nobody answers. Each of the two holds alone.
+- **Who may.** The command is on the command line only. A Heinzel has no shell and its tools do not include it; a job's or
+  plugin's call inside hz is refused, and so is a command that a service of hz started without a terminal. A program
+  that already runs with the person's own rights stands outside this, as it does everywhere in hz (ADR 0193).
+- **Confirmation**: `tests/integration/shot_session_test.py`, `tests/unit/modules/shot_test.py` and the page that tries
+  every way out, `tests/e2e/shot_hostile_test.py`.

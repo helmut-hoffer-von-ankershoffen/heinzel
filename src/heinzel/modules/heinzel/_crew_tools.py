@@ -239,7 +239,7 @@ class CrewTools(NoteTools):
                 whom = Whom.model_validate(arguments)
                 return self._read_one(whom.name, whom.when)
             case "heinzel_change":
-                return self._change_one(arguments)
+                return self._carded(self._change_one, arguments)
             case "heinzel_make" | "heinzel_propose":
                 one = name == "heinzel_propose"
                 return self._make_all([arguments] if one else _New.model_validate(arguments).heinzels)

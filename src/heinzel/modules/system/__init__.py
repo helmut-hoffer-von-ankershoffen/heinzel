@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from subprocess import SubprocessError
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
 from heinzel import HeinzelError, Homebrew, Kernel, ManualInstall, Module, Progress, __version__
@@ -84,6 +84,7 @@ from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
 from heinzel.services.install._passed import Named
 from heinzel.services.install._updates_itself import updates_itself
+from heinzel.spec._updater_looks import UpdaterLooks
 
 
 def render_channel(report: ChannelReport) -> RenderableType:
@@ -166,6 +167,25 @@ def _scheduled_plugins(service: UpdateService) -> ScheduledPlugins:
 module.service(ScheduledPlugins, _scheduled_plugins)  # what the schedule asks, without importing the engine
 module.service(ReleaseSource, github_releases)  # what the CLI's hourly update check asks
 module.service(PluginReleases, plugin_releases)  # what automatic updates ask about plugins (ADR 0116)
+
+
+def _updater_looks(kernel: Kernel) -> UpdaterLooks:
+    """The verified running web server's word, over its private control socket, as `_with_schedule` asks it."""
+
+    def send(command: str) -> dict[str, JsonValue] | None:
+        from heinzel.modules.system.lifecycle._service import WebService  # noqa: PLC0415 - only when asked
+
+        try:
+            answer = kernel.resolve(WebService).verified_answer(command) if kernel.provides(WebService) else None
+        except (OSError, ValueError, HeinzelError, SubprocessError):
+            return None
+        looks = answer.get("looks") if answer else None
+        return looks if isinstance(looks, dict) else None
+
+    return UpdaterLooks(send)
+
+
+module.service(UpdaterLooks, _updater_looks)
 
 # The baseline of the standard app (ADR 0112); installing them never signs anyone in.
 module.prerequisite(

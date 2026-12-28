@@ -56,6 +56,7 @@ from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._earlier_names import retire_earlier_names
 from heinzel.modules.system.updater._left_proof import left_proof
 from heinzel.modules.system.updater._room import NoCopyError
+from heinzel.modules.system.updater._schedule_asked import ScheduleAsked
 from heinzel.modules.system.updater._schedule_calm import ScheduleCalm
 from heinzel.modules.system.updater._schedule_core import ScheduleCore
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
@@ -170,7 +171,7 @@ def _said(error: Exception) -> str:
     return str(error) if isinstance(error, HeinzelError) else broke(error)
 
 
-class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
+class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, ScheduleAsked):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -441,11 +442,13 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             errors.append(f"hz: {error_reason(exc)}")
         try:
             news = self._check_plugins(settings, now, core.core)
+            self._plugins_error = None
         except Exception as exc:  # noqa: BLE001 - the same for the plugins
             log_event(log, "update.auto.check", outcome="error", target="plugins", error=_said(exc))
             news = None
             plugins_ok = False
-            errors.append(f"plugins: {error_reason(exc)}")
+            self._plugins_error = error_reason(exc)
+            errors.append(f"plugins: {self._plugins_error}")
         self._looked = (now, core_ok, plugins_ok)
         self._error = "; ".join(errors) or None
         self._skip("check", self._error and f"automatic update check failed: {self._error}")
