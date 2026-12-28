@@ -39,6 +39,8 @@ class Turn:
     heard: int = 0
     """Whose words it has read: 0, only those in what its person gave it (`GIVEN`), or a stranger's (`STRANGER`)."""
 
+    read: bool = False
+    """Whether private data its person's yes is about is in this chat already: then a file with some adds nothing."""
     agreed: bool = False
     """No turn at all: its person read this very command on a card and pressed. What it prints is a stranger's."""
 
@@ -46,6 +48,15 @@ class Turn:
     def free(self) -> bool:
         """Whether a command may use more than the shared space."""
         return self.watched and not self.heard
+
+    @property
+    def sees(self) -> int:
+        """Up to which mark the shared files are open to a command that doesn't ask for them.
+
+        A marked file may hold private data. To a chat that has read none, only a stranger's words, all stay closed:
+        else a page could have them printed and then sent off with a search.
+        """
+        return self.heard if self.read and self.watched else 0
 
     @property
     def uses_what_was_given(self) -> bool:
@@ -59,7 +70,7 @@ def may_see(asked: Asked, turn: Turn) -> None:
     Raises:
         NeedsYesError: If the command asks for them there.
     """
-    if asked.marked and not turn.watched:
+    if asked.marked and turn.watched is not True:
         msg = (
             "Nobody watches this answer, so its commands see nothing that may repeat private data or hold a "
             "stranger's words. Do it without `marked`, and say what is missing"

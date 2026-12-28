@@ -13,7 +13,7 @@ from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._native_card import Cards
 from heinzel.modules.heinzel._native_operations import CardRefusedError, DeviceShelf
 from heinzel.modules.heinzel._native_preview import addresses_of, design_of
-from heinzel.modules.heinzel._native_tools import FEATURE, MAX_TRIES, masked
+from heinzel.modules.heinzel._native_tools import MAX_TRIES, masked
 from heinzel.modules.heinzel._native_tree import walk
 from heinzel.modules.heinzel._native_word import asks_for_a_look, names_their_device
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -29,7 +29,6 @@ WATER = {"do": "make", "title": "Water", "place": "device", "native": {"memory":
 
 @pytest.fixture
 def house(tmp_path, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     made = House(tmp_path)
     others = made.kernel.resolve
     made.kernel.resolve = lambda what: made.crud if what is SessionCrud else others(what)
@@ -183,7 +182,7 @@ def test_without_the_feature_the_tool_knows_no_devices(house, monkeypatch):
     with house.user.local("cli"):
         [schema] = tools(house).schemas()
         assert "off-device" in json.dumps(schema)
-        monkeypatch.setenv("HZ_FEATURES", "")
+        monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
         [schema] = tools(house).schemas()
     assert "device" not in json.dumps(schema["schema"]["properties"]["place"])
     assert "native" not in schema["schema"]["properties"]

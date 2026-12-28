@@ -209,6 +209,41 @@ const lastSet = (calls: Request[]) => {
 };
 
 describe("Settings: Preferences, What Heinzels use, This computer", () => {
+  it("switches off what a Heinzel can do on a page of its own, which the search finds by everyday words", async () => {
+    const user = userEvent.setup();
+    const can = [
+      ["heinzel_things", "Files and photos in a chat"],
+      ["heinzel_hands", "Commands on this Mac"],
+      ["heinzel_hands_network", "Web access for commands"],
+      ["native_widgets", "Widgets from your Heinzels"],
+      ["work_sessions", "Work sessions"],
+    ].map(([key = "", title]) => ({
+      ...{ section: "hz", key, value: true, default: true, source: "default", env: `HZ_${key.toUpperCase()}` },
+      ...{ description: "What it is.", json_schema: { type: "boolean", title, default: true, "x-live": true } },
+    }));
+    const { calls } = mockApi({
+      ...answers,
+      "/api/system/config/show": { ...report, settings: [...report.settings, ...can] },
+    });
+    const { container } = renderAt("/doctor?settings=heinzels");
+    for (const { json_schema: named } of can)
+      expect(await screen.findByRole("switch", { name: named.title })).toBeChecked();
+    expect(screen.getAllByRole("switch")).toHaveLength(can.length);
+    await expectAccessible(container);
+    await user.click(screen.getByRole("switch", { name: "Commands on this Mac" }));
+    await waitFor(() => expect(lastSet(calls)).toBe("false"));
+    expect(new URL(calls.filter((call) => call.url.includes("/config/set")).at(-1)?.url ?? "").search).toContain(
+      "hz.heinzel_hands",
+    );
+    for (const word of ["screenshot", "photos", "shell", "commands"]) {
+      const search = screen.getByRole("searchbox");
+      await user.clear(search);
+      await user.type(search, word);
+      // Once in the list of pages, once in what was found.
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Heinzels" })).toHaveLength(2));
+    }
+  });
+
   it("lists every module with settings under Preferences, and connectors and plugins under What Heinzels use", async () => {
     mockApi(answers);
     const { container } = renderAt("/doctor?settings=hz");

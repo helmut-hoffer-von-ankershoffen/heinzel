@@ -92,13 +92,17 @@ class Places:
         *,
         heard: Callable[[int], None],
         outside: Callable[[], int],
+        read: Callable[[], bool],
         watched: bool,
     ) -> None:
-        """`heard`: told whose words a file may hold before the model sees them. `outside`: whose this turn has read."""
+        """`heard`: told whose words a file may hold before the model sees them. `outside`: whose this turn has read.
+
+        `read`: whether private data of its person is in this chat, and so may be in a result.
+        """
         self._crud, self._session, self._turn, self._things = crud, session, turn, things
         self._hands = Commands(kernel, crud, session)
         self.kept = MadeThings(crud, session)
-        self._heard, self._outside, self._watched = heard, outside, watched
+        self._heard, self._outside, self._read, self._watched = heard, outside, read, watched
         self._results = dict[str, tuple[str, str]]()
         """Where the result of a file lies that this turn has worked on: asked once more, it takes the same place."""
         self._made = dict[tuple[str, str], str]()
@@ -312,7 +316,9 @@ class Places:
                 self._may_write(where[0])
             thing = self.kept.keep(raw, name, self._turn, shows=shows).file
             record, mine = self._record(where[0]), Whose(self._session, "", what[:80])
-            change = record.placed(where[1], raw, mine, outside=self._outside(), over=over)
+            outside = self._outside()
+            with self._hands.safely(outside=outside, read=self._read()):
+                change = record.placed(where[1], raw, mine, outside=outside, over=over)
             self.kept.made(self._turn, f"m-{token_hex(6)}", [(record.folder, where[0], change)])
             if of is not None:
                 self._results[of.key] = (where[0], change.path)

@@ -112,8 +112,11 @@ and keeps identity, approval and history in hz (ADR 0067).
    After ten quiet minutes the process ends and is resumed by the next message. When the subscription's limit is
    reached it rests until the time the program reports. Its cost counts as unknown; a hard limit in dollars needs an
    API key.
-10. **Behind a flag** (`work_sessions`, ADR 0115) until an independent security review of the boundary, a real chore
-    done from beginning to end, and a fresh reading of the provider's terms for a tool that starts the person's program.
+10. **On, with a switch** (`work_sessions`, ADR 0115). The owner decided on 28 December 2026 that everything built is on
+    for everybody and can be switched off. What is built is `hz work check`, which tries the boundary and starts
+    no session. A session itself still needs, before it is released, an independent security review of the boundary,
+    a real chore done from beginning to end, and a fresh reading of the provider's terms for a tool that starts the
+    person's program.
 
 `INTENT.md` says so in its non-goals: the chat stays a view on hz's own operations and on work sessions opened in a
 folder the person gave.

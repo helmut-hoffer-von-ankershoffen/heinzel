@@ -27,7 +27,7 @@ from pydantic import ValidationError
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel._command_mark import end_inside
-from heinzel.modules.heinzel._command_models import Ended
+from heinzel.modules.heinzel._command_models import ABOUT, Ended
 from heinzel.services.core._left_programs import born
 from heinzel.services.core._private_control import private_read, private_write
 
@@ -37,6 +37,8 @@ KEEPER: Final = "keeper.json"
 WHY: Final = "why"
 STOPPING: Final = 6.0
 """Seconds in which a command has ended after it was told to stop."""
+BORN: Final = 10.0
+"""Seconds after which a command without a keeper never had one."""
 
 
 @contextlib.contextmanager
@@ -68,12 +70,24 @@ def end_in(place: Path) -> Ended | None:
 
 def keeper_of(place: Path) -> int:
     """The process that keeps this command; 0 when it is gone. Its number may be another program's by now."""
+    if not (place / KEEPER).exists() and is_young(place):
+        with contextlib.suppress(HeinzelError, OSError, ValueError, KeyError, TypeError):  # it says so itself first
+            return int(json.loads(private_read(place / keeper.RUNS))["keeper"])
+        return 0
     try:
         said = json.loads(private_read(place / KEEPER))
         pid, moment = int(said["pid"]), str(said["born"])
     except (HeinzelError, OSError, ValueError, KeyError, TypeError):
         return 0
     return pid if moment and born(pid) == moment else 0
+
+
+def is_young(place: Path) -> bool:
+    """Whether this command was only just written down, so that its keeper may be on its way."""
+    try:
+        return time.time() - (place / ABOUT).stat().st_mtime < BORN
+    except OSError:
+        return False
 
 
 def ask_to_end(place: Path) -> None:
@@ -90,9 +104,14 @@ def end(place: Path, why: str) -> Ended:
         return ended
     if why != "stopped":
         private_write(place / WHY, why)
-    ask_to_end(place)
-    until = time.monotonic() + STOPPING
-    while (ended := end_in(place)) is None and time.monotonic() < until and keeper_of(place):
+    until, asked = time.monotonic() + STOPPING, False
+    while (ended := end_in(place)) is None and time.monotonic() < until:
+        if keeper_of(place):
+            if not asked:
+                ask_to_end(place)
+            asked = True
+        elif asked or (place / KEEPER).exists() or not is_young(place):
+            break  # nobody will write down its end
         time.sleep(0.03)
     return ended or cut_off(place, "stopped")
 
@@ -109,6 +128,7 @@ def cut_off(place: Path, how: str) -> Ended:
 
 
 __all__ = [
+    "BORN",
     "FOLDER",
     "KEEPER",
     "STOPPING",

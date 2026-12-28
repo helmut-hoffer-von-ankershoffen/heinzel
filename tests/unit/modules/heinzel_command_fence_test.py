@@ -4,6 +4,7 @@ Only a throwaway home: made-up notes, made-up files and servers of the test.
 """
 
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -17,6 +18,8 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel._command_mark import end_inside, inside
+from heinzel.services.core._private_control import PrivateControl, private_socket_directory
+from heinzel.spec._picture_sessions import OPEN
 from heinzel.testing import process_hang, scaled
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 
@@ -35,6 +38,8 @@ class Space:
     def __init__(self, root: Path) -> None:
         """Make all of it below `root`."""
         self.root = root
+        self.own = secrets.token_hex(5)
+        """The mark of its commands: a test beside it, or another run on this Mac, ends those of a shared one."""
         self.files, self.notes = root / "Heinzel/Files", root / "Heinzel/Notes"
         self.photos, self.garden, self.home = root / "photos", root / "garden", root / "run"
         for folder in (self.files, self.notes, self.photos, self.garden, self.home):
@@ -52,10 +57,10 @@ class Space:
             given=(self.garden, self.photos),
         )
 
-    def run(self, line: str, *, name: str = "one", seconds: float = 20, **other: object) -> tuple[int, str]:
+    def run(self, line: str, *, name: str = "", seconds: float = 20, **other: object) -> tuple[int, str]:
         """How a line ends and what it prints, both of its outputs together."""
         done = subprocess.run(
-            fence.around(name, replace(self.openings, **other), ["/bin/bash", "-c", line]),
+            fence.around(name or self.own, replace(self.openings, **other), ["/bin/bash", "-c", line]),
             cwd=self.files,
             env={"PATH": PATH, "HOME": str(self.home), "TMPDIR": str(self.home), "LANG": "en_US.UTF-8"},
             stdin=subprocess.DEVNULL,
@@ -243,6 +248,42 @@ def test_a_server_of_this_mac_can_not_be_reached_with_the_network_either(space, 
     assert (code, said) == (0, "closed\n" * 5)
 
 
+@pytest.mark.parametrize("network", [True, False])
+def test_no_command_gets_a_session_for_a_picture_of_a_page_also_not_one_that_left_its_parents(space, network):
+    """`hz shot` asks the web server for one over its private socket, and refuses only what a service of hz is above.
+
+    A program that has left its parents has none above it, so here it is the fence that keeps the socket shut.
+    """
+    asked = list[str]()
+    place = private_socket_directory(space.root) / "picture.sock"
+    server = PrivateControl(place, lambda command: asked.append(command) or {"port": 1, OPEN: "a session", "pid": 1})
+    try:
+        assert PrivateControl.request(place, OPEN)[OPEN] == "a session"  # its person gets one
+        script = (
+            "import json, os, socket, sys, time\n"
+            "if os.fork(): sys.exit()\n"
+            "os.setsid()\n"
+            "if os.fork(): sys.exit()\n"
+            "while os.getppid() != 1: time.sleep(0.01)\n"
+            "try:\n"
+            "    s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1])\n"
+            "    s.sendall(json.dumps({'command': sys.argv[2]}).encode() + b'\\n'); said = s.recv(4096).decode()\n"
+            "except OSError as e: said = type(e).__name__\n"
+            "open('new', 'w').write(said); os.rename('new', 'said.txt')\n"
+        )
+        (space.files / "ask.py").write_text(script)
+        assert space.run(f"python3 ask.py '{place}' {OPEN}", network=network) == (0, "")
+        until = time.monotonic() + scaled(20)
+        while not (space.files / "said.txt").exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        assert (space.files / "said.txt").read_text() == "PermissionError"
+        assert asked == [OPEN]
+    finally:
+        server.close()
+        place.parent.rmdir()
+        end_inside(space.own)
+
+
 def test_without_the_network_nothing_is_looked_up_or_reached(space):
     script = (
         "import socket\nfor ask in (lambda: socket.getaddrinfo('example.com', 443), "
@@ -278,21 +319,22 @@ def test_no_service_of_the_system_answers(space):
 
 
 def test_all_that_a_command_started_is_found_by_its_mark_and_ended(space):
+    mine, near = f"{space.own}-mine", f"{space.own}-beside"
     line = (
         "(trap '' TERM HUP; /bin/sleep 300 >/dev/null 2>&1 &) ; python3 -c \"import os,time\n"
         'if os.fork()==0:\n os.setsid(); os.closerange(0,9); time.sleep(300)"'
     )
-    assert space.run(line, name="mine")[0] == 0
-    beside = subprocess.Popen(fence.around("beside", space.openings, ["/bin/sleep", "300"]))
+    assert space.run(line, name=mine)[0] == 0
+    beside = subprocess.Popen(fence.around(near, space.openings, ["/bin/sleep", "300"]))
     try:
         until = time.monotonic() + 10
-        while (len(inside("mine")), len(inside("beside"))) != (2, 1) and time.monotonic() < until:
+        while (len(inside(mine)), len(inside(near))) != (2, 1) and time.monotonic() < until:
             time.sleep(scaled(0.05))
-        assert (len(inside("mine")), len(inside("beside"))) == (2, 1)
-        assert end_inside("mine")
-        assert inside("mine") == []
+        assert (len(inside(mine)), len(inside(near))) == (2, 1)
+        assert end_inside(mine)
+        assert inside(mine) == []
         assert beside.poll() is None
-        assert end_inside("beside")
+        assert end_inside(near)
     finally:
         beside.kill()
         beside.wait()

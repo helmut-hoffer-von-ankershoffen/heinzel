@@ -1,0 +1,93 @@
+"""Starting the keeper of a command: a small process of its own that starts, watches and ends it (ADR 0224).
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._command_ending",
+]
+
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+from collections.abc import Iterable
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from heinzel.modules.heinzel import _command_fence as fence
+from heinzel.modules.heinzel import _command_keeper as keeper
+from heinzel.modules.heinzel._command_ending import KEEPER
+from heinzel.services.core._left_programs import born
+from heinzel.services.core._private_control import private_write
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._session_crud import SessionCrud
+
+
+_proven: set[tuple[Path, int]] = set()
+
+
+def service_of(crud: "SessionCrud") -> int:
+    """The process with which every command ends; 0 at a terminal, where hz lives as long as one answer."""
+    how = crud.repository.authentication
+    if how == "daemon":
+        return os.getppid()  # a run of a job is a child of the background service
+    return os.getpid() if how in {"web-session", "web-device", "api-bearer", "self-chat"} else 0
+
+
+def prove(root: Path, closed: Iterable[Path]) -> None:
+    """Try the fence once in each process of hz. `root`: where a home can be made; `closed`: what it must not open.
+
+    Raises:
+        HeinzelError: If it does not hold.
+    """
+    key = (root, os.getpid())
+    if key in _proven:
+        return
+    home = root / f"proof-{secrets.token_hex(6)}"
+    home.mkdir(mode=0o700, parents=True)
+    try:
+        fence.prove(home, closed)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    _proven.add(key)
+
+
+def keep(folder: Path, out: Path) -> int:
+    """Start the keeper of a command; the pipe that closes when the command has ended.
+
+    Raises:
+        OSError: If it can't be started.
+    """
+    python = str(Path(getattr(sys, "_base_executable", "") or sys.executable).resolve())
+    read, write = os.pipe()
+    log = os.open(folder / "keeper.log", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    prints = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        process = subprocess.Popen(  # noqa: S603 - this interpreter and hz's own file
+            [python, "-I", "-S", "-B", str(Path(keeper.__file__).resolve()), str(folder), str(prints), str(write)],
+            cwd="/",
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            pass_fds=(prints, write),
+            start_new_session=True,
+        )
+    except OSError:
+        os.close(read)
+        raise
+    finally:
+        for each in (write, log, prints):
+            os.close(each)
+    private_write(folder / KEEPER, json.dumps({"pid": process.pid, "born": born(process.pid)}))
+    # A server goes on beside it and must take its end away, or it would seem to be there for ever.
+    threading.Thread(target=process.wait, name="hz-command-end", daemon=True).start()
+    return read
+
+
+__all__ = ["keep", "prove", "service_of"]

@@ -87,6 +87,7 @@ def look(name: str, place: str = LIBRARY, **arguments) -> tuple[str, dict]:
     return LOOK, {"place": place, "name": name, "arguments": arguments}
 
 
+@pytest.mark.usefixtures("without_commands")
 def test_a_run_looks_something_up_at_the_place_on_its_card(pip, done):
     pip.steps = [(TOOLS, {"place": LIBRARY}), look("library_due", most=2)]
     pip.report = "Dune is due on Friday."
