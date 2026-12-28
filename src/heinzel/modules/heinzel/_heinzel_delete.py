@@ -428,7 +428,7 @@ def register_deletion(module: Module) -> None:
             bool, Field(strict=True, description="That you know it may be another Heinzel's, and can't come back.")
         ],
     ) -> list[UnclearChat]:
-        """Delete one damaged chat a deleted Heinzel may have left, though it may be another's; returns what is left.
+        """Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.
 
         Raises:
             HeinzelError: If it isn't you, you did not say that you know, or it is gone, busy or can be read by now.

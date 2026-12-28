@@ -1450,8 +1450,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Delete one damaged chat a deleted Heinzel may have left, though it may be another's; returns what is left.
-         * @description Delete one damaged chat a deleted Heinzel may have left, though it may be another's; returns what is left.
+         * Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.
+         * @description Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.
          *
          *     Raises:
          *         HeinzelError: If it isn't you, you did not say that you know, or it is gone, busy or can be read by now.
