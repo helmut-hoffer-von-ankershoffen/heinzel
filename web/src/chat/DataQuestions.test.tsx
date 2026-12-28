@@ -41,7 +41,7 @@ describe("the question", () => {
     expect(card).toHaveAccessibleDescription(`${sees} Claude Code, its AI.`);
     expect(card).toHaveTextContent("For an hour: only reading, only in this chat.");
     expect(card).toHaveTextContent(
-      "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back on the page of Pip.",
+      "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back inside Pip, under Customize.",
     );
     expect(card).not.toHaveTextContent(items.id);
     await expectAccessible(container);

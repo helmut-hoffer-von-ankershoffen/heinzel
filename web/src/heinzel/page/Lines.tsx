@@ -1,7 +1,7 @@
-// What stands below what it does by itself, one plain sentence each: what it may look at, its skills, what it may alert to, its
-// AI, who pays for that, its history, and retiring it. A press opens what can be changed about it.
-import { Archive, BellRing, Brain, Coins, Eye, History, ScrollText } from "lucide-react";
-import { useEffect, useReducer, useRef } from "react";
+// What a Heinzel works with, one closed line each that says how it is now: what it may use, its AI, what it costs, its
+// skills, what it remembers, what it may alert to. A press opens what can be changed about it; an address can as well.
+import { BellRing, Brain, Coins, Eye, History, ScrollText } from "lucide-react";
+import { type ReactNode, type RefObject, useRef } from "react";
 import { AlertRights } from "@/alerts/AlertRights";
 import { useAlertRights } from "@/alerts/queries";
 import { useAiAccess, useDataRights, useHeinzelLevel } from "@/api/queries";
@@ -20,26 +20,16 @@ import { seen } from "@/heinzel/jobs/words";
 import { HeinzelSkills } from "@/heinzel/skills/HeinzelSkills";
 import { useSkillsOf } from "@/heinzel/skills/queries";
 import { t } from "@/i18n";
+import { useAgainAt } from "@/lib/useAgainAt";
 import { zoneTime } from "@/lib/zoneTime";
-import { LifecycleSection } from "../../features/runtime/LifecycleSection";
 import { CostSection, useMonthWords } from "./CostSection";
 import { Line } from "./Line";
+import { Mind } from "./Mind";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
 
 const LIST =
-  "flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card text-sm sm:text-base";
-
-/** Draws again when the first of these moments has passed. */
-function useAgainAt(moments: readonly string[]) {
-  const [, again] = useReducer((count: number) => count + 1, 0);
-  const next = moments.length > 0 ? Math.min(...moments.map((one) => Date.parse(one))) : null;
-  useEffect(() => {
-    if (next === null) return;
-    const timer = setTimeout(again, Math.max(0, next - Date.now()) + 50);
-    return () => clearTimeout(timer);
-  }, [next]);
-}
+  "flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card text-sm @lg:text-base";
 
 /** What it may look at, and what it may change too, said as one sentence. */
 export function useSeesWords(sessionId: string, name: string, jobs: HeinzelJobs | undefined): string {
@@ -117,7 +107,7 @@ function SkillsLine({ sessionId, name }: { sessionId: string; name: string }) {
 }
 
 /** What it may bring up on the screen at once: no line before anything was allowed, and it stays when all is taken back. */
-function AlertsLine({ sessionId, name }: { sessionId: string; name: string }) {
+function AlertsLine({ sessionId, name, opened }: { sessionId: string; name: string; opened: boolean }) {
   const rights = useAlertRights(sessionId).data?.rights ?? [];
   const had = useRef(false);
   had.current ||= rights.length > 0;
@@ -129,51 +119,78 @@ function AlertsLine({ sessionId, name }: { sessionId: string; name: string }) {
       ? t("alerts.says.more", { name, count: rights.length })
       : t("alerts.says.one", { name, what: seen(first.what) });
   return (
-    <Line sign={<BellRing aria-hidden />} says={says}>
+    <Line sign={<BellRing aria-hidden />} says={says} opened={opened}>
       <AlertRights sessionId={sessionId} name={name} />
     </Line>
   );
 }
 
-/** Each says in one line how it is; what can be changed about it, and what else there is to know, is a press away. */
-export function Lines({ snapshot, jobs }: { snapshot: Snapshot; jobs: HeinzelJobs | undefined }) {
-  const { session_id: sessionId, name, state, schedule } = snapshot;
-  const sees = useSeesWords(sessionId, name, jobs);
-  const { thinks, pays } = useAiWords(sessionId, name);
+/** What was changed about it, closed until somebody wants to read it or take something back. */
+export function HistoryLine({ snapshot, jobs }: { snapshot: Snapshot; jobs: HeinzelJobs | undefined }) {
+  const { session_id: sessionId, name } = snapshot;
   const changes = useHeinzelChanges(sessionId, true).data?.changes;
-  const ends =
-    state === "paused" ? "page.retire.or.resume" : schedule?.status === "active" ? "page.retire.or.pause" : null;
+  if (!changes) return null;
   return (
     <ul className={LIST}>
-      <Line sign={<Eye aria-hidden />} says={sees}>
+      <Line sign={<History aria-hidden />} says={historyWords(changes, jobs)}>
+        {changes.length > 0 && (
+          <ChangesSection sessionId={sessionId} name={name} revision={snapshot.profile_revision} bare />
+        )}
+      </Line>
+    </ul>
+  );
+}
+
+/** Each says in one line how it is; what can be changed about it, and what else there is to know, is a press away. */
+export function Lines({
+  snapshot,
+  jobs,
+  row = null,
+  ai,
+  tools,
+  costs,
+  back,
+}: {
+  snapshot: Snapshot;
+  jobs: HeinzelJobs | undefined;
+  /** The one that is to be open, by its name in the address. */
+  row?: string | null;
+  /** What of its AI holds for this chat alone. */
+  ai?: ReactNode;
+  /** Every single thing it can use, below what it was given. */
+  tools?: ReactNode;
+  /** What this chat cost, above what it cost in all. */
+  costs?: ReactNode;
+  /** Its heading, for the focus of a line that is gone. */
+  back?: RefObject<HTMLElement | null>;
+}) {
+  const { session_id: sessionId, name } = snapshot;
+  const sees = useSeesWords(sessionId, name, jobs);
+  const { thinks, pays } = useAiWords(sessionId, name);
+  return (
+    <ul className={LIST}>
+      <Line sign={<Eye aria-hidden />} says={sees} opened={row === "use"}>
         <div className="flex flex-col gap-4">
           <AccessSection sessionId={sessionId} name={name} retired={false} bare />
           <GivenFolders sessionId={sessionId} name={name} />
+          {tools}
+        </div>
+      </Line>
+      <Line sign={<Brain aria-hidden />} says={thinks} opened={row === "ai"}>
+        <div className="flex flex-col gap-3">
+          <IntelligenceSection sessionId={sessionId} />
+          {ai}
+        </div>
+      </Line>
+      <Line sign={<Coins aria-hidden />} says={pays} opened={row === "cost"}>
+        <div className="flex flex-col gap-4">
+          {costs}
+          <CostSection sessionId={sessionId} name={name} />
         </div>
       </Line>
       <SkillsLine sessionId={sessionId} name={name} />
-      <AlertsLine sessionId={sessionId} name={name} />
-      <Line sign={<Brain aria-hidden />} says={thinks}>
-        <IntelligenceSection sessionId={sessionId} />
-      </Line>
-      <Line sign={<Coins aria-hidden />} says={pays}>
-        <CostSection sessionId={sessionId} name={name} />
-      </Line>
-      {changes && (
-        <Line sign={<History aria-hidden />} says={historyWords(changes, jobs)}>
-          {changes.length > 0 && (
-            <ChangesSection sessionId={sessionId} name={name} revision={snapshot.profile_revision} bare />
-          )}
-        </Line>
-      )}
-      {/* Resuming a paused one is in here, so it stands open then. */}
-      <Line
-        sign={<Archive aria-hidden />}
-        says={ends ? t(ends, { name }) : t("page.retire.says", { name })}
-        opened={state === "paused"}
-      >
-        <LifecycleSection snapshot={snapshot} />
-      </Line>
+      <Mind sessionId={sessionId} name={name} back={back} />
+      <AlertsLine sessionId={sessionId} name={name} opened={row === "alerts"} />
     </ul>
   );
 }

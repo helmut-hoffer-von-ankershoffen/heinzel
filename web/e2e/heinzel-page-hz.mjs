@@ -501,6 +501,7 @@ export function madeUpHz(state) {
       can_sum_up: false,
       questions_left: null,
       cached_until: null,
+      next_billing: "plan",
       next_usd: null,
       next_usd_cold: null,
       on_demand: 0,

@@ -1,20 +1,21 @@
-// The side panel of a chat: closed it isn't there and reads nothing; open, each block answers its question, also with
-// nothing in it and with a request that fails.
+// "Inside NAME" small at the right of its chat: closed it isn't there and reads nothing; open, each block answers its
+// question, also with nothing in it and with a request that fails. The picture and the gauge lead to their part of it.
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { SchemaSessionMessage } from "@/api/schema";
 import { Providers, queryClient } from "@/app/providers";
-import { useChatModel } from "@/chat/model/useChatModel";
+import { snapshot } from "@/test/heinzelPage";
 import { mockApi } from "@/test/render";
-import { Inside } from "./Inside";
+import { FacePress } from "./FacePress";
+import { InsideHost } from "./InsideHost";
+import { useSayKnown } from "./known";
 import { openBeside } from "./parts";
-import { ChatPlaceContext } from "./place";
+import { type ChatPlace, ChatPlaceContext, setInside, useInside } from "./place";
 import { RoomSign } from "./RoomSign";
-import { RoomWindow } from "./RoomWindow";
+import { SmallInside } from "./SmallInside";
 import { useRoom } from "./useRoom";
 
 const id = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -52,6 +53,7 @@ const room = {
     talk_room: 13_700,
     on_demand: 41,
     questions_left: 26,
+    next_billing: "api",
     next_usd: 0.02,
     next_usd_cold: 0.3,
     cached_until: null,
@@ -80,7 +82,9 @@ const summary = {
   ...{ session_id: id, text: "- You buy plums at the market.\n- The bus leaves at 8:15.", messages: 12 },
   ...{ at: "2026-12-26T09:12:00Z", incomplete: false, added: [] as object[] },
 };
-const answers = () => ({
+const answers = (said = messages) => ({
+  "/api/heinzel/session": { ...snapshot, schedule: null, messages: said },
+  "/api/heinzel/sessions": { sessions: [] },
   "/api/heinzel/chat-context": { ...room },
   "/api/heinzel/chat-inside": facts,
   "/api/heinzel/chat-tools": { session_id: id, places: [] },
@@ -95,64 +99,68 @@ const answers = () => ({
   "/api/heinzel/file-drop": { files: [] },
 });
 
-function Chat({ open, messages }: { open: boolean; messages: SchemaSessionMessage[] }) {
-  const [shown, setShown] = useState(open);
-  const button = useRef<HTMLButtonElement>(null);
-  const room = useRoom(id, messages, shown);
-  const model = useChatModel(id, messages, false);
+function Chat({ messages }: { messages: SchemaSessionMessage[] }) {
+  const inside = useInside(id);
+  const room = useRoom(id, messages, inside.open);
+  useSayKnown({ sessionId: id, room, work: null, stopping: false, turns: [], onCheckIn: undefined });
   return (
     <div>
-      <button ref={button} type="button">
+      <button ref={inside.button} type="button" aria-expanded={inside.open} onClick={inside.toggle}>
         Look inside
       </button>
-      <Inside
-        of={{ open: shown, button, toggle: () => {}, close: () => setShown(false), room: undefined }}
-        room={room}
-        model={model}
-        sessionId={id}
-        name="Helmi"
-        snapshot={{ session_id: id, messages } as never}
-        work={null}
-        turns={[]}
-        onSearch={() => {}}
-        onLog={() => {}}
-      />
-      <RoomWindow of={room} sessionId={id} name="Helmi" messages={messages} />
+      <FacePress name="Helmi" button={inside.picture} onPress={() => inside.go("customize", "who")}>
+        <span />
+      </FacePress>
       {room.room && room.shown && (
-        <RoomSign name="Helmi" room={room.room} open={room.open} button={room.button} onPress={room.toggle} />
+        <RoomSign name="Helmi" room={room.room} onPress={(button) => inside.go("now", "mind", button)} />
       )}
+      <SmallInside of={inside} sessionId={id} name="Helmi" />
       <p id="message-2">Here</p>
     </div>
   );
 }
-const show = (open: boolean, more: Record<string, unknown> = {}, said = messages) => {
-  const api = mockApi({ ...answers(), ...more });
+const show = (
+  open: boolean,
+  more: Record<string, unknown> = {},
+  said = messages,
+  panel: ChatPlace["panel"] = "right",
+) => {
+  const api = mockApi({ ...answers(said), ...more });
+  setInside(open);
   render(
     <Providers client={queryClient()}>
       <MemoryRouter initialEntries={["/doctor"]}>
-        <Chat open={open} messages={said} />
+        <ChatPlaceContext value={{ panel, width: 360, large: null }}>
+          <Chat messages={said} />
+          <InsideHost beside pageSeen chatSeen sheet={panel === "sheet"} />
+        </ChatPlaceContext>
       </MemoryRouter>
     </Providers>,
   );
   const asked = () => api.calls.map(({ url }) => new URL(url).pathname.split("/").at(-1));
   return { ...api, asked, user: userEvent.setup() };
 };
+const GAUGE = "Room for about 26 more questions. See what Helmi has in mind";
 
-beforeEach(() => openBeside("now"));
+beforeEach(() => {
+  openBeside("now");
+  setInside(false);
+});
 
 it("reads only what the message field shows while it is closed", async () => {
   const { asked } = show(false);
-  await screen.findByRole("button", { name: "Room for about 26 more questions" });
+  await screen.findByRole("button", { name: GAUGE });
   expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
-  // How full the room is, and what the next answer runs on.
-  expect(asked().sort()).toEqual(["chat-context", "chat-model"]);
+  expect(asked()).toEqual(["chat-context"]);
 });
 
-it("says at once how full it is and with what, the largest first, and Escape leads back", async () => {
-  const { user } = show(false);
-  const sign = await screen.findByRole("button", { name: "Room for about 26 more questions" });
+it("leads from the gauge to how full it is and with what, the largest first, and Escape leads back", async () => {
+  const { user } = show(false, {}, messages, "sheet");
+  const sign = await screen.findByRole("button", { name: GAUGE });
   await user.click(sign);
-  const window = within(await screen.findByRole("complementary", { name: "What Helmi has in mind" }));
+  const window = within(await screen.findByRole("region", { name: "What Helmi has in mind" }));
+  await waitFor(() => expect(window.getByRole("heading", { name: "What Helmi has in mind" })).toHaveFocus());
+  expect(screen.getAllByRole("complementary"), "one view, and no second one for the gauge").toHaveLength(1);
   expect(window.getByText("15 % used")).toBeInTheDocument();
   expect(window.getByText("29.4K / 200K")).toBeInTheDocument();
   expect(window.getByText(/^Counted by its AI at/)).toBeInTheDocument();
@@ -166,11 +174,46 @@ it("says at once how full it is and with what, the largest first, and Escape lea
     "Free154.6K77 %",
     "41 tools, fetched when needed13K+–",
   ]);
+  expect(window.getByText("Room for about 26 more questions.")).toBeInTheDocument();
   expect(window.getByText("The next question costs about 30 cents.")).toBeInTheDocument();
   expect(window.getByText("About 11.6K until it sums up")).toBeInTheDocument();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   expect(sign).toHaveFocus();
+});
+
+it("opens Customize from the picture, and closes with a second press on it", async () => {
+  const { user } = show(false);
+  const picture = await screen.findByRole("button", { name: "Customize Helmi" });
+  await user.click(picture);
+  const view = within(await screen.findByRole("complementary", { name: "Inside Helmi" }));
+  expect(view.getByRole("tab", { name: "Customize" })).toHaveAttribute("aria-selected", "true");
+  await waitFor(() => expect(view.getByRole("heading", { name: "Helmi" })).toHaveFocus());
+  await user.click(await screen.findByRole("button", { name: GAUGE }));
+  expect(view.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
+  await user.click(picture);
+  expect(view.getByRole("tab", { name: "Customize" })).toHaveAttribute("aria-selected", "true");
+  await user.click(picture);
+  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  expect(picture).toHaveFocus();
+});
+
+it("changes the price at the moment its AI forgets the talk, and says why it is more", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-28T09:00:00Z") });
+  try {
+    const until = { cached_until: "2026-12-28T09:05:00Z", next_usd: 0.004, next_usd_cold: 0.09 };
+    show(true, { "/api/heinzel/chat-context": { ...room, ...until } });
+    expect(await screen.findByText("The next question costs less than 1 cent.")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1000));
+    expect(
+      screen.getByText(
+        "The next question costs about 9 cents: Helmi’s AI has to read everything first, as at the start and after a break. The ones right after it cost less.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/The next question costs/)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("says what each line is once it is open, and guesses no size", async () => {
@@ -218,7 +261,7 @@ it("does the one thing that fits each part, and shows what it kept", async () =>
   await user.click(screen.getByRole("button", { name: /^Your talk/ }));
   expect(screen.getAllByRole("button", { name: /^Go there: / })).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Go there: Helmi: “Plums and yeast.”" }));
-  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  expect(screen.getByRole("complementary"), "beside the chat it covers nothing").toBeInTheDocument();
 });
 
 it("shows what it senses now, what it last heard, and the lines word for word", async () => {
@@ -231,7 +274,8 @@ it("shows what it senses now, what it last heard, and the lines word for word", 
   };
   const { user } = show(true, { "/api/heinzel/heard": heard });
   const block = within(await screen.findByRole("region", { name: "What Helmi senses" }));
-  expect(await block.findByText("snow, 1 °C")).toBeInTheDocument();
+  await user.click(await block.findByRole("button", { name: /^snow, 1 °C/ }));
+  expect(await block.findByText("snow, 1 °C", { selector: "dd *, dd" })).toBeInTheDocument();
   expect(block.getByText("It last heard: rain, 4 °C.")).toBeInTheDocument();
   expect(block.getAllByText(/^It last heard/)).toHaveLength(1);
   expect(block.getByText("Moon")).toBeInTheDocument(); // hz tells it, so it is not hidden
@@ -317,20 +361,42 @@ it("says what the person can do where files and connectors fill it", async () =>
 it("says no amount of money anywhere while a subscription pays", async () => {
   const [asks, answer] = messages as [SchemaSessionMessage, SchemaSessionMessage];
   const covered = { ...facts, so_far: { ...facts.so_far, covered_usd: 0.01 } };
-  const { user } = show(true, { "/api/heinzel/chat-inside": covered }, [asks, { ...answer, billing: "plan" }]);
-  await user.click(await screen.findByRole("button", { name: "This chat so far" }));
+  const { user } = show(
+    true,
+    {
+      "/api/heinzel/chat-inside": covered,
+      "/api/heinzel/chat-context": { ...room, next_billing: "plan", next_usd: null, next_usd_cold: null },
+    },
+    [asks, { ...answer, billing: "plan" }],
+  );
+  expect(await screen.findByText("Your subscription pays for it.")).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Customize" }));
+  await user.click(await screen.findByRole("button", { name: /cost/ }));
   expect(await screen.findByText("Your subscription pays")).toBeInTheDocument();
   expect(screen.queryByText(/cent|\$/)).not.toBeInTheDocument();
 });
 
+it("names the price once a key pays for the next question, though the plan paid for the last answer", async () => {
+  const [asks, answer] = messages as [SchemaSessionMessage, SchemaSessionMessage];
+  show(true, {}, [asks, { ...answer, billing: "plan" }]);
+  expect(await screen.findByText("The next question costs about 30 cents.")).toBeInTheDocument();
+  expect(screen.queryByText("Your subscription pays for it.")).not.toBeInTheDocument();
+});
+
+it("says nothing of who pays while nobody can tell", async () => {
+  const [asks, answer] = messages as [SchemaSessionMessage, SchemaSessionMessage];
+  const nobody = { ...room, next_billing: null, next_usd: null, next_usd_cold: null };
+  show(true, { "/api/heinzel/chat-context": nobody }, [asks, { ...answer, billing: "plan" }]);
+  expect(await screen.findByText("15 % used")).toBeInTheDocument();
+  expect(screen.queryByText(/subscription|next question costs/)).not.toBeInTheDocument();
+});
+
 it("answers with one sentence and a press where a read fails, and goes on beside it", async () => {
   const { user } = show(true, {
-    "/api/heinzel/chat-inside": { status: 500, body: { error: "It broke." } },
     "/api/heinzel/chat-context": { status: 500, body: { error: "It broke." } },
   });
   expect(await screen.findByText("How much it has in mind can’t be read now.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "This chat so far" }));
-  await waitFor(() => expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(1));
+  expect(screen.getByRole("region", { name: "At work" })).toBeInTheDocument();
   mockApi(answers());
   await user.click(screen.getAllByRole("button", { name: "Try again" })[0] as HTMLElement);
   expect(await screen.findByText("15 % used")).toBeInTheDocument();
@@ -349,20 +415,4 @@ it("lists what was given in this chat, and takes one away", async () => {
   await user.click(block.getByRole("button", { name: "Take Offer.pdf away" }));
   await expect.poll(() => screen.queryByRole("region", { name: "In this chat" })).toBeNull();
   expect(drop).toHaveBeenCalledOnce();
-});
-
-it("lets go of the focus when it opens a page beside itself, so that the page can take it", async () => {
-  mockApi(answers());
-  render(
-    <Providers client={queryClient()}>
-      <MemoryRouter initialEntries={["/doctor"]}>
-        <ChatPlaceContext value={{ panel: "left", width: 288 }}>
-          <Chat open messages={messages} />
-        </ChatPlaceContext>
-      </MemoryRouter>
-    </Providers>,
-  );
-  await userEvent.setup().click(await screen.findByRole("button", { name: "All about Helmi" }));
-  expect(screen.getByRole("complementary", { name: "Inside Helmi" })).toBeInTheDocument();
-  expect(document.body).toHaveFocus();
 });

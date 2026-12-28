@@ -42687,7 +42687,7 @@
                 "type": "null"
               }
             ],
-            "description": "Until when it has; null when nothing is in it.",
+            "description": "Until when it has, also when that is over; null when nothing was in it.",
             "title": "Cached Until"
           },
           "can_sum_up": {
@@ -42757,6 +42757,22 @@
             ],
             "description": "The model that answered last; null before the first answer.",
             "title": "Model"
+          },
+          "next_billing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plan",
+                  "api"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who pays for the next question: `plan` or `api`; null while nobody can tell.",
+            "title": "Next Billing"
           },
           "next_usd": {
             "anyOf": [

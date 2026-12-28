@@ -91,7 +91,7 @@ def would(name: str, ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
     `name`: as this chat said it. The saved name may be a stranger's words.
     """
     if other.state == "retire":
-        return f"{name} would retire, and you can bring it back on its page"
+        return f"{name} would retire, and you can bring it back"
     if (new := _later(other, "itself")) is not None:
         parts = [
             *([f"be called {new.name}"] if new.name is not None else []),

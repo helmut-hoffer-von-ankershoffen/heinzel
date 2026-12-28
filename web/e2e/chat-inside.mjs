@@ -1,5 +1,5 @@
-// "Look inside" a chat: the one bar above it, the way back on a phone and an upright iPad, and the side panel with what
-// a Heinzel has in mind, may use, runs on and has cost. The whole app with local API fakes, in Chromium and WebKit at
+// "Inside NAME": the one bar above the chat, the way back on a phone and an upright iPad, and the one view with what a
+// Heinzel has in mind, has done, may use and costs: small at the right of the chat, and where there is room large. The whole app with local API fakes, in Chromium and WebKit at
 // 390, 820 and 1280, light and dark, with axe on every state: a lot in it, nothing in it, every read failing, and an
 // answer that runs. HZ_INSIDE_PICTURES: a folder for pictures; HZ_INSIDE_ONLY: one engine and width, `chromium-390`.
 import assert from "node:assert/strict";
@@ -267,6 +267,7 @@ function room(percent) {
     talk: talked,
     talk_room: TALK_ROOM,
     questions_left: Math.round((100 - percent) * 0.64),
+    next_billing: "api",
     next_usd: 0.004 + percent * 0.0002,
     next_usd_cold: 0.02 + percent * 0.004,
     cached_until: at(-5),
@@ -505,7 +506,10 @@ function workspace(state) {
     "/api/system/runner/chat/heinzel-actions": () => [],
     "/api/heinzel/chat-model": () => chatModel(now),
     "/api/heinzel/set-chat-model": (asked) => setModel(now, asked),
-    "/api/heinzel/chat-context": () => ({ ...room(now.percent), sums_up_at: now.length ?? null }),
+    "/api/heinzel/chat-context": () => ({
+      ...{ ...room(now.percent), sums_up_at: now.length ?? null },
+      ...(now.until && { cached_until: now.until }),
+    }),
     "/api/heinzel/sum-up-at": ({ kb }) => {
       now.length = kb;
       return { ...room(now.percent), sums_up_at: kb };
@@ -528,7 +532,7 @@ function workspace(state) {
         ...{ day: "2026-12-26", time: "Saturday, 2026-12-26, 14:20 (Europe/Berlin)", power: "plugged in" },
         outside: { part_of_the_day: "afternoon", weather: "snow", degrees: 1, town: "Linden" },
         lives_on: { computer: "Kitchen Mac", kind: "Mac mini, Apple M5, 24 GB memory, macOS 27.2" },
-        ...{ load: "calm (1.2 on 10 cores)", heinzels: { here_with_you: 3 }, born: "2026-11-02, 09:12, 54 days ago" },
+        ...{ load: "calm (1.2 on 10 cores)", heinzels: { others_here: 2 }, born: "2026-11-02, 09:12, 54 days ago" },
         ...{ made_by: "your person", your_person: { name: "Ada", role: "baker", writes_from: "the Mac app" } },
         used_today: { minutes_at_work: 3.2, tokens: 84_000 },
       },
@@ -800,11 +804,10 @@ async function full(browser, options) {
   assert.equal(form, width === 390 ? "sheet" : "column");
   await page.getByText(/^\d+ % used$/).waitFor();
   await panel(page).getByText("38.3K / 200K", { exact: true }).waitFor();
-  await panel(page)
-    .getByText(/Room for about 26 more questions/)
-    .waitFor();
-  // The sign in the message field says the same number as the panel.
-  assert.equal(await page.locator("[data-room-says]").textContent(), "Room for about 26 more questions");
+  await panel(page).getByText("Room for about 26 more questions.", { exact: true }).waitFor();
+  // The sign in the message field says the same number as the view.
+  const GAUGE = "Room for about 26 more questions. See what Helmi has in mind";
+  assert.equal(await page.locator("[data-room-says]").textContent(), GAUGE);
   await settled();
   const box = (selector) =>
     page.locator(selector).evaluate((node) => {
@@ -812,22 +815,29 @@ async function full(browser, options) {
       return { left, right };
     });
   if (form === "column") {
-    // It stands beside the answers it is about, never on them: right of a chat that is alone, else in the page's place.
+    // It stands beside the answers it is about, never on them, and always at their right.
     const [inside, answers] = [await box(PANEL), await box("[data-chat] > [data-chat-foot]")];
-    if (width === 820) assert.ok(answers.right <= inside.left + 1, "right of the answers");
-    else assert.ok(inside.right <= answers.left + 1, "left of the answers");
+    assert.ok(answers.right <= inside.left + 1, "right of the answers");
+    assert.ok(Math.abs(inside.right - inside.left - 360) <= 1, "as wide as the least page");
   }
   await page.getByRole("region", { name: "At work" }).getByText("Compares three ovens").waitFor();
   const senses = page.getByRole("region", { name: "What Helmi senses" });
+  // Closed, one line says the time, the weather, the Mac and the person.
+  const short = senses.getByRole("button", { name: "Saturday, 14:20, snow, 1 °C, Kitchen Mac, Ada" });
+  await short.waitFor();
+  await page.getByText(/^Comes next: .*, Prepare my day$/).waitFor();
+  await picture("2-inside");
+  await sound("the panel", PANEL);
+  await short.click();
   await senses.getByText("afternoon, snow, 1 °C, Linden").waitFor();
+  await senses.getByText("2 other Heinzels here").waitFor();
+  await senses.getByText("calm", { exact: true }).waitFor();
   await senses.getByText("It last heard: rain, 5 °C.").waitFor();
   assert.deepEqual(
     hz.now.asked.filter((path) => /chat-tools|chat-inside|crew-net|topics-of|\/done-/.test(path)),
     [],
     "what is folded and what is in another tab is not read",
   );
-  await picture("2-inside");
-  await sound("the panel", PANEL);
   await senses.scrollIntoViewIfNeeded();
   await senses.getByRole("button", { name: "Word for word, as its AI reads it" }).click();
   await senses.getByText(/What you sense:/).waitFor();
@@ -838,15 +848,15 @@ async function full(browser, options) {
   await button(page).click();
   await panel(page).waitFor();
   if (width === 1280) {
-    // On a wide screen the page stays and gets narrower; the chat stands where it stood.
-    assert.equal(await page.locator("main").isVisible(), true);
+    // The page gives way first. Here it would keep less than its least, so it steps aside; on a wide screen it stays.
     assert.equal(await page.locator("#content").evaluate((node) => !!node.closest("[inert]")), true, "the page waits");
     await page.setViewportSize({ width: 1600, height: 900 });
     // Both are there, as soon as the app has seen its new width: a picture later.
     await page.waitForFunction(() => !document.querySelector("#content").closest("[inert]"), null, { timeout: 5000 });
     await settled();
-    const [content, inside] = [await box("#content"), await box(PANEL)];
-    assert.ok(content.right <= inside.left + 1, "the page ends where the panel begins");
+    const [content, chat, inside] = [await box("#content"), await box("[data-chat]"), await box(PANEL)];
+    assert.ok(content.right <= chat.left + 1, "the page ends where the chat begins");
+    assert.ok(Math.abs(chat.right - inside.right) <= 1, "and the view stands at the right of the chat");
     await picture("2-inside-wide");
     await page.setViewportSize({ width: 1280, height: 800 });
     await settled();
@@ -864,11 +874,19 @@ async function full(browser, options) {
   await page.getByText("Added by you").waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Close its summary" }).click();
 
-  // A right that was given for good is taken back where it stands.
-  await page.getByRole("button", { name: "What it can use" }).click();
+  // All that can be changed is in one tab, in one order. A right that was given for good is taken back in one place.
+  await tab(page, "Customize").click();
+  await page.getByRole("heading", { name: "What Helmi does by itself" }).waitFor();
+  assert.deepEqual(await panel(page).getByRole("heading", { level: 2 }).allTextContents(), [
+    ...["Inside Helmi", "Helmi", "What Helmi does by itself", "What Helmi works with", "Retire"],
+  ]);
+  await picture("3-customize");
+  await sound("the tab Customize", PANEL);
+  await page.getByRole("button", { name: /^Helmi may look at your calendars/ }).click();
   await page.getByRole("button", { name: /^Your calendars/ }).click();
   await page.getByText("Show a week from your selected calendars").waitFor();
-  await page.getByRole("button", { name: "Ask me first again" }).click();
+  assert.equal(await page.getByRole("button", { name: "Ask me first again" }).count(), 0, "one way back, not two");
+  await page.getByRole("button", { name: "Take back: calendar" }).click();
   await page.getByRole("button", { name: /^Your calendars.*asks you first/ }).waitFor();
   await sound("one open place", PANEL);
   await page.getByRole("button", { name: /^Your calendars/ }).click();
@@ -897,33 +915,38 @@ async function full(browser, options) {
   await page.getByText("Nothing here is called that.").waitFor();
   await page.getByRole("searchbox", { name: "Find what it can use" }).fill("");
 
-  // What it answers with: the same choice as beside Send, and the button there says it at once.
-  await page.getByRole("button", { name: "Its AI", exact: true }).click();
-  await page.getByRole("radio", { name: /^Sonnet 5\.6/, checked: true }).scrollIntoViewIfNeeded();
-  await picture("4-ai");
-  await page.getByRole("radio", { name: /^Opus 5\.6/ }).click();
-  await page.getByRole("radio", { name: /^Opus 5\.6/, checked: true }).waitFor();
-  await page.getByRole("button", { name: "Back to the usual" }).click();
-  await page.getByRole("radio", { name: /^Sonnet 5\.6/, checked: true }).waitFor();
-  assert.deepEqual(hz.now.chose, [{ model: "claude-opus-5-6" }, { model: "" }]);
-
-  await page.getByRole("button", { name: "This chat so far" }).click();
-  await page.getByText("$1.17").waitFor();
-  await page.getByText("$3.40 of $20").waitFor();
-  const comes = page.getByRole("region", { name: "When it comes" });
-  await comes.getByText("Reminds you to send the choir the plan, every Wednesday at 18:00").waitFor();
-  assert.match(await comes.getByRole("listitem").last().textContent(), /^Tidies its notes/, "the nightly one is last");
-  await comes.scrollIntoViewIfNeeded();
-  await picture("5-comes");
-  await page.getByRole("button", { name: "For programmers" }).scrollIntoViewIfNeeded();
+  // What it costs stands once, and says how far the limits go.
+  await page.getByRole("button", { name: /^(This month Helmi cost|Helmi cost nothing|You pay for)/ }).click();
+  const costs = page.getByRole("region", { name: "This chat so far" });
+  await costs.getByText("$1.17").waitFor();
+  await costs.getByText("$3.40 of $20").waitFor();
+  await costs.scrollIntoViewIfNeeded();
+  await picture("4-cost");
+  await sound("what it costs", PANEL);
+  await page.getByRole("button", { name: "Retire Helmi" }).scrollIntoViewIfNeeded();
   await picture("5-end");
-  await sound("the end of the panel", PANEL);
+  await sound("the end of the tab Customize", PANEL);
 
-  // Search closes a panel that covers the chat, and Escape gives the focus back.
+  // The next thing that comes is one line in Now, and leads to its row in Customize.
+  await tab(page, "Now").click();
+  await page.getByRole("button", { name: /^Comes next: / }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-comes="job-day"] [aria-expanded][aria-controls]')?.getAttribute("aria-expanded") ===
+        "true" && document.querySelector('[data-comes="job-day"]').getBoundingClientRect().top < innerHeight,
+  );
+  await picture("5-comes");
+
+  // The search is in the menu at the name, and Escape gives the focus back.
+  if (form !== "column") {
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+  }
+  await page.getByRole("button", { name: /Switch Heinzel$/ }).click();
   await page.getByRole("button", { name: "Search this chat" }).click();
-  await page.getByRole("searchbox").first().waitFor();
-  assert.equal(await panel(page).count(), form === "column" ? 1 : 0);
+  await page.getByRole("searchbox", { name: "Search messages" }).waitFor();
   await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.ariaLabel?.endsWith("Switch Heinzel"));
   if (form !== "column") {
     await button(page).click();
     await panel(page).waitFor();
@@ -947,30 +970,34 @@ async function full(browser, options) {
 
 const WINDOW = ".inside-panel";
 const LEFT = { 5: 61, 34: 42, 60: 26, 88: 8 };
-/** The sign in the message field and its window: how full its room is, with what, and what one can do about it. */
+/** The sign in the message field leads to one part of the view: how full its room is, with what, and what to do. */
 async function filled(browser, options) {
   const { page, context, hz, errors, picture, sound } = await opened(browser, options, "full");
   const { width } = options;
   const sign = page.getByRole("button", { name: /^Room for about/ });
-  const window = page.getByRole("complementary", { name: "What Helmi has in mind" });
+  const window = page.getByRole("region", { name: "What Helmi has in mind" });
   for (const percent of [5, 88, 60]) {
     hz.now.percent = percent;
     await page.reload();
-    await page.getByRole("button", { name: `Room for about ${LEFT[percent]} more questions` }).click();
+    await page.getByRole("button", { name: new RegExp(`^Room for about ${LEFT[percent]} more`) }).click();
     await window.waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === "What Helmi has in mind");
+    assert.equal(await page.locator("[data-inside-view]").count(), 1, "one view on the screen");
     await page.getByText(/^About [\d.]+K? until it sums up$/).waitFor();
-    assert.equal(await page.locator(WINDOW).getAttribute("data-form"), width < 640 ? "sheet" : "above");
+    assert.equal(await page.locator(WINDOW).getAttribute("data-form"), width < 680 ? "sheet" : "column");
     assert.equal(await page.getByText("Your talk").count(), 1, "the parts stand there at once");
     await picture(`room-${percent}`);
     await sound(`the room at ${percent} %`, WINDOW);
     if (percent !== 60) {
-      await page.keyboard.press("Escape");
+      // A sheet covers the sign; beside the chat, the same press closes what it has opened.
+      if (width < 680) await page.keyboard.press("Escape");
+      else await sign.click();
       await window.waitFor({ state: "detached" });
       await page.waitForFunction(() => document.activeElement?.ariaLabel?.startsWith("Room for"));
     }
   }
   // Its parts, the largest first, then what is free; together they are the whole.
-  const shares = await page.locator(`${WINDOW} li`).allTextContents();
+  const shares = await window.getByRole("listitem").allTextContents();
   assert.match(shares[0], /^Files and pictures \(3\)/);
   assert.match(shares.at(-1), /^95 tools, fetched when needed21\.3K\+–$/);
   await page.getByRole("button", { name: /^95 tools/ }).click();
@@ -1000,10 +1027,7 @@ async function filled(browser, options) {
   await page.getByRole("button", { name: "Switch off for this chat: Recipes" }).waitFor();
   // Summed up with one press: the sign falls with it.
   await page.getByRole("button", { name: "Sum up now" }).click();
-  await page
-    .locator(WINDOW)
-    .getByText(/Room for about 42 more questions/)
-    .waitFor();
+  await window.getByText(/Room for about 42 more questions/).waitFor();
   await page.getByRole("button", { name: "Read its summary" }).click();
   await page.getByText("You bake on Fridays").waitFor();
   // An answer in sight is one press away, and the window makes room for it.
@@ -1012,8 +1036,97 @@ async function filled(browser, options) {
     .getByRole("button", { name: /^Go there: / })
     .first()
     .click();
-  await window.waitFor({ state: "detached" });
+  // Only what covers the chat makes room for it.
+  if (width < 680) await window.waitFor({ state: "detached" });
   await sign.waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** The one view, small and large: the picture leads into it, it grows and goes back as it is, and never stands twice. */
+async function large(browser, options) {
+  const { page, context, hz, errors, picture, sound, touch } = await opened(browser, options, "full");
+  const { width, mode } = options;
+  const views = page.locator("[data-inside-view]");
+  const face = page.getByRole("button", { name: "Customize Helmi" });
+  // The price changes at the moment its AI forgets the talk, with nothing pressed, and says why it is more.
+  hz.now.until = new Date(Date.now() + scaled(6000)).toISOString();
+  await page.reload();
+  await page.getByRole("button", { name: /^Room for about/ }).click();
+  await page.getByText("The next question costs about 2 cents.").waitFor();
+  await page.getByText(/^The next question costs about 26 cents: Helmi’s AI has to read everything first/).waitFor();
+  assert.equal(await page.getByText(/The next question costs/).count(), 1, "one number, in one place");
+  await picture("large-0-price");
+  if (width < 680) await page.keyboard.press("Escape");
+  await face.click();
+  await page.waitForFunction(() => document.activeElement?.textContent === "Helmi");
+  assert.equal(await tab(page, "Customize").getAttribute("aria-selected"), "true");
+  await page.getByRole("button", { name: "Add one" }).click();
+  const words = page.getByRole("textbox", { name: "What should Helmi do?" });
+  await words.fill("Water the plants");
+  if (touch) {
+    assert.equal(await page.getByRole("button", { name: "Make it large" }).count(), 0, "no size where only one fits");
+  } else {
+    const at = await words.evaluate((node) => node.getBoundingClientRect().top);
+    await page.getByRole("button", { name: "Make it large" }).click();
+    await page.locator('[data-inside-view][data-size="page"]').waitFor();
+    assert.equal(await views.count(), 1, "one view on the screen");
+    assert.equal(await page.locator(PANEL).count(), 0, "and no place for a second one");
+    assert.equal(await words.inputValue(), "Water the plants");
+    const now = await words.evaluate((node) => node.getBoundingClientRect().top);
+    assert.ok(now > 0 && now < 800, `what was written is in sight: ${at}, then ${now}`);
+    await picture("large-1-customize");
+    await sound("the large view", "#content");
+    for (const name of ["Now", "Done", "Crew"]) {
+      await tab(page, name).click();
+      await page.waitForLoadState("networkidle");
+      await picture(`large-2-${name.toLowerCase()}`);
+      await sound(`the large view, ${name}`, "#content");
+    }
+    await face.click();
+    // The picture changes its tab, and closes nothing that it has not opened.
+    await page.getByRole("tab", { name: "Customize", selected: true }).waitFor();
+    assert.equal(await views.count(), 1);
+    await page.getByRole("button", { name: "Put it beside the chat" }).click();
+    await page.locator('[data-inside-view][data-size="beside"]').waitFor();
+    assert.equal(await words.inputValue(), "Water the plants");
+  }
+  // The same press closes what it has opened, and has the focus again.
+  if (width < 680) await page.keyboard.press("Escape");
+  else await face.click();
+  await views.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.ariaLabel === "Customize Helmi");
+  // Beside every answer it is there for a pointer and a finger alone.
+  const beside = page.locator("[data-message-speaker=heinzel]").last().locator("xpath=..").locator("[data-face-press]");
+  if (await beside.count()) {
+    assert.equal(await beside.first().getAttribute("tabindex"), "-1");
+    assert.equal(await beside.first().getAttribute("aria-hidden"), "true");
+  }
+  await page.locator("[data-face-press][aria-hidden]").last().click();
+  await tab(page, "Customize").waitFor();
+  // Closed and opened again, by whatever closes it, a half-written job is there as it was left.
+  assert.equal(await words.inputValue(), "Water the plants");
+  await words.press("End");
+  await words.pressSequentially(" today");
+  await words.press("Escape");
+  await views.waitFor({ state: "detached" });
+  await button(page).click();
+  await tab(page, "Customize").waitFor();
+  assert.equal(await words.inputValue(), "Water the plants today");
+  await picture("large-4-words-kept");
+  if (touch) {
+    // A link to it has the whole screen, and so has the chat one goes on to: nothing of the view shows through it.
+    await page.goto(`${base}/e2e/chat-inside.html?mode=${mode}&heinzel=${helmi}&large`);
+    await page.locator('[data-inside-view][data-size="page"]').waitFor();
+    await page.getByRole("button", { name: "To the chat" }).click();
+    await page.getByRole("button", { name: /Switch Heinzel$/ }).click({ trial: true });
+    const top = await page.evaluate(() => {
+      const spots = [8, 60, 100].map((y) => document.elementFromPoint(innerWidth / 3, y));
+      return spots.some((node) => node?.closest("[data-inside-view]"));
+    });
+    assert.equal(top, false, "the chat covers the large view, its head too");
+    await picture("large-3-chat-over-it");
+  }
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1120,11 +1233,7 @@ async function done(browser, options) {
   await row.waitFor();
   assert.match(await row.textContent(), /Deleted · .*changed once before/);
   assert.equal(await group(FILES).getByRole("listitem").count(), 5, "beside the chat stand the latest few");
-  assert.equal(
-    await page.getByRole("searchbox").filter({ visible: true }).count(),
-    0,
-    "and nothing to search them with",
-  );
+  assert.ok(await group(FILES).getByRole("searchbox").count(), "with the search that finds the others");
   await picture("done-1");
   await sound("the tab Done", PANEL);
   // The file opens to all its changes, the newest of them open.
@@ -1179,10 +1288,12 @@ async function crew(browser, options) {
   const { page, context, hz, errors, picture, sound, touch } = await opened(browser, options, "full");
   await button(page).click();
   await tab(page, "Now").focus();
-  assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Now", "Done", "Crew"]);
+  assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Now", "Done", "Crew", "Customize"]);
   assert.equal(hz.now.asked.filter((path) => /crew-net|topics-of/.test(path)).length, 0, "read only once it is open");
-  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.activeElement?.textContent === "Crew");
+  await panel(page).getByText("The other Heinzels Helmi talks with, and the topics it follows.").waitFor();
   const talks = panel(page).getByRole("region", { name: "Who it talks with", exact: true });
   const nele = talks.getByRole("button", { name: /^Nele/ }).first();
   await nele.waitFor();
@@ -1224,7 +1335,7 @@ async function empty(browser, options) {
     .getByText(/Room for about 61 more questions/)
     .waitFor();
   await page.getByText("Nothing is running beside the talk.").waitFor();
-  await page.getByText("Nothing planned. Ask it to remind you, or to do something every day.").waitFor();
+  assert.equal(await page.getByText(/^Comes next/).count(), 0, "nothing planned: no line about it");
   await picture("7-empty");
   await sound("the empty panel", PANEL);
   await tab(page, "Done").click();
@@ -1237,6 +1348,11 @@ async function empty(browser, options) {
   await page.getByText("Helmi follows no topic yet.").waitFor();
   await picture("7-empty-crew");
   await sound("the empty tab Crew", PANEL);
+  await tab(page, "Customize").click();
+  await page.getByText(/^Nothing yet\. Helmi only answers when you write\. Try one/).waitFor();
+  await page.getByRole("button", { name: "Every morning at 7: what is on today" }).waitFor();
+  await picture("7-empty-customize");
+  await sound("the empty tab Customize", PANEL);
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1261,14 +1377,18 @@ async function failing(browser, options) {
   Object.assign(hz.answers, workspace("full").answers);
   // A part that is read again can bring one of its own that is not: press until none is left.
   const again = page.locator(".inside-panel").getByRole("button", { name: "Try again" });
-  while (await again.count()) {
-    const pressed = await again.first().elementHandle();
-    await pressed.click();
-    await page.waitForFunction((node) => !node.isConnected, pressed);
+  const read = panel(page).getByText(/Room for about 26 more questions/);
+  const until = Date.now() + scaled(20_000);
+  while ((await again.count()) || !(await read.isVisible())) {
+    assert.ok(Date.now() < until, "everything can be read again");
+    // What is read again by itself at this moment takes its button away under the hand.
+    if (await again.count())
+      await again
+        .first()
+        .click({ timeout: scaled(1000) })
+        .catch(() => {});
+    await page.waitForTimeout(50);
   }
-  await panel(page)
-    .getByText(/Room for about 26 more questions/)
-    .waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1302,7 +1422,7 @@ try {
       for (const width of widths)
         for (const mode of ["light", "dark"]) {
           const options = { width, mode, engine };
-          for (const walk of [full, model, filled, connectors, done, crew, empty, failing, running].filter(
+          for (const walk of [full, model, filled, large, connectors, done, crew, empty, failing, running].filter(
             (walk) => !onlyWalk || onlyWalk === walk.name,
           )) {
             try {

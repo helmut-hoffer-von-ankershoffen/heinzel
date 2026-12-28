@@ -346,7 +346,7 @@ export function LookParts({
             variant="ghost"
             onClick={() => onPart(id)}
             className={cn(
-              "h-11 rounded-b-none border-b-2 border-transparent px-2 font-normal sm:px-3",
+              "h-11 rounded-b-none border-b-2 border-transparent px-2 font-normal @lg:px-3",
               part === id && "border-primary font-medium",
             )}
           >

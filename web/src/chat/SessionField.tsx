@@ -1,12 +1,14 @@
 import { ChatField } from "@/chat/add/ChatField";
 import type { DurableChat } from "@/chat/DurableSession";
 import { COMPOSER_LENGTH } from "@/chat/durableDraft";
+import { openPath } from "@/chat/inside/parts";
 import { RoomSign } from "@/chat/inside/RoomSign";
 import { ModelButton } from "@/chat/model/ModelButton";
 import { WrongAiLine } from "@/chat/WrongAiLine";
 import { Button } from "@/components/ui/button";
 import { AtWork } from "@/crew/AtWork";
 import { TodoLine } from "@/crew/TodoLine";
+import { LifecycleSection } from "@/features/runtime/LifecycleSection";
 import { t } from "@/i18n";
 import { typed } from "@/sound/store";
 
@@ -28,13 +30,12 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     headWaits,
     heinzelName,
     held,
+    inside,
     joinsIn,
     meanwhile,
     model,
-    navigate,
     newestKey,
     ownCutOff,
-    params,
     pending,
     query,
     recoveryBlocked,
@@ -77,19 +78,9 @@ export function SessionField({ chat }: { chat: DurableChat }) {
         </section>
       )}
       {query.data?.state === "retired" ? (
-        // A retired Heinzel takes no message: one line says so, and its page is where it comes back.
-        <div className="flex flex-wrap items-center gap-2 p-3 text-sm">
-          <p role="status" className="flex-1">
-            {t("durable.retired")}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => navigate({ pathname: `/heinzel/${sessionId}`, search: params.toString() })}
-          >
-            {t("durable.retiredPage", { name: heinzelName })}
-          </Button>
+        // A retired Heinzel takes no message: one line says so, and here it comes back.
+        <div className="p-3">
+          <LifecycleSection snapshot={query.data} part="restore" />
         </div>
       ) : (
         <form
@@ -107,7 +98,7 @@ export function SessionField({ chat }: { chat: DurableChat }) {
               <WrongAiLine
                 wrong={wrongAi}
                 settings={aiSettings}
-                page={`/heinzel/${sessionId}`}
+                page={openPath(sessionId, "ai")}
                 name={heinzelName}
                 sessionId={sessionId}
               />
@@ -170,9 +161,7 @@ export function SessionField({ chat }: { chat: DurableChat }) {
                   <RoomSign
                     name={heinzelName}
                     room={room.room}
-                    open={room.open}
-                    button={room.button}
-                    onPress={room.toggle}
+                    onPress={(button) => inside.go("now", "mind", button)}
                   />
                 )}
                 {model.offers && <ModelButton of={model} name={heinzelName} />}

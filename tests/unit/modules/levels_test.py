@@ -112,7 +112,9 @@ def test_the_exact_model_wins_over_every_level(level):
     ],
 )
 def test_an_exact_model_that_cant_run_is_refused(offers, why):
-    with pytest.raises(HeinzelError, match=rf"Couldn't run this Heinzel on the exact model x: .*{why}.*Heinzel's page"):
+    with pytest.raises(
+        HeinzelError, match=rf"Couldn't run this Heinzel on the exact model x: .*{why}.*under Customize"
+    ):
         resolve("acme", "medium", {}, offers, exact="x")
 
 

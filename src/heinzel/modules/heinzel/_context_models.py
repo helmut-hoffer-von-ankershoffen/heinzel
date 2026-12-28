@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from heinzel.kernel import Billing
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.spec._model import BaseModel
 
@@ -91,9 +92,14 @@ class ChatContext(BaseModel):
     talk: int = Field(ge=0, description="What the talk takes of `talk_room`, in tokens.")
     talk_room: int = Field(ge=0, description="When the talk outgrows this, its older part is summed up.")
     questions_left: int | None = Field(description="About how many questions until then; null when nobody can tell.")
+    next_billing: Billing | None = Field(
+        default=None, description="Who pays for the next question: `plan` or `api`; null while nobody can tell."
+    )
     next_usd: float | None = Field(description="What the next question costs without its answer; null on a plan.")
     next_usd_cold: float | None = Field(description="The same once the AI no longer has the talk in its cache.")
-    cached_until: datetime | None = Field(description="Until when it has; null when nothing is in it.")
+    cached_until: datetime | None = Field(
+        description="Until when it has, also when that is over; null when nothing was in it."
+    )
     summed_up_at: datetime | None = Field(description="When the older part was summed up last; null if never.")
     summed_up: int = Field(ge=0, description="How many messages the summary stands for.")
     summed_up_to: int = Field(

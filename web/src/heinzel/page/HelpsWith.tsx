@@ -2,6 +2,7 @@
 import { Check, PencilLine, X } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useUnsaved } from "@/chat/inside/unsaved";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
@@ -31,6 +32,7 @@ export function HelpsWith({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  useUnsaved(draft !== null && draft !== role);
   const saw = useRef(role);
   const save = useSetRole(sessionId);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -38,7 +40,7 @@ export function HelpsWith({
   const opener = useRef<HTMLButtonElement>(null);
   usePaneFocus({ open: draft !== null, pane, opener, onClose: () => setDraft(null), into: "none" });
   const label = (
-    <span id={id} className="text-sm text-foreground/80 sm:text-base">
+    <span id={id} className="text-sm text-foreground/80 @lg:text-base">
       {t(fixed ? "page.helped" : "page.helps")}
     </span>
   );
@@ -53,7 +55,8 @@ export function HelpsWith({
     return role ? (
       <div className="flex items-start gap-1">
         <p className="min-w-0 py-1 text-base whitespace-pre-wrap [overflow-wrap:anywhere] pointer-coarse:py-2.5">
-          {goesOn ? label : null} {goesOn ?? role}
+          {goesOn && <>{label} </>}
+          {goesOn ?? role}
         </p>
         {!fixed && (
           <Button

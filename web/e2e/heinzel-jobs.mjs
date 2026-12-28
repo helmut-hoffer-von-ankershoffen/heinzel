@@ -73,7 +73,7 @@ const asked = (letter, rest = {}) => ({
   ...rest,
 });
 /** What a press for a finger is looked at in, when a state is looked at as a whole. */
-const PARTS = /^(What Pip does by itself|What it may look at|Changes|Waiting for|Pip asks)/;
+const PARTS = /^(What Pip does by itself|What Pip may use|Changes|Waiting for|Pip asks)/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 /** The next full hour of `every` hours, counted from 06:00 UTC, which is 07:00 in Berlin in winter. */
 const nextFull = (every, more = 0, from = 6) => {
@@ -584,7 +584,7 @@ async function day(options) {
   await page.getByText("Nothing yet. Pip only answers when you write.").waitFor();
   assert.equal(await page.getByRole("region", { name: "Older records" }).count(), 0, "nothing old, no fold");
   await sound("empty");
-  await press(page.getByRole("button", { name: "Add with a form" }));
+  await press(page.getByRole("button", { name: "Add one" }));
   const form = page.getByRole("form", { name: "Something new" });
   await press(form.getByRole("button", { name: "Switch it on" }));
   await form.getByText("Say what it should do.").waitFor();
@@ -621,7 +621,7 @@ async function day(options) {
   await sound("job");
 
   await press(page.getByRole("button", { name: "Pip asks before looking at anything" }));
-  const may = page.getByRole("region", { name: "What it may look at" });
+  const may = page.getByRole("region", { name: "What Pip may use" });
   await may.getByText("To let Pip read your mail and your documents, connect them in Settings first.").waitFor();
   await sound("may-nothing", may);
   await press(may.getByRole("button", { name: "Let it read: your calendars" }));
@@ -632,7 +632,7 @@ async function day(options) {
     "Reads your calendars: Ada and Family",
     "Only reads, changes and deletes nothing",
     "The text of your calendars goes to Claude, its AI",
-    "Each time Pip works for you, until you take it back: on Pip's page, under “Pip may look at”",
+    "Each time Pip works for you, until you take it back: inside Pip, under Customize",
   ]);
   await sound("may-ask", chat);
   assert.equal(hz.now.access.may.length, 0, "nothing counts before the press on the card");
@@ -694,12 +694,13 @@ async function watch(options) {
   await press(card.getByText(/^(Today|Yesterday) at/).last());
   await card.getByText("the program that looks is not there", { exact: false }).waitFor();
   await press(page.getByRole("button", { name: /^Works in ~\/blog/ }));
-  const may = page.getByRole("region", { name: "What it may look at" });
+  const may = page.getByRole("region", { name: "What Pip may use" });
   await may.getByText("Works in ~/blog and may run any command there, with your rights").waitFor();
   assert.equal(await may.getByRole("button", { name: /^Let it read/ }).count(), 0, "a folder or data, never both");
   assert.equal(await page.locator("pre").count(), 0, "no command stands anywhere");
   await sound("page");
   // What an older Heinzel still holds stands folded at the foot, and only that.
+  await press(page.getByRole("tab", { name: "Done" }));
   const older = page.getByRole("region", { name: "Older records" });
   await older.getByText("Associated files").waitFor({ state: "detached" });
   await press(older.getByRole("heading", { name: "Older records" }));
@@ -748,7 +749,7 @@ async function place(options) {
     hz,
   });
   await press(page.getByRole("button", { name: /^Pip may (look at|use)|^Pip asks before|^Works in/ }));
-  const may = page.getByRole("region", { name: "What it may look at" });
+  const may = page.getByRole("region", { name: "What Pip may use" });
   await press(may.getByRole("button", { name: "Let it use something else" }));
   await may.getByRole("button", { name: "Open Connectors" }).waitFor();
   await says(may, ["what else you connected in the Claude app are not listed"]);
@@ -795,7 +796,7 @@ async function held(options) {
   await press(costs.getByRole("button", { name: /^Your subscription/ }));
   await says(costs, [
     "Used this month, at the AI's list prices.",
-    "about $0.86 for 20 runs",
+    "about 86 cents for 20 runs",
     "A run that has begun is",
   ]);
   assert.doesNotMatch(await costs.textContent(), /price hz doesn't know|Price not known/);
@@ -1238,7 +1239,7 @@ async function otherAi(options) {
   await sound("other", choose);
   assert.deepEqual(errors, []);
   await context.close();
-  // On its page the jobs wait for the same reason, said once, with the same way out.
+  // Inside it the jobs wait for the same reason, said once, with the same way out.
   const waiting = workspace({ ai: "codex", jobs: [{ job: talks, state: "on", next_run: at(5), last_run: null }] });
   const its = await opened(options.browser, { ...options, view: "page", name: "ai-page", hz: waiting });
   await its.page.getByText("Heinzels can't work through Codex yet.").first().waitFor();
@@ -1408,7 +1409,7 @@ async function meet(options) {
   await context.close();
 }
 
-/** What changed stands on its page and below the answer; one press takes it back, and what goes with it is named first. */
+/** What changed stands under "Done" and below the answer; one press takes it back, and what goes with it is named first. */
 async function undo(options) {
   const later = changed("9", { at: at(-0.5), line: `“${blog.title}”: runs every day at 09:00`, turn_id: "t2" });
   const first = changed("5", {
@@ -1428,6 +1429,7 @@ async function undo(options) {
   hz.now.changes = both;
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "undo", hz });
   const list = page.getByRole("region", { name: "Changes", exact: true });
+  await press(page.getByRole("tab", { name: "Done" }));
   await press(page.getByRole("button", { name: /^History: changed 2 times, last / }));
   await list.getByText("You want to read it before the train leaves.").first().waitFor();
   await press(list.getByText("Before and after").last());

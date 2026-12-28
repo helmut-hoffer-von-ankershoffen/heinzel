@@ -109,7 +109,7 @@ describe("ChatPanel", () => {
     const press = new MutationObserver(() => {
       for (const button of document.querySelectorAll<HTMLButtonElement>("button")) {
         const name = button.getAttribute("aria-label") ?? button.textContent ?? "";
-        const next = pressed.size ? /^All about / : /^Look inside$/;
+        const next = pressed.size ? /^Make it large$/ : /^Look inside$/;
         if (pressed.size < 2 && next.test(name)) {
           pressed.add(name);
           button.click();
@@ -123,7 +123,7 @@ describe("ChatPanel", () => {
     expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(helmi);
   });
 
-  it("opens the Heinzel whose page is open, not the one talked to before", async () => {
+  it("opens the Heinzel that is open large, not the one talked to before", async () => {
     const karl = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
     const lotte = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
     const names: Record<string, string> = { [karl]: "Karl", [lotte]: "Lotte" };
@@ -142,9 +142,11 @@ describe("ChatPanel", () => {
     expect(await screen.findByLabelText("Message Lotte")).toBeInTheDocument();
     expect(screen.queryByLabelText("Message Karl")).toBeNull();
     first.unmount();
-    // Somebody chosen on purpose stays, also beside another one's page.
-    renderAt(`/heinzel/${lotte}?chat=${karl}`);
-    expect(await screen.findByLabelText("Message Karl")).toBeInTheDocument();
+    // The chat and the large view beside it are about the same one, whatever chat a link names.
+    const { router } = renderAt(`/heinzel/${lotte}?chat=${karl}`);
+    expect(await screen.findByLabelText("Message Lotte")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/heinzel/${lotte}`);
+    expect(screen.queryByLabelText("Message Karl")).toBeNull();
     localStorage.clear();
   });
 

@@ -7,7 +7,8 @@ import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import { momentWords } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
-import { format, t } from "@/i18n";
+import { t } from "@/i18n";
+import { money } from "@/lib/cost";
 import { type Night, useLastNight, useUndoNight } from "./queries";
 
 const SUMMARY = "flex min-h-11 cursor-pointer list-none items-center gap-2 py-2 [&::-webkit-details-marker]:hidden";
@@ -19,7 +20,7 @@ function facts({ looked_at, left_out, too_much, refused, cost_usd }: Night): str
     left_out > 0 && t(left_out === 1 ? "night.leftOut.one" : "night.leftOut.other", { count: left_out }),
     too_much > 0 && t(too_much === 1 ? "night.tooMuch.one" : "night.tooMuch.other", { count: too_much }),
     refused > 0 && t(refused === 1 ? "night.refused.one" : "night.refused.other", { count: refused }),
-    cost_usd !== null && t("night.cost", { usd: format.usd(cost_usd) }),
+    cost_usd !== null && t("night.cost", { usd: money(cost_usd) }),
   ]
     .filter(Boolean)
     .join(" ");

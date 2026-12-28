@@ -2,7 +2,9 @@
 // a day and later only what is different; read from the oldest to the newest they say what it knows. Nothing is told
 // here that it doesn't hear: a thing hz has no words for stands there under its own name.
 import type { SchemaHeinzelHeard } from "@/api/schema";
+import { spanWords } from "@/heinzel/life";
 import { type MessageKey, t } from "@/i18n";
+import { dayOf } from "@/lib/dayTime";
 import { kilo } from "../room";
 
 type Value = unknown;
@@ -59,9 +61,29 @@ const text = (value: Value): string => {
 };
 const joined = (...parts: Value[]): string => parts.map(text).filter(Boolean).join(", ");
 
+/** How many other Heinzels are here. A line from before 28 December 2026 counted the Heinzel itself as well. */
+function othersHere(rest: Sheet): number {
+  const others = Number(rest.others_here ?? Number(rest.here_with_you) - 1);
+  return Number.isFinite(others) ? Math.max(0, others) : 0;
+}
+
+/** hz tells it "your person"; on the page that is who reads it. */
+const YOUR_PERSON = /^your person\b/;
+/** "Monday, 2026-12-28, 11:29 (Europe/Berlin)" */
+const CLOCK = /^(\p{L}+), \d{4}-\d{2}-\d{2}, (\d{2}:\d{2}).*$/u;
+/** "2026-11-26, 08:12, 32 days ago" */
+const BORN = /^(\d{4}-\d{2}-\d{2}), \d{2}:\d{2}, (.+)$/;
+
 /** What is told of one thing, as one reads it. */
 function words(key: string, value: Value): string {
-  if (!isSheet(value)) return text(value);
+  if (!isSheet(value)) {
+    const said = text(value);
+    if (key === "made_by") return said.replace(YOUR_PERSON, t("senses.you"));
+    // The figures are for its AI, and stand among the lines word for word.
+    if (key === "load") return said.split(" (")[0] ?? said;
+    const born = key === "born" ? BORN.exec(said) : null;
+    return born?.[1] ? joined(spanWords({ first: born[1], kind: "born" }, dayOf(new Date())), born[2]) : said;
+  }
   const { ...rest } = value;
   if (key === "outside") {
     const degrees = typeof rest.degrees === "number" ? `${rest.degrees} °C` : "";
@@ -75,9 +97,10 @@ function words(key: string, value: Value): string {
     return joined(rest.name, rest.role, team, works, from);
   }
   if (key === "heinzels") {
+    const others = othersHere(rest);
     const elsewhere = isSheet(rest.elsewhere_as_last_heard) ? Object.entries(rest.elsewhere_as_last_heard) : [];
     return joined(
-      t("senses.here", { count: text(rest.here_with_you) }),
+      t(others === 0 ? "senses.here.none" : others === 1 ? "senses.here.one" : "senses.here", { count: others }),
       ...elsewhere.map(([place, count]) => t("senses.elsewhere", { count: text(count), place })),
     );
   }
@@ -96,9 +119,6 @@ const labelOf = (key: string): string =>
     : key.replaceAll("_", " ").replace(/^./, (one) => one.toUpperCase());
 const rank = (key: string) => (LABELS.has(key) ? ORDER.indexOf(key) : ORDER.length);
 
-/** The time runs and the load wobbles: only another word for it is something else. */
-const steady = (key: string, said: string) => (key === "load" ? said.split(" (")[0] : said);
-
 /** Every thing it senses now or was told of, in the order of a person's questions. */
 export function sensedRows(now: Sheet, known: Sheet): Sensed[] {
   return [...new Set([...Object.keys(now), ...Object.keys(known)])]
@@ -107,7 +127,7 @@ export function sensedRows(now: Sheet, known: Sheet): Sensed[] {
     .flatMap((key) => {
       const [is, was] = [words(key, now[key]), words(key, known[key])];
       if (!is && !was) return [];
-      const other = key !== "time" && !ASKED.has(key) && was !== "" && steady(key, is) !== steady(key, was);
+      const other = key !== "time" && !ASKED.has(key) && was !== "" && is !== was;
       return {
         key,
         label: labelOf(key),
@@ -116,4 +136,13 @@ export function sensedRows(now: Sheet, known: Sheet): Sensed[] {
         asked: ASKED.has(key),
       };
     });
+}
+
+/** The most of it in a few words: the time, the weather, its Mac, and who writes to it. */
+export function sensedShort(now: Sheet): string {
+  const outside = isSheet(now.outside) ? { ...now.outside, part_of_the_day: undefined, town: undefined } : undefined;
+  const lives = isSheet(now.lives_on) ? (now.lives_on.computer ?? now.lives_on.kind) : undefined;
+  const person = isSheet(now.your_person) ? now.your_person.name : undefined;
+  const time = text(now.time ?? null).replace(CLOCK, "$1, $2");
+  return joined(time, outside && words("outside", outside), lives, person);
 }
