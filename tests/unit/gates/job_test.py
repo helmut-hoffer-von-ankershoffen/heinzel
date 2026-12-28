@@ -17,6 +17,7 @@ from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import JobRights
 from heinzel.modules.heinzel._message_wakes import MessageWakes
+from heinzel.modules.heinzel._with_sound import refuse_unheard
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids, inner
 
 pytestmark = pytest.mark.unit
@@ -140,6 +141,12 @@ def ask_press(evidence, world):
 
 def ask_reports(evidence, world):
     return ask_as(evidence, world, _job_operations._reads_reports)
+
+
+def ask_sound(evidence, _world):
+    """Whether a change with a sound goes through, by what notifies now and what the change says of it."""
+    refuse_unheard(SimpleNamespace(tell=evidence["now"]), evidence["change"])
+    return True
 
 
 GATES = [
@@ -283,6 +290,18 @@ GATES = [
         | {f"by a {kind}": (("caller",), kind) for kind in ("heinzel", "local-agent", "token", "daemon")},
         refusal=HeinzelError,
         crash="how a call came in is a word the head sets itself, never text from outside",
+    ),
+    Gate(
+        function=refuse_unheard,
+        ask=ask_sound,
+        good=lambda: Case(now="never", change={"with_sound": True, "tell": "every-time"}),
+        parts=[],
+        also={
+            "it notifies never": (("change",), {"with_sound": True}),
+            "it shall notify never": (("change", "tell"), "never"),
+            "nothing said of it": (("change", "tell"), None),
+        },
+        refusal=HeinzelError,
     ),
 ]
 
