@@ -13,6 +13,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { type MessageKey, t } from "@/i18n";
+import { OnThisMacOffer } from "@/layout/OnThisMac";
 import { toToml } from "@/layout/settingSchema";
 import { ThemePreviews } from "@/layout/ThemePreviews";
 import { TimeZonePicker } from "@/layout/TimeZonePicker";
@@ -316,7 +317,12 @@ function OptionalStep({ id, onClose }: { id: Exclude<StepId, "you">; onClose: ()
     case "look":
       return <ThemePreviews />;
     case "ai":
-      return <SettingsLink section="ai" label="onboarding.ai.open" />;
+      return (
+        <>
+          <SettingsLink section="ai" label="onboarding.ai.open" />
+          <OnThisMacOffer />
+        </>
+      );
     case "connectors":
       return <SettingsLink section="connectors" label="onboarding.connectors.open" />;
     case "notifications":

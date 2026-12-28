@@ -689,4 +689,36 @@ describe("Onboarding step 7", { timeout: 20_000 }, () => {
     expect(within(dialog).getByRole("button", { name: "Surprise me" })).toBeInTheDocument();
     expect(within(dialog).queryByLabelText("Or in one sentence")).not.toBeInTheDocument();
   });
+
+  it("offers the small model of this Mac in the AI step, with its size, and fetches nothing without the press", async () => {
+    const open = {
+      title: "Small open model",
+      model: "Larch 2B",
+      good_for: "Headings.",
+      licence: "Apache-2.0",
+      page: "https://models.fixture.net/larch",
+      size: 2_147_000_000,
+      stage: "absent",
+      got: 0,
+      seconds_left: null,
+      problem: "",
+      metered: false,
+      at_once: 1,
+      letters: 6000,
+    };
+    const { calls } = mockApi({
+      ...answers,
+      "/api/ai/on-this-mac": { on: true, ready: false, says: "Not downloaded.", apple: null, open },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?onboarding=");
+    const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
+    const steps = within(dialog).getByRole("navigation", { name: "Setup steps" });
+    await user.click(within(steps).getByRole("button", { name: /AI access/ }));
+    const offer = await within(dialog).findByRole("region", { name: "Small open model" });
+    expect(offer).toHaveTextContent("2.1 GB");
+    expect(within(offer).getByRole("button", { name: /Download/ })).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "Skip" }));
+    expect(calls.some((call) => call.url.includes("fetch-model"))).toBe(false);
+  });
 });
