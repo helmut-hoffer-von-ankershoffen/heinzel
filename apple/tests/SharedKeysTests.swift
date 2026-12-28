@@ -11,8 +11,8 @@ struct SharedKeysTests {
     static let first = "made-up-key-one-for-a-trial"
     static let second = "made-up-key-two-for-a-trial"
 
-    /// iCloud Keychain: what one Mac writes, all of them read. It can refuse a write or a removal, or keep a
-    /// key back.
+    /// iCloud Keychain: what one Mac writes, all of them read. It can refuse a write or a removal, answer nothing at
+    /// all, or keep a key back.
     final class Cloud: SharedKeyStore {
         struct Content {
             var facts: [String: Data] = [:]
@@ -20,6 +20,11 @@ struct SharedKeysTests {
             var failing: String?
             /// How many of those writes still pass before the refusals begin.
             var passing = 0
+            /// From the first refused write on, nothing can be read or written.
+            var silences = false
+            var silent = false
+            /// A refused write is there all the same.
+            var takesRefused = false
             /// What can't be removed for now.
             var stuck: String?
             var arriving = false
@@ -28,10 +33,14 @@ struct SharedKeysTests {
         let content = Mutex(Content())
 
         func all(_ shelf: SharedKeyShelf) throws -> [String: Data] {
-            content.withLock { shelf == .facts ? $0.facts : $0.keys.mapValues { _ in Data() } }
+            try content.withLock {
+                if $0.silent { throw SharedKeyProblem.cloud }
+                return shelf == .facts ? $0.facts : $0.keys.mapValues { _ in Data() }
+            }
         }
         func read(_ account: String, _ shelf: SharedKeyShelf) throws -> Data? {
-            content.withLock {
+            try content.withLock {
+                if $0.silent { throw SharedKeyProblem.cloud }
                 if shelf == .facts { return $0.facts[account] }
                 $0.keyReads += 1
                 return $0.arriving ? nil : $0.keys[account]
@@ -39,8 +48,13 @@ struct SharedKeysTests {
         }
         func write(_ account: String, _ data: Data, _ shelf: SharedKeyShelf) throws {
             try content.withLock {
+                if $0.silent { throw SharedKeyProblem.cloud }
                 if let failing = $0.failing, account.hasPrefix(failing) {
-                    if $0.passing == 0 { throw SharedKeyProblem.cloud }
+                    if $0.passing == 0 {
+                        $0.silent = $0.silences
+                        if $0.takesRefused { $0.facts[account] = data }
+                        throw SharedKeyProblem.cloud
+                    }
                     $0.passing -= 1
                 }
                 if shelf == .facts { $0.facts[account] = data } else { $0.keys[account] = data }
@@ -48,9 +62,14 @@ struct SharedKeysTests {
         }
         func remove(_ account: String, _ shelf: SharedKeyShelf) throws {
             try content.withLock {
+                if $0.silent { throw SharedKeyProblem.cloud }
                 if let stuck = $0.stuck, account.hasPrefix(stuck) { throw SharedKeyProblem.cloud }
                 if shelf == .facts { $0.facts[account] = nil } else { $0.keys[account] = nil }
             }
+        }
+        /// All is well again.
+        func answers() {
+            content.withLock { ($0.failing, $0.stuck, $0.silences, $0.silent, $0.takesRefused) = (nil, nil, false, false, false) }
         }
         var facts: String { content.withLock { $0.facts.map { $0.key + String(decoding: $0.value, as: UTF8.self) }.joined() } }
         var keys: [String] { content.withLock { $0.keys.values.map { String(decoding: $0, as: UTF8.self) } } }
@@ -147,6 +166,7 @@ struct SharedKeysTests {
         await takenBackButKeptHere()
         await aFailureWhileTakingBackKeepsTheKeyHere()
         await aFailureBetweenTwoKeysLeavesTheSwitch()
+        await aRefusedEndThatIsThereKeepsTheKeyHere()
         await aFailureWhileTakingBackEverywhere()
         await anotherKeyIsNeverRemoved()
         await anAppThatEndedWhileItTookAKey()
@@ -282,17 +302,19 @@ struct SharedKeysTests {
     /// The dialog said that this Mac keeps the key: so it does, wherever iCloud Keychain stopped answering. The page looks
     /// again at once, and that look removes keys that were taken back.
     @MainActor static func aFailureWhileTakingBackKeepsTheKeyHere() async {
-        for (part, write) in [("mac:", true), ("end:", true), ("key:", false), ("offer:", false)] {
+        for (part, write, silences) in [("mac:", true, false), ("end:", true, false), ("end:", true, true),
+                                        ("key:", false, false), ("offer:", false, false)] {
             let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
             air.login.put(first, at: clock)
             try! await air.share()
             try! await mini.take()
-            cloud.content.withLock { if write { $0.failing = part } else { $0.stuck = part } }
+            cloud.content.withLock { if write { $0.failing = part } else { $0.stuck = part }; $0.silences = silences }
             let failed = await problem { try await air.back(everywhere: false) }
             precondition(failed == .cloud, part)
-            let during = await air.facts()
-            precondition(air.login.key == first && during.here, "\(part) this Mac keeps the key")
-            cloud.content.withLock { $0.failing = nil; $0.stuck = nil }
+            // The page looks again at once: with nothing to read it gets no facts.
+            let during = try? await air.keys.facts(option: option)
+            precondition(air.login.key == first && during?.here == (silences ? nil : true), "\(part) this Mac keeps the key")
+            cloud.answers()
             clock += 300
             await air.keys.settle()
             precondition(air.login.key == first, "\(part) also at a later look")
@@ -316,7 +338,7 @@ struct SharedKeysTests {
     /// Mac still shares its key, says so, and the same button does the rest.
     @MainActor static func aFailureBetweenTwoKeysLeavesTheSwitch() async {
         // The keys' names are random: often enough that no order passes by luck.
-        for _ in 0..<12 {
+        for round in 0..<24 {
             let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
             air.login.put(first, at: clock)
             try! await air.share()
@@ -324,10 +346,10 @@ struct SharedKeysTests {
             clock += 60
             air.login.put(second, at: clock)
             try! await air.share(second)
-            cloud.content.withLock { $0.failing = "end:"; $0.passing = 1 }
+            cloud.content.withLock { $0.failing = "end:"; $0.passing = 1; $0.silences = round % 2 == 1 }
             let failed = await problem { try await air.back(everywhere: false) }
             precondition(failed == .cloud)
-            cloud.content.withLock { $0.failing = nil }
+            cloud.answers()
             let facts = await air.facts()
             let list = await states(air)
             precondition(facts.offer?.used == true && list == ["Air uses here", "Mini waits"], "\(list)")
@@ -336,6 +358,26 @@ struct SharedKeysTests {
             await air.keys.settle()
             let after = await states(air)
             precondition(air.login.key == second && mini.login.key == nil && after == ["Air own here", "Mini gone"], "\(after)")
+        }
+    }
+
+    /// iCloud Keychain may refuse the end of this Mac's key, answer nothing more, and have it all the same. The dialog said
+    /// that this Mac keeps the key, so nothing counts it as shared again before that can be read.
+    @MainActor static func aRefusedEndThatIsThereKeepsTheKeyHere() async {
+        for silences in [false, true] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            air.login.put(first, at: clock)
+            try! await air.share()
+            try! await mini.take()
+            cloud.content.withLock { $0.failing = "end:"; $0.takesRefused = true; $0.silences = silences }
+            let failed = await problem { try await air.back(everywhere: false) }
+            precondition(failed == .cloud)
+            cloud.answers()
+            await air.keys.settle()
+            await mini.keys.settle()
+            let list = await states(air)
+            precondition(air.login.key == first && list == ["Air own here", "Mini gone"], "\(silences) \(list)")
+            precondition(mini.login.key == nil && cloud.keys.isEmpty)
         }
     }
 

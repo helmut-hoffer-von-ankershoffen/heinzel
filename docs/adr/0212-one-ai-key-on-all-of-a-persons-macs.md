@@ -49,8 +49,9 @@ Chosen option: **iCloud Keychain, through the signed Mac app**. The app alone ho
    Each Mac removes its own copy when its app next looks: at start, when it comes to the front, and every five minutes.
    No press is needed there, because it was made on the Mac that took the key back. A Mac that keeps the key says so
    before anything is taken back, so a failure on the way never costs it its copy. Its own key is ended last, so after
-   such a failure its page still has the switch to take the rest back. A key left in iCloud Keychain by a failure is
-   removed at the next look of any Mac.
+   such a failure its page still has the switch to take the rest back. Where iCloud Keychain can't be read either, the
+   switch is back at the first look that can: only then is it known whether this Mac's key was ended. A key left in
+   iCloud Keychain by a failure is removed at the next look of any Mac.
 5. **Who still has it.** Every Mac writes one line about its own copy: it uses the key, removed it, or has another one
    since. The list shows a Mac as waiting until that Mac itself said that its copy is gone. Whether a key arrived is read
    from the keychain, not from how hz ended. An error of the keychain counts as no answer, never as "removed". A Mac whose
@@ -93,13 +94,18 @@ The answer is a fact or a word for what went wrong.
 - Bad: a key typed on a Mac in the very moment its app removes a shared one there can be removed with it.
 - Bad: if the app ends before it noted that time, and another key is typed on that Mac within 90 seconds of the press and
   before the app looks again, that one counts as the shared key.
+- Bad: if the app ends while it takes a key back, or before iCloud Keychain can be read again, the other Macs may still
+  use the key while this Mac's switch is off. Sharing it again and taking it back does the rest.
+- Bad: if the app ends while it takes a newer shared key, before hz kept that one, the Mac lists its older shared key as its
+  own, and taking that one back doesn't remove it there.
 - Bad: a Mac that was given away stays in the list as waiting.
 
 ### Confirmation
 
 `apple_shared_keys_test.py` compiles the app's part and runs it on made-up Macs with one made-up cloud. It holds the
-presses, the replaced key, the key taken back from a Mac that slept, a refusal, a failure at each step of sharing, taking
-and taking back, a key typed by hand after a take cut short, a login keychain that gives an error, and that the key is in
-no fact, argument or answer. `KeyOnMyMacs.test.tsx` holds what the dialog says and in which order it asks,
-`ai_access_key_test.py` that `key-place` tells no value, and `apple_macos_developer_id_test.py` who is in the keychain
-group. Two real Macs with a signed candidate and a made-up key are still to be tried.
+presses, the replaced key, the key taken back from a Mac that slept, a refusal, a failure at each step of sharing,
+taking and taking back, an iCloud Keychain that then can't be read either, a key typed by hand after a take cut short, a
+login keychain that gives an error, and that the key is in no fact, argument or answer. `KeyOnMyMacs.test.tsx` holds
+what the dialog says and in which order it asks, `ai_access_key_test.py` that `key-place` tells no value, and
+`apple_macos_developer_id_test.py` who is in the keychain group. Two real Macs with a signed candidate and a made-up key
+are still to be tried.

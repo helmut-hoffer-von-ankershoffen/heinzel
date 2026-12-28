@@ -150,6 +150,9 @@ final class SharedKeys {
     private var settling = false
     /// This Mac's lines that iCloud Keychain didn't take yet, by AI: they count here, and each look tries them again.
     private var unlisted: [String: SharedKeyCopy] = [:]
+    /// This Mac's lines from before a taking back that iCloud Keychain stopped, by AI: whether its key is still shared is
+    /// known only when iCloud Keychain can be read again.
+    private var stopped: [String: SharedKeyCopy] = [:]
 
     init(store: any SharedKeyStore, login: any SharedKeyLogin, machine: Machine, now: @escaping () -> Date = { .now },
          run: @escaping Run) {
@@ -313,8 +316,10 @@ final class SharedKeys {
                                 encoded(SharedKeyEnd(key: key, option: option, from: machine.name, at: now())), .facts)
             }
         } catch {
-            // This Mac's key is still shared then: its line says so again, and the page offers to take it back.
-            if !everywhere, let mine, let left = try? self.shelf(option), left.ends[mine.key] == nil { keep(mine) }
+            // This Mac's key is still shared then: its line says so again, and the page offers to take it back. Where
+            // iCloud Keychain can't be read now either, that is done at the first look that can.
+            if !everywhere { stopped[option] = mine }
+            _ = try? self.shelf(option)
             throw error
         }
         try dropKeys(option) { _ in true }
@@ -419,6 +424,10 @@ final class SharedKeys {
     /// The facts of one AI, with what this Mac knows of its own copy.
     private func shelf(_ option: String) throws -> Shelf {
         var shelf = try Shelf(store.all(.facts), option: option)
+        if let mine = stopped.removeValue(forKey: option), shelf.ends[mine.key] == nil {
+            keep(mine)
+            shelf.copies[machine.id] = mine
+        }
         if let line = unlisted[option] { shelf.copies[machine.id] = line }
         return shelf
     }
