@@ -583,6 +583,7 @@ class ThingTools(MoodTools, WebTools):
             turn=self._turn,
             heard=self._sees,
             outside=lambda: self._as_it_stands().heard,
+            read=self._read_data,
             watched=self._as_it_stands().watched,
         )
         things.places = self._make.places

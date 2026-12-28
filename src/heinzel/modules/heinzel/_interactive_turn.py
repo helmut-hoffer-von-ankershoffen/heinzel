@@ -498,6 +498,7 @@ class InteractiveTurn(TurnRecords):
                 "Only propose what the person requests; ask for missing details. "
                 + rules_of(self._crud, session_id, events)
                 + anew(CREW_SAYS)
+                + getattr(job_tools, "says", "")
                 + through_use_tool(own.offered)
             )
             end: dict[str, Any] = {"status": "completed"}

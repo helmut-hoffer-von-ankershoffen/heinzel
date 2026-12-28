@@ -16,11 +16,12 @@ from pathlib import Path
 import pytest
 
 from heinzel import CurrentUser, HeinzelError
-from heinzel.modules.heinzel import _command_ended, _command_words, _commands
+from heinzel.modules.heinzel import _command_ended, _command_room, _command_start, _command_words, _commands
 from heinzel.modules.heinzel import _command_kept as kept
 from heinzel.modules.heinzel._command_mark import inside
 from heinzel.modules.heinzel._command_models import Asked
 from heinzel.modules.heinzel._command_operations import command_jobs
+from heinzel.modules.heinzel._command_tools import HandTools
 from heinzel.modules.heinzel._commands import Commands, Turn
 from heinzel.modules.heinzel._data_journal import STRANGER, note_stranger, turns_that_heard_a_stranger, turns_that_read
 from heinzel.modules.heinzel._given_folders import GivenTo
@@ -28,6 +29,7 @@ from heinzel.modules.heinzel._note_tools import RunNoteTools
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.heinzel._turn_stop import ask_to_stop
+from heinzel.services.core._guarded_settings import SettingNames, setting_refusal
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 from tests.unit.modules.heinzel_thing_turn_test import Chat, results
@@ -61,6 +63,10 @@ class Hands(Chat):
         """What the Heinzel hears of these commands."""
         [said] = results(self.says("Do it", calls=[("run", {"commands": list(commands)})], **about))
         return said
+
+    def runs(self, *calls: dict) -> list[str]:
+        """What it hears of several calls of one command each, one after the other in one answer."""
+        return results(self.says("Do it", calls=[("run", {"commands": [each]}) for each in calls]))
 
     def look(self, **what) -> str:
         [said] = results(self.says("And?", calls=[("processes", what)]))
@@ -210,7 +216,7 @@ def test_a_command_in_the_background_ends_after_the_answer_and_wakes_its_heinzel
         assert _command_ended.tell(pip.kernel, pip.session, command)
         assert not _command_ended.tell(pip.kernel, pip.session, command)
     [(session, text, about)] = woken
-    assert (session, about) == (pip.session, {"outside": False, "mark": command})
+    assert (session, about) == (pip.session, {"outside": False, "private": False, "mark": command})
     assert "“Count the words”" in text
     assert "done, after 2" in text
     assert "\nThe last it printed:\n2\nYour person waits" in text
@@ -246,7 +252,7 @@ def test_four_run_in_the_background_for_one_and_twelve_for_all(pip, monkeypatch)
     said = pip.run(*[one("sleep 60", f"Number {number}", background=True) for number in range(5)])
     assert len(ids(said)) == 4
     assert "“Number 4”: not started. 4 of yours run in the background already" in said
-    monkeypatch.setattr(_commands, "OF_ALL", 4)
+    monkeypatch.setattr(_command_room, "OF_ALL", 4)
     with pip.user.local("cli"):
         other = pip.crud.new_chat("another", "Tom").session_id
     with pip.user.local("web-session"):
@@ -259,7 +265,8 @@ def test_four_run_in_the_background_for_one_and_twelve_for_all(pip, monkeypatch)
 def test_a_command_ends_when_its_time_is_up_or_it_prints_too_much(pip, monkeypatch):
     monkeypatch.setattr(_commands, "PRINTED", 100_000)
     with pip.user.local("web-session"):
-        asked = [Asked(name="a", command="yes"), Asked(name="b", command="trap '' TERM; sleep 60 & wait; sleep 60")]
+        prints = "head -c 200000 /dev/zero | tr '\\0' a; sleep 60"
+        asked = [Asked(name="a", command=prints), Asked(name="b", command="trap '' TERM; sleep 60 & wait; sleep 60")]
         asked[1] = asked[1].model_copy(update={"minutes": 0})
         started = pip.commands.start(asked, FREE)
         pip.commands.wait(started, lambda: False)
@@ -275,20 +282,23 @@ def test_stop_what_you_are_running_ends_all_and_nothing_is_left(pip):
         "trap '' TERM; python3 -c 'import os,time\nif os.fork()==0:\n os.setsid(); time.sleep(300)'; "
         "echo a > a; sleep 300"
     )
-    said = pip.run(one(line, "Stubborn", background=True), one("sleep 300", "Meek", background=True))
-    first, second = ids(said)
+    with pip.user.local("web-session"):
+        asked = [Asked(name="Stubborn", command=line, background=True)]
+        asked.append(Asked(name="Meek", command="sleep 300", background=True))
+        first, second = [each.about.id for each in pip.commands.start(asked, FREE)]
     until = time.monotonic() + SOON
     while not (pip.files / "a").exists() and time.monotonic() < until:
         time.sleep(scaled(0.05))
     assert len(inside(first)) >= 2
-    said = pip.look(do="stop")
+    stop = ("processes", {"do": "stop"})
+    said, none, before = results(pip.says("Stop all", calls=[stop, stop, ("processes", {"do": "stop", "id": first})]))
     assert "“Stubborn”" in said
     assert "“Meek”" in said
     assert said.count("was stopped, after") == 2
     assert "Files: made a." in said
     assert inside(first) == inside(second) == []
-    assert "None of your commands runs" in pip.look(do="stop")
-    assert "had ended before: was stopped" in pip.look(do="stop", id=first)
+    assert "None of your commands runs" in none
+    assert "had ended before: was stopped" in before
 
 
 def test_the_persons_stop_of_an_answer_ends_what_it_waits_for_and_not_the_background(pip):
@@ -349,12 +359,12 @@ def test_a_heinzel_that_moves_hears_that_its_commands_were_stopped_for_that(pip,
     assert "was stopped because this Heinzel moves to another computer" in woken[0][1]
 
 
-def test_what_ran_when_hz_ended_is_ended_and_the_heinzel_hears_why(pip, woken):
+def test_what_ran_when_hz_ended_is_ended_and_the_heinzel_hears_why(pip, woken, monkeypatch):
     """A keeper sees the end of the hz that started it at once; one that is gone itself is noticed at the next look."""
     hz = subprocess.Popen(["/bin/sleep", "300"])
     with pip.user.local("web-session"):
         commands = pip.commands
-        commands._service = lambda: hz.pid
+        monkeypatch.setattr(_commands, "service_of", lambda _crud: hz.pid)
         [first, second] = commands.start([Asked(name="a", command="sleep 300", background=True)] * 2, FREE)
         gone = json.loads((commands._mine / second.about.id / "keeper.json").read_text())["pid"]
         os.kill(gone, signal.SIGKILL)
@@ -517,6 +527,13 @@ def test_the_network_never_runs_beside_what_sees_private_or_marked_things(pip):
     assert "\nplain\n" in said
 
 
+def test_with_the_network_a_program_can_tell_which_web_server_is_real(pip):
+    said = pip.run(one('head -c 9999999 "$SSL_CERT_FILE" "$CURL_CA_BUNDLE" | grep -c BEGIN', network=True))
+    assert int(re.search(r"\n(\d+)\n", said)[1]) > 100
+    if "node" in pip.commands.programs():
+        assert "\n3\n" in pip.run(one("node -p 1+2"))
+
+
 def test_what_sees_marked_things_never_runs_beside_the_network(pip):
     online = one("sleep 60", "Online", network=True, background=True)
     marked = one("sleep 60", "Marked", marked=True, background=True)
@@ -562,6 +579,22 @@ def test_a_run_reads_no_private_note_by_a_command(pip):
         assert turns_that_read(pip.crud.repository.control_read(pip.session).events)
 
 
+def test_while_commands_are_off_the_heinzel_says_where_its_person_switches_them_on(pip, monkeypatch):
+    def tools() -> HandTools:
+        with pip.user.local("web-session"):
+            return HandTools(pip.crud, pip.session, pip.kernel)
+
+    off = tools()
+    assert (off.says, "run" in off.names) == ("", True)
+    monkeypatch.setattr(_commands, "users_feature_enabled", lambda _name: False)
+    off = tools()
+    assert "“Preview features”, the switch “Heinzel hands”" in off.says
+    assert "run" not in off.names
+    assert setting_refusal("hz.features") or setting_refusal("hz.features", SettingNames.of(pip.kernel))
+    monkeypatch.setattr(_commands.fence, "missing", lambda: "Commands need macOS")
+    assert not tools().says
+
+
 def test_the_page_can_list_what_a_chat_did_after_a_command(pip):
     """Its names are one word each, and the list once took them for a forged entry."""
     pip.run(one("true"))
@@ -587,7 +620,7 @@ def test_without_the_flag_or_the_fence_there_is_no_such_tool(pip, monkeypatch):
 
 
 def test_no_command_starts_when_the_fence_does_not_hold(pip, monkeypatch):
-    monkeypatch.setattr(_commands, "_proven", set())
+    monkeypatch.setattr(_command_start, "_proven", set())
 
     def refuses(*_: object) -> None:
         msg = "The sandbox of this macOS did not hold"

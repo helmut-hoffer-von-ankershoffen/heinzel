@@ -24,13 +24,30 @@ import sqlite3
 import stat
 import sys
 import time
-from collections.abc import Callable, Generator, Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Sequence
 from pathlib import Path
 from secrets import token_hex
-from typing import Any, Final, Literal, NamedTuple
+from typing import Final, NamedTuple
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._space_changes import (
+    FITS,
+    OLDER,
+    SINCE,
+    YOU,
+    Change,
+    Looked,
+    Newest,
+    Page,
+    Runs,
+    State,
+    What,
+    Whose,
+    change_of,
+    fitting,
+    older,
+    whose_of,
+)
 
 KEPT_DAYS: Final = 30
 LARGE: Final = 10 * 1024 * 1024
@@ -49,8 +66,6 @@ RECORDS: Final = "heinzel-space"
 """In hz's state folder: one folder for each folder it looks at."""
 NOBODY: Final = ("", "", "")
 """In place of a command whose chat was deleted."""
-YOU: Final = "you"
-"""In place of a Heinzel, where its person brought a file back."""
 GIVEN: Final = 1
 STRANGER: Final = 2
 _MARK: Final = b"dev.heinzel.outside"
@@ -58,6 +73,8 @@ _FROM_THE_WEB: Final = b"com.apple.quarantine"
 """What a browser or a mail program leaves on a file it saved."""
 _NO_LINKS: Final = 0x20000000 if sys.platform == "darwin" else os.O_NOFOLLOW
 """`O_NOFOLLOW_ANY`: no link on the whole way."""
+_NO_COPIES: Final = 2
+"""In a list whose last look kept no copies."""
 _UNSEEN: Final = frozenset({"node_modules", "__pycache__"})
 _TABLES: Final = """
 -- Of a change, `outside` is the mark of what the file was before, and `since` the one it has from then on.
@@ -66,88 +83,8 @@ CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, ino INTEGER, size INTEG
 CREATE TABLE IF NOT EXISTS changes (number INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, what TEXT NOT NULL,
   path TEXT NOT NULL, size INTEGER, copy TEXT, outside INTEGER NOT NULL, whose TEXT NOT NULL, since INTEGER);
 CREATE INDEX IF NOT EXISTS changes_at ON changes (at);
+CREATE TABLE IF NOT EXISTS came (at REAL NOT NULL, outside INTEGER NOT NULL);
 """
-
-_SINCE: Final = """coalesce(it.since, CASE it.what WHEN 'removed' THEN it.outside ELSE coalesce(
-  (SELECT next.outside FROM changes AS next WHERE next.path = it.path AND next.number > it.number
-    ORDER BY next.number LIMIT 1),
-  (SELECT files.outside FROM files WHERE files.path = it.path), it.outside) END)"""
-"""The mark of a file since a change `it`; for one noted before 26 December 2026 what was noted of the file next."""
-
-What = Literal["made", "changed", "removed"]
-
-
-class Whose(NamedTuple):
-    """The command a change came from."""
-
-    session: str
-    command: str
-    name: str
-
-
-@dataclass(frozen=True, slots=True)
-class Change:
-    """One file that is another one now."""
-
-    number: int
-    at: float
-    what: What
-    path: str
-    """In the folder, with `/` between the names."""
-    size: int | None
-    """How large the file is now; None when it is gone."""
-    before: bool
-    """Whether what it was before can be brought back."""
-    outside: int
-    """Whose words may be in it: 0, `GIVEN` or `STRANGER`."""
-    whose: tuple[Whose, ...]
-    """The commands that ran then; none when it was somebody else, such as the person."""
-
-
-class Looked(NamedTuple):
-    """What a look found."""
-
-    changes: list[Change]
-    whole: bool
-    """False when there are more files than hz looks at."""
-
-
-@dataclass(frozen=True, slots=True)
-class Page:
-    """Which part of the list is wanted, the newest first."""
-
-    most: int = 100
-    session: str = ""
-    """Only what a command of this Heinzel may have done."""
-    holds: "Callable[[str], bool] | None" = None
-    """Whether the line of a change is one that is looked for: its path, and the names of the commands."""
-    before: tuple[float, int] | None = None
-    """Only what is older than this time, and at this very time has a smaller number."""
-    command: str = ""
-    """Only what this command may have done."""
-    path: str = ""
-    """Only this file."""
-
-
-class Newest(NamedTuple):
-    """One file, with the newest of the changes that were looked for."""
-
-    change: Change
-    made: int
-    """How often it was made before that; the same for the next two."""
-    changed: int
-    removed: int
-    later: bool
-    """Whether somebody else changed it since."""
-
-
-class State(NamedTuple):
-    """What a file was at one moment."""
-
-    there: bool
-    """Whether there was a file."""
-    raw: bytes | None
-    """What was in it; None when hz has no copy: it was too large, or that is too long ago."""
 
 
 class _Row(NamedTuple):
@@ -161,6 +98,11 @@ class _Row(NamedTuple):
 
 _SHUT: Final = _Row(0, 0, 0, 0, None, STRANGER)
 """How a folder stands in the list that hz can't see into: as one with a stranger's words."""
+
+
+def _came_since(db: sqlite3.Connection, at: float) -> int:
+    """The mark of what has come into the folder since then, at worst."""
+    return int(db.execute("SELECT max(outside) FROM came WHERE at >= ?", (at,)).fetchone()[0] or 0)
 
 
 def _hidden(path: str) -> bool:
@@ -233,39 +175,61 @@ def from_outside(file: int) -> bool:
 class SpaceRecord:
     """The files of one folder, as hz saw them last, and every change since."""
 
-    def __init__(self, folder: Path, own: Path) -> None:
-        """`folder`: where Heinzels work, with links followed. `own`: a folder of hz for its copies and its list."""
-        self.folder, self._own, self._copies = folder, own, own / "copies"
+    def __init__(
+        self, folder: Path, own: Path, runs: Callable[[], Iterable[Runs]] = tuple, *, copies: bool = True
+    ) -> None:
+        """`folder`: where Heinzels work, with links followed. `own`: a folder of hz for its copies and its list.
+
+        `runs`: the commands that may write into it now. Every look asks, whoever looks and why: else what such a
+        command wrote so far would be noted as nobody's and without a mark.
+        `copies`: whether to keep what a file was. Not in a folder that a person gave only to be read: nothing is
+        changed there, and a file they delete must not live on with hz.
+        """
+        self._keeps = copies
+        self.folder, self._own, self._copies, self._runs = folder, own, own / "copies", runs
         self._mac = _Mac()
 
     # Looking ----------------------------------------------------------------------------------------------------------
 
     def look(self, whose: Sequence[Whose] = (), *, outside: int = 0) -> Looked:  # noqa: C901 - one list, one transaction
-        """Find what is different since the last look, and note it as done by `whose`.
+        """Find what is different since the last look, and note it as done by `whose` and by the commands that run.
 
-        `outside`: whose words they may have written; whatever they made or changed gets that mark.
+        `outside`: whose words they may have written; whatever they made or changed gets that mark. So does what they
+        wrote while a marked file came in from somewhere else, for they may have read it.
         """
         with self._list() as db:
             known = {str(row[0]): _Row(*row[1:7]) for row in db.execute("SELECT * FROM files")}
-            first = not db.execute("PRAGMA application_id").fetchone()[0]  # an empty folder is a first look too
+            by_a_tool = outside if any(not each.command for each in whose) else 0  # commands tell each other (`beside`)
+            state = db.execute("PRAGMA application_id").fetchone()[0]
+            first = not state  # an empty folder is a first look too
             seen, whole, shut = self._walk()
+            running = list(self._runs())  # after the walk: one is written down before it starts
+            whose = [*whose, *(each.whose for each in running if each.whose not in whose)]
+            outside = max([outside, *(max(each.outside, _came_since(db, each.since)) for each in running)])
             by_number = {row.ino: path for path, row in known.items()}
             if any(row == _SHUT and path not in shut for path, row in known.items()):
-                outside = STRANGER  # hz sees now what somebody had kept from it
+                outside = by_a_tool = STRANGER  # hz sees now what somebody had kept from it
             now, room = time.time(), _COPIED
+            came = 0 if first else max(self._came(seen, known), STRANGER if shut - known.keys() else 0)
+            outside = max(outside, came if whose else 0)
+            if came or (
+                by_a_tool and not first and any(known.get(path, ())[:4] != found for path, found in seen.items())
+            ):
+                db.execute("INSERT INTO came VALUES (?, ?)", (now, max(came, by_a_tool)))
             changes: list[Change] = []
             said = json.dumps(whose)
             for path, found in seen.items():
-                before = known.get(path)
-                if before is not None and before[:4] == found:
+                before, keep = known.get(path), self._keeps and len(seen) <= MOST_KEPT and not _hidden(path)
+                still = before is not None and before[:4] == found
+                if still and not (keep and state == _NO_COPIES):  # else a command may change it from now on
                     continue
-                moved = known.get(by_number.get(found[0], ""))
-                marked = max(outside, before.outside if before else 0, moved.outside if moved else 0)
-                row, room = self._taken(path, found, marked, room, keep=len(seen) <= MOST_KEPT and not _hidden(path))
+                moved, had = known.get(by_number.get(found[0], "")), before.outside if before else 0
+                marked = had if still else max(outside, had, moved.outside if moved else 0)
+                row, room = self._taken(path, found, marked, room, keep=keep)
                 if row is None:
                     continue  # it is gone again, or no plain file any more
                 db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?, ?, ?, ?, ?)", (path, *row))
-                if first or _hidden(path) or (before is not None and self._same(before, row)):
+                if first or still or _hidden(path) or (before is not None and self._same(before, row)):
                     continue
                 what: What = "made" if before is None else "changed"
                 changes.append(self._note(db, now, what, path, row.size, before, row.outside, whose, said))
@@ -279,10 +243,26 @@ class SpaceRecord:
                     gone = known[path]
                     changes.append(self._note(db, now, "removed", path, None, gone, gone.outside, whose, said))
             db.execute(f"PRAGMA user_version = {int(not whole)}")
-            db.execute("PRAGMA application_id = 1")
+            db.execute(f"PRAGMA application_id = {1 if self._keeps else _NO_COPIES}")
             if changes or first:
                 self._tidy(db, now)
         return Looked(sorted(changes, key=lambda each: each.path), whole)
+
+    def _came(self, seen: dict[str, tuple[int, int, int, int]], known: dict[str, _Row]) -> int:
+        """The mark of the files that carry one and were not known to do so: whose words came in since the last look."""
+        worst = 0
+        for path, found in seen.items():
+            before = known.get(path)
+            if before is not None and (before[:4] == found or before.outside == STRANGER):
+                continue
+            with contextlib.suppress(OSError):
+                file = os.open(self.folder / path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | _NO_LINKS)
+                try:
+                    had = self._mac.marked(file)
+                finally:
+                    os.close(file)
+                worst = max(worst, had if before is None or had > before.outside else 0)
+        return worst
 
     @staticmethod
     def _note(  # noqa: PLR0913, PLR0917 - one line of the list
@@ -404,8 +384,25 @@ class SpaceRecord:
 
     # What is known ----------------------------------------------------------------------------------------------------
 
-    def closed(self, above: int = 0) -> tuple[Path, ...] | None:
+    def made_by(self, session: str, commands: Collection[str], heard: int) -> frozenset[str]:
+        """The files that these commands of one Heinzel made, and nobody else has changed or could have by now.
+
+        `heard`: only those with a mark up to this one. A page it saved is new to it until it has heard such words.
+        """
+        with self._list() as db:
+            rows = db.execute("SELECT path, what, whose FROM changes ORDER BY number").fetchall()
+            known = {str(row[0]) for row in db.execute("SELECT path FROM files WHERE outside <= ?", (heard,))}
+        theirs = dict[str, bool]()
+        for path, what, said in rows:
+            whose = whose_of(said)
+            did = bool(whose) and all(each.session == session and each.command in commands for each in whose)
+            theirs[path] = did and (what == "made" or (what == "changed" and theirs.get(path, False)))
+        return frozenset(path for path, all_theirs in theirs.items() if all_theirs and path in known)
+
+    def closed(self, above: int = 0, but: Collection[str] = ()) -> tuple[Path, ...] | None:
         """The places with a mark higher than `above`, as few as they can be said in; None when it is nearly all.
+
+        `but`: files that stay open all the same.
 
         A folder in which every file is marked is named as a whole, but never the folder itself.
         """
@@ -413,7 +410,8 @@ class SpaceRecord:
             if db.execute("PRAGMA user_version").fetchone()[0]:
                 return None  # hz has not seen all of them
             rows = [
-                (str(path), int(outside) > above) for path, outside in db.execute("SELECT path, outside FROM files")
+                (str(path), int(outside) > above and path not in but)
+                for path, outside in db.execute("SELECT path, outside FROM files")
             ]
         clean = {up for path, outside in rows if not outside for up in _above(path)}
         places = set[str]()
@@ -450,27 +448,27 @@ class SpaceRecord:
         """A part of what was changed in here, the newest first."""
         with self._list() as db:
             rows = db.execute(
-                f"SELECT number, at, what, path, size, copy, {_SINCE}, whose FROM changes AS it "  # noqa: S608 - no word of it comes from outside
-                f"WHERE {_FITS} AND {_OLDER}",
-                (*_fitting(db, wanted), *_older(wanted)),
+                f"SELECT number, at, what, path, size, copy, {SINCE}, whose FROM changes AS it "  # noqa: S608 - no word of it comes from outside
+                f"WHERE {FITS} AND {OLDER}",
+                (*fitting(db, wanted), *older(wanted)),
             ).fetchall()
-        return [_change(row) for row in rows]
+        return [change_of(row) for row in rows]
 
     def files(self, wanted: Page) -> list[Newest]:
         """The files something was done to, each once: by its newest change, the newest first."""
         with self._list() as db:
             rows = db.execute(
                 # SQLite takes the other columns from the row that has the MAX.
-                f"SELECT number, at, what, path, size, copy, {_SINCE}, whose, made, changed, removed, "  # noqa: S608 - as above
+                f"SELECT number, at, what, path, size, copy, {SINCE}, whose, made, changed, removed, "  # noqa: S608 - as above
                 "EXISTS (SELECT 1 FROM changes AS other WHERE other.path = it.path AND other.number > it.number) "
                 "FROM (SELECT MAX(number) AS number, at, what, path, size, copy, outside, since, whose, "
                 "SUM(what = 'made') AS made, SUM(what = 'changed') AS changed, SUM(what = 'removed') AS removed "
-                f"FROM changes WHERE {_FITS} GROUP BY path) AS it WHERE {_OLDER}",
-                (*_fitting(db, wanted), *_older(wanted)),
+                f"FROM changes WHERE {FITS} GROUP BY path) AS it WHERE {OLDER}",
+                (*fitting(db, wanted), *older(wanted)),
             ).fetchall()
         return [
             Newest(
-                _change(row[:8]),
+                change_of(row[:8]),
                 made=row[8] - (row[2] == "made"),
                 changed=row[9] - (row[2] == "changed"),
                 removed=row[10] - (row[2] == "removed"),
@@ -483,7 +481,7 @@ class SpaceRecord:
         """Which of these changes their person has undone."""
         with self._list() as db:
             rows = db.execute("SELECT whose FROM changes WHERE instr(whose, ?)", (f'["{YOU}"',)).fetchall()
-        undone = {by.command for row in rows for by in _whose(row[0]) if by.session == YOU}
+        undone = {by.command for row in rows for by in whose_of(row[0]) if by.session == YOU}
         return {number for number in numbers if str(number) in undone}
 
     def states(self, number: int) -> tuple[Change, State, State]:
@@ -492,7 +490,7 @@ class SpaceRecord:
         Raises:
             HeinzelError: If there is no such change.
         """
-        fields = f"number, at, what, path, size, copy, {_SINCE}, whose"
+        fields = f"number, at, what, path, size, copy, {SINCE}, whose"
         with self._list() as db:
             row = db.execute(f"SELECT {fields} FROM changes AS it WHERE number = ?", (number,)).fetchone()  # noqa: S608 - no word of it comes from outside
             if row is None:
@@ -504,7 +502,7 @@ class SpaceRecord:
                 ).fetchone()
                 or db.execute("SELECT copy FROM files WHERE path = ?", (row[3],)).fetchone()
             )
-            found = _change(row)
+            found = change_of(row)
             return (
                 found,
                 State(found.what != "made", self._kept(row[5]) if found.what != "made" else None),
@@ -516,6 +514,34 @@ class SpaceRecord:
             return (self._copies / copy).read_bytes() if copy else None
         except OSError:
             return None
+
+    def worst_since(self, at: float) -> int:
+        """Whose words may be in what has come into the folder since then, at worst; hidden files count as well."""
+        with self._list() as db:
+            return _came_since(db, at)
+
+    def comes(self, at: float) -> int:
+        """The same with what no look has seen yet. It notes nothing and holds nobody up, so a look elsewhere may ask.
+
+        Where hz can't tell, it is a stranger's.
+        """
+        try:
+            there = f"{(self._own / 'space.sqlite').as_uri()}?mode=ro"
+            with contextlib.closing(sqlite3.connect(there, uri=True)) as db:
+                known = {str(row[0]): _Row(*row[1:7]) for row in db.execute("SELECT * FROM files")}
+                if not db.execute("PRAGMA application_id").fetchone()[0]:
+                    return STRANGER
+                worst = _came_since(db, at)
+        except (sqlite3.Error, OSError):
+            return STRANGER
+        seen, _, shut = self._walk()
+        return max(worst, self._came(seen, known), STRANGER if shut - known.keys() else 0)
+
+    def mark_before(self, number: int) -> int:
+        """The mark of what a file was before this change; 0 if hz knows of no such change."""
+        with self._list() as db:
+            row = db.execute("SELECT outside FROM changes WHERE number = ?", (number,)).fetchone()
+        return int(row[0]) if row is not None else 0
 
     def restore(self, number: int) -> Change:
         """Bring back what a file was before this change; what stands there now is kept the same way.
@@ -694,6 +720,7 @@ class SpaceRecord:
     def _tidy(self, db: sqlite3.Connection, now: float) -> None:
         """Forget what a file was longer ago than that is kept, and delete each copy nothing names any more."""
         db.execute("UPDATE changes SET copy = NULL WHERE at < ? AND copy NOT NULL", (now - KEPT_DAYS * 86_400,))
+        db.execute("DELETE FROM came WHERE at < ?", (now - 86_400,))  # no command runs that long
         named = {row[0] for row in db.execute("SELECT copy FROM files UNION SELECT copy FROM changes")}
         for name in self._names():
             if name not in named:
@@ -739,41 +766,6 @@ def _above(path: str) -> list[str]:
     return ["/".join(parts[: number + 1]) for number in range(len(parts))]
 
 
-_FITS: Final = (
-    "(? = '' OR instr(whose, ?)) AND (? = '' OR instr(whose, ?)) AND (? = '' OR path = ?) AND holds(path, whose)"
-)
-_OLDER: Final = "(at < ? OR (at = ? AND number < ?)) ORDER BY at DESC, number DESC LIMIT ?"
-
-
-def _fitting(db: sqlite3.Connection, wanted: Page) -> tuple[str, ...]:
-    """What `_FITS` asks for."""
-    holds = wanted.holds
-
-    def fits(path: str, whose: str) -> bool:
-        return holds is None or holds("\n".join([path, *(by.name for by in _whose(whose))]))
-
-    db.create_function("holds", 2, fits)
-    by_session, by_command = f'["{wanted.session}"', f'"{wanted.command}"'
-    return wanted.session, by_session, wanted.command, by_command, wanted.path, wanted.path
-
-
-def _older(wanted: Page) -> tuple[float, float, int, int]:
-    """What `_OLDER` asks for."""
-    at, number = wanted.before or (float("inf"), 0)
-    return at, at, number, wanted.most
-
-
-def _change(row: tuple[Any, ...]) -> Change:
-    return Change(row[0], row[1], row[2], row[3], row[4], row[5] is not None, int(row[6]), _whose(row[7]))
-
-
-def _whose(said: str) -> tuple[Whose, ...]:
-    try:
-        return tuple(Whose(*map(str, each)) for each in json.loads(said))
-    except (ValueError, TypeError):
-        return ()
-
-
 __all__ = [
     "GIVEN",
     "KEPT_DAYS",
@@ -786,6 +778,7 @@ __all__ = [
     "Looked",
     "Newest",
     "Page",
+    "Runs",
     "SpaceRecord",
     "State",
     "Whose",

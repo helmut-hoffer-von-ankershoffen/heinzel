@@ -16,15 +16,18 @@ if TYPE_CHECKING:
 _WAKES: Final = "heinzel.modules.heinzel._message_wakes"
 
 
-def wake(kernel: "Kernel", session: str, text: str, *, outside: bool, mark: str) -> bool:
+def wake(  # noqa: PLR0913 - what ended and what its words are
+    kernel: "Kernel", session: str, text: str, *, outside: bool, private: bool, mark: str
+) -> bool:
     """Tell this Heinzel `text` in a turn of its own, once for each `mark`; whether it is awake now.
 
-    `outside`: a stranger's words may be in it. The turn has ended when this returns.
+    `outside`: a stranger's words may be in it; `private`: what was read of the person's data may be, and the turn
+    counts as having read it. The turn has ended when this returns.
     """
     if find_spec(_WAKES) is None:
         return False
     wakes = kernel.resolve(import_module(_WAKES).MessageWakes)
-    return bool(wakes.ended(session, text, outside=outside, mark=mark, wait=True))
+    return bool(wakes.ended(session, text, outside=outside, private=private, mark=mark, wait=True))
 
 
 __all__ = ["wake"]

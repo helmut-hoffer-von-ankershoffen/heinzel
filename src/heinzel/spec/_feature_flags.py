@@ -35,7 +35,8 @@ FEATURES: dict[str, str] = {
     "opens only the shared folder and the folders you gave it (ADR 0224). Off, it has no such tool; a project's "
     "hz.toml can't switch it.",
     "heinzel_hands_network": "A command of a Heinzel may reach web servers when the Heinzel asks for that, and then "
-    "sees no notes and no given folder (ADR 0224). Off, no command has a network. It counts only beside "
+    "sees no notes and no given folder (ADR 0224). It also reaches the devices in your home network, and can send away "
+    "what lies in the shared folder `Files`. Off, no command has a network. It counts only beside "
     "`heinzel_hands`, and a project's hz.toml can't switch it.",
     "heinzel_things": "Files, photos and folders in the chat with a Heinzel (ADR 0214): add them beside your message "
     "and it answers about what is in them. Photos and PDFs need a Mac; a project's hz.toml can't switch it.",

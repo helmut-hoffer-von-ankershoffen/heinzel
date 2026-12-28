@@ -224,9 +224,9 @@ def test_the_words_of_a_skill_of_others_stay_a_strangers_in_the_next_answer(chat
 def test_a_command_reads_a_skill_of_others_only_where_a_strangers_words_are_already(chats, shelf):
     helmi = chats.new("Helmi")
     _brought_in(shelf)
-    assert skills_for_commands(chats.kernel, helmi, 0, network=False) == ((), ())
-    assert skills_for_commands(chats.kernel, helmi, STRANGER, network=True) == ((), ())
-    assert skills_for_commands(chats.kernel, helmi, STRANGER, network=False) == ((shelf.laid.resolve(),), ())
+    assert skills_for_commands(chats.kernel, helmi, 0, network=False) == {}
+    assert skills_for_commands(chats.kernel, helmi, STRANGER, network=True) == {}
+    assert set(skills_for_commands(chats.kernel, helmi, STRANGER, network=False)) == {"greet"}
 
 
 def test_its_own_skills_are_no_strangers_words(chats, shelf):
@@ -276,8 +276,8 @@ def test_the_mark_of_what_was_read_stays_after_the_yes(chats, shelf):
     known = shelf.named("water-the-plants")
     assert known.after_reading
     assert shelf.change(NoteBy(), known, body="Rain does it.").after_reading
-    assert skills_for_commands(chats.kernel, helmi, 0, network=True) == ((), ())
-    assert skills_for_commands(chats.kernel, helmi, 0, network=False)[0] == (shelf.laid.resolve(),)
+    assert skills_for_commands(chats.kernel, helmi, 0, network=True) == {}
+    assert set(skills_for_commands(chats.kernel, helmi, 0, network=False)) == {"water-the-plants"}
 
 
 def test_a_yes_whose_record_was_lost_is_no_second_change(chats, shelf):
