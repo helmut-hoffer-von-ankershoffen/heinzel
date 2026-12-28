@@ -41,6 +41,7 @@ GOES: Final = {
     "modules/heinzel/_command_kept.py": "its commands and what they printed",
     "modules/heinzel/_command_start.py": "its commands and what they printed",
     "modules/heinzel/_command_store.py": "its commands and what they printed",
+    "modules/heinzel/_repository_copy.py": "its commands and what they printed",
     "modules/heinzel/_space_record.py": "its commands and what they printed",
     "modules/heinzel/_helper_record.py": "its sub-Heinzels",
     "modules/heinzel/_alert_board.py": "its alerts",

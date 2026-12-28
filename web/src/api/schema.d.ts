@@ -1134,6 +1134,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/code-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.
+         * @description Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.
+         *
+         *     Raises:
+         *         HeinzelError: If something is not as the card says, or it can't be sent.
+         */
+        post: operations["heinzel_code_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/code-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the copies of your code a Heinzel works in, with its commits and what is different.
+         * @description List the copies of your code a Heinzel works in, with its commits and what is different.
+         */
+        get: operations["heinzel_code_work"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/coming": {
         parameters: {
             query?: never;
@@ -13073,6 +13116,53 @@ export interface components {
         /** @enum {string} */
         Cloth: "green" | "blue" | "purple" | "red-brown" | "ochre" | "teal" | "slate" | "rose" | "red" | "brown" | "black";
         /**
+         * CodeWork
+         * @description A Heinzel's copy of a code folder, and what is different in it.
+         */
+        CodeWork: {
+            /**
+             * Branch
+             * @description Its own branch.
+             */
+            branch: string;
+            /**
+             * Changed
+             * @description Which files are different, and by how many lines.
+             */
+            changed: string;
+            /**
+             * Commits
+             * @description What the Heinzel committed, the newest first.
+             */
+            commits: string[];
+            /**
+             * Difference
+             * @description The difference itself, when you asked for one copy.
+             * @default
+             */
+            difference: string;
+            /**
+             * Folder
+             * @description Where the copy lies.
+             */
+            folder: string;
+            /**
+             * Name
+             * @description What the copy is called.
+             */
+            name: string;
+            /**
+             * New
+             * @description New files that are not committed yet.
+             */
+            new: string[];
+            /**
+             * Of
+             * @description Your folder it was made from.
+             */
+            of: string;
+        };
+        /**
          * ColourDoc
          * @description One colour token of a theme, in both modes.
          */
@@ -17103,6 +17193,12 @@ export interface components {
              * @description The folders in it.
              */
             folders: components["schemas"]["Folder"][];
+            /**
+             * History
+             * @description Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.
+             * @default false
+             */
+            history: boolean;
             /**
              * Machine
              * @description What the computer is called whose folder this is.
@@ -34553,6 +34649,51 @@ export interface components {
              */
             when_busy: "follow_up" | "steer";
         };
+        /** heinzel_code_send_Input */
+        heinzel_code_send_Input: {
+            /**
+             * Changes
+             * @description What is different.
+             * @default
+             */
+            changes: string;
+            /**
+             * Commit
+             * @description The commit that is sent.
+             */
+            commit: string;
+            /**
+             * Pull Request
+             * @description Whether a pull request is opened.
+             * @default false
+             */
+            pull_request: boolean;
+            /**
+             * Session Id
+             * @description Whose work it is.
+             */
+            session_id: string;
+            /**
+             * Text
+             * @description What the pull request says.
+             */
+            text: string;
+            /**
+             * Title
+             * @description The title of the pull request.
+             */
+            title: string;
+            /**
+             * To
+             * @description Where the branch goes.
+             */
+            to: string;
+            /**
+             * Work
+             * @description Which copy of the code.
+             */
+            work: string;
+        };
         /** heinzel_command_stop_Input */
         heinzel_command_stop_Input: {
             /**
@@ -36928,6 +37069,7 @@ export type SchemaCleared = components['schemas']['Cleared'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
 export type SchemaClickSaving = components['schemas']['ClickSaving'];
 export type SchemaCloth = components['schemas']['Cloth'];
+export type SchemaCodeWork = components['schemas']['CodeWork'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaComingDays = components['schemas']['ComingDays'];
 export type SchemaComingEntry = components['schemas']['ComingEntry'];
@@ -37533,6 +37675,7 @@ export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel
 export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChangeArtifactInput = components['schemas']['heinzel_change_artifact_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
+export type SchemaHeinzelCodeSendInput = components['schemas']['heinzel_code_send_Input'];
 export type SchemaHeinzelCommandStopInput = components['schemas']['heinzel_command_stop_Input'];
 export type SchemaHeinzelDeleteForGoodInput = components['schemas']['heinzel_delete_for_good_Input'];
 export type SchemaHeinzelDeleteUnclearChatInput = components['schemas']['heinzel_delete_unclear_chat_Input'];
@@ -39338,6 +39481,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckReport"];
+                };
+            };
+        };
+    };
+    heinzel_code_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_code_send_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_code_work: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description Only this copy, with the difference itself. */
+                work?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeWork"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

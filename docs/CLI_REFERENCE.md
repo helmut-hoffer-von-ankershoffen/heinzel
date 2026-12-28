@@ -947,6 +947,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `chat-turn-steps`: Show every step of one turn in plain...
 * `check`: (expert) Check contracts and list every...
+* `code-work`: List the copies of your code a Heinzel...
 * `coming`: Show what all your Heinzels do by...
 * `crew-net`: Show who of your Heinzels talks with whom,...
 * `crew-talk`: Read what two Heinzels wrote to each...
@@ -1636,6 +1637,27 @@ $ hz heinzel check [OPTIONS]
 **Options**:
 
 * `--path <path>`: A contract file, or a directory searched for *.prose.md; every contract found if none.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel code-work`
+
+List the copies of your code a Heinzel works in, with its commits and what is different.
+
+**Usage**:
+
+```console
+$ hz heinzel code-work [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--work <str>`: Only this copy, with the difference itself.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

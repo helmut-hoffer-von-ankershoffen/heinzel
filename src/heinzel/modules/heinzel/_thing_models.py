@@ -209,6 +209,11 @@ class Folders(BaseModel):
     files: int = Field(description="How many files in it can be read, also in the folders below; at most 5,000.")
     folders: list[Folder] = Field(description="The folders in it.")
     closed: str = Field(default="", description="Why it can't be opened, in a sentence; empty if it can.")
+    history: bool = Field(
+        default=False,
+        description="Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed "
+        "to the branch, also hidden and deleted files.",
+    )
 
 
 __all__ = [
