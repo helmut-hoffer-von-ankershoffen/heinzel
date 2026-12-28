@@ -2,7 +2,7 @@
 @main @MainActor private struct Gallery {
     typealias Said = (name: String, long: String, activity: String, says: String, by: String, minutes: Double, question: Bool, wants: String)
     static let people: [Said] = [
-        ("Mika", "Reise nach Kopenhagen im Februar", "idle", "Shall I book the train at 9:12, or do you want to sleep in?", "heinzel", 4, true, ""),
+        ("Mika", "Reise nach Kopenhagen im Frühling", "idle", "Shall I book the train at 9:12, or do you want to sleep in?", "heinzel", 4, true, ""),
         ("Nora", "Vereinskasse und Mitgliederliste", "working", "Which three gifts fit a six-year-old who likes dinosaurs?", "you", 1, false, ""),
         ("Sam", "Donaudampfschifffahrtsgesellschaft", "proud", "Dinner for eight is planned. The shopping list is in your notes, with the shop for each thing.", "heinzel", 0.5, false, ""),
         ("Lea", "The one that reads the school mails", "waiting_for_you", "I can look every morning at seven.", "heinzel", 62, false, "May it use more of your data?"),
@@ -13,7 +13,7 @@
         ("Greta", "Greta", "idle", "That was all, thank you", "you", 1700, false, ""),
         ("Emil", "Emil", "idle", "", "heinzel", 0, false, ""),
         ("Frieda", "Frieda", "paused", "The next match is on Sunday at three.", "heinzel", 4400, false, ""),
-        ("Jonas", "Jonas", "idle", "Seven words in Danish: tak, hej, ja, nej, vand, brød, smør.", "heinzel", 9000, false, ""),
+        ("Jonas", "Jonas", "idle", "Seven words in Danish: hej, ja, nej, vand, brød, smør, ost.", "heinzel", 9000, false, ""),
         ("Marlene", "Marlene", "asleep", "Good night.", "heinzel", 9900, false, ""),
         ("Paul", "Paul", "waiting_on_others", "I wait for the reply of the hotel.", "heinzel", 12000, false, ""),
         ("Wilma", "Wilma", "idle", "It rains until four.", "heinzel", 20000, false, ""),
@@ -68,7 +68,11 @@
     }
 
     static func pixels(_ entry: ActivityEntry, _ family: WidgetFamily, _ size: CGSize, container: Bool = false) -> Data {
-        let view = ActivityWidgetView(entry: entry).frame(width: size.width, height: size.height)
+        pixels(ActivityWidgetView(entry: entry), family, size, container: container)
+    }
+
+    static func pixels(_ card: some View, _ family: WidgetFamily, _ size: CGSize, container: Bool) -> Data {
+        let view = card.frame(width: size.width, height: size.height)
             .environment(\.probeFamily, family).environment(\.probeContainer, container)
             .environment(\.widgetRenderingMode, .fullColor).environment(\.colorScheme, .dark)
         guard let image = ImageRenderer(content: view).cgImage, let data = image.dataProvider?.data else { fatalError("FAIL \(family)") }
@@ -141,6 +145,21 @@
         precondition(pixels(spoken, .systemSmall, size(.systemSmall), container: true)
             != pixels(silent, .systemSmall, size(.systemSmall), container: true), "FAIL the check sees no words anywhere")
         print("PASS: no words of a chat on the Lock Screen or in StandBy")
+        // The same state, once of now and once not renewed for an hour: a card that looks the same hides its age.
+        func ages(_ name: String, _ family: WidgetFamily, _ size: CGSize, container: Bool = true, _ card: (ActivityEntry) -> some View) {
+            let looks = [true, false].map { fresh in
+                pixels(card(ActivityEntry(date: now, activity: entry(5, age: 3600).activity, fresh: fresh)), family, size, container: container)
+            }
+            precondition(looks[0] != looks[1], "FAIL no age on \(name)")
+        }
+        for (family, size) in open { ages("\(family) near anybody", family, size, container: false) { ActivityWidgetView(entry: $0) } }
+        for (letter, family) in letters { ages("list-\(letter)", family, size(family)) { HeinzelRosterView(entry: $0).paperWidget() } }
+        for (letter, family) in letters.prefix(2) { ages("write-\(letter)", family, size(family)) { WritePromptWidgetView(entry: $0) } }
+        for (letter, family) in letters.suffix(2) {
+            ages("music-\(letter)", family, size(family)) { MusicChatView(entry: MusicChatEntry(date: now, chat: $0, music: nil), family: family).paperWidget() }
+        }
+        ages("picker-S", .systemSmall, size(.systemSmall)) { HeinzelChooserView(entry: $0).paperWidget() }
+        print("PASS: no state without its age")
         #endif
     }
 }

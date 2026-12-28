@@ -33,6 +33,7 @@ def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) 
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=scaled(280))
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
     assert "PASS: no words of a chat on the Lock Screen or in StandBy" in done.stdout
+    assert "PASS: no state without its age" in done.stdout
     opens = json.loads((tmp_path / "links.json").read_text(encoding="utf-8"))
     picker, prompt, workspace = (f"heinzel://app/{place}" for place in ("choose-heinzel", "write-prompt", "workspace"))
     # Who waits is first: Mika (0) asks, Lea (3) wants a yes, Bruno (7) is stuck, then who is at work.

@@ -40,7 +40,9 @@ link once.
 - **Music:** **Soundscape**, **Music and Chat**
 - **Lock Screen:** **Who Needs You**, **Write to a Heinzel**, **Workspace**, **Connection Help**
 
-A tap on a Heinzel opens its chat. The Lock Screen shows how many wait and who, never what they said.
+A tap on a Heinzel opens its chat. A tap on **Write to a Heinzel** opens the message field with the keyboard up, for the
+Heinzel you see there; nothing is sent until you tap **Send**. The Lock Screen shows how many wait and who, never what
+they said.
 
 Open the app once a day. Widgets and the countdown lose their access after 24 hours. When your Mac does not answer,
 the widgets show the last state with its time, for a day at most.

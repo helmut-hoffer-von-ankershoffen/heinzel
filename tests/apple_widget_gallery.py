@@ -2,7 +2,8 @@
 
 `uv run python tests/apple_widget_gallery.py OUT [MAIN.swift] [--mac]` compiles the widgets with the gallery and writes
 one PNG each. By default as Mac Catalyst, which runs the iPhone's own code, Lock Screen kinds included, on this Mac;
-with `--mac` the Mac widget. The Live Activities are left out: Catalyst has them only from 27.3.
+with `--mac` the Mac widget. The Live Activities are left out: Catalyst has them only from 27.3. "From my Heinzels" is
+compiled, so that no two views share a name, and drawn by `apple/tests/HeinzelCardDrawing.swift`.
 """
 
 import platform
@@ -35,7 +36,9 @@ SHARED = [
     "WidgetSnapshotClient",
     "WidgetFencedEnrollment",
     "WidgetEnrollmentTransport",
+    *(f"HeinzelCard{name}" for name in ("", "Reading", "Colours", "Icons", "Store", "Client", "Press", "Picker")),
 ]
+CARD_WIDGET = [f"HeinzelCard{name}" for name in ("Plan", "View", "ViewParts", "ViewChart", "ViewPage", "Widget")]
 
 
 def faces(folder: Path) -> Path:
@@ -50,8 +53,9 @@ def faces(folder: Path) -> Path:
             str(script),
         ],
         check=True,
+        timeout=60,
     )
-    subprocess.run(["node", str(GALLERY / "faces.mjs"), str(script), str(folder)], check=True)
+    subprocess.run(["node", str(GALLERY / "faces.mjs"), str(script), str(folder)], check=True, timeout=60)
     crew = ROOT / "apple/Shared/Brand.xcassets/HeinzelCrew.imageset/HeinzelCrew.svg"
     shutil.copyfile(crew, folder / "crew.svg")
     drawn = sorted(str(path) for path in folder.glob("*.svg"))
@@ -59,6 +63,7 @@ def faces(folder: Path) -> Path:
         ["sips", "-s", "format", "png", "-Z", "200", *drawn, "--out", str(folder)],
         check=True,
         stdout=subprocess.DEVNULL,
+        timeout=60,
     )
     return folder
 
@@ -85,7 +90,7 @@ def build(folder: Path, main: Path = GALLERY / "main.swift", *, mac: bool = Fals
     file, program = folder / "WidgetGallery.swift", folder / "widget-gallery"
     file.write_text(source(main), encoding="utf-8")
     sdk = subprocess.run(
-        ["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True, text=True
+        ["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True, text=True, timeout=60
     ).stdout.strip()
     ios = f"{sdk}/System/iOSSupport"
     catalyst = [
@@ -110,6 +115,7 @@ def build(folder: Path, main: Path = GALLERY / "main.swift", *, mac: bool = Fals
         "6",
     ]
     shared = [str(ROOT / "apple/Shared" / f"{name}.swift") for name in SHARED]
+    shared += [str(ROOT / "apple/Widgets" / f"{name}.swift") for name in CARD_WIDGET]
     command += ["-target", target, *([] if mac else catalyst), *shared, str(file), "-o", str(program)]
     subprocess.run(command, check=True, timeout=seconds)
     return program
@@ -122,4 +128,4 @@ if __name__ == "__main__":
     work = out / ".work"
     look = faces(work)
     made = build(work, *(Path(word) for word in words[1:2]), mac="--mac" in sys.argv)
-    subprocess.run([str(made), str(look), str(out)], check=True)
+    subprocess.run([str(made), str(look), str(out)], check=True, timeout=200)

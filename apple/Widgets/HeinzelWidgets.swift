@@ -115,8 +115,14 @@ private struct WritePromptWidgetView: View {
                         .privacySensitive()
                 }
                 Spacer(minLength: 0)
+                // The faces wear their state, so an old one says its time here too.
+                if family == .systemMedium { AsOf(entry: entry).frame(maxHeight: .infinity, alignment: .top) }
             }
-            if family == .systemSmall { Spacer(minLength: 0) }
+            .fixedSize(horizontal: false, vertical: true)
+            if family == .systemSmall {
+                AsOf(entry: entry)
+                Spacer(minLength: 0)
+            }
             HStack(spacing: 6) {
                 Text("Message").quiet()
                 Spacer(minLength: 0)
@@ -428,9 +434,15 @@ private struct AsOf: View {
             : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
+    /// Only the time, for a place with no room for more; nil while the state is of now.
+    static func time(_ entry: ActivityEntry) -> String? {
+        guard !entry.fresh, let updatedAt = entry.activity?.updatedAt else { return nil }
+        return text(updatedAt, now: entry.date)
+    }
+
     var body: some View {
-        if !entry.fresh, let updatedAt = entry.activity?.updatedAt {
-            Text("as of \(Self.text(updatedAt, now: entry.date))")
+        if let time = Self.time(entry) {
+            Text("as of \(time)")
                 .font(.caption)
                 .quiet()
                 .lineLimit(1)
@@ -536,7 +548,7 @@ private struct HeinzelRow: View {
 }
 
 /// One Heinzel on a card of its own, small or medium.
-private struct HeinzelCard: View {
+private struct OneHeinzelCard: View {
     let item: WidgetHeinzel
     let entry: ActivityEntry
     /// How many more there are, on a card that shows the first of several.
@@ -685,13 +697,14 @@ private struct WaitingOnLockScreen: View {
             .widgetURL(address)
             .containerBackground(for: .widget) { Color.clear }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(sentence)
+            .accessibilityLabel(AsOf.time(entry).map { "\(sentence), as of \($0)" } ?? sentence)
     }
 
     @ViewBuilder private var content: some View {
         switch family {
         case .accessoryInline:
-            Label(sentence, systemImage: symbol).privacySensitive()
+            // The time first: a long name is cut at its end.
+            Label(AsOf.time(entry).map { "\($0) · \(sentence)" } ?? sentence, systemImage: symbol).privacySensitive()
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
@@ -701,6 +714,9 @@ private struct WaitingOnLockScreen: View {
                     VStack(spacing: -1) {
                         Image(systemName: "bell.fill").font(.caption)
                         Text("\(waiting.count)").font(.title2.weight(.semibold)).monospacedDigit()
+                        if let time = AsOf.time(entry) {
+                            Text(time).font(.caption2).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 8)
+                        }
                     }
                     .widgetAccentable()
                 }
@@ -896,7 +912,7 @@ private struct PinnedHeinzelView: View {
                 EmptyCard(reason: reason)
             }
         } else if let item = entry.heinzel {
-            HeinzelCard(item: item, entry: one, wake: entry.nextWake)
+            OneHeinzelCard(item: item, entry: one, wake: entry.nextWake)
         }
     }
 }
@@ -964,7 +980,8 @@ private struct HeinzelChooserView: View {
             } else {
                 CrewMark(width: 72, height: 72)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
+            if faces.count > 1 { AsOf(entry: entry) }
             HStack(spacing: 4) {
                 Text("Talk to…").font(.headline)
                 Spacer(minLength: 0)
@@ -1001,7 +1018,7 @@ private struct HeinzelRosterView: View {
         if let reason = EmptyCard.reason(entry, redacted: !redaction.isEmpty) {
             EmptyCard(reason: reason)
         } else if family == .systemSmall || items.count == 1 {
-            HeinzelCard(item: items[0], entry: entry, others: all - 1)
+            OneHeinzelCard(item: items[0], entry: entry, others: all - 1)
         } else {
             list
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1027,6 +1044,7 @@ private struct HeinzelRosterView: View {
                 ViewThatFits(in: .vertical) {
                     columns(5, lines: 2)
                     columns(6, lines: 1)
+                    columns(5, lines: 1, waiting: 2)
                     columns(5, lines: 1)
                     columns(4, lines: 1)
                     columns(3, lines: 1)
@@ -1077,13 +1095,16 @@ private struct HeinzelRosterView: View {
         }
     }
 
-    private func columns(_ perColumn: Int, lines: Int) -> some View {
+    /// `waiting`: the lines of one that waits, so that its question is not cut while there is room.
+    private func columns(_ perColumn: Int, lines: Int, waiting: Int? = nil) -> some View {
         let display = WidgetRosterColumns(items: items, totalCount: entry.activity?.rosterCount, rowsPerColumn: perColumn)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 24) {
                 ForEach(display.columns.indices, id: \.self) { column in
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(display.columns[column]) { HeinzelRow(item: $0, entry: entry, lines: lines) }
+                        ForEach(display.columns[column]) { item in
+                            HeinzelRow(item: item, entry: entry, lines: item.waits(at: entry.date) ? waiting ?? lines : lines)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
