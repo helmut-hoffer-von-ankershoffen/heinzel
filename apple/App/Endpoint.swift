@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import WebKit
 #if os(macOS)
 import CFNetwork
 #elseif canImport(UIKit)
@@ -198,6 +199,18 @@ struct Endpoint: Equatable {
               let host = parts.host?.lowercased(), host == "www.youtube-nocookie.com" || host == "www.youtube.com"
         else { return false }
         return parts.percentEncodedPath.wholeMatch(of: /\/embed\/[A-Za-z0-9_-]{11}/) != nil
+    }
+
+    /// What the workspace's own page may ask a person for: the microphone, or the camera for a photo in a chat. Never both
+    /// at once, and nothing for a page inside it.
+    func permitsCapture(_ type: WKMediaCaptureType, by url: URL?, inMainFrame: Bool) -> Bool {
+        inMainFrame && url.map(owns) == true && (type == .microphone || type == .camera)
+    }
+
+    /// The `camera` member of the page's `heinzelDesktop` bridge. Only an app that says to the system what it uses the
+    /// camera for has it: without that sentence, taking a photo ends the app on iPhone and iPad.
+    static func cameraMember(_ info: [String: Any]?) -> String {
+        (info?["NSCameraUsageDescription"] as? String)?.isEmpty == false ? "camera: true," : ""
     }
 
     static func probeSession() -> URLSession {

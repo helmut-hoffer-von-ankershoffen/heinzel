@@ -315,6 +315,10 @@ struct ChromeCookieImportTests {
 
         // The build that may ask for Chrome's key: Developer ID, hardened runtime, nothing that lets other code in.
         precondition(ChromeCookieTaker.released(developerID: true, hardenedRuntime: true, entitlements: ["com.apple.security.device.audio-input": true]))
+        // As the released app is signed: its camera, for a photo in a chat, lets nobody in.
+        precondition(ChromeCookieTaker.released(developerID: true, hardenedRuntime: true, entitlements: [
+            "com.apple.security.device.audio-input": true, "com.apple.security.device.camera": true,
+        ]))
         precondition(!ChromeCookieTaker.released(developerID: false, hardenedRuntime: true, entitlements: [:]))
         precondition(!ChromeCookieTaker.released(developerID: true, hardenedRuntime: false, entitlements: [:]))
         for open in ["com.apple.security.get-task-allow", "com.apple.security.cs.disable-library-validation",

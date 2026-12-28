@@ -1,7 +1,7 @@
-"""The Apple app's screenshot for a chat (ADR 0233), with a script in the place of the Mac's own tool.
+"""The Apple app's screenshot (ADR 0233) and camera for a chat, with a script in the place of the Mac's own tool.
 
-No test takes a picture of a screen or opens a question of macOS. What only a person can see: the dragging itself, the
-system's window picker, and the question for the right to the screen.
+No test takes a picture of a screen, opens a camera or opens a question of macOS. What only a person can
+see: the dragging itself, the system's window picker, the camera, and the questions for the right to both.
 """
 
 import platform
@@ -58,6 +58,19 @@ def test_a_phone_hands_over_only_the_screenshot_that_was_tapped(tmp_path: Path) 
         f"{sdk}/System/iOSSupport/System/Library/Frameworks",
     )
     assert "PASS: a phone hands over the screenshot that was tapped" in said
+
+
+def test_only_the_workspaces_own_page_may_ask_for_the_camera(tmp_path: Path) -> None:
+    binary = tmp_path / "page-camera"
+    sources = [
+        "apple/App/Endpoint.swift",
+        "apple/App/BrowserNetwork.swift",
+        "apple/tests/PageCameraTests.swift",
+    ]
+    command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *sources, "-o", str(binary)]
+    subprocess.run(command, cwd=ROOT, check=True, timeout=scaled(120))
+    said = subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=process_hang()).stdout
+    assert "PASS: only the workspace's own page may ask for the camera" in said
 
 
 def test_only_a_persons_press_takes_one_and_macos_is_told_what_for() -> None:

@@ -31,6 +31,7 @@ def test_refresh_requires_paired_capabilities(bundle, missing):
         "com.apple.security.app-sandbox": True,
         "com.apple.security.network.client": True,
         "com.apple.security.device.audio-input": True,
+        "com.apple.security.device.camera": True,
     }
     authorized = {guard.APP_ID: identity, guard.KEYCHAIN: [identity, shared]}
     info = {
@@ -82,6 +83,7 @@ def _cloud_app(environment: str, authorized_environment: str | None = None):
         guard.KEYCHAIN: [identity, push],
         guard.APS: environment,
         "com.apple.security.device.audio-input": True,
+        "com.apple.security.device.camera": True,
     }
     authorized = {
         guard.APP_ID: identity,
@@ -175,3 +177,13 @@ def test_share_profile_must_authorize_the_push_key(widget_refresh):
     authorized[guard.KEYCHAIN] = []
     with pytest.raises(guard.ConfigurationError, match="share Keychain"):
         verify()
+
+
+@pytest.mark.parametrize("device", ["audio-input", "camera"])
+@pytest.mark.parametrize("held", [None, False])
+def test_a_signed_app_without_its_microphone_or_camera_is_refused(device, held):
+    team, arguments = _cloud_app("production")
+    guard.verify_metadata(guard.APP, team, **arguments)
+    arguments["signed"][f"com.apple.security.device.{device}"] = held
+    with pytest.raises(guard.ConfigurationError, match=f"signed {device.partition('-')[0]} access"):
+        guard.verify_metadata(guard.APP, team, **arguments)
