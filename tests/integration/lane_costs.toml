@@ -202,6 +202,7 @@
 "integration/session_store_test.py" = 1.6
 "integration/setup_test.py" = 10.3
 "integration/shell_installer_test.py" = 0.2
+"integration/shot_session_test.py" = 4.8
 "integration/skill_test.py" = 3.4
 "integration/sound_test.py" = 53.4
 "integration/source_discovery_prototype_test.py" = 11.8
@@ -470,6 +471,7 @@
 "integration/session_store_test.py" = 1.0
 "integration/setup_test.py" = 4.4
 "integration/shell_installer_test.py" = 2.9
+"integration/shot_session_test.py" = 4.8
 "integration/skill_test.py" = 0.8
 "integration/sound_test.py" = 17.0
 "integration/source_discovery_prototype_test.py" = 6.1

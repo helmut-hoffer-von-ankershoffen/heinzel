@@ -15,3 +15,4 @@ class ActionValue(BaseModel):
     name: str = Field(description="What it is, in plain words, e.g. `Title`.")
     value: str = Field(description="The value, in full; a character nobody sees is written out, e.g. `⟨U+202E⟩`.")
     own: bool = Field(default=False, description="Whether `value` is hz's word for none: `empty` or `nothing`.")
+    guessed: bool = Field(default=False, description="Whether nobody said it: the Heinzel assumed it.")

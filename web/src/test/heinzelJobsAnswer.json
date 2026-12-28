@@ -87,6 +87,7 @@
       "digest": "2856d750f542c95cd7baeb4af87d28b6069eccff0061d73623145468e7ed53f8",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
+      "guessed": [],
       "has": {
         "may": []
       },
@@ -123,6 +124,7 @@
       "digest": "96a35f6764b7723e124733665a91fe0056e7b5b70c237a9401012d420484aed7",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
+      "guessed": [],
       "has": {
         "may": []
       },

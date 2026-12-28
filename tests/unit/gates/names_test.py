@@ -511,9 +511,9 @@ WHOLE = (
         "integration/ui_service_test.py::test_interrupted_historical_transition_refuses_changed_authority_before_new_effects",
     ),
     Shown(
-        _web.WebService._verified_status,
+        _web.WebService.verified_answer,
         "integration/ui_service_test.py::test_next_update_check_never_asks_an_unverified_manager",
-        yes="return self._control(self._record(), 1, 'status')",
+        yes="return self._control(self._record(), 1, command)",
     ),
     Shown(
         _web.WebService._verify_stopped,

@@ -81,6 +81,7 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   digest: "a".repeat(64),
   asked_at: "2026-03-04T19:00:00Z",
   state: "open",
+  guessed: [],
   heard: null,
   has: reads(),
   job: null,

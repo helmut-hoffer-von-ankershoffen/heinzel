@@ -601,6 +601,7 @@ class ChatStore(McpChatSessions):
                     arguments=call.arguments,
                     proposed=now(),
                     **origin(call),
+                    guessed=getattr(call, "guessed", []),  # a call from before an update has none (ADR 0180)
                 )
                 handle.write(action.model_dump_json() + "\n")
                 handle.flush()

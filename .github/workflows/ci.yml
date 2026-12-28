@@ -175,8 +175,9 @@ jobs:
       # The nightly selects the complete workload like a push to main, macOS e2e included.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: false
@@ -426,8 +427,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py
       - uses: ./.github/actions/setup-uv
       - name: Commit messages, pull request title and branch (conventional, no confidential terms)
         env:
@@ -520,8 +522,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # every commit, not just the tip
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py --all # every commit, not just the tip
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: false # The pinned-tool launcher has no Python dependencies.
@@ -895,8 +898,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.SELECTED == 'true' # focused PR
         with:
-          fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
+      - name: Fetch the history
+        if: env.SELECTED == 'true' && matrix.suite == 'cli' # focused PR
+        run: python3 -I scripts/fetch_history.py # the install-from-git tests clone this repository
       - uses: ./.github/actions/setup-uv
         if: env.SELECTED == 'true' # focused PR
         env:
@@ -992,8 +997,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py --tags # copier clones this repository and names its version by the tags
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
@@ -1681,8 +1687,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
@@ -1973,8 +1980,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: false
@@ -2044,8 +2052,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # an end-to-end entry may clone this repository
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py # an end-to-end entry may clone this repository
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
@@ -2088,8 +2097,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the history
+        run: python3 -I scripts/fetch_history.py
       - uses: ./.github/actions/setup-uv
         with:
           python-version: ${{ matrix.python }}

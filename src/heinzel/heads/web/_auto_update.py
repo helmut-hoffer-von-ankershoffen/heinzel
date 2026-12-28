@@ -411,6 +411,7 @@ ASKS = frozenset(
         ("POST", "/api/stream/system/update", "preview=true"),  # what an update would do
         ("POST", "/api/system/channel", ""),  # which channel this is; a switch names one in its query
         ("PUT", "/api/_web/device", ""),  # which paired device this page is; POST pairs one, DELETE forgets it
+        ("POST", "/api/system/plugin/look", ""),  # a look for plugin releases, which must not hold off what it finds
     }
 )
 """What a page asks or says by itself as it opens, exactly so. As work it cancelled the countdown of every window."""

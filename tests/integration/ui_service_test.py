@@ -11,16 +11,19 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
 
-from heinzel import Config, HeinzelError, OwnedWebFacts, Settings
+from heinzel import Config, HeinzelError, Module, OwnedWebFacts, Settings
 from heinzel.heads.cli import build
 from heinzel.heads.web._supervision import SupervisedWeb
 from heinzel.kernel import (
+    PluginRelease,
+    PluginReleases,
     PrivateControl,
     host_maintenance_gate,
     private_lock,
@@ -28,13 +31,16 @@ from heinzel.kernel import (
     private_socket_directory,
     private_write,
 )
+from heinzel.modules.system import _updater_looks, plugin
 from heinzel.modules.system.lifecycle import _supervision
 from heinzel.modules.system.lifecycle._service import LABEL, WebService
 from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE, UpdateSchedule
 from heinzel.modules.system.runner.chat._policy import refusal
 from heinzel.services.core._origins import MAX_ORIGINS
+from heinzel.spec._updater_looks import ASK, READ, UNKNOWN, PluginLooks, PluginOffer
 from heinzel.testing import process_hang
 from tests._ports import ephemeral_range, unallocated_port
+from tests.unit.heads.web_auto_update_test import START, Plugins, updater
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 TOKEN = "t" * 43
@@ -373,6 +379,98 @@ def test_a_failing_schedule_never_fails_the_status_answer(service):
     try:
         assert service.status().ready
         assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
+    finally:
+        control.close()
+
+
+def test_plugin_looks_are_read_and_asked_for_only_through_the_verified_owned_server(service):
+    """`hz system plugin list` and `look` reach the updater over the private control socket, never by a port."""
+    service, _, port = service
+    looks = _updater_looks(SimpleNamespace(provides=lambda _kind: True, resolve=lambda _kind: service))
+    assert looks.read() == PluginLooks(no_look=UNKNOWN)  # nothing installed
+    service.install(port)
+    record = json.loads(private_read(service.marker))
+    asked = []
+
+    def plugin_looks(command):
+        asked.append(command)
+        found = PluginLooks(asked=command == ASK, plugins={"heinzel-acme": PluginOffer(offered="1.1.0")})
+        return {"looks": found.answer()}
+
+    verbs = {READ: lambda _none: plugin_looks(READ), ASK: lambda _none: plugin_looks(ASK)}
+    options = {
+        "generation": record["generation"],
+        "port": port,
+        "instance": INSTANCE,
+        "version": "1.2.3",
+        "url": lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
+        "restart": lambda: None,
+    }
+    control = SupervisedWeb(service.directory, **options, verbs=verbs)
+    try:
+        assert looks.read().plugins == {"heinzel-acme": PluginOffer(offered="1.1.0")}
+        assert looks.look().asked
+        assert asked == [READ, ASK]
+    finally:
+        control.close()
+    older = SupervisedWeb(service.directory, **options)  # a web server from before these commands
+    try:
+        assert looks.read() == PluginLooks(no_look=UNKNOWN)
+    finally:
+        older.close()
+
+
+class TestReleases(Plugins):
+    """A release of the test plugin, published an hour ago."""
+
+    __test__ = False
+
+    def newer_releases(self, timeout):
+        return {"heinzel-test": PluginRelease("10.0.0", START - timedelta(hours=1))}
+
+
+def test_the_command_line_reads_a_real_schedule_and_asks_it_to_look(service, make_kernel, tmp_path, monkeypatch):
+    """`hz system plugin list` and `look` on one side of the socket, the web server's own schedule on the other."""
+    service, _, port = service
+    made, _, _, server = updater(make_kernel, tmp_path)
+    server.bind(PluginReleases, TestReleases())
+    service.install(port)
+    control = SupervisedWeb(
+        service.directory,
+        generation=json.loads(private_read(service.marker))["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        verbs={
+            READ: lambda _none: {"looks": made.plugin_looks(READ)},
+            ASK: lambda _none: {"looks": made.plugin_looks(ASK)},
+        },
+    )
+    kernel = make_kernel(builtins=True, example=Module("example", "A test plugin."))
+    kernel.bind(WebService, service)
+    app = build(kernel)
+
+    def listed():
+        answer = CliRunner().invoke(app, ["system", "plugin", "list", "--json"])
+        assert answer.exit_code == 0, answer.output
+        return json.loads(answer.output)[0]
+
+    try:
+        before = listed()
+        assert (before["offered"], before["last_look"]) == (None, None)
+        assert before["next_look"] is not None
+        # The command only waits; meanwhile the server takes its next step, as its own thread does every second.
+        monkeypatch.setattr(plugin, "SYSTEM_CLOCK", SimpleNamespace(sleep=lambda _seconds: made.tick()))
+        asked = CliRunner().invoke(app, ["system", "plugin", "look"])
+        assert asked.exit_code == 0, asked.output
+        assert "Nothing was installed by this" in " ".join(asked.output.split())
+        after = listed()
+        assert (after["version"], after["offered"]) == ("9.9.9", "10.0.0")
+        assert "under 24 hours old" in after["waits"]
+        assert after["last_look"] is not None
+        assert made.applied == []
     finally:
         control.close()
 

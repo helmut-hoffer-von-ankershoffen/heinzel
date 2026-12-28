@@ -73,7 +73,7 @@ it("leaves alone what can be sent, and what only looks like it", () => {
 });
 
 it("knows whether the card says all that would be sent", () => {
-  const value = (name: string, text: string, own = false) => ({ name, value: text, own });
+  const value = (name: string, text: string, own = false) => ({ name, value: text, own, guessed: false });
   const values = [value("Title", "Dentist"), value("Guests (2)", "Ada\nBen"), value("Private", "Yes")];
   const given = { title: "Dentist", guests: ["Ada", "Ben"], private: true };
   expect(saysAll({ values, arguments: given })).toBe(true);

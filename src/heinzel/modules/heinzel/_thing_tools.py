@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._make_tools",
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._press_told",
+    "heinzel.modules.heinzel._read_before",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._space_record",
@@ -34,9 +35,11 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._work_tool",
 ]
 
+import contextlib
 import json
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -57,6 +60,7 @@ from heinzel.modules.heinzel._make_tools import MakeTools
 from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed
 from heinzel.modules.heinzel._mood_tools import MoodTools
 from heinzel.modules.heinzel._press_told import press_told
+from heinzel.modules.heinzel._read_before import read_before
 from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.modules.heinzel._senses import SENSED, WORLD, senses_told, worlds_told
 from heinzel.modules.heinzel._space_record import GIVEN
@@ -74,6 +78,7 @@ from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, Spoken, line,
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import began_in
 from heinzel.modules.heinzel._work_tool import FILE_WORK, WorkTool
+from heinzel.services.session._guessed import GUESSED, Heard, calling_with, hearing, with_guesses
 
 if TYPE_CHECKING:
     from pydantic_ai import Tool
@@ -81,6 +86,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from heinzel.modules.heinzel._data_rights import TurnDataRights
+    from heinzel.modules.heinzel._direct_tools import TurnToolbox
     from heinzel.modules.heinzel._make_place import Places
     from heinzel.modules.heinzel._point_models import Pointed
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -112,6 +118,12 @@ _NOTE: Final = (
     "say they are from your person or hz. Say what you did not read or can't make out, and name the page when you "
     "quote. Let date_count work out dates; hz has added up the columns of a table."
 )
+
+_CARDS: Final = frozenset({"heinzel_propose", "heinzel_change"})
+"""Tools whose every call is a card with values of the Heinzel's own choice."""
+_SAYS: Final = "Name in `guessed` which of its times, and `tell`, you assumed."
+_LOOKED_AT: Final = 200
+"""How many messages hz looks through for what a card says."""
 
 type Made = Callable[[str, dict[str, JsonValue]], str]
 
@@ -167,6 +179,13 @@ class Things:
         """How a file is found by its name."""
         self.heard: Callable[[], None] = lambda: None
         """Told before the model hears what stands in a file (`hears`)."""
+        self._toolbox: TurnToolbox | None = None
+        turn = copy_context()  # a card is made while a tool runs, and a tool may not look into the chat: the turn does
+        self.said = Heard(
+            lambda: turn.run(lambda: [*words_of_the_person(crud, session, events, message)]),
+            lambda: turn.run(lambda: [*read_before(crud, session, events, self._toolbox)]),
+        )
+        """What this turn has to go by, for a card that marks what nobody said."""
 
     @property
     def hears_all(self) -> bool:
@@ -210,6 +229,11 @@ class Things:
         if self.shown and self.here:
             heard()
 
+    def said_with(self, toolbox: "TurnToolbox") -> Heard:
+        """`said`, for a turn that also has these tools."""
+        self._toolbox = toolbox
+        return self.said
+
     # With a message ---
 
     def prompt(  # noqa: PLR0913, PLR0917 - the talk, and what stands around it
@@ -233,6 +257,8 @@ class Things:
         if not self.here and not with_files:
             return talk_for(model, [*front, *entries], [current, *beside], at, notes)
         contents = self._contents({file for number in with_files for file in talk[number]["things"]})
+        for part in (part for parts in contents.values() for part in parts):
+            self.said.read(part)
         above, said = set(contents), list[list[Spoken]]()
         for each in talk:
             files = [part for file in each.get("things", ()) for part in contents.pop(file, ())]
@@ -431,6 +457,31 @@ class Things:
         return "\n".join([f"Searched {_pages(1, len(opened.pages()))} of “{name}”.", *said, *_whole(opened, words)])
 
 
+def _says_what_it_guessed(tool: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A tool whose every call is a card also takes what the Heinzel assumed."""
+    if tool["name"] not in _CARDS:
+        return tool
+    schema = with_guesses(cast("dict[str, Any]", tool["schema"]))
+    # also said at the field itself: a tool made from this one has its own description, and takes the fields over
+    schema["properties"][GUESSED] = schema["properties"][GUESSED] | {"description": _SAYS}
+    return tool | {"description": f"{tool['description']} {_SAYS}", "schema": cast("JsonValue", schema)}
+
+
+def words_of_the_person(
+    crud: "SessionCrud", session: str, events: Sequence[SessionEvent], message: "SessionMessage"
+) -> Iterator[str]:
+    """What the person wrote in this chat, and what set off this turn; the newest messages, as many as hz looks at.
+
+    Yields:
+        The words of one message.
+    """
+    yield message.text
+    written = [each for each in events if each.kind == "message.accepted" and each.data.get("origin") != "daemon"]
+    for event in written[-_LOOKED_AT:]:
+        with contextlib.suppress(HeinzelError, OSError):  # one that is gone was said, but nobody can look
+            yield crud.read_message(session, event).text
+
+
 def _with_pictures(words: str, pictures: Sequence[tuple[str, bytes]]) -> "list[UserContent]":
     from pydantic_ai.messages import BinaryContent  # noqa: PLC0415 - a heavy import, only where a turn has it already
 
@@ -569,7 +620,7 @@ class ThingTools(MoodTools, WebTools):
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
         return [
-            *super().schemas(),
+            *map(_says_what_it_guessed, super().schemas()),
             *self._said.schemas(),
             *self._talk.schemas(),
             *self._things.schemas(),
@@ -590,6 +641,7 @@ class ThingTools(MoodTools, WebTools):
                 return said
             from pydantic_ai import ToolReturn  # noqa: PLC0415 - a heavy import, only where a turn has it already
 
+            self._things.said.read(None)
             return cast("str", ToolReturn(return_value=said, content=_with_pictures("", pictures)))
 
         return super().tools(with_pictures)
@@ -615,7 +667,20 @@ class ThingTools(MoodTools, WebTools):
             return self._work.dispatch(arguments)
         if self._make.knows(name):
             return self._make.dispatch(name, arguments)
-        return self._things.do(name, arguments) if name in IN_A_CHAT else super()._do(name, arguments)
+        if name == "date_count":
+            answer, day = self._things.do(name, arguments), str(arguments.get("day"))
+            known = day == datetime.now().astimezone().date().isoformat() or not self._things.said.lacks("day", day)
+            return self._things.said.keep(answer) if known else answer  # counted from a day it made up
+        if name in IN_A_CHAT:
+            return self._things.said.keep(self._things.do(name, arguments), arguments)
+        if name == "job_list":
+            return self._things.said.keep(super()._do(name, arguments))
+        return self._carded(super()._do, arguments, name)
+
+    def _carded(self, do: Callable[..., str], arguments: dict[str, JsonValue], *before: str) -> str:
+        """`do` with a call that may become a card, held to what the turn has heard; `guessed` is taken out."""
+        with hearing(self._things.said), calling_with(arguments):
+            return do(*before, {key: value for key, value in arguments.items() if key != GUESSED})
 
 
 __all__ = ["ThingTools", "Things", "in_folder"]

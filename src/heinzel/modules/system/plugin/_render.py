@@ -1,6 +1,7 @@
 """How the CLI head presents plugin results."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.plugin._looks",
     "heinzel.modules.system.plugin._models",
     "heinzel.modules.system.plugin._refresh_models",
     "heinzel.modules.system.plugin._setup_models",
@@ -12,6 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel.kernel import HeadRefresh
+from heinzel.modules.system.plugin._looks import PluginLook
 from heinzel.modules.system.plugin._models import (
     PluginBinding,
     PluginChange,
@@ -95,7 +97,7 @@ def render_list(plugins: list[PluginInfo]) -> RenderableType:
         ]
         table.add_row(
             f"{escape(plugin.distribution)}\n{state}",
-            plugin.version,
+            f"{plugin.version}\n[green]{escape(plugin.offered)} offered[/green]" if plugin.offered else plugin.version,
             Text(
                 f"{origin}: {where}"
                 if (where := plugin.source_url or plugin.installed_from or plugin.source_path)
@@ -103,7 +105,34 @@ def render_list(plugins: list[PluginInfo]) -> RenderableType:
             ),
             Text(", ".join(brings)),
         )
-    return table
+    lines = [f"{one.distribution} {one.offered} waits. {one.waits}" for one in plugins if one.offered and one.waits]
+    return Group(table, *(Text(line) for line in [*lines, *_look_lines(plugins[0])]))
+
+
+def render_look(result: PluginLook) -> RenderableType:
+    """What the look came to, then each newer version and why it waits, and when hz looks next by itself."""
+    lines = [result.message]
+    for name, version in result.offered.items():
+        why = result.waits.get(name)
+        lines.append(f"{name} {version}" + (f" waits. {why}" if why else ""))
+    if result.next_look is not None:
+        lines.append(f"hz looks again by itself at {result.next_look.astimezone():%H:%M}.")
+    return Group(*(Text(line) for line in lines))
+
+
+def _look_lines(plugin: PluginInfo) -> list[str]:
+    """The updater's looks, which are the same for every plugin: the last one, its error, and the next one."""
+    lines: list[str] = []
+    if plugin.look_error is not None:
+        lines.append(f"The last look for new versions failed: {plugin.look_error}")
+    elif plugin.last_look is not None:
+        lines.append(f"The last look for new versions was at {plugin.last_look.astimezone():%H:%M}.")
+    if plugin.next_look is not None:
+        now = "`hz system plugin look` asks for it now."
+        lines.append(f"It looks next at {plugin.next_look.astimezone():%H:%M}; {now}")
+    elif plugin.no_look is not None:
+        lines.append(plugin.no_look)
+    return lines
 
 
 def render_change(change: PluginChange) -> RenderableType:

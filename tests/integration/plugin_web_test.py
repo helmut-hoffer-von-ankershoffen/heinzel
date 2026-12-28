@@ -21,7 +21,9 @@ from heinzel.heads.cli import build as cli_app
 from heinzel.heads.web import _resume
 from heinzel.kernel import Installation, user_config_dir
 from heinzel.modules.system.plugin import PluginService, _sources
+from heinzel.modules.system.plugin._looks import with_looks
 from heinzel.modules.system.plugin._models import PluginInfo
+from heinzel.spec._updater_looks import UNKNOWN, UpdaterLooks
 from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
@@ -136,7 +138,9 @@ def test_public_rest_cannot_spawn_a_fresh_plugin_inventory_process(kernel, monke
 def test_web_inventory_refresh_is_authenticated_and_does_not_replace_loaded_kernel_state(client, kernel, monkeypatch):
     service = kernel.resolve(PluginService)
     cached = service.installed()
-    fresh = [cached[0].model_dump(mode="json") | {"version": "9.8.7"}]
+    looks = kernel.resolve(UpdaterLooks)
+    assert "source checkout" in (looks.read().no_look or "")  # this server's own updater, not another one's
+    fresh = [cached[0].model_dump(mode="json") | {"version": "9.8.7", "no_look": looks.read().no_look}]
     calls = []
 
     def current(*args):
@@ -145,7 +149,8 @@ def test_web_inventory_refresh_is_authenticated_and_does_not_replace_loaded_kern
 
     monkeypatch.setattr(service._installation, "hz", current)
     assert client.get("/api/system/plugin/list", params={"fresh": True}).status_code == 401
-    assert client.get("/api/system/plugin/list", headers=AUTH).json() == [p.model_dump(mode="json") for p in cached]
+    listed = client.get("/api/system/plugin/list", headers=AUTH).json()
+    assert listed == [p.model_dump(mode="json") for p in with_looks(cached, looks)]
     assert calls == []
     response = client.get("/api/system/plugin/list", params={"fresh": True}, headers=AUTH)
     assert response.status_code == 200
@@ -155,9 +160,18 @@ def test_web_inventory_refresh_is_authenticated_and_does_not_replace_loaded_kern
     assert kernel.runs == []
 
 
+def test_only_the_person_and_their_agents_ask_the_updater_to_look(client, kernel):
+    """The public REST head and MCP over HTTP reach any program of the computer: they never make hz ask the world."""
+    assert client.post("/api/system/plugin/look").status_code == 401
+    refused = client.post("/api/system/plugin/look", headers=AUTH)
+    assert refused.status_code == 400
+    assert "hz does not look for releases now" in refused.json()["error"]
+    assert "system_plugin_look" not in {item.name for item in exposed(kernel, api.HEAD)}
+
+
 def test_cli_inventory_refresh_uses_the_same_explicit_read_only_contract(kernel, monkeypatch):
     service = kernel.resolve(PluginService)
-    fresh = [service.installed()[0].model_dump(mode="json") | {"version": "9.8.7"}]
+    fresh = [service.installed()[0].model_dump(mode="json") | {"version": "9.8.7", "no_look": UNKNOWN}]
     calls = []
 
     def current(*args):

@@ -120,6 +120,12 @@ text can imitate.
       such a character out. A list says how many entries it has, so that no text with line breaks passes for one.
     - What the person's settings decide is settled and shown when it is proposed, such as the project of a new work
       item. A setting changed in between sends it nowhere else.
+    - A value the person never said is marked, such as the end of an appointment or its address (`guessed`). The Heinzel
+      names what it assumed, and hz adds each field with a time, a day, an address or a name that stands neither in a
+      message of the person in this chat nor in anything read in it; an answer that only repeats what was asked proves
+      nothing. It compares plainly and adds nothing in a turn with a picture, which it can't read. A new Heinzel's card
+      marks only when and how it reaches the person: its name and its place on Today are suggestions. A mark changes
+      nothing about what is kept and sent.
 11. **What was read is data.** The model gets it in the frame for foreign text, like a found server's answer (ADR 0146),
     and what a failed read says as well.
     Logs and diagnostics hold the kind and the outcome, never the arguments, the result or the text of an error.
