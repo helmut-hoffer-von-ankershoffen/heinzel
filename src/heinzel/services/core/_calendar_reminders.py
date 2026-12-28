@@ -7,7 +7,7 @@ beneath a process that held the published module serves that resident namespace.
 
 import hashlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -124,6 +124,12 @@ def _key(event: Event, kind: str, provider: str) -> str:
     return "calendar:" + hashlib.sha256(f"{identity}\0{kind}".encode()).hexdigest()
 
 
+def _start_key(event: Event, around: Around, provider: str) -> str:
+    """The key of the notice that says the start of `event`: one for all that are named together."""
+    together: Mapping[str, str] = getattr(around, "together", {})  # the class an hz before an update holds has none
+    return _key(event.model_copy(update={"id": together.get(event.id, event.id)}), "start", provider)
+
+
 def _around(agenda: "Agenda") -> Around:
     """The meetings of `agenda`; only the ones it names where it does not say all of them."""
     named = [event for event in (agenda.current, agenda.asked, agenda.next) if event is not None]
@@ -150,7 +156,11 @@ def agenda_plan(agenda: "Agenda", now: datetime) -> list[Reminder]:
     around = _around(agenda)
     late = [_late(event, agenda.calendar) for event in around.on(now) if now - event.start < LATE]
     notes = {_key(event, kind, agenda.calendar): around.note(event) for event in events for kind in ("start", "end")}
-    planned = [replace(item, note=notes[item.key]) for item in plan(events, now, provider=agenda.calendar)]
+    keys = {_key(event, "start", agenda.calendar): _start_key(event, around, agenda.calendar) for event in events}
+    planned = [
+        replace(item, key=keys.get(item.key, item.key), note=notes[item.key])
+        for item in plan(events, now, provider=agenda.calendar)
+    ]
     return [*planned, *late, *_unread(around, now)]
 
 
@@ -243,7 +253,7 @@ def _say_missed(agenda: "Agenda", notifications: "Notifications", now: datetime,
     if not began:
         return True
     told = {notice.key for notice in notifications.recent(200) if remembered(notice.at, now) is not None}
-    began = [event for event in began if _key(event, "start", around.provider) not in told]
+    began = [event for event in began if _start_key(event, around, around.provider) not in told]
     if not began:
         return True
     late = _late(began[-1], around.provider)
@@ -270,7 +280,8 @@ def _look(agenda: "Agenda", now: datetime, reminders: list[Reminder], last: Look
     """What to keep of this look, with the meetings whose start it just said."""
     around = _around(agenda)
     due = {item.key for item in reminders if item.kind == "start" and item.due <= now}
-    return look(around, now, [event for event in around.events if _key(event, "start", around.provider) in due], last)
+    said = [event for event in around.events if _start_key(event, around, around.provider) in due]
+    return look(around, now, said, last)
 
 
 def withdraw_pending(notifications: Notifications) -> None:

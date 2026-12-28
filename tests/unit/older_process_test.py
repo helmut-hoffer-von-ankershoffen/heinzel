@@ -11,7 +11,8 @@ import inspect
 import sys
 import threading
 from collections.abc import Collection
-from datetime import UTC, datetime
+from contextlib import nullcontext
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
@@ -28,6 +29,7 @@ from heinzel import HeinzelError, Kernel
 from heinzel.kernel import _claude_code
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.modules.heinzel._turn_bounds import reopen
+from heinzel.modules.org import _reminder_worker
 from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
@@ -147,6 +149,25 @@ def test_the_notices_and_the_doctor_go_on() -> None:
     behind = cast("Any", SimpleNamespace(installed=True, ready=True, version="0.9.66", pid=1, port=2))
     for seen, status in ((none, "up"), (behind, "up")):  # as `ui` of 0.9.66 asks
         assert [check.status for check in runtime_checks(lambda seen=seen: seen, Path("/tools"), "0.9.66")] == [status]
+
+
+def test_the_reminders_switched_on_before_the_restart_look_at_the_calendar() -> None:
+    kept: list[object] = []
+    pushed: list[str] = []
+    looks = SimpleNamespace(last=lambda: None, keep=kept.append, forget=lambda: None)
+    agenda = SimpleNamespace(current=None, next=None, asked=None, calendar="google", problem=None)
+    silent = {"emit_once": lambda *_, **__: pytest.fail("no meeting to say"), "post_native": lambda: None}
+    notices = SimpleNamespace(enabled=lambda _kind: True, recent=lambda _limit: [], **silent)
+
+    def push() -> timedelta:
+        pushed.append("pushed")
+        return timedelta(seconds=30)
+
+    older = cast("Any", _reminder_worker.WorkerReads)  # five by their place, as `org` of 0.9.99rc91 gives them
+    reads = older(lambda: agenda, nullcontext, lambda: False, push, looks)
+    left = iter([0.0, 0.0, 0.0, 0.0])
+    _reminder_worker.run(reads, cast("Any", notices), monotonic=lambda: next(left, 1000.0), sleep=lambda _: None)
+    assert (len(kept), pushed) == (1, ["pushed"])
 
 
 def test_a_new_plugin_release_waits_for_its_age() -> None:

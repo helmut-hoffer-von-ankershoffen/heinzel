@@ -68,12 +68,21 @@ class Day(World):
             found += [(second / 60, f"{notice.title}: {notice.body}") for notice in shown]
         return found
 
-    def card(self, act: str) -> None:
-        """A press on the meeting card in the browser."""
-        body = {"id": (item := self.shown())["id"], "rev": item["rev"], "act": act}
+    def card(self, act: str, on: dict | None = None) -> None:
+        """A press on the meeting card in the browser, or on the one of several meetings `on` it."""
+        item = on or self.shown()
+        body = {"id": item["id"], "rev": item["rev"], "act": act} | ({"on": True} if act in {"mute", "skip"} else {})
         said = {"body": json.dumps(body)}
         answer = self.client.post("/api/org/attention-web-act", headers=SESSION, json=said)
         assert (answer.status_code, answer.json()["status"]) == (200, 200), answer.text
+
+    def choose(self, title: str) -> None:
+        """ "I'll go to this one" on the card that shows several meetings at once."""
+        found = countdown(self.kernel)
+        assert found is not None
+        assert found.overlap is not None
+        (option,) = [option for option in found.overlap.options if option.title == title]
+        self.card("choose", option.model_dump(mode="json"))
 
     def shown(self) -> dict:
         """The countdown as hz looks at it itself; no app reads it."""
@@ -199,6 +208,69 @@ def test_two_accepted_meetings_at_once_are_both_named(day) -> None:
     assert {item["next"]["title"], item["also"]["title"]} == {"Budget", "Hiring"}
     day.slept -= 3600  # no app any more
     assert day.told(-5, 0) == [(-5, "Meeting starts soon: Budget and Hiring")]
+
+
+def two_at_once() -> list[Event]:
+    """Two accepted meetings with a call each, as two invitations have."""
+    calls = {"Budget": "https://meet.example.com/b", "Hiring": "https://meet.example.com/h"}
+    return [_meeting(name, 0, 30).model_copy(update={"conference_url": call}) for name, call in calls.items()]
+
+
+@pytest.mark.parametrize("chosen", ["Budget", "Hiring"])
+def test_the_chosen_one_of_two_already_named_is_not_said_again(day, chosen: str) -> None:
+    day.events = two_at_once()
+    assert day.told(-8, -4) == [(-5, "Meeting starts soon: Budget and Hiring")]
+    day.choose(chosen)
+    assert day.told(-4, 24) == []
+
+
+@pytest.mark.parametrize("chosen", ["Budget", "Hiring"])
+def test_the_one_chosen_early_is_the_one_that_is_named(day, chosen: str) -> None:
+    day.events = two_at_once()
+    day.now = BOUNDARY - timedelta(minutes=8)
+    day.choose(chosen)
+    assert day.told(-8, 24) == [(-5, f"Meeting starts soon: {chosen}")]
+
+
+def test_two_named_together_are_not_said_late_after_a_pause(day) -> None:
+    day.events = two_at_once()
+    assert day.told(-8, -4) == [(-5, "Meeting starts soon: Budget and Hiring")]
+    assert day.told(3, 9) == []
+
+
+LATE = "A meeting started 3 minutes ago: Open Today to see it."
+
+
+@pytest.mark.parametrize("act", ["onmyway", "join", "skip"])
+def test_a_pause_over_the_start_of_an_answered_meeting_brings_no_late_notice(day, act: str) -> None:
+    day.events = [_meeting("next", 0, 30)]
+    assert day.told(-9, -8) == []
+    day.card(act)
+    assert day.told(-8, -6) == []
+    assert day.told(3, 9) == []
+
+
+def test_a_pause_over_the_start_of_two_names_only_the_chosen_one(day) -> None:
+    day.events = two_at_once()
+    assert day.told(-9, -8) == []
+    day.choose("Hiring")
+    assert day.told(-8, -6) == []
+    assert day.told(3, 9) == [(3, LATE)]
+
+
+def test_a_pause_over_the_start_of_a_card_nobody_pressed_is_still_said(day) -> None:
+    day.events = [_meeting("next", 0, 30)]
+    assert day.told(-9, -6) == []
+    assert day.told(3, 9) == [(3, LATE)]
+
+
+def test_a_card_hz_itself_marked_as_missed_is_no_answer(day) -> None:
+    day.events, day.now = [_meeting("next", 0, 30)], BOUNDARY - timedelta(minutes=1)
+    day.card("mute")  # no answer either
+    assert day.told(-1, 5.5, app=(-1, 5.5)) == []
+    assert day.shown()["done"]["kind"] == "missed"
+    day.events = [_meeting("next", 14, 44)]  # moved, and the app was quit
+    assert day.told(8.5, 14) == [(9, START)]
 
 
 def test_a_private_one_of_two_keeps_its_title(day) -> None:
