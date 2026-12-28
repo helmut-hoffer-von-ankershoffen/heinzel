@@ -4,7 +4,11 @@ The three run side by side and need what one connector gives. It is asked once f
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.org._attention_service"]
+__lazy_modules__ = [
+    "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._calendar_round",
+    "heinzel.modules.org._speaker",
+]
 
 from collections.abc import Callable
 from dataclasses import dataclass
