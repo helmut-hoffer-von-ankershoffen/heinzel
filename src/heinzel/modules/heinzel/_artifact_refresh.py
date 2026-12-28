@@ -41,8 +41,8 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import ValidationError
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, NoticeKind, Notifications
-from heinzel.modules.heinzel._alert_models import MAX_TITLE
-from heinzel.modules.heinzel._alerts import ALERT_ENDED, Alerts, right_id
+from heinzel.modules.heinzel._alert_models import MAX_TITLE, AlertRight
+from heinzel.modules.heinzel._alerts import ALERT_ALLOWED, ALERT_ENDED, Alerts, right_id
 from heinzel.modules.heinzel._artifact_journal import ARTIFACT_SAVED, ArtifactJournal, Kept, standing_records
 from heinzel.modules.heinzel._artifact_memory import Memory, Remembered, failed, forget, recall, remember
 from heinzel.modules.heinzel._artifact_models import Artifact, Page, PageValue, Read, Rule
@@ -477,8 +477,10 @@ def brought_back(kernel: "Kernel", crud: SessionCrud, session: str, *, pressed: 
                 and not _was_taken_back(crud, session, kept, key)
             ):
                 lost.append(rule)
-        if lost and pressed:
-            keep_page(kernel, crud, session, kept.artifact, told=lost, author=Author(asked=True))
+        if pressed:
+            for rule in lost:
+                loud = _had_a_sound(crud, session, rule_key(kept.artifact, rule))
+                keep_page(kernel, crud, session, kept.artifact, told=[rule], author=Author(asked=True), with_sound=loud)
         elif lost:
             journal.change(session, kept.artifact.artifact_id, partial(_asking, lost))
 
@@ -488,6 +490,17 @@ def _asking(lost: list[Rule], now: Artifact) -> Artifact:
         return now
     rules = [rule.model_copy(update={"asks": True}) if rule in lost else rule for rule in page.rules]
     return now.model_copy(update={"shows": page.model_copy(update={"rules": rules})})
+
+
+def _had_a_sound(crud: SessionCrud, session: str, key: str) -> bool | None:
+    """Whether the right for `key` had a sound when it ended; None, which leaves it as it is, when it had none."""
+    ours = right_id(key)
+    for event in reversed(crud.repository.control_read(session).events):
+        if event.kind == ALERT_ALLOWED and event.data.get("right_id") == ours:
+            with contextlib.suppress(HeinzelError, OSError, ValidationError):
+                return AlertRight.model_validate(crud.read_body(session, event)).with_sound or None
+            return None
+    return None
 
 
 def _was_taken_back(crud: SessionCrud, session: str, kept: Kept, key: str) -> bool:

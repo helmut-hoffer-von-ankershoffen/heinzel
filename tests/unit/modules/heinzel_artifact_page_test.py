@@ -345,8 +345,11 @@ def test_the_service_gets_one_time_for_the_page(live):
     assert let.scheduled_only
 
 
-def test_taken_off_it_ends_all_of_it_and_undo_brings_all_of_it_back(live):
+@pytest.mark.parametrize("loud", [True, False])
+def test_taken_off_it_ends_all_of_it_and_undo_brings_all_of_it_back(live, loud):
     live.whole_talk()
+    if loud:
+        live.say(f"{SAY[3]} With a sound.", stranger=True, do="change", rules=[EQUALS_0])
     said = live.say("Take it off again.", stranger=True, do="remove")
     assert "With it ended: Every hour by itself. Notice below 2" in said
     assert live_alerts(live) == []
@@ -357,6 +360,7 @@ def test_taken_off_it_ends_all_of_it_and_undo_brings_all_of_it_back(live):
         changes.undo(changes.seen().changes[0].change_id, [], by=THE_PERSON)
         brought_back(live.kernel, live.crud, live.session, pressed=True)
     assert len(live.page().artifact.shows.rules) == 2
+    assert [each.with_sound for each in live_alerts(live)] == [loud]
     assert len(live.hour(0)[1]) == 1
 
 
