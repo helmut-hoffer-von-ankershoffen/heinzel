@@ -29,6 +29,8 @@ DID: Final = "hand.did"
 UNDONE: Final = "hand.undone"
 SUGGESTED: Final = "hand.suggested"
 ANSWERED: Final = "hand.answered"
+UNSURE: Final = "hand.unsure"
+"""That a suggestion was taken and nobody knows whether the calendar has it."""
 SAID: Final = "hand.said"
 """That the answer itself says it: a card's press comes after the answer, which says nothing of it."""
 STEP: Final = "hand.step"
@@ -61,7 +63,7 @@ class Hand(BaseModel):
     file: FileDone | None = Field(default=None, description="What was done with a file.")
     suggested: HandSuggestion | None = Field(default=None, description="What it suggests.")
     said: bool = Field(default=False, description="Whether the answer of that turn says it.")
-    state: Literal["done", "undone", "waits", "taken", "refused"] = Field(
+    state: Literal["done", "undone", "waits", "taken", "refused", "unsure"] = Field(
         default="done", description="How it stands now."
     )
 
@@ -82,7 +84,9 @@ class HandsJournal:
         """All records of one Heinzel, the newest first; one that can't be read is left out."""
         events: Sequence[SessionEvent] = self._crud.repository.control_read(session).events
         ends = {str(each.data.get("hand_id")): each for each in events if each.kind in {UNDONE, ANSWERED}}
-        said = {str(each.data.get("hand_id")) for each in events if each.kind == SAID}
+        said, unsure = (
+            {str(each.data.get("hand_id")) for each in events if each.kind == kind} for kind in (SAID, UNSURE)
+        )
         found = list[Hand]()
         for event in events:
             if event.kind not in {DID, SUGGESTED}:
@@ -90,7 +94,8 @@ class HandsJournal:
             hand_id = str(event.data.get("hand_id"))
             state = "done" if event.kind == DID else "waits"
             if (end := ends.get(hand_id)) is not None:
-                state = "undone" if end.kind == UNDONE else "taken" if end.data.get("take") else "refused"
+                taken = "unsure" if hand_id in unsure else "taken"
+                state = "undone" if end.kind == UNDONE else taken if end.data.get("take") else "refused"
             try:
                 body = self._crud.read_body(session, event)
                 what = "file" if event.data.get("of") == "file" else "done" if event.kind == DID else "suggested"
@@ -106,13 +111,13 @@ class HandsJournal:
                 continue
         return found[::-1]
 
-    def one(self, session: str, hand_id: str, state: str) -> Hand:
-        """One record that stands as `state`.
+    def one(self, session: str, hand_id: str, *states: str) -> Hand:
+        """One record that stands as one of `states`.
 
         Raises:
             HeinzelError: If there is none.
         """
-        found = next((each for each in self.of(session) if each.hand_id == hand_id and each.state == state), None)
+        found = next((each for each in self.of(session) if each.hand_id == hand_id and each.state in states), None)
         if found is None:
             raise HeinzelError(NOT_THERE)
         return found
@@ -135,10 +140,10 @@ class HandsJournal:
         there = [each for each in self.of(session) if each.suggested is not None]
         for each in there:
             same = each.suggested is not None and each.suggested.entry == suggested.entry
-            if same and each.state in {"waits", "refused"}:
+            if same and each.state in {"waits", "refused", "unsure"}:
                 msg = (
                     "Nothing was done: this suggestion stands in the calendar already"
-                    if each.state == "waits"
+                    if each.state != "refused"
                     else "Nothing was done: your person said no to exactly this suggestion; don't make it again"
                 )
                 raise HeinzelError(msg)
@@ -147,6 +152,11 @@ class HandsJournal:
             raise HeinzelError(msg)
         return self._write(session, turn, SUGGESTED, suggested, line)
 
+    def unsure(self, session: str, hand_id: str) -> None:
+        """Note that nobody knows whether the suggestion that was taken is in the calendar."""
+        with self._crud.repository.control_writer(session) as writer:
+            writer.append(UNSURE, data={"hand_id": hand_id})
+
     def end(self, session: str, hand_id: str, *, take: bool | None = None) -> None:
         """Record that it was undone, or how a suggestion was answered.
 
@@ -154,7 +164,7 @@ class HandsJournal:
             HeinzelError: If somebody was faster.
         """
         with self._crud.repository.control_writer(session) as writer:
-            self.one(session, hand_id, "done" if take is None else "waits")
+            self.one(session, hand_id, *(("done",) if take is None else ("waits",) if take else ("waits", "unsure")))
             answer: dict[str, Any] = {"hand_id": hand_id} | ({} if take is None else {"take": take})
             writer.append(UNDONE if take is None else ANSWERED, data=answer)
 

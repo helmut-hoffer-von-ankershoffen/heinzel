@@ -43,8 +43,8 @@ works unchanged and the windows leave out a row whose field is absent. Version 1
 optional and keep the number: `Event.kind`, `Event.working_location`, `Event.color` and `Event.color_label`,
 `Event.ical_uid` and `Event.original_start` (by which Core shows an entry several calendars hold once), and the
 optional `Calendar.set_working_location` and `Calendar.restore_event` (an adapter without one doesn't support it, ADR
-0160), `CalendarSources.event` (one event by its id), `Event.series`, and the keywords `repeat`, `series` and `all_day`
-of the writes (ADR 0178, 0239)."""
+0160), `CalendarSources.event` (one event by its id), `Event.series`, and the keywords `repeat`, `series`, `all_day` and
+`notes_end` of the writes (ADR 0178, 0239)."""
 
 MAX_ROOMS = 8
 """Most rooms one `Event` lists."""
@@ -602,12 +602,23 @@ class Calendar(Protocol):
         ...
 
     def update_event(
-        self, event: str, change: EventChange, *, series: bool = False, all_day: bool | None = None
+        self,
+        event: str,
+        change: EventChange,
+        *,
+        series: bool = False,
+        all_day: bool | None = None,
+        notes_end: str | None = None,
     ) -> Event:
         """Change the event `event` (an `Event.id`; one occurrence of a recurring one) as `change` says. Mode: write.
 
         `series`: every occurrence of the series it belongs to, moved by as much as this one. `all_day` makes an entry
         with times one of whole days, or the other way round; then `change` has both `start` and `end`.
+
+        `notes_end`: `change.description` takes the place of these words at the end of the notes, and all before them
+        stays as the vendor holds it, also what `Event.description` leaves out: formatting, what is private or too
+        long. Empty words add it below. Notes that do not end with exactly these words are refused with a
+        `HeinzelError`. Without it, `change.description` replaces all of the notes.
         """
         ...
 

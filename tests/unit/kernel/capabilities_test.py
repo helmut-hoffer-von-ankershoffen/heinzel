@@ -311,7 +311,7 @@ def test_the_tracker_create_grew_by_fields_and_nothing_else_grew():
         method: grown_keywords(calendar, method) for method in calendar.methods if grown_keywords(calendar, method)
     } == {
         "create_event": {"repeat"},
-        "update_event": {"series", "all_day"},
+        "update_event": {"series", "all_day", "notes_end"},
         "cancel_event": {"series"},
     }
     assert all(

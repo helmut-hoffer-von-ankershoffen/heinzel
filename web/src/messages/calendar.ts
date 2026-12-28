@@ -8,6 +8,10 @@ export const calendar = {
   "calendar.suggestion.take": "Take it",
   "calendar.suggestion.taking": "Putting it in…",
   "calendar.suggestion.takeLabel": "Take it: {title}",
+  "calendar.suggestion.unsure":
+    "You took this, but your calendar did not answer in time. Look there whether it is in it. It is not put in a second time.",
+  "calendar.suggestion.remove": "Remove",
+  "calendar.suggestion.removeLabel": "Remove this suggestion: {title}",
   "calendar.suggestion.no": "No",
   "calendar.suggestion.noLabel": "No: {title}",
   "calendar.suggestion.failed": "That did not work: {reason}",

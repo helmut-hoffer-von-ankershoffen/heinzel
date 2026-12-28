@@ -6,7 +6,7 @@ from heinzel import Config, CurrentUser, HeinzelError
 from heinzel.modules.heinzel._data_journal import press, question_id
 from tests._calendar_world import CalendarWorld, calendar_module
 from tests._file_world import NAMES, FileWorld, file_module
-from tests.unit.modules.heinzel_calendar_tools_test import Calendars, put
+from tests.unit.modules.heinzel_calendar_tools_test import LOOK, Calendars, local, put
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -194,3 +194,93 @@ def test_what_a_press_made_is_listed_in_plain_words_with_its_address(drive, file
     assert made.line == "Made: “Taxes [2026]”."
     assert made.url.startswith("https://drive.example.com/")
     assert made.said
+
+
+DIARY = ("drive_make", {"kind": "document", "name": "Diary", "text": "Day 1"})
+
+
+def test_undo_leaves_a_new_file_somebody_wrote_in_since(drive, files):
+    drive.do("Make a diary.", DIARY)
+    ref = files.ref("Diary")
+    files.text[ref] = "Day 1\nA week of their own writing"
+    drive.do("Take that back.", ("take_back", {}))
+    assert not files.files[ref].trashed
+    assert "1 could not be taken back" in drive.heard_back
+
+
+def test_a_new_file_that_only_got_a_later_date_is_taken_back(drive, files):
+    drive.do("Make a diary.", DIARY)
+    ref = files.ref("Diary")
+    files.touch(ref)  # the provider noted the write a moment later
+    drive.do("Take that back.", ("take_back", {}))
+    assert files.files[ref].trashed
+
+
+def share(files, name: str) -> str:
+    """Somebody gives others the right to open it, which moves no revision."""
+    ref = files.ref(name)
+    files.files[ref] = files.files[ref].model_copy(update={"others": True})
+    return ref
+
+
+@pytest.mark.parametrize(
+    ("step", "shared"),
+    [
+        (("drive_change", {"file": "notes.txt", "put": "salary"}), "notes.txt"),
+        (("drive_change", {"file": "notes.txt", "trash": True}), "notes.txt"),
+        (("drive_change", {"file": "notes.txt", "move_to": "Birch project"}), "Birch project"),
+        (("drive_make", {"kind": "text", "name": "salary.txt", "in_folder": "Birch project"}), "Birch project"),
+    ],
+)
+def test_what_was_shared_since_the_card_is_left_alone(drive, files, step, shared):
+    drive.let_read()
+    drive.do("Read the Larch notes, then do it.", ("drive_read", {"file": "Larch notes"}), step)
+    share(files, shared)
+    before = dict(files.files), dict(files.text)
+    done = drive.confirm()
+    assert done.status == "failed"
+    assert "was shared meanwhile" in done.result
+    assert (files.files, files.text) == before
+
+
+def test_a_new_folder_in_a_shared_one_is_said_to_be_shared_too(drive, files):
+    drive.let_read()
+    share(files, "Birch project")
+    steps = (
+        ("drive_make", {"kind": "folder", "name": "Pay", "in_folder": "Birch project"}),
+        ("drive_make", {"kind": "text", "name": "salary.txt", "in_folder": "Pay", "text": "x"}),
+    )
+    drive.do("Make them.", ("drive_read", {"file": "Larch notes"}), *steps)
+    assert "! What step 2 writes can be opened by others." in drive.cards()[0].arguments["steps"]
+    assert drive.confirm().status == "done"
+
+
+def test_a_suggestion_links_no_file_that_is_not_made_yet(drive, files):
+    drive.allow()
+    made = ("drive_make", {"kind": "text", "name": "list.txt", "text": "x"})
+    step = put("Tax papers", 0, "16:00", files=["list.txt"], only_suggest=True)
+    drive.do("What is on? Make a list and suggest a time.", LOOK, made, step)
+    assert "a suggestion can link only files that are made already" in drive.heard_back
+    assert not drive.run("calendar-suggestions").suggestions
+
+
+def test_a_link_in_an_entry_leaves_its_private_notes(drive, files):
+    drive.allow()
+    entry = drive.world.titled("Dentist")[0]
+    drive.world.notes[entry.id] = "Secret notes"
+    drive.world.keep("main", entry.model_copy(update={"private": True, "withheld": ["description"]}))
+    step = ("calendar_change", {"entry": "dentist", "add_files": ["Diary"]})
+    drive.do("Make a diary and link it in the dentist entry.", DIARY, step)
+    link = f"Diary: https://drive.example.com/{files.ref('Diary')}"
+    assert drive.world.notes[entry.id] == f"Secret notes\n{link}"
+    drive.do("Take that back.", ("take_back", {}))
+    assert drive.world.notes[entry.id] == "Secret notes"
+
+
+def test_a_link_that_waits_on_the_card_is_written_out_by_the_press(drive, files):
+    drive.allow()
+    step = ("calendar_change", {"entry": "dentist", "add_files": ["Diary"], "start": local(4, "08:00")})
+    drive.do("What is on? Make a diary and link it.", LOOK, DIARY, step)
+    assert "Add notes: Diary: (link of step 1)" in drive.cards()[0].arguments["steps"]
+    assert drive.confirm().status == "done"
+    assert drive.world.titled("Dentist")[0].description == f"Diary: https://drive.example.com/{files.ref('Diary')}"

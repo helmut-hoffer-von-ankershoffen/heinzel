@@ -43,6 +43,8 @@ class CalendarWorld:
         self.cancelled: dict[str, tuple[str, Event]] = {}
         self.mails: list[tuple[str, str]] = []
         self.away: set[str] = set()
+        self.notes: dict[str, str] = {}
+        """Notes that hold more than an `Event` shows, by the entry's id."""
         self.calls: list[str] = []
         self._ids = itertools.count(1)
         for day in range(5):
@@ -115,7 +117,7 @@ class CalendarWorld:
 
     def event(self, event: str) -> Event | None:
         self._here()
-        return self.held[event][1] if event in self.held else None
+        return self.held[event][1] if event in self.held and self.held[event][0] == "main" else None
 
     def free_busy(self, people: str, window: Window) -> list[Any]:
         return []
@@ -150,12 +152,31 @@ class CalendarWorld:
             self._mail(made, "invited")
         return self.keep("main", made)
 
+    def _new_notes(self, event: Event, said: str, instead: str | None) -> str:
+        there = self.notes.get(event.id, event.description or "")
+        if instead is None:
+            return said
+        if not there.endswith(instead):
+            msg = "The notes do not end so"
+            raise HeinzelError(msg)
+        before = there[: len(there) - len(instead)]
+        return f"{before}\n{said}" if before and not instead else (before + said).removesuffix("\n")
+
     def update_event(
-        self, event: str, change: EventChange, *, series: bool = False, all_day: bool | None = None
+        self,
+        event: str,
+        change: EventChange,
+        *,
+        series: bool = False,
+        all_day: bool | None = None,
+        notes_end: str | None = None,
     ) -> Event:
         self._here()
         self.calls.append("update-series" if series else "update")
         calendar, was = self.held[event]
+        if calendar != "main":
+            msg = f"Google Calendar has no event {event}"
+            raise HeinzelError(msg)
         new = {
             name: getattr(change, name)
             for name in ("title", "start", "end", "location", "description")
@@ -168,6 +189,11 @@ class CalendarWorld:
             new["attendees"] = [Invitee(email=each) for each in change.attendees]
         if all_day is not None:
             new["all_day"] = all_day
+        if change.description is not None:
+            now_there = self._new_notes(was, change.description, notes_end)
+            if was.id in self.notes:
+                self.notes[was.id] = now_there
+            new["description"] = None if was.private else now_there[:2000] or None
         now = was.model_copy(update=new)
         if change.notify:
             self._mail(now, "told")

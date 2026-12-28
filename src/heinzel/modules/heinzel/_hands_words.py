@@ -5,15 +5,37 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = ["heinzel.modules.heinzel._said_language"]
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from heinzel.modules.heinzel._calendar_hands import Done, Kept, when_said
+from heinzel.modules.heinzel._calendar_hands import Done, Kept, when_said, words_in
 from heinzel.modules.heinzel._file_hands import FileDone
 from heinzel.modules.heinzel._said_language import say as said
 from heinzel.modules.heinzel._said_language import times
 
 if TYPE_CHECKING:
-    from datetime import datetime
+    from datetime import date, datetime
+
+
+_DAYS: Final = (
+    ("monday", "montag"),
+    ("tuesday", "dienstag"),
+    ("wednesday", "mittwoch"),
+    ("thursday", "donnerstag"),
+    ("friday", "freitag"),
+    ("saturday", "samstag", "sonnabend"),
+    ("sunday", "sonntag"),
+)
+_SOON: Final = (("today", "heute"), ("tomorrow", "morgen"))
+_NEAR: Final = 13
+"""Days for which the name of a weekday still says which one is meant."""
+
+
+def day_said(message: str, day: "date", today: "date") -> bool:
+    """Whether a message names `day` by its weekday, or as today or tomorrow; only whole names count."""
+    ahead, words = (day - today).days, words_in(message)
+    if 0 <= ahead < len(_SOON) and words & set(_SOON[ahead]):
+        return True
+    return 0 <= ahead <= _NEAR and any(word.startswith(_DAYS[day.weekday()]) for word in words)
 
 
 def _time(language: str, start: "datetime", end: "datetime", *, all_day: bool) -> str:
@@ -73,4 +95,4 @@ def beside_line(language: str, others: int, *, sure: bool) -> str:
     return "" if sure else said(language, "Not every calendar could be read, so something else may be at that time.")
 
 
-__all__ = ["bare_line", "beside_line", "file_line", "line_of", "said"]
+__all__ = ["bare_line", "beside_line", "day_said", "file_line", "line_of", "said"]

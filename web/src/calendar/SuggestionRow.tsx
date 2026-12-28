@@ -9,6 +9,7 @@ export function SuggestionRow({ one, tz, act }: { one: Suggestion; tz: string | 
   const answer = useAnswerSuggestion();
   const mails = useId();
   const busy = answer.isPending || !act;
+  const mail = one.guests_told > 0 && !one.unsure;
   return (
     <li
       data-suggestion={one.hand_id}
@@ -25,40 +26,52 @@ export function SuggestionRow({ one, tz, act }: { one: Suggestion; tz: string | 
         )}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-xs text-muted-foreground">
-          {t(one.moves ? "calendar.suggestion.move" : "calendar.suggestion.new", { name: one.by })}
-        </p>
+        {!one.unsure && (
+          <p className="text-xs text-muted-foreground">
+            {t(one.moves ? "calendar.suggestion.move" : "calendar.suggestion.new", { name: one.by })}
+          </p>
+        )}
         <p className="font-medium [overflow-wrap:anywhere]">{one.title || t("calendar.noTitle")}</p>
         {one.place && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{one.place}</p>}
+        {one.notes && <p className="text-sm whitespace-pre-line [overflow-wrap:anywhere]">{one.notes}</p>}
         {one.why && <p className="text-sm [overflow-wrap:anywhere]">{one.why}</p>}
-        {one.guests_told > 0 && (
+        {one.unsure && (
+          <p role="status" className="text-sm">
+            {t("calendar.suggestion.unsure")}
+          </p>
+        )}
+        {mail && (
           <p id={mails} className="text-sm">
             {t("calendar.suggestion.mails", { count: one.guests_told })}
           </p>
         )}
         <div data-row-actions="" className="flex flex-wrap items-center gap-2 pt-1">
-          <Button
-            type="button"
-            data-pane-action
-            disabled={busy}
-            aria-label={t("calendar.suggestion.takeLabel", { title: one.title })}
-            aria-describedby={one.guests_told > 0 ? mails : undefined}
-            onClick={() => answer.mutate({ one, take: true })}
-          >
-            {t(answer.isPending && answer.variables.take ? "calendar.suggestion.taking" : "calendar.suggestion.take")}
-          </Button>
+          {!one.unsure && (
+            <Button
+              type="button"
+              data-pane-action
+              disabled={busy}
+              aria-label={t("calendar.suggestion.takeLabel", { title: one.title })}
+              aria-describedby={mail ? mails : undefined}
+              onClick={() => answer.mutate({ one, take: true })}
+            >
+              {t(answer.isPending && answer.variables.take ? "calendar.suggestion.taking" : "calendar.suggestion.take")}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
             data-pane-action
             disabled={busy}
-            aria-label={t("calendar.suggestion.noLabel", { title: one.title })}
+            aria-label={t(one.unsure ? "calendar.suggestion.removeLabel" : "calendar.suggestion.noLabel", {
+              title: one.title,
+            })}
             onClick={() => answer.mutate({ one, take: false })}
           >
-            {t("calendar.suggestion.no")}
+            {t(one.unsure ? "calendar.suggestion.remove" : "calendar.suggestion.no")}
           </Button>
         </div>
-        {answer.isError && (
+        {answer.isError && !one.unsure && (
           <p role="alert" className="text-sm">
             {t("calendar.suggestion.failed", { reason: reasonOf(answer.error) })}
           </p>

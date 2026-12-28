@@ -14,6 +14,8 @@ from heinzel.spec._model import BaseModel
 
 FileKind = Literal["document", "table", "slides", "text", "folder", "other"]
 """`text` is a plain file; `other` is anything hz can name, move and trash, but not read or write."""
+Cell = str | int | float | bool
+"""What a cell holds. A model writes words; what a cell held before keeps its type."""
 
 
 class StoredFile(BaseModel):
@@ -70,11 +72,16 @@ class FileChange(BaseModel):
     put: str | None = Field(default=None, max_length=60_000, description="What stands there then; empty removes it.")
     last: bool = Field(default=False, description="Take the last such passage; else there must be exactly one.")
     at: str = Field(default="", pattern=r"^(?:[A-Z]{1,3}[1-9][0-9]{0,5})?$", description="The first cell, e.g. `B3`.")
-    rows: list[list[str]] = Field(
-        default_factory=list[list[str]], max_length=500, description="Cells from `at` on; without it, new rows below."
+    rows: list[list[Cell]] = Field(
+        default_factory=list[list[Cell]], max_length=500, description="Cells from `at` on; without it, new rows below."
     )
-    was: list[list[str]] = Field(
-        default_factory=list[list[str]], max_length=500, description="What these cells must hold now; empty: anything."
+    was: list[list[Cell]] = Field(
+        default_factory=list[list[Cell]], max_length=500, description="What these cells must hold now; empty: anything."
+    )
+    exact: bool = Field(
+        default=False,
+        description="Whether each cell is written as it is given, as in the change that takes one back; else a plain "
+        "number in words becomes a number, so that a sum counts it.",
     )
 
     @model_validator(mode="after")
@@ -92,14 +99,15 @@ class FileChanged(BaseModel):
     """What a change made of a file, and the change that takes it back."""
 
     file: StoredFile = Field(description="The file as it is now.")
-    back: FileChange = Field(description="Given to `change`, the file is as it was before.")
+    back: FileChange = Field(description="Given to `change`, the file is as it was before, to the last digit.")
 
 
 class Files(Protocol):
     """The files of a person (capability `files`).
 
     A change names the `revision` it was decided on, and an adapter refuses with a `HeinzelError` when the file has
-    changed since. Without one, what the change says must stand there decides: its passage, or `was`. A `ref` is a
+    changed since. Without one, what the change says must stand there decides: its passage, or `was`. What a change does
+    not name stays byte by byte; an adapter that can't keep it so refuses. A `ref` is a
     `StoredFile.ref`, or the address a person sees.
     """
 

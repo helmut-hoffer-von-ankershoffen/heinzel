@@ -213,7 +213,7 @@ def _calendar_later(protocol: object) -> dict[str, Mode]:
 _CALENDAR_GROWN: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         "create_event": frozenset({"repeat"}),
-        "update_event": frozenset({"series", "all_day"}),
+        "update_event": frozenset({"series", "all_day", "notes_end"}),
         "cancel_event": frozenset({"series"}),
     }
 )

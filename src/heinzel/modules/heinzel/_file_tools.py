@@ -2,8 +2,7 @@
 
 The rule is the calendar's. At once with Undo: the person has just asked for it here, watches, nothing of a stranger was
 read in this answer, and the file is theirs alone. Everything else is a card, above all a file others can open.
-What stands in a file may be a stranger's words. Only a file this Heinzel wrote itself, which is theirs alone and as it
-left it, holds none.
+What stands in a file may be a stranger's words, also in one this Heinzel made.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -27,7 +26,7 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._calendar_tools import CalendarTools, RunCalendarTools
-from heinzel.modules.heinzel._file_hands import TOP
+from heinzel.modules.heinzel._file_hands import OPEN, TOP
 from heinzel.modules.heinzel._file_operations import shown_change, shown_text, who_sees
 from heinzel.modules.heinzel._hands_journal import HandsJournal
 from heinzel.modules.heinzel._hands_kit import TOLD, HandsKit, has
@@ -254,11 +253,13 @@ class FilesKit(HandsKit):
             number, name, kind = made
             if kind != "folder":
                 raise HeinzelError(_NO_FOLDER.format(which=which))
-            return file_of(number), f"{name}, the new folder of step {number}", False  # it can only join the card
+            above = str(self.turn.card.files[number - 1].arguments.get("inside", ""))
+            seen = OPEN if above.endswith(OPEN) else ""  # a folder in a shared one is shared like it
+            return file_of(number), f"{name}, the new folder of step {number}{seen}", False  # it can only join the card
         found = self.file_named(which)
         if found.kind != "folder":
             raise HeinzelError(_NO_FOLDER.format(which=which))
-        shown = f"{found.title}{'; others can open it' if found.others else ''}"
+        shown = f"{found.title}{OPEN if found.others else ''}"
         return found.ref, shown, found.mine and not found.others
 
     def _change(self, wish: _Change) -> str:
@@ -286,7 +287,12 @@ class FilesKit(HandsKit):
             folder, seen["into"], only_theirs = self._folder(wish.move_to)
             alone = alone and only_theirs
         change = FileChange(
-            title=wish.new_name, folder=folder, find=wish.find, put=wish.put, at=wish.cell.upper(), rows=wish.rows
+            title=wish.new_name,
+            folder=folder,
+            find=wish.find,
+            put=wish.put,
+            at=wish.cell.upper(),
+            rows=[[*row] for row in wish.rows],
         )
         says = {"expected_change": change.model_dump(mode="json"), "becomes": shown_change(change)}
         new = [wish.new_name or "", wish.move_to, wish.put or "", *(cell for row in wish.rows for cell in row)]

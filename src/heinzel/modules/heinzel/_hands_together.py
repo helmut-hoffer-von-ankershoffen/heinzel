@@ -217,7 +217,7 @@ def _filled(arguments: Mapping[str, JsonValue], made: Mapping[int, StoredFile]) 
         return file.url if file is not None else found[0]
 
     filled = dict(arguments)
-    for name in ("notes", "new_notes"):
+    for name in ("notes", "new_notes", "add_notes"):
         if isinstance(text := filled.get(name), str):
             filled[name] = _LINK.sub(address, text)
     for name in ("expected_file", "expected_change"):

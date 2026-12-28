@@ -173,10 +173,10 @@ class FileWorld:
         if change.was and old != change.was:
             msg = "These cells were changed since"
             raise HeinzelError(msg)
-        new = [[*each, *[""] * (width - len(each))] for each in change.rows]
+        new = [[*map(str, each), *[""] * (width - len(each))] for each in change.rows]
         for n, each in enumerate(new):
             rows[row + n][column : column + width] = each
-        return {"at": f"{chr(65 + column)}{row + 1}", "rows": old, "was": new}
+        return {"at": f"{chr(65 + column)}{row + 1}", "rows": old, "was": new, "exact": True}
 
     def trash(self, ref: str) -> StoredFile:
         self._seen("trash", ref)

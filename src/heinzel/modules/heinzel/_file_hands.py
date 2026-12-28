@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._calendar_hands",
 ]
 
+import hashlib
 import re
 from typing import TYPE_CHECKING, Annotated, Final, Literal
 
@@ -28,6 +29,16 @@ _MOST: Final = 25
 TOP: Final = "top"
 _ID: Final = re.compile(r"[A-Za-z0-9_-]{6,200}")
 _BY_ID: Final = re.compile(r"id:([A-Za-z0-9_-]{6,200})")
+OPEN: Final = "; others can open it"
+"""What stands behind a folder's name when somebody beside its person can open it."""
+SHARED: Final = (
+    "Nothing was done: “{title}” was shared meanwhile, so others can open it now. Ask your Heinzel again: then "
+    "the card says so"
+)
+GROWN: Final = (
+    "“{title}” holds something else than this Heinzel first put into it, so it stays where it is. Take back what was "
+    "changed in it first, or put it into the trash yourself"
+)
 NONE_FITS: Final = (
     "No file fits “{which}”. hz may see only the files it made itself: to search everything, your person signs in "
     "to it once more in the settings and allows “Search all my files”"
@@ -41,6 +52,7 @@ class FileDone(BaseModel):
     before: StoredFile | None = Field(default=None, description="The file before; none for a new one.")
     after: StoredFile = Field(description="The file since.")
     back: FileChange | None = Field(default=None, description="The change that takes a change back.")
+    holds: str = Field(default="", description="A mark of what was in a new file; empty for a folder, or if unread.")
 
 
 class FileDesk:
@@ -92,10 +104,52 @@ class FileDesk:
 
     def make(self, draft: FileDraft) -> FileDone:
         """Make a file or a folder."""
-        return FileDone(did="make", after=self._files.make(draft))
+        made = self._files.make(draft)
+        try:
+            holds = self._holds(made)
+        except HeinzelError:
+            holds = ""  # it is made all the same; Undo goes by its revision then
+        return FileDone(did="make", after=made, holds=holds)
+
+    def _holds(self, file: StoredFile) -> str:
+        """A mark of what is in a file, which only its content changes: a revision may move a moment after a write."""
+        if file.kind in {"folder", "other"}:
+            return ""
+        content = self._files.content(file.ref)
+        rows = ["\t".join(row).rstrip() for row in content.rows]
+        there = "\n".join([content.text.strip(), *rows]).rstrip()
+        return hashlib.sha256(there.encode(errors="surrogatepass")).hexdigest()
+
+    def still_alone(self, folder: str | None, said: str) -> None:
+        """Refuse when others can open the folder something goes into and the card did not say so.
+
+        Raises:
+            HeinzelError: If they can.
+        """
+        if not folder or said.endswith(OPEN):
+            return
+        there = self._files.look(folder)
+        if there.others:
+            raise HeinzelError(SHARED.format(title=there.title))
+
+    def _as_seen(self, seen: StoredFile) -> StoredFile:
+        """The file now. Sharing it moves no revision, so that is looked at by itself.
+
+        Raises:
+            HeinzelError: If others can open it since it was seen.
+        """
+        now = self._files.look(seen.ref)
+        if now.others and not seen.others:
+            raise HeinzelError(SHARED.format(title=now.title))
+        return now
 
     def change(self, seen: StoredFile, change: FileChange) -> FileDone:
-        """Change a file that is as it was `seen`."""
+        """Change a file that is as it was `seen`.
+
+        Raises:
+            HeinzelError: If others can open it since, it was changed since, or the change can't be made.
+        """
+        self._as_seen(seen)
         done = self._files.change(seen.ref, change, seen.revision)
         return FileDone(did="change", before=seen, after=done.file, back=done.back)
 
@@ -103,9 +157,9 @@ class FileDesk:
         """Put it into the trash.
 
         Raises:
-            HeinzelError: If it changed since it was seen.
+            HeinzelError: If it changed since it was seen, or others can open it since.
         """
-        if self._files.look(seen.ref).revision != seen.revision:
+        if self._as_seen(seen).revision != seen.revision:
             msg = "Nothing was done: this file was changed meanwhile. Look at it again first"
             raise HeinzelError(msg)
         return FileDone(did="trash", before=seen, after=self._files.trash(seen.ref))
@@ -127,6 +181,9 @@ class FileDesk:
             if now.kind == "folder" and (left := self._files.find("", _MOST, now.ref)):
                 msg = f"“{now.title}” is not empty: “{left[0].title}” is in it. Take that back first, or move it"
                 raise HeinzelError(msg)
+            grown = self._holds(now) != done.holds if done.holds else now.revision != done.after.revision
+            if grown and now.kind != "folder":
+                raise HeinzelError(GROWN.format(title=now.title))
             self._files.trash(now.ref)
 
 
@@ -136,4 +193,4 @@ def _changed(file: StoredFile) -> str:
 
 FileName = Annotated[str, Field(max_length=300, description="The file.")]
 
-__all__ = ["NONE_FITS", "TOP", "FileDesk", "FileDone", "FileName"]
+__all__ = ["NONE_FITS", "OPEN", "TOP", "FileDesk", "FileDone", "FileName"]

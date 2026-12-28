@@ -34,9 +34,15 @@ export function useAnswerSuggestion() {
       client.setQueryData(keys.heinzel.calendarSuggestions, left);
       if (take) void client.invalidateQueries({ queryKey: keys.org.everyWeek });
       void client.invalidateQueries({ queryKey: keys.heinzel.hands(one.session_id) });
+      // An open chat learns from its messages that Undo stands below that answer now.
+      if (take) void client.invalidateQueries({ queryKey: keys.heinzel.session(one.session_id) });
     },
-    // Somebody may have answered it elsewhere: what stands now is shown before anything is pressed again.
-    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.calendarSuggestions }),
+    // Somebody may have answered it elsewhere, or the calendar has it and answered too late: what stands now is shown
+    // before anything is pressed again.
+    onError: () => {
+      void client.invalidateQueries({ queryKey: keys.org.everyWeek });
+      return client.invalidateQueries({ queryKey: keys.heinzel.calendarSuggestions });
+    },
   });
 }
 

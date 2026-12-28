@@ -10785,6 +10785,12 @@ export interface components {
              */
             title: string;
             /**
+             * Unsure
+             * @description Whether it was taken and nobody knows if the calendar has it; it can't be taken again.
+             * @default false
+             */
+            unsure: boolean;
+            /**
              * Why
              * @description Why it suggests it.
              * @default
@@ -17563,10 +17569,10 @@ export interface components {
             said: boolean;
             /**
              * State
-             * @description Done or taken back; a suggestion waits, was taken or was refused.
+             * @description Done or taken back; a suggestion waits, was taken or was refused, or was taken and nobody knows whether the calendar has it.
              * @enum {string}
              */
-            state: "done" | "undone" | "waits" | "taken" | "refused";
+            state: "done" | "undone" | "waits" | "taken" | "refused" | "unsure";
             /**
              * Turn
              * @description The turn it was done in.

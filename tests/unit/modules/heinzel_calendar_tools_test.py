@@ -1,17 +1,19 @@
 """What a Heinzel does in its person's calendar in whole turns: at once, on a card, or as a suggestion (ADR 0248)."""
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
-from heinzel import Config, CurrentUser, HeinzelError
+from heinzel import Config, CurrentUser, EventChange, HeinzelError
 from heinzel.kernel import McpChatSessions
 from heinzel.modules.heinzel._calendar_hands import repeats_said
 from heinzel.modules.heinzel._calendar_operations import inner
 from heinzel.modules.heinzel._data_journal import press, question_id
 from heinzel.modules.heinzel._hands_journal import HandsJournal
+from heinzel.modules.heinzel._hands_words import day_said
 from heinzel.modules.system.runner.chat._service import ChatService
+from heinzel.spec._outcomes import UnknownOutcomeError
 from tests._calendar_world import CalendarWorld, at, calendar_module, next_monday
 from tests.unit.modules.heinzel_note_tools_test import Chats
 
@@ -376,3 +378,159 @@ def test_a_suggestion_to_move_says_how_many_guests_get_a_mail(allowed):
 )
 def test_a_rule_is_said_in_words_or_stands_as_it_is(rule, words):
     assert repeats_said(rule) == words
+
+
+LONG = "<b>Agenda</b> " + "x" * 2500 + " LAST LINE"
+
+
+def noted(allowed, raw: str, **more):
+    """The dentist, with notes of which hz sees only a part."""
+    entry = allowed.world.titled("Dentist")[0]
+    allowed.world.notes[entry.id] = raw
+    allowed.world.keep("main", entry.model_copy(update=more))
+    return entry.id
+
+
+@pytest.mark.parametrize(
+    ("raw", "seen"),
+    [
+        (LONG, {"description": "Agenda " + "x" * 1993}),
+        ("Secret notes", {"private": True, "withheld": ["description"], "description": None}),
+        ("", {}),
+    ],
+    ids=["long", "private", "none"],
+)
+def test_what_is_added_to_the_notes_leaves_what_hz_can_not_see(allowed, raw, seen):
+    ref = noted(allowed, raw, **seen)
+    desk = {"session_id": allowed.helmi, "expected_event": ref}
+    entry = allowed.run("calendar-named", which="dentist")
+    line = f"Dentist, {entry.stands.start:%a} {entry.stands.start.day} {entry.stands.start:%B}, 10:00 to 11:00"
+    link = "Plan: https://drive.example.com/file1"
+    allowed.run("calendar-change", **desk, entry=line, expected_state=entry.stands, add_notes=link)
+    assert allowed.world.notes[ref] == f"{raw}\n{link}".strip()
+    allowed.run("hand-undo", session_id=allowed.helmi, hand_id=allowed.hands()[0].hand_id)
+    assert allowed.world.notes[ref] == raw
+
+
+@pytest.mark.parametrize(
+    "seen",
+    [{"description": "x" * 2000}, {"private": True, "withheld": ["description"]}],
+    ids=["long", "private"],
+)
+def test_new_notes_never_go_over_what_hz_can_not_see(allowed, seen):
+    ref = noted(allowed, LONG, **seen)
+    allowed.do("New notes for the dentist: bring the card.", ("calendar_change", {"entry": "dentist", "notes": "card"}))
+    assert "can't see all of this entry's notes" in allowed.heard_back
+    assert allowed.world.notes[ref] == LONG
+    assert not allowed.cards()
+
+
+def test_new_notes_are_taken_back_to_the_old_ones(allowed):
+    ref = noted(allowed, "Bring the card", description="Bring the card")
+    step = ("calendar_change", {"entry": "dentist", "notes": "  - ask about the bill"})
+    allowed.do("New notes for the dentist: - ask about the bill", step)
+    assert allowed.world.notes[ref] == "  - ask about the bill"
+    allowed.do("Take that back.", ("take_back", {}))
+    assert allowed.world.notes[ref] == "Bring the card"
+
+
+def test_a_connector_that_can_not_keep_the_rest_of_the_notes_changes_none(allowed, monkeypatch):
+    def older(world, event, change: EventChange, *, series=False, all_day=None):
+        pytest.fail("it would have written over them")
+
+    monkeypatch.setattr(CalendarWorld, "update_event", older)
+    allowed.do("New notes for the dentist: card", ("calendar_change", {"entry": "dentist", "notes": "card"}))
+    assert "too old to change notes" in allowed.heard_back
+
+
+def test_an_entry_of_another_calendar_is_named_as_such(allowed):
+    step = ("calendar_change", {"entry": "football", "start": local(4, "16:00")})
+    allowed.do("Move the football to 16.", step)
+    assert "in another of your person's calendars" in allowed.heard_back
+    assert "Family" not in allowed.heard_back
+    assert not allowed.cards()
+
+
+def suggest_tax(allowed, **more):
+    allowed.do("Suggest a time for the tax papers.", put("Tax papers", 4, "16:00", "18:00", only_suggest=True, **more))
+    return allowed.run("calendar-suggestions").suggestions[0]
+
+
+def answer(allowed, one, *, take: bool):
+    return allowed.run("calendar-suggestion-answer", session_id=one.session_id, hand_id=one.hand_id, take=take)
+
+
+def test_a_suggestion_the_calendar_answered_too_late_is_never_put_in_twice(allowed, monkeypatch):
+    one, create = suggest_tax(allowed), CalendarWorld.create_event
+
+    def late(world, event, *, repeat=None):
+        create(world, event, repeat=repeat)
+        msg = "gws did not answer within 30 seconds; it may have happened: look in Google before trying again."
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(CalendarWorld, "create_event", late)
+    with pytest.raises(UnknownOutcomeError, match="Look there first"):
+        answer(allowed, one, take=True)
+    (left,) = allowed.run("calendar-suggestions").suggestions
+    assert left.unsure
+    with pytest.raises(HeinzelError, match="nothing like this"):
+        answer(allowed, left, take=True)
+    assert len(allowed.world.titled("Tax papers")) == 1
+    assert not answer(allowed, left, take=False).suggestions
+
+
+def test_a_suggestion_the_calendar_refused_still_waits(allowed):
+    one = suggest_tax(allowed)
+    allowed.world.away = {"all"}
+    with pytest.raises(HeinzelError, match="could not be reached"):
+        answer(allowed, one, take=True)
+    allowed.world.away = set()
+    (again,) = allowed.run("calendar-suggestions").suggestions
+    assert not again.unsure
+    answer(allowed, again, take=True)
+    assert len(allowed.world.titled("Tax papers")) == 1
+
+
+def test_a_taken_suggestion_has_its_undo_below_the_answer_that_made_it(allowed):
+    step = {"entry": "Lunch with Nele", "start": local(4, "13:00"), "only_suggest": True}
+    allowed.do("Suggest another day for the lunch with Nele.", ("calendar_change", step))
+    answer(allowed, allowed.run("calendar-suggestions").suggestions[0], take=True)
+    with allowed.user.local("web-session"):
+        messages = allowed.crud.snapshot(allowed.helmi).messages
+    (done,) = [each for each in allowed.run("hands", session_id=allowed.helmi).hands if each.state == "done"]
+    assert done.turn in {each.turn_id for each in messages if each.reached_out}
+    assert "press Undo below that answer" in allowed.do("Take that back.", ("take_back", {}))
+    allowed.run("hand-undo", session_id=allowed.helmi, hand_id=done.hand_id)
+    assert allowed.world.titled("Lunch with Nele")[0].start == at(3, "12:30")
+
+
+@pytest.mark.parametrize(
+    ("said", "step"),
+    [
+        ("Cancel the gym next week.", ("calendar_cancel", {"entry": "gym", "whole_series": True})),
+        ("Move the gym to Friday at 8.", ("calendar_change", {"entry": "gym", "whole_series": True, "start": 0})),
+        ("Put tea in on Friday at 17.", put("Tea", 4, "17:00", repeat="FREQ=WEEKLY")),
+        ("Put tea in on Friday at 17.", put("Tea", 4, "17:00", "23:00")),
+        ("Put tea in on Friday at 17.", put("Tea", 2, "17:00")),
+        ("Put tea in on Friday at 17.", put("Tea", 4, "17:45")),
+        ("Put tea in at 5.", put("Tea", 4, "17:00")),
+    ],
+)
+def test_after_a_strangers_words_what_a_sentence_does_not_say_waits_on_a_card(allowed, said, step):
+    for day in (1, 8, 15):
+        allowed.world.add("Gym", at(day, "07:00"), 60, series="gym")
+    if step[1].get("start") == 0:
+        step[1]["start"] = local(4, "08:00")
+    allowed.do("What is on next week?", LOOK)
+    allowed.do(said, step)
+    assert not allowed.world.calls
+    assert len(allowed.cards()) == 1
+
+
+def test_the_day_is_named_by_its_weekday_or_as_today_or_tomorrow():
+    monday = date(2027, 1, 4)
+    assert day_said("Setz Tee am Freitag ein", date(2027, 1, 8), monday)
+    assert day_said("Tea tomorrow", date(2027, 1, 5), monday)
+    assert not day_said("Tea on Friday", date(2027, 1, 7), monday)
+    assert not day_said("Tea on Friday", date(2027, 1, 22), monday), "that Friday is weeks away"
+    assert not day_said("Do so this month", monday, date(2027, 1, 3))

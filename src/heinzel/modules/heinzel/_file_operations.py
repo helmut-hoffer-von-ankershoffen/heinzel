@@ -104,7 +104,9 @@ def register_file_operations(module: Module) -> None:
         """Make this among your files."""
         same = name == expected_file.title and text == shown_text(expected_file)
         _as_shown(same and what == f"A new {expected_file.kind}" and bool(inside) == bool(expected_file.folder))
-        return keep(crud, session_id, expected_request_id, FileDesk(files).make(expected_file))
+        desk = FileDesk(files)
+        desk.still_alone(expected_file.folder, inside)
+        return keep(crud, session_id, expected_request_id, desk.make(expected_file))
 
     @module.operation(**_WRITES)
     def files_change(  # noqa: PLR0913, PLR0917 - all that stands on the card
@@ -122,7 +124,9 @@ def register_file_operations(module: Module) -> None:
         """Change this file of yours."""
         same = name == expected_state.title and becomes == shown_change(expected_change)
         _as_shown(same and seen_by == who_sees(expected_state) and bool(into) == bool(expected_change.folder))
-        return keep(crud, session_id, expected_request_id, FileDesk(files).change(expected_state, expected_change))
+        desk = FileDesk(files)
+        desk.still_alone(expected_change.folder, into)
+        return keep(crud, session_id, expected_request_id, desk.change(expected_state, expected_change))
 
     @module.operation(**_WRITES)
     def files_trash(  # noqa: PLR0913, PLR0917 - all that stands on the card
@@ -187,7 +191,7 @@ def shown_change(change: FileChange) -> str:
         said.append(f"“{change.find}” becomes “{change.put}”" if change.find else f"At the end: {change.put}")
     if change.rows:
         where = f"From cell {change.at}" if change.at else "New rows"
-        said += [f"{where}:", *(" | ".join(row) for row in change.rows)]
+        said += [f"{where}:", *(" | ".join(map(str, row)) for row in change.rows)]
     return "\n".join(said)
 
 

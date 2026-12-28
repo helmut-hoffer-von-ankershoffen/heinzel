@@ -19,7 +19,16 @@ from pydantic import AwareDatetime, Field
 
 from heinzel import Calendar, CurrentUser, HeinzelError, Kernel, Module
 from heinzel.kernel import CapabilityView
-from heinzel.modules.heinzel._calendar_hands import CalendarDesk, Done, Entry, Kept, guests_of, kept, when_said
+from heinzel.modules.heinzel._calendar_hands import (
+    CalendarDesk,
+    Done,
+    Entry,
+    Kept,
+    guests_of,
+    kept,
+    notes_hidden,
+    when_said,
+)
 from heinzel.modules.heinzel._hands_journal import NOT_THERE, Hand, HandId, HandsJournal
 from heinzel.modules.heinzel._hands_words import file_line, line_of
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -28,6 +37,7 @@ from heinzel.modules.org._models import OrgSettings
 from heinzel.modules.org._selection import CalendarChoice
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._model import BaseModel
+from heinzel.spec._outcomes import UnknownOutcomeError, nobody_knows
 
 _HEADS: Final = frozenset({"cli", "web", "api-private"})
 _WRITES: Final[dict[str, Any]] = {
@@ -47,6 +57,10 @@ _READS: Final[dict[str, Any]] = {
     "data": "calendar",
     "contained": True,
 }
+_NOBODY_KNOWS: Final = (
+    "Nobody knows whether “{title}” is in your calendar now: the calendar did not answer in time. Look there first. hz "
+    "does not try it again, so that it never stands there twice"
+)
 _CHANGED_CARD: Final = "Nothing was done: the card does not say what it would do. Ask your Heinzel for a new one"
 
 Whose = Annotated[SessionId, Field(description="The Heinzel.")]
@@ -63,6 +77,7 @@ class Named(BaseModel):
     mine: bool = Field(description="Whether it belongs to the person.")
     guests: int = Field(description="How many others are in it.")
     series: bool = Field(description="Whether it is one of a series.")
+    notes_hidden: bool = Field(default=False, description="Whether its notes may hold more than hz can see.")
 
 
 class Beside(BaseModel):
@@ -89,8 +104,9 @@ class HandShown(BaseModel):
     line: str = Field(description="What was done, in hz's words.")
     url: str = Field(default="", description="Where the file is that it made or changed; empty for an entry.")
     said: bool = Field(default=False, description="Whether the answer of that turn says it already.")
-    state: Literal["done", "undone", "waits", "taken", "refused"] = Field(
-        description="Done or taken back; a suggestion waits, was taken or was refused."
+    state: Literal["done", "undone", "waits", "taken", "refused", "unsure"] = Field(
+        description="Done or taken back; a suggestion waits, was taken or was refused, or was taken and nobody knows "
+        "whether the calendar has it."
     )
     undo: str = Field(default="", description="What Undo does to others, such as its guests; empty when nothing.")
 
@@ -117,6 +133,10 @@ class CalendarSuggestion(BaseModel):
     moves: str | None = Field(default=None, description="The entry it would move; none for a new one.")
     why: str = Field(default="", description="Why it suggests it.")
     guests_told: int = Field(default=0, description="How many guests get a mail when it is taken.")
+    unsure: bool = Field(
+        default=False,
+        description="Whether it was taken and nobody knows if the calendar has it; it can't be taken again.",
+    )
 
 
 class CalendarSuggestions(BaseModel):
@@ -165,6 +185,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
             mine=found.organized_by_user,
             guests=guests_of(found),
             series=found.series is not None,
+            notes_hidden=notes_hidden(found),
         )
 
     @module.operation(**_READS)
@@ -233,6 +254,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         new_title: Annotated[str | None, Field(max_length=300, description="Its new title.")] = None,
         new_place: Annotated[str | None, Field(max_length=300, description="Where it is now.")] = None,
         new_notes: Annotated[str | None, Field(max_length=4000, description="Its new notes.")] = None,
+        add_notes: Annotated[str | None, Field(max_length=4000, description="What is added below its notes.")] = None,
         guests: Annotated[list[str] | None, Field(max_length=50, description="All guests it has then.")] = None,
         guests_told: Annotated[int, Field(description="How many get a mail about it.")] = 0,
         whole_series: Annotated[bool, Field(description="Whether every one of the series changes.")] = False,
@@ -243,7 +265,9 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         Raises:
             HeinzelError: If the card did not say what it does, or the entry was changed since.
         """
-        if entry != line_of(Done(did="put", event=expected_event, after=expected_state), bare=True):
+        if entry != line_of(Done(did="put", event=expected_event, after=expected_state), bare=True) or (
+            new_notes is not None and add_notes is not None
+        ):
             raise HeinzelError(_CHANGED_CARD)
         if expected_start is not None and expected_end is not None:
             _as_shown(new_time or "", expected_start, expected_end, all_day=bool(expected_all_day))
@@ -258,7 +282,8 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
             end=expected_end,
             all_day=expected_all_day,
             place=new_place,
-            notes=new_notes,
+            notes=new_notes if add_notes is None else add_notes,
+            ending=None if add_notes is None else "",
             guests=guests,
             series=whole_series,
         )
@@ -350,9 +375,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         """Take a suggestion into your calendar, or say no to it."""
         _person_only(current)
         journal = HandsJournal(crud)
-        waiting = journal.one(session_id, hand_id, "waits")
-        suggested = waiting.suggested
-        if take and suggested is not None:
+        if take:
             kernel.invoke(inner(kernel, "calendar-take-in"), session_id=session_id, hand_id=hand_id)
         else:
             journal.end(session_id, hand_id, take=False)
@@ -372,6 +395,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
 
         Raises:
             HeinzelError: If it was answered already, or the calendar refuses; then it waits again.
+            UnknownOutcomeError: If nobody knows whether the calendar did it; then it is not offered again.
         """
         journal = HandsJournal(crud)
         waiting = journal.one(session_id, hand_id, "waits")
@@ -386,12 +410,14 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
             else:
                 event, seen = suggested.event, suggested.seen
                 done = desk.change(event, seen, start=entry.start, end=entry.end, all_day=entry.all_day)
-        except HeinzelError:
-            journal.suggest(
-                session_id, waiting.turn, suggested, waiting.line
-            )  # it is not in the calendar, so it still waits
+        except Exception as exc:
+            if not isinstance(exc, HeinzelError) or nobody_knows(exc):
+                journal.unsure(session_id, hand_id)
+                raise UnknownOutcomeError(_NOBODY_KNOWS.format(title=entry.title)) from exc
+            # It is not in the calendar, so it still waits.
+            journal.suggest(session_id, waiting.turn, suggested, waiting.line)
             raise
-        return _keep(crud, session_id, "", done)
+        return _keep(crud, session_id, waiting.turn, done)  # Undo stands below the answer that suggested it
 
 
 def _as_shown(when: str, start: AwareDatetime, end: AwareDatetime, *, all_day: bool) -> None:
@@ -429,7 +455,7 @@ def _waiting(crud: SessionCrud) -> list[CalendarSuggestion]:
     found = list[CalendarSuggestion]()
     for one in Others(JobJournal(crud), "").living():
         for hand in HandsJournal(crud).of(one.session):
-            if hand.state != "waits" or hand.suggested is None:
+            if hand.state not in {"waits", "unsure"} or hand.suggested is None:
                 continue
             entry = hand.suggested.entry
             found.append(
@@ -446,6 +472,7 @@ def _waiting(crud: SessionCrud) -> list[CalendarSuggestion]:
                     moves=hand.suggested.event,
                     why=hand.suggested.why,
                     guests_told=hand.suggested.guests_told,
+                    unsure=hand.state == "unsure",
                 )
             )
     return sorted(found, key=lambda each: each.start)

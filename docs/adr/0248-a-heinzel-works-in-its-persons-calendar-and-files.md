@@ -38,7 +38,8 @@ when does it ask, and how is it taken back?
 their own things are touched and the answer has read nothing that somebody else may have written. In every other case a
 card shows what would happen: with guests in the entry, whenever the provider would send a mail, and after a stranger's
 words. Once the chat holds such words, all that would be written must stand in the person's own message, in an entry and
-in a file alike. Somebody else's entry is never changed. Nothing is deleted for good.
+in a file alike: its words, its hour and its day. What hz can't find in a sentence, namely a whole series, how often an
+entry repeats and a given end, waits on a card then. Somebody else's entry is never changed. Nothing is deleted for good.
 
 **What the Heinzel hears back.** An invitation's title or a file's name may give orders. The answer of a tool that
 looks for files or into one always counts as a stranger's words, and what the same answer changes after it is a card;
@@ -66,8 +67,10 @@ runs seven of them after a press: put, change and cancel an entry, make, change 
 together. Undo is none of them, for it never stands on a card.
 
 **A run only suggests.** A job's turn nobody watches puts nothing in. A suggestion is a record in the Heinzel's
-journal and no entry of the calendar. The calendar pane shows it dotted at its time, with "Take it" and "No". What was
-refused is not suggested again.
+journal and no entry of the calendar. The calendar pane shows it dotted at its time, with its notes, "Take it" and
+"No". What was refused is not suggested again. When the calendar does not answer in time after "Take it", nobody knows whether the entry
+is there: the suggestion says so and can't be taken a second time. What was taken has its Undo below the answer that
+suggested it.
 
 **Free time is worked out by hz.** It takes every calendar the person shows, their working hours, their time zone and
 the setting `org.travel_minutes`, which keeps a gap beside an entry that has a place. A meeting that was declined and an
@@ -75,7 +78,12 @@ entry marked as free take no time. When a calendar could not be read, hz names i
 
 **One record for each thing done,** with how it stood before and after. Undo puts back what was changed, and refuses
 with a sentence when the entry was changed since by somebody else. A cancelled entry comes back as itself where the
-connector can do that (`restore_event`), otherwise as a new entry with the same content.
+connector can do that (`restore_event`), otherwise as a new entry with the same content. A made file goes into the
+trash only while it holds what the Heinzel first put into it.
+
+**What hz can't see stays.** An entry's notes reach hz as plain text, cut, and not at all when it is private. So hz never
+writes them back: a link goes below the notes as the calendar holds them, and new notes replace only those it saw whole.
+A cell keeps its exact value and type, and a text file its bytes.
 
 **Guests hear nothing the person was not told of.** The card that cancels says before the press that guests were told
 it is off, and that somebody has to tell them again. Undo that sends guests a mail says so beside its button, and a
@@ -83,13 +91,12 @@ sentence in the chat does not press it. A suggestion to move an entry says how m
 
 **A series is one thing or one day of it.** The tools change the day that was named unless the person says all of
 them. A series keeps its clock time over summer time. One that names its weekdays is not moved to another day as a
-whole.
+whole. hz writes to the main calendar only and says so when an entry is in another one.
 
 **Files are a capability of their own,** `files`, beside `documents`: find, read, make, change, move, and into the
 trash. The rules are the same: at once with Undo when only this person can open the file, a card when others can, and a
-file somebody else owns is not changed. What a file says is a stranger's words, except in a file this Heinzel made, that
-only its person can open and that is still as the Heinzel left it. A job's run is not given
-files to read yet.
+file somebody else owns is not changed. A file or a folder that was shared between the card and the press is left alone.
+What a file says is a stranger's words, also in a file this Heinzel made. A job's run is not given files to read yet.
 
 **A change says what must stand there now,** the passage or the cells, and is refused when that is gone. Undo works the
 same way, because a provider's own revision numbers may last only a day. A cell is written as plain text, never as a

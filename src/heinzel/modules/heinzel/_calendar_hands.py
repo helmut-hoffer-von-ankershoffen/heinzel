@@ -40,6 +40,20 @@ THEIRS: Final = (
     "Nothing was done: this entry belongs to somebody else, who alone can move or cancel it. Your person can answer "
     "the invitation on its page in the calendar."
 )
+ELSEWHERE: Final = (
+    "Nothing was done: this entry is in another of your person's calendars, and hz changes only the main one. They "
+    "change it in the calendar itself."
+)
+NOTES_HIDDEN: Final = (
+    "Nothing was done: hz can't see all of this entry's notes, for it is private or they are long, and it does not "
+    "write over what it can't see. A file can still be linked in them; new notes are written in the calendar itself."
+)
+_OLD_NOTES: Final = (
+    "Nothing was done: this calendar's connector is too old to change notes without losing some of them. Update it, "
+    "or change them in the calendar itself"
+)
+_ALL_NOTES: Final = 1990
+"""Notes this long may be cut: a connector gives at most 2000 characters, without a break at their end."""
 TOLD_IT_IS_OFF: Final = (
     "Undo brings the entry back. Its guests were told that it is off: they may get a new invitation, or you tell them."
 )
@@ -81,6 +95,8 @@ class Done(BaseModel):
     after: Kept | None = Field(default=None, description="How it stands since; none for a cancelled one.")
     whole_series: bool = Field(default=False, description="Whether it was done to the whole series.")
     told: int = Field(default=0, description="How many guests got a mail.")
+    wrote: str | None = Field(default=None, description="What hz wrote at the end of the notes; none if nothing.")
+    instead: str = Field(default="", description="What stood there before; all of the notes when hz replaced them.")
 
     @property
     def undo(self) -> str:
@@ -118,6 +134,11 @@ def kept(event: Event) -> Kept:
         timezone=event.timezone,
         series=event.series,
     )
+
+
+def notes_hidden(event: Event) -> bool:
+    """Whether its notes may hold more than hz can see."""
+    return event.private or "description" in event.withheld or len(event.description or "") >= _ALL_NOTES
 
 
 def guests_of(event: Event) -> int:
@@ -278,7 +299,8 @@ class CalendarDesk:
         """The one entry its person means by `which`, on `day` if they named one; of a series the next one.
 
         Raises:
-            HeinzelError: If none fits or several do. It names their times and no title.
+            HeinzelError: If none fits or several do, or it is in another calendar than the main one. It names their
+                times and no title.
         """
         now = self.now()
         since = datetime.combine(now.date(), time(), tzinfo=now.tzinfo)
@@ -286,7 +308,7 @@ class CalendarDesk:
         if day.strip():
             since = moment(day.strip()[:10], now.tzinfo)[0]
             until = since + timedelta(days=1)
-        events, _, warnings = self._read(Window(since=since, until=until))
+        events, sources, warnings = self._read(Window(since=since, until=until))
         fits = [each for each in events if named_by(which, each.title) and (day.strip() or each.end > now)]
         exact = [each for each in fits if words_in(each.title) == words_in(which)]
         fits = exact or fits
@@ -302,7 +324,12 @@ class CalendarDesk:
                 "or call this again with its `day`."
             )
             raise HeinzelError(msg)
-        return min(fits, key=lambda each: each.start)
+        found = min(fits, key=lambda each: each.start)
+        # A write goes to the main calendar, which does not know the ids of the others.
+        main = {each.id for each in sources or () if each.primary}
+        if main and found.calendar_id not in main:
+            raise HeinzelError(ELSEWHERE)
+        return found
 
     def beside(self, start: datetime, end: datetime, but: str = "") -> tuple[int, bool]:
         """How many other entries take time then, and whether every calendar could be read."""
@@ -366,15 +393,23 @@ class CalendarDesk:
         all_day: bool | None = None,
         place: str | None = None,
         notes: str | None = None,
+        ending: str | None = None,
         guests: Iterable[str] | None = None,
         series: bool = False,
     ) -> Done:
         """Change an entry that stands as `seen`; what is None stays.
 
+        `notes` are all of the new notes; with `ending`, only what stands instead of these words at their end.
+
         Raises:
             HeinzelError: If it is somebody else's, was changed since `seen`, or the calendar refuses.
+            NotSupportedError: If the calendar's connector can't do that, such as change a whole series.
         """
         now = self._mine(event, seen)
+        if notes is not None and ending is None:
+            if notes_hidden(now):
+                raise HeinzelError(NOTES_HIDDEN)
+            ending = now.description or ""
         change = _made(
             EventChange,
             title=title,
@@ -388,8 +423,41 @@ class CalendarDesk:
         more: dict[str, Any] = {"series": True} if series else {}
         if all_day is not None and all_day != now.all_day:
             more["all_day"] = all_day
-        after = self.calendar.update_event(event, change, **more)
-        return Done(did="change", event=after.id, before=kept(now), after=kept(after), whole_series=series, told=told)
+        if notes is not None:
+            more["notes_end"] = ending  # what hz can't see of the notes stays
+        try:
+            after = self.calendar.update_event(event, change, **more)
+        except NotSupportedError as exc:
+            if "notes_end" not in str(exc):
+                raise
+            raise HeinzelError(_OLD_NOTES) from None
+        return Done(
+            did="change",
+            event=after.id,
+            before=self._of_the_series(now, start, kept(after)) if series else kept(now),
+            after=kept(after),
+            whole_series=series,
+            told=told,
+            wrote=change.description,
+            instead=ending or "",
+        )
+
+    def _of_the_series(self, day: Event, start: datetime | None, after: Kept) -> Kept:
+        """How the series stood on the day `after` is about.
+
+        The day that was named may have been moved by itself, so its own time says nothing of the others: a series
+        moved by as much as lies between `start` and the time at which it had put that day.
+        """
+        home, was = self.zone(), kept(day)
+
+        def clock(moment: datetime) -> datetime:
+            return moment.replace(tzinfo=None) if day.all_day else moment.astimezone(home).replace(tzinfo=None)
+
+        by = clock(start) - clock(day.original_start or day.start) if start is not None else timedelta()
+        begins = clock(after.start) - by
+        zone = after.start.tzinfo if day.all_day else home
+        ends = begins + (clock(day.end) - clock(day.start)) if start is not None else clock(after.end)
+        return was.model_copy(update={"start": begins.replace(tzinfo=zone), "end": ends.replace(tzinfo=zone)})
 
     def cancel(self, event: str, seen: Kept, *, series: bool = False) -> Done:
         """Cancel an entry that stands as `seen`; its guests are told.
@@ -428,7 +496,8 @@ class CalendarDesk:
             new: dict[str, Any] = {
                 "title": before.title if before.title != after.title else None,
                 "place": before.location if before.location != after.location else None,
-                "notes": before.description if before.description != after.description else None,
+                "notes": done.instead if done.wrote is not None else None,
+                "ending": done.wrote,
                 "guests": before.guests if before.guests != after.guests else None,
             }
             if (before.start, before.end, before.all_day) != (after.start, after.end, after.all_day):
@@ -508,6 +577,7 @@ def entry_of(  # noqa: PLR0913 - what a Heinzel says of an entry
 
 
 __all__ = [
+    "NOTES_HIDDEN",
     "TOLD_IT_IS_OFF",
     "CalendarDesk",
     "Done",
@@ -517,6 +587,7 @@ __all__ = [
     "guests_of",
     "kept",
     "moment",
+    "notes_hidden",
     "repeats_said",
     "span",
     "when_said",
