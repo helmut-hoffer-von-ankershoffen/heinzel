@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
 import { ago, COMMANDS, crewAnswers, helmi, nele, TODO } from "./crew-answers.mjs";
 import { netAnswers } from "./net-answers.mjs";
-import { notesAnswers } from "./notes-answers.mjs";
+import { notesAnswers, withHall } from "./notes-answers.mjs";
 import { scaled } from "./timing.mjs";
 import { topicsAnswers } from "./topics-answers.mjs";
 import { journeyServer } from "./vite-server.mjs";
@@ -391,9 +391,19 @@ async function notes(browser, options) {
       await button("New note").click();
       await page.getByRole("textbox", { name: "Title" }).fill("Tea");
       await page.getByRole("textbox", { name: "Text" }).fill("Green, not too hot.");
+      withHall(hz.notes); // the list is asked for again once this one is saved
       await button("Save").click();
       await page.getByText("Green, not too hot.").waitFor();
       await page.getByText("Choir", { exact: true }).last().waitFor();
+      await button("All notes").click();
+      await page.getByRole("button", { name: /^Where the choir sings/ }).click();
+      await page.getByText("it was meant to hold until 1 November 2026").waitFor();
+      await page.getByRole("link", { name: "The plan of the town" }).waitFor();
+      await picture("note-standing");
+      await sound("a note that says how far it holds", MAIN);
+      await button("It is right").click();
+      await page.getByText("Confirmed: You").waitFor();
+      assert.equal(await button("It is right").count(), 0);
     }
     assert.deepEqual(errors, []);
     await context.close();

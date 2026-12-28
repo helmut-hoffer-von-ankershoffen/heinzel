@@ -86,6 +86,7 @@ set of modules truly needs a restart.
 | `heinzel.chat_history_kb` | no | Read again with every chat turn. |
 | `heinzel.retention_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.shared_folder` | no | Read again whenever a Heinzel or the page opens the shared folder. |
+| `heinzel.note_lists` | no | Read again whenever a note was changed. |
 | `heinzel.searches_month_max` | no | Read again before every search. |
 | `heinzel.searches_ask_first` | no | Read again before every search. |
 | `org.handle` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
