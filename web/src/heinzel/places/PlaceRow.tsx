@@ -70,7 +70,8 @@ function More({ place, change }: { place: ToolPlace; change: Change }) {
   const lines: { sign: LucideIcon; words: string; change: PlaceChange }[] = [];
   if (usable(place))
     lines.push({ sign: RefreshCw, words: t("places.refresh"), change: { does: "refresh-place", place: id } });
-  if (state === "signed-in" || state === "expired")
+  // What the Claude account has is disconnected there; here it is switched off.
+  if ((state === "signed-in" || state === "expired") && place.source !== "account")
     lines.push({ sign: Unplug, words: t("places.disconnect"), change: { does: "disconnect", place: id } });
   lines.push({ sign: Trash2, words: t("places.remove"), change: { does: "remove-place", place: id } });
   return (
@@ -261,8 +262,8 @@ export function PlaceRow({
             >
               {t(busy ? "places.cancel" : "places.connect")}
             </Button>
-          ) : place.link && went ? (
-            // Claude has its page open: hz looks there again when the person says that it is done.
+          ) : state === "in-claude" && (went || !place.link) ? (
+            // Claude has its page open, or could not reach it: hz looks there again when the person says so.
             <Button
               type="button"
               variant="outline"
@@ -270,7 +271,7 @@ export function PlaceRow({
               disabled={change.isPending}
               onClick={() => change.mutate({ does: "refresh-place", place: place.place })}
             >
-              {t("places.lookAgain")}
+              {t(place.link ? "places.lookAgain" : "places.again")}
             </Button>
           ) : place.link ? (
             <Button asChild variant="outline" className={ACTION}>

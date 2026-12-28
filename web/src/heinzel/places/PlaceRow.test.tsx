@@ -232,6 +232,24 @@ it("connects in Claude what only Claude may connect, and looks there again when 
   await waitFor(() => expect(calls.some((call) => call.url.endsWith("/refresh-place"))).toBe(true));
 });
 
+it("tries again what Claude could not reach, without a way to its page", async () => {
+  const why = "Claude could not reach Slack. Try again.";
+  place = { ...plain, name: "Slack", source: "account", state: "in-claude", why, link: "" };
+  const { calls } = shown();
+  expect(await screen.findByText(why)).toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(calls.some((call) => call.url.endsWith("/refresh-place"))).toBe(true));
+});
+
+it("leaves disconnecting to Claude for what is connected there", async () => {
+  place = { ...plain, name: "Slack", source: "account", state: "signed-in" };
+  shown();
+  await userEvent.click(await screen.findByRole("button", { name: "More about Slack" }));
+  expect(await screen.findByRole("menuitem", { name: "Refresh tools list" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Disconnect" })).not.toBeInTheDocument();
+});
+
 it("says at once what to do about one that needs another way, without a button that does nothing", async () => {
   place = {
     ...plain,

@@ -14,6 +14,7 @@ from heinzel.modules.system.claude._account_list import FILE, SAYS
 from heinzel.modules.system.claude._account_session import FORBIDDEN, called
 from heinzel.modules.system.claude._catalogue import CONNECT, OFFERS
 from heinzel.modules.system.claude._places import PlacesHere
+from heinzel.modules.system.claude._wake import wake
 from heinzel.spec._outcomes import nobody_knows
 from tests._fake_claude_code import connector, put, seen
 from tests.unit.modules.claude_places_test import asked, here, row  # noqa: F401 - a fixture
@@ -257,6 +258,30 @@ def test_connected_in_claude_meanwhile_a_press_finds_it(desk):
     put(desk.home, SLACK)
     places.refresh(before.place)
     assert row(places, "Slack").state == "off"
+
+
+def test_one_claude_could_not_reach_is_tried_again_here_and_not_on_its_page(desk):
+    put(desk.home, {**SLACK, "status": "failed"})
+    places = with_account(desk)
+    places.switch(row(places, "Slack").place, on=True)
+    found = row(places, "Slack")
+    assert (found.state, found.why, found.link) == ("in-claude", "Claude could not reach Slack. Try again.", "")
+    put(desk.home, SLACK)
+    places.refresh(found.place)
+    assert row(places, "Slack").state == "signed-in"
+
+
+def test_a_chat_that_is_opened_has_claude_running_for_what_its_heinzel_used_last(desk):
+    put(desk.home, GMAIL, SLACK)
+    places = with_account(desk)
+    places.use_account()
+    listed = len(seen(desk.home, "start"))
+    for thread in wake(places._servers, frozenset({"Gmail", "Slack"})):
+        thread.join(30)
+    started = seen(desk.home, "start")[listed:]
+    assert len(started) == 1  # one session for both
+    places._servers.call(tool(places, "mcp__Gmail__find").server, "find", {"q": "a"})
+    assert len(seen(desk.home, "start")) == listed + 1
 
 
 def test_without_the_flag_hz_never_starts_claude(desk):

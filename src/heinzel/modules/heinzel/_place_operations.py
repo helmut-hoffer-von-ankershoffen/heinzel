@@ -58,8 +58,9 @@ class ToolPlace(BaseModel):
     tools: int | None = Field(description="How many tools it has; none while hz has not asked.")
     state: State = Field(
         description="`ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` "
-        "for another one, `in-claude` for the person to connect it in Claude at `link`, `off` is not switched on, "
-        "`not-possible` can't be used from hz, and `why` says what the person can do. `unknown` never answered hz: "
+        "for another one, `in-claude` for the person to connect it in Claude at `link` (without one Claude could not "
+        "reach it: refresh it), `off` is not switched on, `not-possible` can't be used from hz, and `why` says what "
+        "the person can do. `unknown` never answered hz: "
         "it is asked right now, unless `last_fault` says why not; look again in a second."
     )
     why: str = Field(description="Why it can't be used, or needs another press; else empty.")

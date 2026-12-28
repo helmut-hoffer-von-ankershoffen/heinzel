@@ -44,7 +44,7 @@ class McpPlace:
     last_fault: tuple[str, str] | None = None
     """What went wrong the last time, in plain words, and when."""
     link: str = ""
-    """The page where the person does what is needed, for one that is `in-claude`."""
+    """The page where the person does what is needed, for one that is `in-claude`; empty if Claude did not reach it."""
     needs_files: bool = False
     """Whether macOS keeps it from what it reads until the person allows Full Disk Access."""
 

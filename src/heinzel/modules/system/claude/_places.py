@@ -159,7 +159,8 @@ class PlacesHere(McpPlaces):
             namespace=space if state in {"ready", "signed-in", "unknown"} else "",
             last_used=note.used or None,
             last_fault=(note.fault, note.at) if note.fault and state not in _SAYS_ITSELF else None,
-            link=CONNECT if state == "in-claude" else "",
+            # One that Claude could not reach is connected there already: there is nothing to do on its page.
+            link=CONNECT if state == "in-claude" and (connector is None or connector.state != "unreachable") else "",
             needs_files=note.fault in {NO_FILES, NO_MESSAGES},
         )
 

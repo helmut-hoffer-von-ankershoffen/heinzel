@@ -31708,7 +31708,7 @@ export interface components {
             source: "known" | "claude" | "codex" | "added" | "account";
             /**
              * State
-             * @description `ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` for another one, `in-claude` for the person to connect it in Claude at `link`, `off` is not switched on, `not-possible` can't be used from hz, and `why` says what the person can do. `unknown` never answered hz: it is asked right now, unless `last_fault` says why not; look again in a second.
+             * @description `ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` for another one, `in-claude` for the person to connect it in Claude at `link` (without one Claude could not reach it: refresh it), `off` is not switched on, `not-possible` can't be used from hz, and `why` says what the person can do. `unknown` never answered hz: it is asked right now, unless `last_fault` says why not; look again in a second.
              * @enum {string}
              */
             state: "ready" | "signed-in" | "unknown" | "sign-in" | "expired" | "in-claude" | "off" | "not-possible";
