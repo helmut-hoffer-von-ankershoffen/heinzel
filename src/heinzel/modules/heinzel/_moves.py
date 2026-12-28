@@ -13,7 +13,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 import base64
 import binascii
-import contextlib
 import logging
 import secrets
 import time
@@ -241,6 +240,8 @@ class ComingIn:
                     self._never(one, "There is no room for it on that computer")
                 elif asked.step == "settle" and self._arrives.have(one.move) == one.size:
                     self._decide(one)
+            elif one.state == "here" and not one.begun and one.here is not None and asked.step != "offer":
+                self._tries(one.move, one.here)  # it is still asked for, so nobody has taken it back
             return self._word(asked.move)
 
     def _known(self, connection: str, asked: MoveAsk) -> Comes:
@@ -279,12 +280,16 @@ class ComingIn:
         except HeinzelError as exc:
             self._never(one, str(exc)[:300])
             return
-        # The word stands before it works: a power cut in between leaves one that waits for `go_on`, never two.
+        # The word stands before it works: a power cut in between leaves one that waits to be asked again, never two.
         if self._store.decide(one.move, "here", self._clock(), here=here):
-            try:
-                self._begin(one.move, here)
-            except (HeinzelError, OSError) as exc:  # `go_on` tries it again, and says `here` no sooner
-                log_event(_EVENTS, "move.begin.failed", level=logging.WARNING, problem=type(exc).__name__)
+            self._tries(one.move, here)
+
+    def _tries(self, move: str, here: str) -> None:
+        """Let it work, or finish that; what can't be done now is tried again, and `here` is said no sooner."""
+        try:
+            self._begin(move, here)
+        except (HeinzelError, OSError) as exc:
+            log_event(_EVENTS, "move.begin.failed", level=logging.WARNING, problem=type(exc).__name__)
 
     def _begin(self, move: str, here: str) -> None:
         self._arrives.begin(here, move)
@@ -296,7 +301,11 @@ class ComingIn:
         self._arrives.drop(one.move)
 
     def go_on(self) -> None:
-        """Start those whose last word is said but who do not work yet, and give up those who never came whole."""
+        """Finish those who work here but miss some of their things, and give up those who never came whole.
+
+        One that is decided and does not work yet waits until its old home asks again (`answer`). Its person may have
+        cut the connection there and taken it back, and nobody here would know: begun now, it would work in two places.
+        """
         for each in self._store.all_coming():
             if (each.state == "here" and not each.begun) or self._too_old(each):
                 try:
@@ -308,7 +317,8 @@ class ComingIn:
         with self._store.alone(move):
             now = self._store.coming(move)
             if now is not None and now.state == "here" and now.here is not None and not now.begun:
-                self._begin(now.move, now.here)
+                if self._arrives.works(now.here, now.move):
+                    self._begin(now.move, now.here)
             elif now is not None and self._too_old(now):
                 self._never(now, "It did not come within two weeks")
 
@@ -350,8 +360,8 @@ class ComingIn:
     def cut(self, connection: str) -> None:
         """The connection is gone: who did not come yet never will; who lives here stays.
 
-        One that is decided and can't begin never will either: nobody heard that word, and its person may take it back
-        where it was. Begun later, it would work in two places.
+        One that is decided and does not work yet never will either: nobody heard that word, and its person may have
+        taken it back where it was. Begun now, it would work in two places.
         """
         for each in self._store.all_coming():
             if each.connection != connection or each.begun or each.state == "never":
@@ -360,12 +370,9 @@ class ComingIn:
                 now = self._store.coming(each.move)
                 if now is None or now.begun or now.state == "never":
                     continue
-                if now.state == "here" and now.here is not None:
-                    with contextlib.suppress(HeinzelError, OSError):
-                        self._begin(now.move, now.here)
-                        continue
-                    if self._arrives.works(now.here, now.move):
-                        continue  # it lives here, only some of its things are missing; `go_on` tries those again
+                if now.state == "here" and now.here is not None and self._arrives.works(now.here, now.move):
+                    self._tries(now.move, now.here)  # it lives here, only some of its things are missing
+                    continue
                 self._store.give_up(now.move, "The connection was cut", self._clock())
                 self._arrives.drop(now.move)
 
