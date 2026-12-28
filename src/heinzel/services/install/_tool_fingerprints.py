@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from heinzel.services.install import _continuity_restart, _installation_continuity
+from heinzel.spec._errors import HeinzelError
 
 
 class ToolFingerprints:
@@ -39,6 +40,14 @@ class ToolFingerprints:
             HeinzelError: If the installation cannot be inspected safely.
         """
         return _continuity_restart.restarted(self.prefix, self._continuity_authority, expected=expected)
+
+    def _unchanged_since_restart(self) -> bool:
+        """Whether only a restart set the tool apart from its record; False when nobody can say."""
+        try:
+            found = _installation_continuity.fingerprint(self.prefix, self._continuity_authority)
+            return self.startup_state_restarted(expected=found) is True
+        except HeinzelError:
+            return False
 
     def drop_startup_pending(self) -> None:
         """Remove the pending marker of a change that is over, though its new state could not be recorded.
