@@ -211,7 +211,7 @@ def instead(  # noqa: PLR0913 - the choice, what came of it, and how that is sai
     if chosen.access is not None and chosen.access != access:
         what = _sentence(in_words(chosen, language or "English"))
         return (
-            f"{what} wurde für eine andere KI gewählt, als dieser Heinzel jetzt hat. Darum läuft dieser Job mit {runs}."
+            f"{what} wurde für eine andere KI gewählt; dieser Heinzel hat eine neue. Darum läuft dieser Job mit {runs}."
             if german
             else f"{what} was chosen for another AI than this Heinzel has now, so it runs on {runs}."
         )

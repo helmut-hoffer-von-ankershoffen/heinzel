@@ -170,7 +170,9 @@ def test_german_is_answered_in_german(home):
     with home.user.local("web-session"):
         from heinzel.modules.heinzel._session_models import MessageRequest
 
-        home.crud.accept(home.session, MessageRequest(request_id="de", text="Sag mir bitte, ob mein Blog noch da ist"))
+        home.crud.accept(
+            home.session, MessageRequest(request_id="de", text="Sag mir bitte jeden Morgen, wie es dem Blog geht")
+        )
         choices = JobChoices(home.chat, home.crud, home.session, Access())
         remember(home.state, "claude-sonnet-5-6")
         note_gone(home.state, "claude-code", "claude-sonnet-5-5")
