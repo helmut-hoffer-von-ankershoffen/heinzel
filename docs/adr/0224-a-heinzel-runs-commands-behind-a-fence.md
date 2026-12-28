@@ -146,10 +146,12 @@ folder differ. There is one fence and one record of what ran and changed.
    **The run is a process of its own**, so that the background service stays free, and at most four go on at once. hz's
    own update waits for them, three hours at most. Stop, taking the folder back and pausing the job each end it, also
    while the command asked first runs; when commands are switched off, none starts any more.
+
 12. **A rehearsal can send nothing.** If the person wants to see first what a Heinzel would do, each run works in a copy
    of the folder. Its commands have no network and no sign-in, which the fence holds and not the AI. The copy shares its
    blocks with the folder, so it is there in a moment; the newest one stays to be looked at. The AI itself still hears
    what the commands print, as in every run.
+
 13. **No command reaches launchd.** The keeper takes the way to it away before the fence closes, so a command starts,
    ends, disables and changes no background service and no login variable. Tried on macOS 27.2 with a service made for
    it: every order of `launchctl` ended with an error, and the service ran on.

@@ -134,7 +134,7 @@ def test_deleting_the_heinzel_for_good_ends_the_command_asked_first_before_anyth
     try:
         until = time.monotonic() + SOON
         while not (garden.folder / "pid").exists() and time.monotonic() < until:
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         assert going(garden.state, garden.session) == [garden.handed[-1][1]]
         assert "has just begun" in _chat_parts.HOLDS[1](deletion, garden.session)
         with deletion._silent(garden.session):
