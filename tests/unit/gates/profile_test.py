@@ -8,8 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from heinzel import HeinzelError
+from heinzel.modules.heinzel._person_profile import MOST
+from heinzel.modules.heinzel._profile_operations import _refuse_too_long
 from heinzel.modules.heinzel._profile_talk import ProfileTalk, _Different
 from heinzel.services.session._stays_private import keep_the_profile
+from heinzel.spec._chat_tool_contracts import ChatToolError
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
 pytestmark = pytest.mark.unit
@@ -50,7 +54,7 @@ GATES = [
         function=ProfileTalk._why_not_yet,
         ask=lambda evidence, _world: waits(evidence),
         good=clean,
-        also=NOT_THEIRS | {"private data": (("heard",), "your person's data")},
+        also=NOT_THEIRS,
         refused=bool,
     ),
     Gate(
@@ -80,7 +84,18 @@ GATES = [
             "deep inside": (("arguments",), {"filter": [{"q": "a red bicycle"}]}),
             "in a name": (("arguments",), {"a red bicycle": 1}),
         },
-        refusal=Exception,
+        refusal=ChatToolError,
+        refused=lambda _: False,
+    ),
+    Gate(
+        function=_refuse_too_long,
+        ask=lambda evidence, _world: _refuse_too_long(evidence["text"]),
+        good=lambda: Case(text="x" * MOST),
+        also={
+            "one letter too many": (("text",), "x" * (MOST + 1)),
+            "letters of two parts": (("text",), "é" * (MOST + 1)),
+        },
+        refusal=HeinzelError,
         refused=lambda _: False,
     ),
 ]

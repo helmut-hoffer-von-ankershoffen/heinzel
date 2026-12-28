@@ -45,8 +45,8 @@ def _mails(text: str) -> set[str]:
 
 
 def _numbers(text: str) -> set[str]:
-    """Its long numbers, however they are grouped; the 0 or 00 before them says only from where one calls."""
-    bare = (re.sub(r"\D", "", each).lstrip("0") for each in _NUMBER.findall(text))
+    """Its long numbers, however they are grouped; a 0 or 00 before them or (0) within is no part of them."""
+    bare = (re.sub(r"\D", "", each.replace("(0)", "")).lstrip("0") for each in _NUMBER.findall(text))
     return {each for each in bare if len(each) >= _LONG}
 
 

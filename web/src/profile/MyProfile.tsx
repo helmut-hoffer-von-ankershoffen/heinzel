@@ -116,7 +116,13 @@ function Elsewhere({ onTake, busy }: Readonly<{ onTake: (of: FileOf) => void; bu
   return files.map(({ of }) => (
     <div key={of} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
       <p className="min-w-0 flex-1 basis-56 text-muted-foreground">{t(`mine.found.${of}`)}</p>
-      <Button type="button" disabled={busy} aria-label={`${t("mine.found.take")}: ${of}`} onClick={() => onTake(of)}>
+      <Button
+        data-pane-action
+        type="button"
+        disabled={busy}
+        aria-label={`${t("mine.found.take")}: ${of}`}
+        onClick={() => onTake(of)}
+      >
         {t("mine.found.take")}
       </Button>
     </div>
@@ -186,10 +192,11 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
         <Line
           press={
             <>
-              <Button type="button" onClick={() => setDraft(from(now))}>
+              <Button data-pane-action type="button" onClick={() => setDraft(from(now))}>
                 {t("mine.elsewhere.take")}
               </Button>
               <Button
+                data-pane-action
                 type="button"
                 onClick={() => {
                   save.reset();
@@ -207,7 +214,11 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
       {now.beside && !dirty && (
         <Line
           press={
-            <Button type="button" onClick={() => now.beside && put(now.beside.text, now.beside.version)}>
+            <Button
+              data-pane-action
+              type="button"
+              onClick={() => now.beside && put(now.beside.text, now.beside.version)}
+            >
               {t("mine.beside.take")}
             </Button>
           }
@@ -218,7 +229,7 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
       {now.other && (
         <Line
           press={
-            <Button type="button" onClick={() => navigate(noteAt(now.other))}>
+            <Button data-pane-action type="button" onClick={() => navigate(noteAt(now.other))}>
               {t("mine.other.look")}
             </Button>
           }
@@ -257,7 +268,7 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
             <ul className="flex flex-col gap-2">
               {examples.map((one) => (
                 <li key={one} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Button type="button" onClick={() => begin(one)}>
+                  <Button data-pane-action type="button" onClick={() => begin(one)}>
                     {t(one)}
                   </Button>
                   <span className="min-w-0 flex-1 basis-56 text-muted-foreground">{t(`${one}.like`)}</span>
@@ -267,11 +278,12 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="solid" disabled={!dirty || over > 0 || busy}>
+          <Button data-pane-action type="submit" variant="solid" disabled={!dirty || over > 0 || busy}>
             {t(save.isPending ? "mine.saving" : "mine.save")}
           </Button>
           {now.undo && (
             <Button
+              data-pane-action
               type="button"
               disabled={dirty || busy}
               onClick={() => undo.mutate(now.version, { onSuccess: settled("mine.undone") })}

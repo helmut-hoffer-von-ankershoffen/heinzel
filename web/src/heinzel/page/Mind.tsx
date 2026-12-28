@@ -116,6 +116,12 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
   );
 }
 
+const ToProfile = () => (
+  <Link to="/profile" className="underline underline-offset-2">
+    {t("mine.only.link")}
+  </Link>
+);
+
 function Row(props: PartProps) {
   const { name, part, title, kept } = props;
   const id = useId();
@@ -145,20 +151,16 @@ function Row(props: PartProps) {
         {open && !writing && (
           <>
             <Words kept={kept} text={part.text} />
-            {part.heading === ABOUT_YOU && (
-              <p className="text-sm text-foreground/80">
-                {t("mine.only", { name })}{" "}
-                <Link to="/profile" className="underline underline-offset-2">
-                  {t("mine.only.link")}
-                </Link>
-                .
-              </p>
-            )}
             {wordsOf(part.heading) && (
               <Button type="button" className="min-h-11" onClick={() => setWriting(true)}>
                 <PencilLine aria-hidden />
                 {t("page.mind.change")}
               </Button>
+            )}
+            {part.heading === ABOUT_YOU && (
+              <p className="text-sm text-foreground/80">
+                {t("mine.only", { name })} {kept.row.mark.strangers ? t("mine.only.link") : <ToProfile />}.
+              </p>
             )}
           </>
         )}

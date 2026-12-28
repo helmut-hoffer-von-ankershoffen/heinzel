@@ -45,6 +45,12 @@ async function walk({ name, ...options }) {
   page.on("pageerror", (error) => errors.push(String(error)));
   // No Heinzel has written anything in this hz, so what two of them noted is made up here.
   await page.route("**/api/heinzel/person-profile-lines", (route) => route.fulfill({ json: { lines: NOTED } }));
+  // Where a test keeps its files is nothing for a picture.
+  await page.route(/\/api\/heinzel\/person-profile(-save|-undo)?$/, async (route) => {
+    const response = await route.fetch();
+    const now = await response.json();
+    await route.fulfill({ response, json: { ...now, file: "/Users/ada/Heinzel/Notes/larch/My profile.md" } });
+  });
   const url = new URL(process.argv[2] ?? "");
   url.pathname = "/profile";
   await openAppWithSetupClosed(page, url);
@@ -87,7 +93,10 @@ async function walk({ name, ...options }) {
   await field.press("Tab");
   await page.keyboard.press("Enter");
   await part.getByText(/^Saved\. /).waitFor();
-  await field.evaluate((box) => box.blur());
+  await field.evaluate((box) => {
+    box.blur();
+    box.scrollTop = 0;
+  });
   await page.evaluate(() => document.querySelector("main")?.scrollTo(0, 0));
   await sound("written");
 
@@ -110,7 +119,7 @@ async function walk({ name, ...options }) {
   };
   await look("Doctor");
   await page.getByRole("option").first().click();
-  const leave = page.getByRole("dialog", { name: "Leave without saving?" });
+  const leave = page.getByRole("alertdialog", { name: "Leave without saving?" });
   await leave.waitFor();
   if (pictures) await page.screenshot({ path: `${pictures}/${name}-leaving.jpg`, type: "jpeg", quality: 88 });
   await leave.getByRole("button", { name: "Leave", exact: true }).click();
