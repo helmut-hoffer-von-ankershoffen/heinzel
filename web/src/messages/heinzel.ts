@@ -25,6 +25,7 @@ export const heinzel = {
   "page.say.toChat": "To the chat",
   "page.look.done": "Done",
   "page.saveElsewhere": "Not saved. It was changed elsewhere meanwhile; this is how it is now.",
+  "page.saveUnread": "Not saved. hz could not read what this page sent. Reload the page and try again.",
   "page.born": "Born on {day}.",
   "page.born.by": "Born on {day}, made by {by}.",
   "page.home": "Lives on {place}.",
