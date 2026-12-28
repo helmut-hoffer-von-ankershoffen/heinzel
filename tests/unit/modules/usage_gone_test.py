@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import Config, HeinzelError, Settings, UsageEntry
+from heinzel import Config, HeinzelError, Settings, Status, UsageEntry
 from heinzel.modules.ai._usage import AiSettings, UsageLedger, report
+from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.services.ai import _usage_gone
 from heinzel.services.ai._usage_gone import GONE, forget_usage
+from heinzel.services.core._durable_state import reset_refusals
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -66,7 +68,7 @@ def test_twice_does_no_harm(ledger):
 
 
 def test_a_line_nobody_can_read_and_one_of_a_newer_hz_stay(ledger):
-    odd = [b'{"session": "' + ADA.encode(), b"\xff\xfe", b"", b"[1]", b'{"at": 5,  "session": "other"}']
+    odd = [b"[" * 200_000, b'{"at": 5, "odd": "\\ud800"}', b"\xff\xfe", b"", b"[1]", b'{"at": 5,  "session": "other"}']
     newer = {"at": "later", "session": ADA, "heinzel": "Ada", "watts": 3}
     with ledger.path.open("ab") as file:
         file.write(b"\n".join([*odd, json.dumps(newer).encode(), b'{"torn']))
@@ -74,9 +76,45 @@ def test_a_line_nobody_can_read_and_one_of_a_newer_hz_stay(ledger):
     forget(ledger)
 
     lines = ledger.path.read_bytes().split(b"\n")
-    assert lines[4:9] == odd
-    assert json.loads(lines[9]) == {"at": "later", "heinzel": "deleted Heinzels", "watts": 3}
-    assert lines[10:] == [b'{"torn']
+    assert lines[4:10] == odd
+    assert json.loads(lines[10]) == {"at": "later", "heinzel": "deleted Heinzels", "watts": 3}
+    assert lines[11:] == [b'{"torn']
+
+
+def test_half_a_line_goes_with_the_name_and_the_whole_one_behind_it_counts(ledger):
+    whole = entry(NAMESAKE, "turn-4", heinzel="Bo").model_dump_json(exclude_defaults=True).encode()
+    ada, others = (entry(each, "turn-5", **JOB).model_dump_json().encode() for each in (ADA, NAMESAKE))
+    in_the_name, in_the_id = ada[: ada.index(b"Ada") + 2], ada[: ada.index(ADA.encode()) + 9]
+    others_half = others[: others.index(b"Ada's")]
+    before = ledger.path.read_bytes()
+    glued = [in_the_name + whole, in_the_id + others_half, ada[:-9] + ada, others_half]
+    ledger.path.write_bytes(before + b"\n".join(glued) + b"\n" + ada[:-9])
+
+    forget(ledger)
+    ledger.record(entry(NAMESAKE, "turn-6"))
+
+    lines = ledger.path.read_bytes().split(b"\n")
+    assert lines[4:6] == [whole, others_half]
+    assert json.loads(lines[6])["heinzel"] == "deleted Heinzels"
+    assert lines[7] == others_half
+    assert json.loads(lines[8])["turn"] == "turn-6"
+    assert lines[9:] == [b""]
+    assert ADA not in ledger.path.read_text()
+
+
+def test_the_next_line_is_not_added_to_half_a_one(ledger):
+    with ledger.path.open("ab") as file:
+        file.write(b'{"at":"2026')
+    ledger.record(entry(turn="turn-9"))
+    assert ledger.entries()[-1].turn == "turn-9"
+    assert len(ledger.entries()) == 5
+
+
+def test_half_a_character_in_its_own_line_does_not_stop_the_deletion(ledger):
+    with ledger.path.open("ab") as file:
+        file.write(b'{"session":"' + ADA.encode() + b'","odd":"\\ud800"}\n')
+    forget(ledger)
+    assert ledger.path.read_bytes().splitlines()[-1] == b'{"odd":"\\ud800","heinzel":"deleted Heinzels"}'
 
 
 def test_an_answer_that_ends_after_the_deletion_does_not_bring_the_name_back(ledger):
@@ -88,10 +126,23 @@ def test_an_answer_that_ends_after_the_deletion_does_not_bring_the_name_back(led
     assert text.count("Ada's cake") == 1
 
 
-def test_a_line_is_kept_without_its_name_while_nobody_can_tell_who_is_deleted(ledger):
+def test_a_line_is_kept_without_its_name_while_nobody_can_tell_who_is_deleted(ledger, caplog):
+    reset_refusals()
     (ledger.path.parent / GONE).mkdir()
-    ledger.record(entry(NAMESAKE, "turn-9"))
-    assert "deleted Heinzels" in ledger.path.read_text().splitlines()[-1]
+    for _ in range(2):
+        ledger.record(entry(NAMESAKE, "turn-9"))
+        assert "deleted Heinzels" in ledger.path.read_text().splitlines()[-1]
+    assert [each.getMessage() for each in caplog.records].count("state.read.refused") == 1
+
+
+def test_the_doctor_names_the_list_of_the_deleted_when_it_is_closed(ledger):
+    forget(ledger)
+    folder = ledger.path.parent
+    assert saved_state_checks(folder) == []
+    (folder / GONE).chmod(0)
+    [check] = saved_state_checks(folder)
+    assert check.status is Status.DEGRADED
+    assert GONE in check.detail
 
 
 def test_no_line_written_meanwhile_is_lost(ledger):

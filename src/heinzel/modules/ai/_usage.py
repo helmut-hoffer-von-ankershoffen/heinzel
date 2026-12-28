@@ -23,7 +23,7 @@ from pydantic import Field, ValidationError
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
-from heinzel.services.ai._usage_gone import FILE, put_whole, usage_lock, without_the_gone
+from heinzel.services.ai._usage_gone import FILE, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
 from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
 from heinzel.spec._model import BaseModel
 
@@ -158,6 +158,8 @@ class UsageLedger(UsageLog):
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with usage_lock(self.path.parent):  # a lock file of its own: the cut replaces the file itself
                 line = without_the_gone(self.path.parent, entry.session, _line(entry)) + "\n"
+                if ends_in_half_a_line(self.path):
+                    line = "\n" + line
                 descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
                 with os.fdopen(descriptor, "a", encoding="utf-8") as file:
                     file.write(line)

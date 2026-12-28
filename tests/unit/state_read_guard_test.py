@@ -126,6 +126,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("heads/web/_terminal.py", "_owner"): RUNTIME,
     ("heads/web/_terminal.py", "_control"): RUNTIME,
     ("modules/ai/_usage.py", "UsageLedger._parsed"): USAGE,
+    ("services/ai/_usage_gone.py", "ends_in_half_a_line"): "a look at the last byte; the line is added all the same",
     ("services/ai/_usage_gone.py", "_row"): "one line: it stays in the file as it is, and the file was read before",
     ("modules/ai/access/_chatgpt.py", "_stored_fields"): RUNTIME,
     ("modules/ai/access/_mcp_stdio.py", "StdioMcp._take"): RUNTIME,

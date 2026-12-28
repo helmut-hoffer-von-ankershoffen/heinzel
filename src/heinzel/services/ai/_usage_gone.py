@@ -12,6 +12,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import tempfile
 import uuid
 from collections import defaultdict
@@ -20,7 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final, cast
 
-from heinzel.services.core._durable_state import StateUnreadableError, lock_exclusive, read_text
+from heinzel.services.core._durable_state import StateUnreadableError, lock_exclusive, read_text, refused_once
 
 FILE: Final = "usage.jsonl"
 GONE: Final = "usage.gone"
@@ -28,6 +29,10 @@ WHOSE: Final = "deleted Heinzels"
 """What stands in place of the name, and what `hz ai usage --by heinzel` calls them."""
 ITS_JOBS: Final = "deleted jobs"
 _UNFINISHED: Final = ".usage-"
+_BEGINS: Final = re.compile(rb'(?=\{"at"\s*:)')
+"""Where a line begins that was added behind half a one."""
+_HEINZEL: Final = re.compile(rb'"heinzel"\s*:')
+_SESSION: Final = re.compile(rb'"session"\s*:\s*"[^"]+"')
 
 
 @contextmanager
@@ -80,36 +85,68 @@ def _nameless(row: dict[str, Any], turn: str) -> dict[str, Any]:
 
 
 def _dumped(row: dict[str, Any]) -> bytes:
-    return json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()
+    try:
+        return json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()
+    except UnicodeEncodeError:  # half a character, which only its number can say
+        return json.dumps(row, separators=(",", ":")).encode()
 
 
 def _row(line: bytes) -> dict[str, Any] | None:
     try:
         row = json.loads(line)
-    except ValueError:  # also bytes that are no text
+    except (ValueError, RecursionError):  # also bytes that are no text, and more brackets than anybody can follow
         return None
     return cast("dict[str, Any]", row) if isinstance(row, dict) else None
+
+
+def _broken_without(chat: str, line: bytes, turns: defaultdict[Any, str]) -> list[bytes]:
+    """What stays of a `line` that can't be read, as lines of their own; `[line]` if nothing in it can be of `chat`.
+
+    Half a line is in no sum. So it goes if it holds the id, or a name and not whose it is: it was cut off before its
+    numbers then. A whole line that was added behind it stays, and counts from now on.
+    """
+    parts, kept = [part for part in _BEGINS.split(line) if part], list[bytes]()
+    for part in parts:
+        row = _row(part)
+        if row is not None:
+            kept.append(_dumped(_nameless(row, turns[str(row.get("turn"))])) if row.get("session") == chat else part)
+        elif chat.encode() not in part and (_SESSION.search(part) or not _HEINZEL.search(part)):
+            kept.append(part)
+    return [line] if kept == parts else kept
+
+
+def ends_in_half_a_line(path: Path) -> bool:
+    """Whether hz was ended while it wrote the last line of `path`: the next one must not be added to it."""
+    try:
+        with path.open("rb") as file:
+            if not file.seek(0, os.SEEK_END):
+                return False
+            file.seek(-1, os.SEEK_END)
+            return file.read(1) != b"\n"
+    except OSError:
+        return False  # not there yet, or whoever writes to it hears it
 
 
 def without_the_gone(folder: Path, chat: str | None, line: str) -> str:
     """The new `line` of `chat` as it may be written down: nameless if that was deleted. Only under the lock.
 
-    If hz can't tell, it is nameless too: what was spent is kept, and no name comes back.
+    If hz can't tell, it is nameless too: what was spent is kept, and no name comes back. hz says so in its log, and
+    the doctor names the file.
     """
     if chat is None:
         return line
     try:
         if _digest(chat) not in _digests(folder):
             return line
-    except StateUnreadableError:
-        pass
+    except StateUnreadableError as error:
+        refused_once(error, folder / GONE)
     return _dumped(_nameless(json.loads(line), uuid.uuid4().hex)).decode()
 
 
 def forget_usage(state_dir: Path, chat: str) -> None:
     """Take out of the usage record whose the lines of `chat` are; tokens, cost, times and models stay.
 
-    Harmless to call again. A line that can't be read stays as it is.
+    Harmless to call again. A line that can't be read stays as it is, unless it may name this Heinzel.
 
     Raises:
         StateUnreadableError: If the record can't be read or is in use; then it is as it was.
@@ -129,13 +166,29 @@ def forget_usage(state_dir: Path, chat: str) -> None:
         except OSError as error:
             msg = "The AI cost file can't be read right now, so nothing in it was changed. Try again."
             raise StateUnreadableError(msg) from error
-        turns, found = defaultdict[Any, str](lambda: uuid.uuid4().hex), False
-        for place, line in enumerate(lines):
+        turns, stay = defaultdict[Any, str](lambda: uuid.uuid4().hex), list[bytes]()
+        for line in lines:
             row = _row(line)
-            if row is not None and row.get("session") == chat:
-                lines[place], found = _dumped(_nameless(row, turns[str(row.get("turn"))])), True
-        if found:
-            put_whole(folder / FILE, b"\n".join(lines))
+            if row is None:
+                stay += _broken_without(chat, line, turns) if line else [line]
+            else:
+                stay.append(
+                    _dumped(_nameless(row, turns[str(row.get("turn"))])) if row.get("session") == chat else line
+                )
+        if stay != lines:
+            if lines[-1] and (not stay or stay[-1] != lines[-1]):
+                stay.append(b"")  # the half line at the end went or was mended: the next one begins anew
+            put_whole(folder / FILE, b"\n".join(stay))
 
 
-__all__ = ["FILE", "GONE", "ITS_JOBS", "WHOSE", "forget_usage", "put_whole", "usage_lock", "without_the_gone"]
+__all__ = [
+    "FILE",
+    "GONE",
+    "ITS_JOBS",
+    "WHOSE",
+    "ends_in_half_a_line",
+    "forget_usage",
+    "put_whole",
+    "usage_lock",
+    "without_the_gone",
+]
