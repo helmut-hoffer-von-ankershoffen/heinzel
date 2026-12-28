@@ -97,7 +97,7 @@ class _Asked(BaseModel):
             ValueError: If hz does not ask that Wikipedia.
         """
         if said not in finding.LANGUAGES:
-            msg = f"hz asks only these Wikipedias: {', '.join(sorted(finding.LANGUAGES))}"
+            msg = f"Only these Wikipedias are asked: {', '.join(sorted(finding.LANGUAGES))}"
             raise ValueError(msg)
         return said
 

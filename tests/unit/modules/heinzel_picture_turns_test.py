@@ -179,7 +179,7 @@ def test_a_press_holds_for_the_wikipedia_on_the_card_alone(house, web):
     assert question.goes_to == "Wikipedia (de)"
     assert web.asked == []
     says(house, "Show me.", "again", (name, asked | {"language": "ill"}))
-    assert "hz asks only these Wikipedias" in house.heard
+    assert "Only these Wikipedias are asked" in house.heard
     assert web.asked == []
 
 
