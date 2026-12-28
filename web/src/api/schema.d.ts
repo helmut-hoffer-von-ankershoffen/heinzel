@@ -18548,6 +18548,13 @@ export interface components {
              */
             folder: string;
             /**
+             * Learns
+             * @description Whether a Heinzel makes skills from what you say: `on`; `told`: you told this one in its chat to make none by itself; `off`: switched off in Settings, for all of them.
+             * @default on
+             * @enum {string}
+             */
+            learns: "on" | "told" | "off";
+            /**
              * Problems
              * @description Folders there that can't be read as a skill.
              */
@@ -28276,7 +28283,7 @@ export interface components {
             by?: components["schemas"]["NoteBy"];
             /**
              * Comes With
-             * @description What brings it: `hz`, or a plugin's name. It is only read here.
+             * @description What brings it: `hz`, a plugin's name, or `personal` for your own skill folder. It is only read here.
              * @default
              */
             comes_with: string;
@@ -28297,6 +28304,8 @@ export interface components {
             goes?: string | null;
             /** @description The last time it was used. */
             last?: components["schemas"]["SkillUse"] | null;
+            /** @description Its first version: who made it. Null for one that comes with something, or that can't be read. */
+            made?: components["schemas"]["SkillVersion"] | null;
             /**
              * Name
              * @description Its name, which is also the name of its folder.
@@ -28307,6 +28316,8 @@ export interface components {
              * @description What it asks for. It gives none of it.
              */
             needs?: ("commands" | "web" | "calendar" | "mail" | "places" | "files")[];
+            /** @description The version that counts; the same as `made` when nobody changed it. */
+            now?: components["schemas"]["SkillVersion"] | null;
             /**
              * Source
              * @description Where it was brought in from; empty when it was written here.
@@ -28447,7 +28458,7 @@ export interface components {
             by?: components["schemas"]["NoteBy"];
             /**
              * Comes With
-             * @description What brings it: `hz`, or a plugin's name. It is only read here.
+             * @description What brings it: `hz`, a plugin's name, or `personal` for your own skill folder. It is only read here.
              * @default
              */
             comes_with: string;
@@ -28486,6 +28497,8 @@ export interface components {
              * @description What hz does not use of its folder, and why.
              */
             left_out?: string[];
+            /** @description Its first version: who made it. Null for one that comes with something, or that can't be read. */
+            made?: components["schemas"]["SkillVersion"] | null;
             /**
              * Name
              * @description Its name, which is also the name of its folder.
@@ -28496,6 +28509,8 @@ export interface components {
              * @description What it asks for. It gives none of it.
              */
             needs?: ("commands" | "web" | "calendar" | "mail" | "places" | "files")[];
+            /** @description The version that counts; the same as `made` when nobody changed it. */
+            now?: components["schemas"]["SkillVersion"] | null;
             /**
              * Print
              * @description This very text in a few letters: whoever writes over it says which one they saw.
@@ -28673,6 +28688,18 @@ export interface components {
              * @default 0
              */
             times: number;
+            /**
+             * Well
+             * @description How many runs of its jobs with the skill went well; a chat never counts.
+             * @default 0
+             */
+            well: number;
+            /**
+             * Wrong
+             * @description How many of them did not.
+             * @default 0
+             */
+            wrong: number;
         };
         /**
          * SkillVersion
@@ -28694,10 +28721,28 @@ export interface components {
             /** @description Who wrote it. */
             by: components["schemas"]["NoteBy"];
             /**
+             * Cursor
+             * @description The place in that chat it came from: what you wrote there, or else the answer or the report. Null when that is not known, the chat is gone, or it was written elsewhere.
+             */
+            cursor?: string | null;
+            /**
+             * How
+             * @description Whose idea it was: `asked`: you wanted a skill; `own`: the Heinzel's own; `night`: suggested at night. Empty: not recorded, as in an older one or one you wrote yourself.
+             * @default
+             * @enum {string}
+             */
+            how: "" | "asked" | "own" | "night";
+            /**
              * Number
              * @description Its number.
              */
             number: number;
+            /**
+             * Session
+             * @description The Heinzel whose chat `cursor` leads into.
+             * @default
+             */
+            session: string;
             /**
              * Undoes
              * @description The version it took back.
@@ -28710,10 +28755,16 @@ export interface components {
             what: string;
             /**
              * Why
-             * @description Why, in the writer's words.
+             * @description Why, in the writer's words, never in yours.
              * @default
              */
             why: string;
+            /**
+             * Yes
+             * @description Whether it counts because you said yes on a card.
+             * @default false
+             */
+            yes: boolean;
         };
         /**
          * SkillView
@@ -35619,6 +35670,12 @@ export interface components {
              * @description The skill, by its name.
              */
             name: string;
+            /**
+             * Version
+             * @description The version you saw; refused if another one counts by now. 0: whichever.
+             * @default 0
+             */
+            version: number;
         };
         /** heinzel_space_restore_Input */
         heinzel_space_restore_Input: {
@@ -43673,7 +43730,7 @@ export interface operations {
     heinzel_skills: {
         parameters: {
             query?: {
-                /** @description For the page of this Heinzel: without those that wait. */
+                /** @description For the page of this Heinzel: `learns` is about this one. */
                 heinzel?: string;
                 /** @description What is in the trash instead; it stays there for 30 days. */
                 away?: boolean;

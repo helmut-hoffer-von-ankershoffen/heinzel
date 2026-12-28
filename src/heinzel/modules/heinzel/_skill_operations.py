@@ -56,7 +56,7 @@ def register_skill_operations(module: Module) -> None:
         kernel: Kernel,
         service: SessionCrud,
         heinzel: Annotated[
-            str, Field(max_length=100, description="For the page of this Heinzel: without those that wait.")
+            str, Field(max_length=100, description="For the page of this Heinzel: `learns` is about this one.")
         ] = "",
         away: Annotated[bool, Field(description="What is in the trash instead; it stays there for 30 days.")] = False,
     ) -> HeinzelSkills:
@@ -127,10 +127,18 @@ def _register_writing(module: Module) -> None:
         return shown(service, shelf, known)
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
-    def skill_undo(current: CurrentUser, kernel: Kernel, service: SessionCrud, name: Which) -> SkillShown:
+    def skill_undo(
+        current: CurrentUser,
+        kernel: Kernel,
+        service: SessionCrud,
+        name: Which,
+        version: Annotated[
+            int, Field(ge=0, description="The version you saw; refused if another one counts by now. 0: whichever.")
+        ] = 0,
+    ) -> SkillShown:
         """Take the last change of a skill back; taking back the first one puts it into the trash."""
         shelf = _shelf(current, kernel)
-        return shown(service, shelf, shelf.undo(_YOU, _any(shelf, name)))
+        return shown(service, shelf, shelf.undo(_YOU, _any(shelf, name), version))
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
     def skill_back_to(

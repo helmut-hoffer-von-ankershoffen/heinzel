@@ -16,7 +16,7 @@ import secrets
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Final
 
-from pydantic import JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._job_journal import digest_of
@@ -25,8 +25,10 @@ from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._session_bodies import immutable_body
-from heinzel.modules.heinzel._skill_models import SkillAsk
+from heinzel.modules.heinzel._skill_models import SkillAsk, SkillHow
+from heinzel.modules.heinzel._skill_records import NO_REASON, Reason, SkillSaid
 from heinzel.modules.heinzel._skill_shelf import Known, SkillShelf
+from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -34,6 +36,13 @@ if TYPE_CHECKING:
 
 ASKED: Final = "skill.asked"
 MAX_OPEN: Final = 10
+
+
+class _Because(BaseModel):
+    """What stands beside a skill on its card."""
+
+    how: SkillHow = ""
+    said: list[SkillSaid] = Field(default_factory=list[SkillSaid], max_length=3)
 
 
 def _open(events: Iterable[SessionEvent]) -> list[SessionEvent]:
@@ -49,7 +58,14 @@ def _open(events: Iterable[SessionEvent]) -> list[SessionEvent]:
 
 
 def ask_for_skill(  # noqa: PLR0913 - what is asked, why and in which answer
-    crud: "SessionCrud", session: str, wanted: SkillAsk, *, why: str = "", after_reading: bool, turn: str | None
+    crud: "SessionCrud",
+    session: str,
+    wanted: SkillAsk,
+    *,
+    why: str = "",
+    after_reading: bool,
+    turn: str | None,
+    reason: Reason = NO_REASON,
 ) -> None:
     """Store the question; it takes the place of the one before about the same skill.
 
@@ -64,7 +80,13 @@ def ask_for_skill(  # noqa: PLR0913 - what is asked, why and in which answer
         if sum(each.data.get("skill") != wanted.name for each in waiting) >= MAX_OPEN:
             msg = f"{MAX_OPEN} skills wait for your person's yes already; they answer those first"
             raise HeinzelError(msg)
-        body = immutable_body(writer, "skill-ask", {"skill": said, "why": "" if after_reading else why}, control=True)
+        # Whose idea it was stands beside the skill: the digest is of what a yes does, and an open card stays valid.
+        beside: dict[str, JsonValue] = {
+            "why": "" if after_reading else why,
+            "how": reason.how,
+            "said": [each.model_dump(mode="json") for each in reason.said],
+        }
+        body = immutable_body(writer, "skill-ask", {"skill": said, **beside}, control=True)
         data: dict[str, JsonValue] = {
             **body.model_dump(mode="json"),
             "skill": wanted.name,
@@ -127,11 +149,25 @@ def answer_skill(  # noqa: PLR0913 - which question, what was seen, and the answ
         name = str(profile_of(crud, session, events).name)
         shelf, by = SkillShelf(kernel), NoteBy(heinzel=session, name=name, turn=asked.turn or "")
         if not _is_so(shelf, wanted):  # hz may have ended between the two steps of the same press
-            carry_out(shelf, wanted, by, after_reading=asked.data.get("after_reading") is not False)
+            marked = asked.data.get("after_reading") is not False
+            why, reason = _because(crud, session, asked)
+            carry_out(shelf, wanted, by, why, after_reading=marked, reason=reason)
     who = {"owner": crud.repository.principal_id, "origin": crud.repository.authentication}
     with crud.repository.control_writer(session) as writer:
         writer.append(ANSWERED, key=ask_id, data={**given, **who})
     return True
+
+
+def _because(crud: "SessionCrud", session: str, asked: SessionEvent) -> tuple[str, Reason]:
+    """The reason on a card, and whose idea it was; a card from before that was kept says nothing of it."""
+    stored = crud.read_body(session, asked)
+    fields = stored if isinstance(stored, dict) else {}
+    why = fields.get("why")
+    try:
+        kept = _Because.model_validate({name: fields[name] for name in ("how", "said") if name in fields})
+    except ValidationError:
+        kept = _Because()
+    return why if isinstance(why, str) else "", Reason(kept.how, yes=True, said=tuple(kept.said))
 
 
 def _is_so(shelf: SkillShelf, wanted: SkillAsk) -> bool:
@@ -149,7 +185,15 @@ def _is_so(shelf: SkillShelf, wanted: SkillAsk) -> bool:
     ) and all(now.texts.get(path) == text for path, text in wanted.files.items())
 
 
-def carry_out(shelf: SkillShelf, wanted: SkillAsk, by: NoteBy, why: str = "", *, after_reading: bool = False) -> Known:
+def carry_out(  # noqa: PLR0913 - what was asked, by whom, why and after what
+    shelf: SkillShelf,
+    wanted: SkillAsk,
+    by: NoteBy,
+    why: str = "",
+    *,
+    after_reading: bool = False,
+    reason: Reason = NO_REASON,
+) -> Known:
     """Do with a skill what was asked, exactly as it stands there."""
     if wanted.did == "new":
         return shelf.make(
@@ -161,6 +205,7 @@ def carry_out(shelf: SkillShelf, wanted: SkillAsk, by: NoteBy, why: str = "", *,
             needs=wanted.needs,
             why=why,
             after_reading=after_reading,
+            reason=reason,
         )
     known = shelf.named(wanted.name)
     if wanted.did == "retire":
@@ -176,6 +221,7 @@ def carry_out(shelf: SkillShelf, wanted: SkillAsk, by: NoteBy, why: str = "", *,
         saw=wanted.saw,
         why=why,
         after_reading=after_reading,
+        reason=reason,
     )
 
 
