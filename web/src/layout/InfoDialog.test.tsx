@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllGlobals());
 const NEWS = [
   { version: "0.9.99rc75", day: "2026-12-25", sentences: ["Cards can be grabbed.", "The clock is back."] },
   { version: "0.9.99rc74", day: "2026-12-25", sentences: ["Tell a Heinzel what to do, and when."] },
-  { version: "0.9.98", day: null, sentences: [] },
+  { version: "0.9.98", day: null, sentences: [], changes: [] },
 ];
 const NEWER = [{ version: "0.9.100.dev3", day: "2026-12-26", sentences: ["You can go on where you were."] }];
 const newer = (request: Request) => new URL(request.url).searchParams.get("newer") === "true";

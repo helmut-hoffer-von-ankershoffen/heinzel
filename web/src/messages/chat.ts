@@ -87,6 +87,7 @@ export const chat = {
   "today.hide": "Hide {title}",
   "today.openDetail": "Open {title}",
   "today.hidden": "Hidden.",
+  "today.hideFailed": "hz could not hide “{title}”. It stays on Today.",
   "today.undo": "Undo",
   "today.hiddenWidgets": "Hidden widgets",
   "today.hiddenCount": "Hidden widgets ({count})",

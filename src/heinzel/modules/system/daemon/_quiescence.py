@@ -83,6 +83,13 @@ if TYPE_CHECKING:
 GUI_PRINT_ARGUMENTS = 3  # `/bin/launchctl print gui/UID/LABEL`
 
 
+class DesktopSessionError(HeinzelError):
+    """The manager refused only because this process is in another session of the same user (SSH)."""
+
+    outside_desktop_session = True
+    """Read by `getattr`: the caller may be a module of the hz that ran before the update."""
+
+
 def _gui_login_handle(output: str, uid: int) -> str | None:
     """The login handle in `launchctl print gui/UID`, only when it describes this user's own desktop login.
 
@@ -199,6 +206,7 @@ class QuiescenceChecks:
 
         Raises:
             HeinzelError: If manager authority changes or the request cannot be observed completely.
+            DesktopSessionError: If only this process's session (SSH) stands in the way.
         """
         expected = "/bin/launchctl" if self._platform == "darwin" else "/usr/bin/systemctl"
         if self._platform not in PLATFORMS or not command or command[0] != expected:
@@ -216,6 +224,7 @@ class QuiescenceChecks:
                     "hz's background service belongs to the desktop session. Run this in a terminal on that Mac; "
                     f"{kept}."
                 )
+                raise DesktopSessionError(msg)
             raise HeinzelError(msg)
         result = self._quiescence_probe(command)
         if (

@@ -258,7 +258,7 @@ def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_pat
         "removedProviderAbsent": True,
     }
     # The footer's own checks: edges, overlaps, what stays and what is under More.
-    assert [sample["width"] for sample in result["footer"]] == [1440, 900, 640, 390, 360, 240]
+    assert [sample["width"] for sample in result["footer"]] == [1600, 1440, 1280, 900, 820, 640, 390, 360, 240]
 
 
 def _free_port() -> int:

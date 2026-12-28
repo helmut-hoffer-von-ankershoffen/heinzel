@@ -394,3 +394,43 @@ def test_newer_release_shows_publish_time_with_zone():
     with console.capture() as capture:
         console.print(render([note]))
     assert "hz 1.0.0 (2026-11-22 08:41 CET)" in capture.get()
+
+
+PAGE = "https://github.com/o/r"
+OWN = (
+    f"# Changelog\n\n## [0.9.99rc2]({PAGE}/releases/tag/v0.9.99rc2) - 2026-12-28 09:06 UTC\n\n### What is new\n\n"
+    "Small repairs, nothing you need to know.\n\n### 🐛 Bug fixes\n\n"
+    f"- **chat:** Replies that were lost ([#2]({PAGE}/pull/2)) ([0000002]({PAGE}/commit/0000002))\n\n"
+    f"## [0.9.99rc1]({PAGE}/releases/tag/v0.9.99rc1) - 2026-12-27\n\n### What is new\n\n- The clock is back.\n\n"
+    f"### ✨ Features\n\n- A clock ([#1]({PAGE}/pull/1)) ([0000001]({PAGE}/commit/0000001))\n\n"
+    f"## [0.9.98]({PAGE}/releases/tag/v0.9.98) - 2026-12-16\n"
+)
+
+
+def test_the_command_says_every_change_and_small_repairs_only_without_any(installation, monkeypatch):
+    """0.9.99rc90 had an entry, and the command said "Small repairs, nothing you need to know."."""
+    monkeypatch.setattr(changelog_module, "__version__", "0.9.99rc2")
+    monkeypatch.setattr(changelog_module, "_read_changelog", lambda: OWN)
+    console = Console(width=100, force_terminal=False)
+    with console.capture() as capture:
+        console.print(changelog_module.render_news(changelog_module.news(installation, NO_TOKEN, KERNEL)))
+    lines = [line.strip("─ ") for line in capture.get().splitlines()]
+    assert lines[1:-1] == [
+        "hz 0.9.99rc2 (2026-12-28)",
+        "Bug fixes",
+        "- chat: Replies that were lost #2",
+        "hz 0.9.99rc1 (2026-12-27)",
+        "- The clock is back.",
+        "Features",
+        "- A clock #1",
+        "hz 0.9.98 (2026-12-16)",
+        "Small repairs, nothing you need to know.",
+    ]
+
+
+def test_newer_versions_say_their_changes_too(github, installation):
+    fixes = OWN.partition("### 🐛")[2].partition("\n\n## ")[0]
+    github.pages = [[release("v99.0.0", body=f"### 🐛{fixes}"), release(f"v{__version__}")]]
+    [notes] = changelog_module.news(installation, NO_TOKEN, KERNEL, newer=True)
+    assert (notes.version, notes.sentences) == ("99.0.0", [])
+    assert [(change.kind, change.place, change.number) for change in notes.changes] == [("Bug fixes", "chat", 2)]

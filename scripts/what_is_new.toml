@@ -29,3 +29,9 @@
 1576 = [
   "Ask for a Heinzel such as Helga, and every morning she reads your new mail and all your calendars and shows a summary on Today.",
 ]
+1596 = [
+  "The chat no longer says that a Heinzel is still working when its answer is there, and you can write on at once.",
+  "When a change still waits for your yes, a Heinzel says so, also after it has already said \"Done\".",
+  "\"Just tomorrow at 8 instead\" changes only that one day; the reminder of today still comes.",
+  "Ask a Heinzel how all the others are, and it now really writes to them.",
+]
