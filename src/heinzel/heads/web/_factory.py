@@ -6,7 +6,6 @@ Concrete dependencies live here; public policy callbacks are supplied by the fac
 import secrets
 import sys
 from collections.abc import Awaitable, Callable
-from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -25,6 +24,7 @@ from heinzel.heads.web._browser_bridge import BridgeSlots  # noqa: TC001 - get_t
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._from_elsewhere import checked_headers, goes_on, opens_a_heinzel
+from heinzel.heads.web._news_header import NewsHeader, news_root
 from heinzel.heads.web._packed import PackedFiles
 from heinzel.heads.web._pictures import Pictures
 from heinzel.heads.web._ranges import FILMS, film_response
@@ -32,7 +32,6 @@ from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.heads.web._sign_ins import KEY_LENGTH, SignIns
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
-from heinzel.services.core import _jobs_changed
 from heinzel.spec._updater_looks import UpdaterLooks
 
 if TYPE_CHECKING:
@@ -348,6 +347,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     )
     app.state.lifecycle = endpoints.state.lifecycle
     web.add_recent_clients(endpoints)
+    endpoints.add_middleware(NewsHeader, root=news_root(kernel))  # how new each answer is (ADR 0255)
     endpoints.state.chatgpt_sign_in.add_callback(app)
     agents = mcp_tokens or web.tokens_for_user()
     web.add_widget(app, endpoints, paired, kernel, sessions, agents)
@@ -362,13 +362,8 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     kernel.bind(UpdaterLooks, UpdaterLooks(app.state.auto_update.plugin_looks))  # this server's own, asked directly
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
-    web.add_stream(
-        endpoints,
-        kernel,
-        stopping,
-        facts=app.state.auto_update.facts,
-        heinzels=partial(_jobs_changed.told, Path(kernel.settings.state_dir) / "daemon"),
-    )  # behind the same middleware: Host, Origin and the token
+    # Behind the same middleware: Host, Origin and the token.
+    web.add_stream(endpoints, kernel, stopping, facts=app.state.auto_update.facts)
     mcp = web.McpEndpoint(kernel, agents, stopping)
     web.add_routes(
         endpoints, kernel, agents, mcp, sessions.device_of

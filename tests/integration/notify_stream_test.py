@@ -3,8 +3,9 @@
 import asyncio
 import json
 import re
+import threading
+import time
 from datetime import UTC, datetime
-from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,12 +13,15 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import Delivery, JobLet, Module, NoticeKind, Notifications, OperationLet
+from heinzel import CurrentUser, Delivery, JobLet, Module, NoticeKind, Notifications, OperationLet
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.heads.web import _auto_update, _stream
+from heinzel.heads.web._news_header import HEADER, StreamNews
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.services.core import _jobs_changed
+from heinzel.kernel._identity import LOCAL_PERMISSIONS, CallIdentity
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.services.core import _heinzel_news
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
@@ -46,6 +50,11 @@ def events(text: str) -> list[tuple[str, dict]]:
         if "event" in lines:
             found.append((lines["event"], json.loads(lines["data"])))
     return found
+
+
+def identity(kernel) -> CallIdentity:
+    """Who a signed-in window is."""
+    return CallIdentity(kernel.resolve(CurrentUser).owner(), "web-session", "session", "hz-web", LOCAL_PERMISSIONS)
 
 
 def emit(kernel, key: str = "draft:me:weekly"):
@@ -175,7 +184,7 @@ def test_stream_detects_removal_beyond_the_first_fifty(monkeypatch):
             return False
 
     async def observe():
-        stream = _stream._events(Request(), Source(), popups=False, once=False, clock=lambda: 0, stopping=Stopping())
+        stream = _stream._events(Request(), Source(), popups=False, clock=lambda: 0, stopping=Stopping())
         assert await anext(stream) == "retry: 3000\n\n"
         assert events(await anext(stream)) == [("changed", {"latest": "0"})]
         notices.pop(150)
@@ -206,8 +215,8 @@ def test_notices_are_not_for_the_unauthenticated_rest_head(kernel):
 # The update facts -----------------------------------------------------------------------------------------------------
 
 
-async def heard(kernel, facts, seconds: float, heinzels=None) -> list[tuple[str, float]]:
-    """The events of one stream and when they came, for `seconds`."""
+async def heard(kernel, facts, seconds: float) -> list[tuple[str, float]]:
+    """The events of one stream and when they came, for `seconds`; "" for a ping."""
 
     async def connected() -> bool:
         return False
@@ -218,15 +227,13 @@ async def heard(kernel, facts, seconds: float, heinzels=None) -> list[tuple[str,
         SimpleNamespace(is_disconnected=connected),  # type: ignore[arg-type] - all it asks of the request
         kernel.resolve(Notifications),
         popups=False,
-        once=False,
         clock=loop.time,
         stopping=stopping,
         facts=facts,
-        heinzels=heinzels,
     )
     loop.call_later(seconds, stopping.stop)
     async for text in stream:
-        found += [(name, loop.time() - began) for name, _ in events(text)]
+        found += [(name, loop.time() - began) for name, _ in events(text) or [("", None)]]
     return found
 
 
@@ -246,45 +253,139 @@ def test_a_stream_says_at_its_start_and_within_a_second_that_the_update_facts_ch
     assert _stream.LIFETIME_SECONDS >= 300
 
 
-def test_a_stream_says_within_a_second_that_a_heinzel_changed_and_which_word_that_was(kernel, monkeypatch, tmp_path):
-    monkeypatch.setattr(_stream, "FACTS_SECONDS", 0.05)
-    monkeypatch.setattr(_stream, "POLL_SECONDS", 0.1)
-
-    async def run():
-        asyncio.get_running_loop().call_later(scaled(0.5), _jobs_changed.tell, tmp_path)
-        return await heard(kernel, None, scaled(1.0), partial(_jobs_changed.told, tmp_path / "daemon"))
-
-    said = [at for name, at in asyncio.run(run()) if name == "heinzels"]
-    assert len(said) == 2  # once at the start, so a window knows whether it missed one; and once for the change
-    assert said[0] < scaled(0.3)
-    assert scaled(0.5) <= said[1] < scaled(0.9)
+# The news of the Heinzels ---------------------------------------------------------------------------------------------
 
 
-def test_the_word_of_a_change_is_text_for_a_page_holds_no_number_that_long():
-    told: dict[str, object] = {}
-    [first] = _stream._signs(None, lambda: 1798472662295503001, told)
-    assert first == 'event: heinzels\ndata: {"mark": "1798472662295503001"}\n\n'
-    assert _stream._signs(None, lambda: 1798472662295503001, told) == []
+def said(client, since: int, **headers: str) -> dict:
+    """What a stream says of the Heinzels at its start."""
+    answer = client.get(STREAM, params={"once": True, "since": since}, headers={**AUTH, **headers})
+    assert answer.status_code == 200
+    [found] = [data for name, data in events(answer.text) if name == "heinzels"]
+    return found
 
 
-def test_a_new_name_a_new_heinzel_and_a_retired_one_reach_every_window(kernel):
-    """What a phone, a terminal or another browser changed is seen at once, and not with the next look at the list."""
-    service = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
-    marks = [_jobs_changed.told(kernel.settings.state_dir / "daemon")]
+def press(client, path: str, **body) -> tuple[dict, int]:
+    """The answer of a press, and the number it came with."""
+    answer = client.post(f"/api/heinzel/{path}", json=body, headers=AUTH)
+    assert answer.status_code == 200, answer.text
+    return answer.json(), int(answer.headers[HEADER])
 
-    def press(path: str, **body) -> dict:
-        answer = service.post(f"/api/heinzel/{path}", json=body, headers=AUTH)
-        assert answer.status_code == 200, answer.text
-        marks.append(_jobs_changed.told(kernel.settings.state_dir / "daemon"))
-        assert marks[-1] != marks[-2], path
-        return answer.json()
 
-    one = press("new-chat", request_id="request-1", name="Pip")
+def test_a_new_name_a_new_heinzel_and_a_retired_one_reach_every_window_whole(client):
+    """What a phone, a terminal or another browser changed is there at once, and needs no second look at the list."""
+    one, number = press(client, "new-chat", request_id="request-1", name="Pip")
     who = {"session_id": one["session_id"]}
-    now = press("profile", **who, request_id="request-2", expected_revision=one["profile_revision"], name="Emma")
-    press("set-level", **who, request_id="request-3", expected_revision=now["profile_revision"], level="high")
-    press("retire", **who, request_id="request-4")
-    press("restore", **who, request_id="request-5")
+    [row] = said(client, 0)["heinzels"]
+    [listed] = client.get("/api/heinzel/sessions", headers=AUTH).json()["sessions"]
+    assert row["now"] == listed
+    assert row["profile_revision"] == one["profile_revision"]
+    assert "self" in row["parts"]
+
+    steps = [
+        ("profile", {"expected_revision": 1, "name": "Emma"}, lambda now: now["now"]["name"] == "Emma"),
+        ("set-level", {"expected_revision": 2, "level": "high"}, lambda now: now["intelligence"]["level"] == "high"),
+        ("retire", {}, lambda now: now["now"]["state"] == "retired"),
+        ("restore", {}, lambda now: now["now"]["state"] != "retired"),
+    ]
+    for at, (path, body, right) in enumerate(steps, 2):
+        _, after = press(client, path, **who, request_id=f"request-{at}", **body)
+        news = said(client, number)
+        assert after > number, path
+        assert news["number"] == after  # the press's own answer says up to where a page has to hear
+        assert news["mark"] == str(after)  # for a page from before
+        assert [right(each) for each in news["heinzels"]] == [True], path
+        number = after
+    assert said(client, number)["heinzels"] == []
+
+
+def test_an_answer_says_how_new_it_is_only_to_who_is_signed_in(client):
+    _, number = press(client, "new-chat", request_id="request-1", name="Pip")
+    read = client.get("/api/heinzel/sessions", headers=AUTH)
+    assert int(read.headers[HEADER]) == number
+    assert HEADER not in client.get("/api/heinzel/sessions").headers
+    assert HEADER not in client.get("/api/heinzel/sessions", headers={"Authorization": "Bearer wrong"}).headers
+
+
+def test_a_read_has_the_number_from_before_it_began(client, kernel, monkeypatch):
+    """What is told while it reads may be missing in it, so it must not say that it has it."""
+    _, before = press(client, "new-chat", request_id="request-1", name="Pip")
+    root = kernel.resolve(CurrentUser).directory.parent
+    listing = SessionCrud.listing
+
+    def slowly(self):
+        found = listing(self)
+        _heinzel_news.tell(root, "hz-other", "self")
+        return found
+
+    monkeypatch.setattr(SessionCrud, "listing", slowly)
+    assert int(client.get("/api/heinzel/sessions", headers=AUTH).headers[HEADER]) == before
+
+
+def test_a_stream_begins_with_the_number_alone_and_then_says_each_change_at_once(client, kernel, monkeypatch):
+    monkeypatch.setattr(_heinzel_news, "LOOK_SECONDS", 60.0)  # it has to be told, for it does not look
+    made, number = press(client, "new-chat", request_id="request-1", name="Pip")
+
+    async def run() -> list[dict]:
+        async def connected() -> bool:
+            return False
+
+        stopping, found, at = Stopping(), list[dict](), list[float]()
+        loop = asyncio.get_running_loop()
+        with kernel.resolve(CurrentUser).using(identity(kernel)):
+            news = StreamNews(kernel)
+        body = {"session_id": made["session_id"], "request_id": "request-2", "expected_revision": 1, "name": "Emma"}
+
+        def rename() -> None:
+            press(client, "profile", **body)
+            at.append(loop.time())
+
+        async for text in _stream._events(
+            SimpleNamespace(is_disconnected=connected),  # type: ignore[arg-type] - all it asks of the request
+            kernel.resolve(Notifications),
+            popups=False,
+            clock=loop.time,
+            stopping=stopping,
+            news=news,
+        ):
+            for name, data in events(text):
+                if name != "heinzels":
+                    continue
+                found.append(data)
+                if len(found) == 1:
+                    threading.Thread(target=rename).start()
+                else:
+                    assert not at or loop.time() - at[0] < scaled(1)
+                    stopping.stop()
+        return found
+
+    first, second = asyncio.run(asyncio.wait_for(run(), scaled(20)))
+    assert first == {"mark": str(number), "number": number}
+    assert [each["now"]["name"] for each in second["heinzels"]] == ["Emma"]
+
+
+def test_a_stream_reads_as_the_one_who_opened_it(kernel):
+    """The operation asks who it is for each time; a stream goes on when its request is long over."""
+    current = kernel.resolve(CurrentUser)
+    root = current.directory.parent
+    _heinzel_news.tell(root, "", "notes")
+    with current.using(identity(kernel)):
+        person = StreamNews(kernel)
+    with current.using(None):
+        nobody = StreamNews(kernel)
+        assert person.since(0) is not None
+    assert nobody.since(0) is None  # hears nothing, as `sessions` would tell it nothing
+
+
+def test_the_stream_refuses_a_picture_and_another_site_with_the_news_too(client, kernel):
+    _heinzel_news.tell(kernel.resolve(CurrentUser).directory.parent, "", "notes")
+    asked = {"once": True, "since": 0}
+    assert client.get(STREAM, params=asked).status_code == 401
+    assert client.get(STREAM, params=asked, headers={**AUTH, "Origin": "http://evil.example.test"}).status_code == 403
+    assert client.get(STREAM, params=asked, headers={**AUTH, "Host": "evil.example.test"}).status_code == 403
+    picture = client.app.state.pictures.open()
+    refused = client.get(STREAM, params=asked, headers={"Authorization": f"Bearer {picture}"})
+    assert refused.status_code == 403
+    assert HEADER not in refused.headers
 
 
 def test_a_countdown_reaches_a_window_within_two_seconds():
@@ -292,37 +393,26 @@ def test_a_countdown_reaches_a_window_within_two_seconds():
 
 
 def test_a_window_never_takes_a_stream_that_works_for_a_silent_one(kernel, monkeypatch):
-    """A window waits twelve seconds longer than hz is ever silent: a very busy computer needs nine of them."""
-    now, stopping = [0.0], Stopping()
-    monkeypatch.setattr(_stream, "FACTS_SECONDS", 0.001)
-    monkeypatch.setattr(_stream, "POLL_SECONDS", 0.002)
+    """hz says something every two seconds, also while a computer busy to its limit takes long to read the notices."""
+    monkeypatch.setattr(_stream, "PING_SECONDS", scaled(0.1))
+    notifications = kernel.resolve(Notifications)
+    monkeypatch.setattr(type(notifications), "recent", lambda _self, _limit=50: time.sleep(scaled(0.8)) or [])
+    signs = [at for _, at in asyncio.run(heard(kernel, lambda: "nothing new", scaled(0.6)))]
+    assert max(after - before for before, after in pairwise([0.0, *signs])) < scaled(0.35)
+    monkeypatch.undo()
 
-    def facts() -> str:
-        now[0] += 1.0  # asked once a second
-        if now[0] > 100:
-            stopping.stop()
-        return "nothing new"
-
-    async def connected() -> bool:
-        return False
-
-    async def run() -> list[float]:
-        stream = _stream._events(
-            SimpleNamespace(is_disconnected=connected),  # type: ignore[arg-type] - all it asks of the request
-            kernel.resolve(Notifications),
-            popups=False,
-            once=False,
-            clock=lambda: now[0],
-            stopping=stopping,
-            facts=facts,
-        )
-        return [now[0] async for _text in stream]
-
-    signs = asyncio.run(run())
-    page = (ROOT / "web/src/features/runtime/updates/updateLine.ts").read_text(encoding="utf-8")
-    [limit] = re.findall(r"^const SILENT_MS = ([0-9_]+);$", page, re.MULTILINE)
-    assert signs[-1] > 80
-    assert max(after - before for before, after in pairwise(signs)) <= int(limit) / 1000 - 12
+    page = ROOT / "web/src"
+    [update] = re.findall(
+        r"^const SILENT_MS = ([0-9_]+);$",
+        (page / "features/runtime/updates/updateLine.ts").read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    [silent] = re.findall(
+        r"^export const SILENT_MS = ([0-9_]+);$",
+        (page / "notifications/stream.ts").read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert _stream.PING_SECONDS * 3 <= int(silent) / 1000 <= int(update) / 1000 / 2
 
 
 def test_the_facts_change_with_all_that_a_window_shows_of_updates_and_with_nothing_else(kernel, monkeypatch, tmp_path):

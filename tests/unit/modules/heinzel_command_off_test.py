@@ -12,6 +12,7 @@ from heinzel.modules.heinzel._command_models import Asked
 from heinzel.modules.heinzel._command_operations import command_jobs
 from heinzel.modules.heinzel._command_tools import HandTools
 from heinzel.modules.heinzel._commands import Turn
+from heinzel.services.core import _heinzel_news
 from tests.unit.modules.heinzel_command_beside_test import another, wait_for
 from tests.unit.modules.heinzel_command_test import (
     ids,
@@ -116,8 +117,11 @@ def test_what_a_command_changed_comes_back_with_everything_switched_off(pip):
     person_says("heinzel_hands = false\nheinzel_things = false")
     [change] = pip.through("done-files").files
     assert (change.path, change.who[0].name) == ("list.txt", "Add two")
+    root = pip.user.directory.parent
+    before = _heinzel_news.number(root)
     pip.through("space-restore", number=change.number)
     assert (pip.files / "list.txt").read_text() == "one\n"
+    assert "notes" in {part for word in _heinzel_news.since(root, before) or () for part in word.parts}
 
 
 def test_nothing_of_a_deleted_chat_stays_in_memory(pip, monkeypatch):
