@@ -108,7 +108,7 @@ it("says when, how long, by whom, what it did, changed and used, in that order",
     "What it did",
     "What it changed",
     "What it used",
-    "hz version",
+    "Version of hz",
     "What it had in mind",
   ]);
   const when = within(row("When")).getByText(/28 December 2026/);
@@ -126,7 +126,7 @@ it("says when, how long, by whom, what it did, changed and used, in that order",
   expect(row("What it used")).toHaveTextContent("50K tokens read, 9.6K of them from its AI’s memory. 1.3K written.");
   expect(row("What it used")).toHaveTextContent("Cost about $0.42");
   expect(row("What it used")).toHaveTextContent("its AI had to read 40K tokens into its memory anew");
-  expect(row("hz version")).toHaveTextContent("0.9.99");
+  expect(row("Version of hz")).toHaveTextContent("0.9.99");
   await expectAccessible(container);
 });
 
@@ -135,6 +135,13 @@ it("names the cards left in its time with what became of them, and no others", a
   await user.click(screen.getByText("About this answer"));
   expect(await screen.findByText("send a mail to Anna")).toHaveTextContent("done after your yes");
   expect(screen.queryByText(/too early|of a job/)).not.toBeInTheDocument();
+});
+
+it("says so when a part of what it changed can't be read, and shows the rest", async () => {
+  const { user } = show(answer, { "/api/heinzel/changes": () => Response.json({ error: "no" }, { status: 500 }) });
+  await user.click(screen.getByText("About this answer"));
+  expect(await screen.findByRole("button", { name: "Washing" })).toBeInTheDocument();
+  await waitFor(() => expect(row("What it changed")).toHaveTextContent("Some of what it changed can’t be read now."));
 });
 
 it("leads to a note it wrote", async () => {
@@ -161,7 +168,7 @@ it("says that nothing was changed, and guesses nothing that was not recorded", a
   await waitFor(() => expect(row("What it changed")).toHaveTextContent("Nothing"));
   for (const title of ["How long", "Answered by", "What it did", "What it used"])
     expect(row(title)).toHaveTextContent("Not recorded");
-  expect(screen.queryByText("hz version")).not.toBeInTheDocument();
+  expect(screen.queryByText("Version of hz")).not.toBeInTheDocument();
   expect(container.querySelector("[data-cost]")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Look at it" }));
   expect(within(await screen.findByRole("complementary")).getByText("Not recorded")).toBeInTheDocument();

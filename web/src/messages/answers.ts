@@ -21,7 +21,7 @@ export const answers = {
   "own.copy": "Copy this message",
   "rewind.ask": "Go back to before this message?",
   "rewind.goes": "{count} messages go, yours and the answers. {name} no longer knows them.",
-  "rewind.stays": "What {name} did since stays done: {what}.",
+  "rewind.stays": "What {name} did since stays done:",
   "rewind.kept": "Your words come back into the message field. You can undo this until you write again.",
   "rewind.do": "Rewind",
   "rewind.done.one": "The chat went back. {count} message no longer counts.",
