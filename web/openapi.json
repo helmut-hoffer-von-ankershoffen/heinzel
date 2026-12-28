@@ -7574,6 +7574,69 @@
         ],
         "type": "string"
       },
+      "CodeWork": {
+        "description": "A Heinzel's copy of a code folder, and what is different in it.",
+        "properties": {
+          "branch": {
+            "description": "Its own branch.",
+            "title": "Branch",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Which files are different, and by how many lines.",
+            "title": "Changed",
+            "type": "string"
+          },
+          "commits": {
+            "description": "What the Heinzel committed, the newest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Commits",
+            "type": "array"
+          },
+          "difference": {
+            "default": "",
+            "description": "The difference itself, when you asked for one copy.",
+            "title": "Difference",
+            "type": "string"
+          },
+          "folder": {
+            "description": "Where the copy lies.",
+            "title": "Folder",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the copy is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "new": {
+            "description": "New files that are not committed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "New",
+            "type": "array"
+          },
+          "of": {
+            "description": "Your folder it was made from.",
+            "title": "Of",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "folder",
+          "of",
+          "branch",
+          "commits",
+          "changed",
+          "new"
+        ],
+        "title": "CodeWork",
+        "type": "object"
+      },
       "ColourDoc": {
         "description": "One colour token of a theme, in both modes.",
         "properties": {
@@ -14155,6 +14218,12 @@
             },
             "title": "Folders",
             "type": "array"
+          },
+          "history": {
+            "default": false,
+            "description": "Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.",
+            "title": "History",
+            "type": "boolean"
           },
           "machine": {
             "description": "What the computer is called whose folder this is.",
@@ -44187,6 +44256,74 @@
         "title": "heinzel_chat_Input",
         "type": "object"
       },
+      "heinzel_code_send_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "default": "",
+            "description": "What is different.",
+            "maxLength": 20000,
+            "title": "Changes",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit that is sent.",
+            "pattern": "^[0-9a-f]{40,64}$",
+            "title": "Commit",
+            "type": "string"
+          },
+          "pull_request": {
+            "default": false,
+            "description": "Whether a pull request is opened.",
+            "title": "Pull Request",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "Whose work it is.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "What the pull request says.",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the pull request.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where the branch goes.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "To",
+            "type": "string"
+          },
+          "work": {
+            "description": "Which copy of the code.",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Work",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "work",
+          "to",
+          "title",
+          "text",
+          "commit"
+        ],
+        "title": "heinzel_code_send_Input",
+        "type": "object"
+      },
       "heinzel_command_stop_Input": {
         "additionalProperties": false,
         "properties": {
@@ -50818,6 +50955,108 @@
           }
         },
         "summary": "Check contracts and list every problem with file and line; exits with 1 on errors, so CI can gate.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/code-send": {
+      "post": {
+        "description": "Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.\n\nRaises:\n    HeinzelError: If something is not as the card says, or it can't be sent.",
+        "operationId": "heinzel_code_send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_code_send_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Heinzel Code Send",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/code-work": {
+      "get": {
+        "description": "List the copies of your code a Heinzel works in, with its commits and what is different.",
+        "operationId": "heinzel_code_work",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this copy, with the difference itself.",
+            "in": "query",
+            "name": "work",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Only this copy, with the difference itself.",
+              "title": "Work",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CodeWork"
+                  },
+                  "title": "Response Heinzel Code Work",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List the copies of your code a Heinzel works in, with its commits and what is different.",
         "tags": [
           "heinzel"
         ]
