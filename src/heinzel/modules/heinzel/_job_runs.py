@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_answers",
+    "heinzel.modules.heinzel._job_choice",
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_known",

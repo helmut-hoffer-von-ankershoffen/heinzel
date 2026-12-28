@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_looked",
+    "heinzel.modules.heinzel._job_model_operations",
     "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reader",

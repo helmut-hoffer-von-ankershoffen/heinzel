@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_undo",
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._older_in_memory",

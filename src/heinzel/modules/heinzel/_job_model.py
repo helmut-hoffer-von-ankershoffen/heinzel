@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._talk_model",
 ]

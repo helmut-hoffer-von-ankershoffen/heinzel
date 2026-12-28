@@ -12,6 +12,8 @@ yesterday is no wish. Whatever hz is not sure of is a card, and a wrong guess co
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._asked_for"]
+
 import re
 from typing import TYPE_CHECKING, Final
 
