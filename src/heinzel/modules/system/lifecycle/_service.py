@@ -874,23 +874,6 @@ class WebService(WebRegistration):
             message="The service manager restarted the web service. Use `hz ui status` to verify a ready instance.",
         )
 
-    def ask_to_restart(self) -> str:
-        """Ask the running owned server to replace itself, using no service-manager command beyond inspection.
-
-        For an update over SSH. The server checks for an unfinished installation change itself.
-
-        Raises:
-            HeinzelError: If exact ownership cannot be established, or the server is this process.
-            OSError: If its control channel does not answer.
-        """
-        record = self._record()
-        loaded, pid = self._manager(record, status=True)
-        spare_own(pid)
-        if record is None or not loaded or pid is None:
-            msg = "No owned running web service can restart."
-            raise HeinzelError(msg)
-        return str(self._control(record, pid, "restart")["instance"])
-
     def _repaired(self) -> bool:
         """Whether the only gate was a continuity marker an unfinished change left, now removed (`repair`)."""
         others = [
