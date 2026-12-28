@@ -419,7 +419,8 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
     """After a page was made, changed or taken away: keep its first values, wake the service, and set who may alert.
 
     A right to alert is made only for a rule in `told`, those the person asked for or said yes to just now, and ends
-    with the rule. `with_sound`: whether they want a sound with it; None: as it is. A no counts for each alert of it.
+    with the rule. `with_sound`: whether they want a sound with it; None: as it is. A no counts for each alert of it,
+    and so does a yes when no alert is told of with it.
 
     Returns:
         What its Heinzel has to say of the sound of its alerts; empty when nothing was said of an alert or a sound.
@@ -448,12 +449,12 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
         what = in_words(wanted[key])
         mine = {"watched": True, "stranger": False, "asks_now": not by.asked}
         alerts.allow(session, key, what, **mine, with_sound=with_sound, author=by)
-    if not stands or not (begun or with_sound is False):
+    if not stands or not (begun or with_sound is not None):
         return []
     theirs = [each for each in alerts.rights(session).rights if each.key in wanted]
-    for each in theirs if with_sound is False else ():
-        alerts.sound(session, each.right_id, on=False, author=by)
-    loud = {with_sound is not False and each.with_sound for each in theirs if not begun or each.key in begun}
+    for each in theirs if with_sound is False or (with_sound and not begun) else ():
+        alerts.sound(session, each.right_id, on=with_sound is True, author=by)
+    loud = {each.with_sound if with_sound is None else with_sound for each in theirs if not begun or each.key in begun}
     return [f"The alert comes {WITH if each else WITHOUT}: say so." for each in sorted(loud)]
 
 

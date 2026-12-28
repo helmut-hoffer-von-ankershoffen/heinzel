@@ -387,6 +387,14 @@ def test_an_alert_of_a_page_makes_a_sound_only_when_the_person_typed_it(live):
     assert len(live.hour(0)[1]) == 1
 
 
+@pytest.mark.parametrize("wish", [{"size": "wide"}, {"rules": [EQUALS_0]}])
+def test_a_sound_asked_for_later_counts_for_the_alert_that_stands(live, wish):
+    live.whole_talk()
+    said = live.say("Now with a sound, please.", stranger=True, do="change", **wish)
+    assert "The alert comes with a sound" in said
+    assert [each.with_sound for each in live_alerts(live)] == [True]
+
+
 @pytest.mark.parametrize(
     "said",
     [
