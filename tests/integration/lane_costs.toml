@@ -35,6 +35,7 @@
 "integration/apple_menu_bar_panel_test.py" = 0.1
 "integration/apple_menu_state_test.py" = 0.1
 "integration/apple_music_chat_render_test.py" = 0.1
+"integration/apple_person_check_test.py" = 0.1
 "integration/apple_phone_look_test.py" = 0.1
 "integration/apple_prompt_dispatch_test.py" = 8.6
 "integration/apple_prompt_lifecycle_test.py" = 0.1
@@ -304,6 +305,7 @@
 "integration/apple_menu_bar_panel_test.py" = 45.4
 "integration/apple_menu_state_test.py" = 0.9
 "integration/apple_music_chat_render_test.py" = 16.8
+"integration/apple_person_check_test.py" = 2.7
 "integration/apple_phone_look_test.py" = 6.4
 "integration/apple_prompt_dispatch_test.py" = 6.1
 "integration/apple_prompt_lifecycle_test.py" = 1.6

@@ -11,8 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._command_fence",
-    "heinzel.modules.heinzel._command_signs",
+    "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._job_commands",
 ]
 
