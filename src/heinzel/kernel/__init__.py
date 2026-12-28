@@ -1,7 +1,6 @@
 """The kernel discovers modules and injects their lets; heads expose them."""
 # ruff: noqa: F405
 
-from heinzel.kernel import _sign_in_exports
 from heinzel.kernel._afresh import asked_afresh
 from heinzel.kernel._api_access import ConfiguredApiAccess, ConfiguredApiLease, ConfiguredApiSnapshot
 from heinzel.kernel._bindings import HOWS, Adapters, CapabilitySettings, CapabilityView, How, Requester
@@ -908,4 +907,6 @@ __all__ = [
     "verify_integration_directory",
     "walk",
 ]
+from heinzel.kernel import _sign_in_exports  # last: imported first, it changes how the lets are published
+
 __all__ += _sign_in_exports.__all__
