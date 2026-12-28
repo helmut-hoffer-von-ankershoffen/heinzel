@@ -261,6 +261,8 @@ and would ring again if it did. Instead the app and the notification extension c
 A device's widgets may have a second route, of the topic `team.heinzel.apple.push-type.widgets` (iOS and iPadOS 26).
 The relay can ask that route to look again. This push is no notice and carries no ciphertext: its body is the same for
 everybody, so Apple and the relay learn when something on a device's widgets changed, and nothing else. It has limits
-of its own, below those of the notices. It is switched off (`WIDGET_PUSHES = "0"`): the APNs key must serve that topic
-first, the widget needs the push entitlement, which the release check refuses today, and no app registers such a route
-yet.
+of its own, below those of the notices.
+
+The relay takes it (`WIDGET_PUSHES = "1"`) and hz sends it while widgets are switched on and notices are pushed. Two
+things are still missing before a device gets one: the APNs key must serve that topic, and no app registers such a route
+yet, since the widget needs the push entitlement, which the release check refuses today.

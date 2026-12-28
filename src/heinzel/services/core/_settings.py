@@ -21,6 +21,7 @@ from heinzel.services.core._config import Config
 from heinzel.services.core._origins import https_origins as _https_origin_values
 from heinzel.services.core._origins import split_origins as _split_origin_values
 from heinzel.spec._config import APP_NAME, KERNEL_SECTION, ModuleSettings
+from heinzel.spec._feature_flags import SWITCHES
 
 _PUBLISHED_MODULE = "heinzel.kernel._settings"
 
@@ -203,6 +204,15 @@ class Settings(ModuleSettings):
         description="Unfinished work to switch on by name; it may change or break. In the environment, separate them "
         "with commas.",
     )
+    # What a Heinzel can do unless its person switches it off (`heinzel.spec._feature_flags.SWITCHES`); read afresh from
+    # the person's own files each time it is asked for, so none needs a restart.
+    native_widgets: bool = Field(
+        default=True,
+        title="Widgets from your Heinzels",
+        description="A Heinzel puts widgets on your iPhone, iPad or Mac desktop when you ask; one widget of the "
+        "Heinzel app shows them and hz keeps their values up to date. Off, no device gets any.",
+        json_schema_extra={"x-live": True},
+    )
     disabled_modules: Annotated[frozenset[str], NoDecode] = Field(
         default=frozenset(),
         title="Switched-off modules",
@@ -280,6 +290,7 @@ class Settings(ModuleSettings):
             "update_channel",
             "update_check",
         }
+        | SWITCHES
     )
 
     @field_validator("features", "disabled_modules", "api_allowed_hosts", mode="before")

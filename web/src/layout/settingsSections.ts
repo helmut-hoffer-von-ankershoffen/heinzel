@@ -6,6 +6,7 @@
 import {
   AppWindow,
   Bell,
+  Bot,
   Cpu,
   Download,
   FileCog,
@@ -155,6 +156,15 @@ export const PAGES: Page[] = [
     heading: "customize",
     owns: ["ai", "system.runner"],
     keywords: "access subscription models budget chat tools claude codex",
+  },
+  {
+    id: "heinzels",
+    title: "Heinzels",
+    icon: Bot,
+    heading: "customize",
+    // What a Heinzel can do unless one switches it off: `SWITCHES` in src/heinzel/spec/_feature_flags.py.
+    owns: ["hz.native_widgets"],
+    keywords: "widgets iphone ipad mac desktop home screen lock screen switch off",
   },
   {
     id: CONNECTORS,

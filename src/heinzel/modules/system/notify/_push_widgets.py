@@ -33,7 +33,7 @@ from heinzel.spec._model import BaseModel
 
 _EVENTS = get_logger("system.notify")
 
-FEATURE = "widget_push"
+FEATURE = "native_widgets"
 UNOPENED = timedelta(days=14)
 """The app must have been open on the device within this time."""
 BETWEEN = timedelta(minutes=1)

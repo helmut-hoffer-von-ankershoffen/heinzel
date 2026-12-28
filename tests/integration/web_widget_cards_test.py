@@ -142,9 +142,9 @@ def test_only_the_widget_of_this_workspace_reads(cards):
     assert cards.get("widget-card", id=name).status_code == 401
 
 
-def test_without_the_feature_none_of_it_is_there(cards, monkeypatch):
+def test_switched_off_none_of_it_is_there(cards, monkeypatch):
     name = water(cards)
-    monkeypatch.setenv("HZ_FEATURES", "")
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
     for path in ("widget-cards", "widget-card", "widget-picture"):
         assert cards.get(path, id=name).status_code == 404
         assert cards.get(f"my-{path}", cards.session, id=name).status_code == 404

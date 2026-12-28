@@ -16,6 +16,7 @@ from heinzel import Kernel, Notice, NoticeKind, Notifications
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._device_action import PUSH_OFF, DeviceActions, signed_out
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
+from heinzel.modules.system.notify._push import FEATURE as PUSH_FEATURE
 from heinzel.modules.system.notify._push import PushDevice, Pusher
 from heinzel.modules.system.notify._push_payload import GrantOffer
 from heinzel.modules.system.notify._push_widgets import FEATURE as WIDGET_FEATURE
@@ -113,8 +114,8 @@ class DeviceActionPort(Notifications):
         self.actions.paired = self.pusher.paired = paired
 
     def widget_feature(self) -> bool:
-        """Whether the preview feature `widget_push` is on, in the person's own files."""
-        return users_feature_enabled(WIDGET_FEATURE)
+        """Whether widgets are switched on and notices are pushed, in the person's own files."""
+        return users_feature_enabled(WIDGET_FEATURE) and users_feature_enabled(PUSH_FEATURE)
 
     def register_widgets(self, device: str, token: str, environment: str, topic: str) -> None:
         """Keep the token by which the widgets of a paired device are asked to look again."""

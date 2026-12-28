@@ -15,8 +15,9 @@ logpush = false
 
 [vars]
 APNS_TOPIC = "team.heinzel.apple"
-# "1" once the APNs key also serves team.heinzel.apple.push-type.widgets; until then such a push would be refused there.
-WIDGET_PUSHES = "0"
+# "0" switches the widgets' path off. Apple takes such a push once the APNs key also serves
+# team.heinzel.apple.push-type.widgets; until then it refuses it, within the small limits for a new install.
+WIDGET_PUSHES = "1"
 
 [observability]
 enabled = false

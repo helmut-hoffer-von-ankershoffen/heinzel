@@ -31,6 +31,7 @@ USER_ONLY = {
     "features": ("['mine']", frozenset({"mine"}), "['theirs']"),
     "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),
     "mcp_http": ("false", False, "true"),
+    "native_widgets": ("false", False, "true"),
     "plugins_enabled": ("false", False, "true"),
     "state_dir": ("'/mine/state'", Path("/mine/state"), "'/theirs/state'"),
     "ui_allowed_origins": (

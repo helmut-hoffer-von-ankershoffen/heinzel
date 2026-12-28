@@ -29,7 +29,7 @@ from heinzel.heads import (
     install,
 )
 from heinzel.heads.cli import _playful, _setup, factory_playful_allowed
-from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins
+from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins, _widget_renew
 from heinzel.kernel import Module
 from heinzel.kernel._source_loading import SealedRuntime
 from heinzel.modules import org, suggest, telemetry
@@ -210,6 +210,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _desktop_seal.gatekeeper_verdict,
         _desktop_update._refuse,
         _device_action._refuse,
+        _widget_renew._refusal,
         _render._ready,
         SharedSkills.ready,
         _playbook_service._approve,

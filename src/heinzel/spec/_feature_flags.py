@@ -39,15 +39,14 @@ FEATURES: dict[str, str] = {
     "`heinzel_hands`, and a project's hz.toml can't switch it.",
     "heinzel_things": "Files, photos and folders in the chat with a Heinzel (ADR 0214): add them beside your message "
     "and it answers about what is in them. Photos and PDFs need a Mac; a project's hz.toml can't switch it.",
-    "native_widgets": "Widgets your Heinzels make for the iPhone, the iPad and the Mac's desktop, drawn by one "
-    "widget of the app from what hz sends it (ADR 0249); a project's hz.toml can't switch it.",
-    "widget_push": "A push that asks the iPhone's and iPad's widgets to look again once a Heinzel changed one "
-    "(ADR 0249); it says nothing else and needs `push_notices`. No app registers for it yet; a project's hz.toml can't "
-    "switch it.",
     "work_sessions": "A Heinzel works in a folder you give it, inside a boundary hz proves first (ADR 0192); so far "
     "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
+
+SWITCHES: frozenset[str] = frozenset({"native_widgets"})
+"""What is on unless its person switches it off: each is a yes-or-no setting of this name in the kernel's `Settings`,
+which a project's hz.toml can't set. A setting `features` that still names one is ignored, not reported."""
 
 
 RETIRED_FEATURES = frozenset(
@@ -95,6 +94,8 @@ def feature_enabled(settings: _Flagged, name: str) -> bool:
     Raises:
         KeyError: If `name` is not registered, so a typo in code can't silently leave work dark forever.
     """
+    if name in SWITCHES:
+        return getattr(settings, name) is True
     if name not in _published("FEATURES", FEATURES):
         raise KeyError(name)
     return name in settings.features
@@ -104,10 +105,10 @@ def unknown_features(settings: _Flagged) -> list[str]:
     """Names in the setting that no flag has, to report; they switch nothing on."""
     # Shipped work no longer has a gate; older selected profiles may still name these retired flags.
     known = _published("FEATURES", FEATURES).keys()
-    return sorted(set(settings.features) - known - _published("RETIRED_FEATURES", RETIRED_FEATURES))
+    return sorted(set(settings.features) - known - SWITCHES - _published("RETIRED_FEATURES", RETIRED_FEATURES))
 
 
 for _function in (feature_catalog, feature_enabled, unknown_features):
     _function.__module__ = _PUBLISHED_MODULE
 
-__all__ = ["FEATURES", "RETIRED_FEATURES", "feature_catalog", "feature_enabled", "unknown_features"]
+__all__ = ["FEATURES", "RETIRED_FEATURES", "SWITCHES", "feature_catalog", "feature_enabled", "unknown_features"]

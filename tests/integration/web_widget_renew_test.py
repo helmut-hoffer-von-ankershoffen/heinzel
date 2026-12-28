@@ -463,6 +463,6 @@ def test_a_renewed_credential_opens_these_ways_and_no_other(page):
     assert opened == OPENS
 
 
-def test_while_the_feature_is_off_there_is_no_renewal(page, monkeypatch):
-    monkeypatch.delenv("HZ_FEATURES")
+def test_switched_off_there_is_no_renewal(page, monkeypatch):
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
     assert page.ask(operation="status").status_code == 404

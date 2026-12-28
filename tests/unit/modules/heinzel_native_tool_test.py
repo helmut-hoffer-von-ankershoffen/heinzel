@@ -179,11 +179,11 @@ def test_the_design_a_press_agrees_to_is_another_one_with_any_other_look(house):
         assert design_of(one) != design_of(one.model_copy(update=more))
 
 
-def test_without_the_feature_the_tool_knows_no_devices(house, monkeypatch):
+def test_switched_off_the_tool_knows_no_devices(house, monkeypatch):
     with house.user.local("cli"):
         [schema] = tools(house).schemas()
         assert "off-device" in json.dumps(schema)
-        monkeypatch.setenv("HZ_FEATURES", "")
+        monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
         [schema] = tools(house).schemas()
     assert "device" not in json.dumps(schema["schema"]["properties"]["place"])
     assert "native" not in schema["schema"]["properties"]

@@ -4,7 +4,7 @@ import pytest
 
 from heinzel import Notifications
 from heinzel.heads.web._widget_cards import FEATURE as CARDS
-from heinzel.heads.web._widget_push import FEATURE, cards_now, tell_widgets, telling_widgets
+from heinzel.heads.web._widget_push import cards_now, tell_widgets, telling_widgets
 from heinzel.modules.heinzel._artifact_models import Page
 from heinzel.modules.heinzel._native_models import Native
 from tests.integration.web_widget_cards_test import Cards
@@ -18,9 +18,10 @@ SAID = {"token": "cd" * 32, "environment": "production", "topic": "team.example.
 @pytest.fixture
 def features(monkeypatch):
     def switch(*names: str) -> None:
-        monkeypatch.setenv("HZ_FEATURES", ",".join(names))
+        monkeypatch.setenv("HZ_FEATURES", ",".join(name for name in names if name != CARDS))
+        monkeypatch.setenv("HZ_NATIVE_WIDGETS", str(CARDS in names).lower())
 
-    switch(CARDS, FEATURE, "push_notices")
+    switch(CARDS, "push_notices")
     return switch
 
 
@@ -49,7 +50,7 @@ def test_too_much_is_refused_unread(cards):
     assert answer.status_code == 413
 
 
-@pytest.mark.parametrize("on", [(), (CARDS,), (FEATURE,), ("push_notices",)])
+@pytest.mark.parametrize("on", [(), (CARDS,), ("push_notices",)])
 def test_while_a_switch_is_off_there_is_nothing(cards, features, on):
     features(*on)
     for method in ("POST", "DELETE"):

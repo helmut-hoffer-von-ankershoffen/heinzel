@@ -5,7 +5,7 @@ connection; it can name no other. While the server runs it looks once a minute w
 `system.notify` asks the devices whose turn it is to look again. Nothing of a card goes there, only two digests that
 stay on this machine: one of the cards anybody may know of, one of the private ones.
 
-While the feature `widget_push` or `native_widgets` is off, there is no route (404) and nothing is looked at.
+While `native_widgets` is switched off or `push_notices` is off, there is no route (404).
 """
 
 import hashlib
@@ -34,7 +34,6 @@ from heinzel.services.core._user_features import users_feature_enabled
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
-FEATURE = "widget_push"
 EVERY_SECONDS = 60.0
 
 log = logging.getLogger(__name__)
@@ -50,7 +49,7 @@ class Registration(BaseModel):
 
 
 def _on() -> bool:
-    return users_feature_enabled(FEATURE) and users_feature_enabled(CARDS)
+    return users_feature_enabled(CARDS) and users_feature_enabled("push_notices")
 
 
 def _no(error: str, status: int) -> JSONResponse:
