@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useDrawn } from "./drawn";
+import { left } from "./left";
 import { MadePage } from "./MadePage";
+import { NativeAlone } from "./NativeLook";
 import { type Made, type Size, useMadeValue } from "./queries";
 
 type Widget = Parameters<typeof WidgetBody>[0]["widget"];
@@ -13,20 +15,6 @@ type Widget = Parameters<typeof WidgetBody>[0]["widget"];
 type Shows<Kind extends Made["artifact"]["shows"]["kind"]> = Extract<Made["artifact"]["shows"], { kind: Kind }>;
 
 const FIGURE: Record<Size, string> = { small: "text-4xl", medium: "text-6xl", wide: "text-7xl" };
-
-/** "5 d 14 h", "14 h 03 min", "03:12": the two parts that matter. */
-export function left(until: string, now: Date): string {
-  const seconds = Math.max(0, Math.round((new Date(until).getTime() - now.getTime()) / 1000));
-  if (!seconds) return t("made.over");
-  const [days, hours, minutes] = [
-    Math.floor(seconds / 86_400),
-    Math.floor(seconds / 3600) % 24,
-    Math.floor(seconds / 60) % 60,
-  ];
-  if (days) return t("made.days", { days, hours });
-  const two = (part: number) => String(part).padStart(2, "0");
-  return hours ? t("made.hours", { hours, minutes: two(minutes) }) : `${two(minutes)}:${two(seconds % 60)}`;
-}
 
 function RandomFigure({ artifact, shows }: { artifact: Made["artifact"]; shows: Shows<"random"> }) {
   const { size } = artifact;
@@ -82,7 +70,9 @@ export function MadeFigure({ made }: { made: Made }) {
 function ReadFigure({ made }: { made: Made }) {
   const { data, error, isPending } = useMadeValue(made);
   const problem = data?.problem || (error && !data ? t("made.unread") : "");
-  if (made.artifact.shows.kind === "page" && !problem)
+  const { shows } = made.artifact;
+  if (shows.kind === "page" && !shows.html && !shows.script) return <NativeAlone made={made} />;
+  if (shows.kind === "page" && !problem)
     return (
       <>
         <h3 className="min-h-7 pr-10 text-xs text-muted-foreground wrap-anywhere">{made.artifact.title}</h3>

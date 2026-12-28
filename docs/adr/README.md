@@ -215,6 +215,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0244](0244-a-page-of-a-heinzel-is-built-from-parts-that-hz-draws.md) A page of a Heinzel is built from parts that hz draws | proposed · 26 Dec<br>partial |  |
 | [0245](0245-a-heinzel-brings-an-alert-up-only-at-its-persons-word.md) A Heinzel brings an alert up only at its person's word | proposed · 26 Dec<br>partial |  |
 | [0246](0246-files-and-skills-are-the-same-on-all-macs-of-a-person.md) Files and skills are the same on all Macs of a person, and words in them are found on each | proposed · 26 Dec<br>partial |  |
+| [0249](0249-a-native-widget-of-a-heinzel-is-data-that-one-widget-of-the-app-draws.md) A native widget of a Heinzel is data that one widget of the app draws | proposed · 26 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

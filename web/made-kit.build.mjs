@@ -31,7 +31,7 @@ let page = old;
 for (const [name, text] of Object.entries(pages)) {
   const mark = new RegExp(`(<!-- kit ${name}: [^\\n]*-->\\n)[\\s\\S]*?(\\n<!-- end of the kit's ${name} -->)`);
   if (!mark.test(page)) throw new Error(`made-frame.html has no place for the kit's ${name}`);
-  page = page.replace(mark, (_, from, to) => from + text + to);
+  page = page.replace(mark, (_, before, after) => before + text + after);
 }
 const hashes = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
   ([, text]) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`,

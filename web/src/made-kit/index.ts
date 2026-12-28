@@ -5,8 +5,8 @@ import { nothing, chart as putChart } from "./chart";
 import { attribute, sheet } from "./colour";
 import { make, type State } from "./dom";
 import { choice, note, number, progress, tabs } from "./parts";
-import { fromInside, type Named, namedOf, type Rows } from "./rows";
-import { table, wideness } from "./table";
+import { fromInside, listed, type Named, namedOf, type Rows } from "./rows";
+import { table, wideness, widthOf } from "./table";
 import { languageOf, moment, momentOf, say, speak } from "./words";
 
 type Copy = (from: Node) => Node | null;
@@ -16,16 +16,23 @@ const PARTS = new Set("hz-number hz-chart hz-table hz-tabs hz-choice hz-progress
 let named = new Map<string, Named>();
 let drawn: Drawn[] = [];
 let states = new Map<string, State>();
+let used = new Set<string>();
+/** The id of the one element that is drawn now; empty for the whole page. */
+let scope = "";
 let seen = new Map<string, number>();
+/** So long, in ms, may one drawing take before the rest of its parts only say so. */
+const LONG = 400;
+let began = 0;
 
 /** A part's own memory: what the person sorted, searched or opened stays when the page is drawn anew. */
 function memory(part: Element): State {
   const what = `${part.localName} ${part.id || part.getAttribute("data") || part.getAttribute("title") || ""}`;
   const count = (seen.get(what) ?? 0) + 1;
   seen.set(what, count);
-  const key = `${what} ${count}`;
+  const key = `${scope}|${what} ${count}`;
   const state = states.get(key) ?? {};
   states.set(key, state);
+  used.add(key);
   return state;
 }
 
@@ -61,16 +68,27 @@ function put({ host, part, state }: Drawn): void {
 const problem = (host: HTMLElement, words: string) => void host.append(make("p", { class: "hz-failed" }, words));
 
 /** Before a page is drawn: nothing of the last one is left but what the person did in it. */
-export function begin(page: Element): void {
-  drawn = [];
+export function begin(page: Element, into = ""): void {
+  scope = into;
+  drawn = into ? drawn.filter(({ host }) => host.isConnected) : [];
   seen = new Map();
-  const words = [...page.querySelectorAll("*")].flatMap((one) =>
-    ["title", "label", "columns", "placeholder"].map((name) => one.getAttribute(name) ?? ""),
-  );
+  used = new Set();
+  began = performance.now();
+  // A part of the page speaks as the page does.
+  if (into) return;
+  const words = [...page.querySelectorAll("*")].flatMap((one) => [
+    ...["title", "label", "placeholder"].map((name) => one.getAttribute(name) ?? ""),
+    // What a column is called for people; its name in the data may be of another language.
+    ...["columns", "y"].flatMap((name) => listed(one.getAttribute(name)).map(({ title }) => title)),
+  ]);
   const plain = page.cloneNode(true) as Element;
   for (const one of plain.querySelectorAll("style, script")) one.remove();
-  const text = `${words.join(" ")} ${plain.textContent}`;
-  const language = languageOf(text, navigator.language);
+  // The page's own words say its language; only when they don't, the first rows of its data do.
+  const shown = [...named.values()].flatMap(({ rows }) => rows.slice(0, 20).flat());
+  const language = languageOf(
+    `${words.join(" ")} ${plain.textContent}`,
+    languageOf(shown.join(" "), navigator.language),
+  );
   speak(language);
   document.documentElement.lang = language;
 }
@@ -94,7 +112,9 @@ function again(one: Drawn): void {
 /** New data; what shows them is drawn anew, and nothing else moves. */
 export function data(given: unknown): void {
   named = namedOf(given);
-  for (const one of drawn) if (one.host.isConnected && one.part.hasAttribute("data")) again(one);
+  const start = performance.now();
+  for (const one of drawn)
+    if (one.host.isConnected && one.part.hasAttribute("data") && performance.now() - start < LONG) again(one);
 }
 
 export const isPart = (name: string): boolean => PARTS.has(name);
@@ -105,6 +125,10 @@ export function part(from: Element, copy: Copy): HTMLElement {
   const host = document.createElement(name);
   if (from.id) host.id = from.id;
   const state = memory(from);
+  if (performance.now() - began > LONG) {
+    problem(host, say("much"));
+    return host;
+  }
   if (name === "hz-tabs") tabs(host, from, copy, state);
   else if (name === "hz-choice") choice(host, from, state);
   else if (name === "hz-note")
@@ -121,11 +145,19 @@ export function part(from: Element, copy: Copy): HTMLElement {
   return host;
 }
 
-/** A plain table of a page gets the scrolling of the kit's. */
+/** After a page is drawn: a plain table gets the scrolling of the kit's, and what is no longer there is forgotten. */
 export function finish(room: Element): void {
+  for (const key of states.keys()) if (key.startsWith(scope && `${scope}|`) && !used.has(key)) states.delete(key);
   for (const plain of room.querySelectorAll("table"))
     if (!plain.closest(".hz-scroll")) {
       const box = make("div", { class: "hz-scroll" });
+      const rows = [...plain.rows].map((row) => [...row.cells]);
+      const wide = Math.min(30, rows[0]?.length ?? 0);
+      if (rows.length < 500 && rows.every((row) => row.length === rows[0]?.length))
+        for (let at = 0; at < wide; at++) {
+          const look = widthOf(rows.map((row) => row[at]?.textContent?.trim() ?? ""));
+          if (look) for (const row of rows) row[at]?.classList.add(look);
+        }
       plain.replaceWith(box);
       box.append(plain);
       box.after(wideness(box));

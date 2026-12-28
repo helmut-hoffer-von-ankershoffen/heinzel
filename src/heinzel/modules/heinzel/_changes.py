@@ -27,10 +27,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._talk_model",
     "heinzel.modules.heinzel._unmarked",
+    "heinzel.modules.heinzel._word_traces",
 ]
 
 import contextlib
-import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -65,6 +65,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._talk_model import CHOSEN, Wanted, said, wanted_in, words_of
 from heinzel.modules.heinzel._unmarked import nothing_was_read_before
+from heinzel.modules.heinzel._word_traces import LOST, still_there, word_set
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -77,10 +78,6 @@ TOGETHER: Final = timedelta(minutes=5)
 _JOB_KINDS: Final = frozenset({SAVED, PAUSED, RESUMED, REMOVED})
 _COMES_AND_GOES: Final = frozenset({"job", "entry", "artifact"})
 _SHORT: Final = 120
-_LONG: Final = 4
-"""A word of so many letters is also found inside another one: “dinner” in “dinners”."""
-_WIDE: Final = "\u2e80"
-"""From here on a sign is a word or nearly one, as in Chinese or Japanese, and no blank stands between them."""
 
 type Thing = tuple[Literal["role", "profile", "job", "entry", "talk", "artifact"], str]
 """What a record is about; a job, an entry of its own schedule and an artifact with its id."""
@@ -244,34 +241,6 @@ def _steps(
     return list(found.values()), state
 
 
-def _words(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.casefold()))
-
-
-def _still_there(words: set[str], text: str) -> set[str]:
-    """Those of `words` that stand in `text`, also with a letter more or less.
-
-    A long word is still there as long as one half of it is: so in a language without spaces, or in a title of one
-    word, a sign put anywhere does not make it another text.
-    """
-    text = text.casefold()
-    now = _words(text)
-
-    if _LOST in words:  # nobody can tell which words it brought, so it may be any of them
-        return now
-
-    def there(word: str) -> bool:
-        half = len(word) // 2
-        least = 2 if any(each >= _WIDE for each in word) else 5
-        return (
-            word in now
-            or (len(word) >= _LONG and word in text)
-            or (half >= least and (word[:half] in text or word[half:] in text))
-        )
-
-    return {word for word in words if there(word)}
-
-
 def _undone(steps: Sequence[_Step], more: Iterable[str] = ()) -> frozenset[str]:
     """The changes that were taken back, and `more`; an Undo that was itself taken back takes nothing back any more."""
     undone = set(more)
@@ -303,11 +272,9 @@ _HAS: Final["dict[str, tuple[What, ...]]"] = {
     "job": ("title", "when", "task", "tell", "thinking", "skill", "today", "state"),
     "entry": ("title", "when", "task", "tell", "skill", "state"),
     "talk": ("model", "effort"),
-    "artifact": ("called", "shows", "place", "size", "order", "every"),
+    "artifact": ("called", "shows", "place", "size", "order", "every", "native"),
 }
 """What there is of each thing, for a record whose words can't be read any more."""
-_LOST: Final = ""
-"""Stands for the words of a text that was written after a read and can't be read any more."""
 _SHOWN: Final["tuple[What, ...]"] = ("role", "name", "look", *_HAS["job"], *_HAS["talk"], *_HAS["artifact"])
 _TELLS: Final = {
     "needs-you": "a notification when something needs you",
@@ -382,6 +349,7 @@ def _bit(what: What, now: tuple[Any, str]) -> str:
         "size": f"{words} in size",
         "order": "another place on Today",
         "every": "how often it is new",
+        "native": "another look on your devices",
     }
     return said[what]
 
@@ -515,6 +483,12 @@ class Changes:
                 lines.append(_changed(read, differs, title))
         return lines[:most]
 
+    def before(self, change_id: str) -> list[SessionEvent]:
+        """The journal as it was right before one change, which may be several records."""
+        events = self._crud.repository.control_read(self._session).events
+        first = next(step.events[0].seq for step in _steps(events)[0] if step.change_id == change_id)
+        return [event for event in events if event.seq < first]
+
     def written_after_a_read(self, events: list[SessionEvent] | None = None) -> frozenset[tuple[Thing, What]]:
         """What stands today as the Heinzel wrote it after it had read something; `events`: its journal, if at hand.
 
@@ -522,10 +496,10 @@ class Changes:
         make a stranger's words theirs. A text that comes back just as it stood, by an Undo, is again what it was then.
         What is removed has no words, and gets back its own when it comes back.
         """
-        events, born = events or self._crud.repository.control_read(self._session).events, list[_Step]()
+        events = self._crud.repository.control_read(self._session).events if events is None else events
         if nothing_was_read_before(events):
             return frozenset()
-        steps, _ = _steps(events, born)
+        steps, _ = _steps(events, born := list[_Step]())
         left, stood = dict[tuple[Thing, What], set[str]](), dict[tuple[Thing, What, str], set[str]]()
         # The name comes first, in a record of its own, so what was made with it says where it is from.
         strange = any(step.marked("after_reading") for step in born)
@@ -538,13 +512,13 @@ class Changes:
                 text, was = after.get(what, _NOTHING)[1], read.before.get(what, _NOTHING)[1]
                 marked, brought = step.marked("after_reading") or (named and what == "name"), left.get(key, set())
                 if what not in after and read.damaged:
-                    left[key] = brought | ({_LOST} if marked and not after else set())
+                    left[key] = brought | ({LOST} if marked and not after else set())
                     continue
                 if not read.damaged:
                     stood[*key, was] = brought
                 if (*key, text) not in stood:
-                    now = _words(text)
-                    stood[*key, text] = _still_there(brought, text) | ((now - _words(was) or now) if marked else set())
+                    now = word_set(text)
+                    stood[*key, text] = still_there(brought, text) | ((now - word_set(was) or now) if marked else set())
                 left[key] = stood[*key, text]
             for what, (_, text) in after.items():
                 # Also what is no difference: a job is born without a level of thinking, and that stands from then on.

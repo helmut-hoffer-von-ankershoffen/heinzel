@@ -473,7 +473,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 {message.changed && message.turn_id && (
                   <MadeInTurn sessionId={sessionId} turnId={message.turn_id} newest={message.id === lastMessage?.id} />
                 )}
-                {message.changed && message.turn_id && <TurnChanges sessionId={sessionId} turnId={message.turn_id} />}
+                {message.changed && message.turn_id && (
+                  <TurnChanges sessionId={sessionId} turnId={message.turn_id} newest={message.id === lastMessage?.id} />
+                )}
                 {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                 {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                   <DaemonTurnInspection

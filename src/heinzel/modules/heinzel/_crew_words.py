@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Final, get_args
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
-from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon
+from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon, without_repeating
 from heinzel.modules.heinzel._said_language import Called, language_of, times
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
@@ -207,6 +207,20 @@ SEEN: Final = {"hat": "red", "shirt": "green"}
 """What the usual parts look like where no theme draws them otherwise (`HATS`, `SHIRTS` in `heinzel.ts`)."""
 _USUAL: Final = {"hat_kind": "pointed", "hair_style": "short", "pattern": "plain"}
 """What a part is where nobody chose; said only when it is another, or was."""
+
+
+def part_words(name: str, value: str, language: str = "") -> str:
+    """One part of a look as `_changes` writes it, in hz's words; empty when hz can't draw that."""
+    at = 1 if language == "German" else 0
+    if name == "accessories":
+        worn = [] if value == "none" else value.split(", ")
+        return (", ".join(_ACCESSORIES[each][at] for each in worn) if {*worn} <= {*_ACCESSORIES} else "") or (
+            "" if worn else ("nothing beside it", "nichts dabei")[at]
+        )
+    key = name.replace(" ", "_")
+    kinds = _LOOKS.get(key, {})
+    chosen = SEEN.get(key) if value == "as in hz" else value
+    return kinds[chosen][at] if chosen in kinds else ""
 
 
 def _parts(look: HeinzelAppearance) -> dict[str, str | None]:
@@ -394,6 +408,14 @@ def lines(before: Stand, now: Stand, language: str, *, words: bool = True) -> li
             said.append(line)
     gone = [job for job_id, job in before.jobs.items() if job_id not in now.jobs]
     return [*said, *(_job(language, "{who} does this no more: {title}, {runs}.", who, job) for job in gone)]
+
+
+def left_to_say(answer: str, said: list[str]) -> str:
+    """The model's answer without the lines hz has just said above it, for some models write them down once more."""
+    if not said:
+        return answer
+    rest = [line for line in without_repeating(answer).splitlines() if line.strip() not in said]
+    return "\n".join(rest).strip()
 
 
 def once_said(heard: list[str]) -> str:

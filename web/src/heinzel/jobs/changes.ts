@@ -1,5 +1,6 @@
 // What changed about a Heinzel as the API gives it (`hz heinzel changes`), and the press that takes one change back.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
@@ -28,6 +29,40 @@ export const useHeinzelChanges = (sessionId: string, follow = false) =>
     refetchOnMount: "always",
     meta: HEARTBEAT,
   });
+
+/** A new message can take a change back that an older answer shows with its Undo: then those are read again. */
+export function useChangesFollow(sessionId: string, newest: string) {
+  const client = useQueryClient();
+  const before = useRef(newest);
+  useEffect(() => {
+    if (newest === before.current) return;
+    if (before.current) void client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) });
+    before.current = newest;
+  }, [client, sessionId, newest]);
+}
+
+/** Press the button hz put under an answer (ADR 0220): it names what it says, so an old one does nothing. */
+export function useUndoOffered(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ turn_id, digest }: HeinzelChanges["offered"][number]) => {
+      const body = { session_id: sessionId, turn_id, digest };
+      return mine(sessionId, await unwrap(api.POST("/heinzel/undo-offered", { body })));
+    },
+    onSuccess: async (now, { session_id }) => {
+      await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
+      client.setQueryData(keys.heinzel.changes(sessionId), now);
+      for (const one of new Set([sessionId, session_id])) {
+        if (one !== sessionId) void client.invalidateQueries({ queryKey: keys.heinzel.changes(one) });
+        void client.invalidateQueries({ queryKey: keys.heinzel.jobs(one) });
+        void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(one) });
+        void client.invalidateQueries({ queryKey: keys.heinzel.session(one) });
+      }
+      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+    },
+    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) }),
+  });
+}
 
 /**
  * One press on Undo: it names every later change that goes with it, and the newest one of all, as they stood on the

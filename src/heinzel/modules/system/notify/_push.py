@@ -88,7 +88,7 @@ TOKEN = re.compile(r"^[0-9a-f]{64,200}$")
 TOPIC = re.compile(r"^[A-Za-z0-9.-]{3,155}$")
 Platform = Literal["ios", "macos"]
 Environment = Literal["production", "sandbox"]
-ActionScope = Literal["notice.reply", "notice.decide", "share.send", "attention"]
+ActionScope = Literal["notice.reply", "notice.decide", "share.send", "attention", "widget.press"]
 """What a device's action key may do, each a separate switch in its registration (ADR 0181)."""
 ACTION_KEY = r"^[A-Za-z0-9_-]{43}$"
 
@@ -112,7 +112,7 @@ class PushDevice(BaseModel):
     registered: datetime
     action_key: str | None = Field(default=None, pattern=ACTION_KEY)
     """The device's Ed25519 public key for signed background actions (ADR 0181); None: it has none."""
-    action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=4)
+    action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=5)
     parent: str | None = Field(default=None, max_length=64)
     """The paired device (ADR 0046) that registered it: unpaired, its pushes and its action key end.
 

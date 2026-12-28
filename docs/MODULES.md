@@ -180,6 +180,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show one run with its report. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |
 | Show what changed about a Heinzel and its jobs: when, who did it, why, before and after. | `hz heinzel changes` | — | — | `GET /api/heinzel/changes` |  |  |
 | Take one change back; the old words, times or look count again at once. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
+| Press the Undo button under an answer; refused when it says something else by now. | `hz heinzel undo-offered` | — | — | `POST /api/heinzel/undo-offered` | yes |  |
 | Show when a Heinzel wakes itself and with which words, each in one line. | `hz heinzel own-schedule` | `heinzel_own_schedule` | — | `GET /api/heinzel/own-schedule` |  |  |
 | Wake a Heinzel at times with your words, or write an entry of its schedule anew; it counts at once. | `hz heinzel save-own-entry` | — | — | `POST /api/heinzel/save-own-entry` | yes |  |
 | Pause one entry of a Heinzel's own schedule; it can't start that again itself. | `hz heinzel pause-own-entry` | — | — | `POST /api/heinzel/pause-own-entry` | yes |  |
@@ -195,6 +196,13 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Move, resize, rename or hide something a Heinzel made for you. | `hz heinzel change-artifact` | — | — | `POST /api/heinzel/change-artifact` | yes |  |
 | Take away something a Heinzel made for you, with all it told you of; Undo brings it back. | `hz heinzel remove-artifact` | — | — | `POST /api/heinzel/remove-artifact` | yes |  |
 | Answer what a page of a Heinzel waits for: calls hz repeats, and when it tells you of a number. | `hz heinzel answer-artifact` | — | — | `POST /api/heinzel/answer-artifact` | yes |  |
+| List the widgets your Heinzels made for your iPhone, iPad and the Mac's desktop. | `hz heinzel device-cards` | — | — | `GET /api/heinzel/device-cards` |  |  |
+| Show one of these widgets as a device draws it. | `hz heinzel device-card` | — | — | `GET /api/heinzel/device-card` |  |  |
+| Show a picture that one of these widgets has. | `hz heinzel device-picture` | — | — | `GET /api/heinzel/device-picture` |  |  |
+| Press a button of one of these widgets: it counts on the widget itself, and does nothing else. | `hz heinzel press-device-card` | — | — | `POST /api/heinzel/press-device-card` | yes |  |
+| Show how a widget looks on your iPhone, iPad and the Mac's desktop. | `hz heinzel device-preview` | — | — | `GET /api/heinzel/device-preview` |  |  |
+| Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them. | `hz heinzel put-on-devices` | — | — | `POST /api/heinzel/put-on-devices` | yes |  |
+| Stop what hz reads again by itself for a widget on your devices; it stays there as it is. | `hz heinzel stop-device-readings` | — | — | `POST /api/heinzel/stop-device-readings` | yes |  |
 | Show what a Heinzel has to do. | `hz heinzel todo` | — | — | `GET /api/heinzel/todo` |  |  |
 | Add to a Heinzel's list, tick something, or strike it out. | `hz heinzel todo-change` | — | — | `POST /api/heinzel/todo-change` | yes |  |
 | Show the model and effort of the talk with a Heinzel, and what there is to choose from. | `hz heinzel chat-model` | — | — | `GET /api/heinzel/chat-model` |  |  |

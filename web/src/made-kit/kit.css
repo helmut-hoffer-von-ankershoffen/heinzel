@@ -156,6 +156,23 @@ select {
   padding: 0 0.75rem;
   max-width: 100%;
 }
+label:has(> :is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: var(--high);
+}
+label:has(> :is([type="checkbox"], [type="radio"])) > input {
+  flex: none;
+}
+label > :is(input:not([type="checkbox"], [type="radio"]), select) {
+  display: block;
+  margin-top: 0.2rem;
+}
+li:has(> label > [type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.3em;
+}
 p > :is(button, input, select) {
   margin-block: 0.2rem;
 }
@@ -246,6 +263,18 @@ input[type="range"] {
   border-radius: var(--round);
   padding: 0.75rem;
 }
+.card > :first-child {
+  margin-top: 0;
+}
+.card > :last-child {
+  margin-bottom: 0;
+}
+/* A page that is one card stands in the app's card already. */
+#room > .card:only-child {
+  padding: 0;
+  border: 0;
+  background: none;
+}
 
 /* Tables: the table in an answer. */
 table {
@@ -286,7 +315,6 @@ tfoot td {
 }
 .hz-scroll {
   overflow-x: auto;
-  border-radius: calc(var(--round) / 2);
   margin: 0.6em 0 0;
 }
 .hz-tools + .hz-scroll {

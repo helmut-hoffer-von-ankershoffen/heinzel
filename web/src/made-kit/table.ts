@@ -1,7 +1,7 @@
 // A table that can be sorted, searched, filtered and turned page by page, in the look of the table in an answer
 // (web/src/components/Prose.tsx): a narrow first column stays in view, and a button says how many columns are behind.
 import { atWidth, fresh, make, type State } from "./dom";
-import { type Cell, listed, numeric, placeOf, type Rows } from "./rows";
+import { type Cell, listed, numeric, placeOf, type Rows, unitIn } from "./rows";
 import { MONEY, moment, momentOf, numberOf, numeral, say, spoken } from "./words";
 
 const PAGE = 10;
@@ -10,8 +10,20 @@ const LONG = 10;
 const MOST_CHOICES = 30;
 const NO = /^(?:no|false|off|none|nein|aus|0)$/i;
 
-type Column = { at: number; title: string; numbers: boolean; digits: number; unit: string; look: string | null };
+type Column = {
+  at: number;
+  title: string;
+  numbers: boolean;
+  digits?: number | undefined;
+  unit: string;
+  look: string | null;
+};
 type Sorted = { at: number; down: boolean } | null;
+
+/** In place of digits: a year is written 2026 and never 2,026. */
+const YEAR = -1;
+const years = (title: string, cells: readonly Cell[]) =>
+  /year|jahr/i.test(title) && cells.every((cell) => cell === null || (Number(cell) > 1000 && Number(cell) < 3000));
 
 /** So many digits behind the point has every number of a column, two at most. */
 const digitsOf = (cells: readonly Cell[], unit: string) => {
@@ -21,22 +33,22 @@ const digitsOf = (cells: readonly Cell[], unit: string) => {
   }, 0);
   return most > 0 && MONEY.test(unit) ? 2 : most;
 };
-/** What stands behind the numbers of a column, such as €. */
-const unitOf = (cells: readonly Cell[]) => {
-  const typed = cells.find((cell) => typeof cell === "string");
-  return (typeof typed === "string" && /[^\d\s.,]+$/.exec(typed)?.[0]) || "";
-};
+/** What stands behind the numbers of a column, such as €, or in its title: “Betrag (€)”. */
+const unitOf = (cells: readonly Cell[]) => cells.map(unitIn).find(Boolean) ?? "";
+const moneyIn = (title: string) => /[€$£¥]|\b(?:EUR|USD|GBP|CHF)\b/i.exec(title)?.[0] ?? "";
 
 const shownAs = (value: Cell, digits?: number): string => {
   if (value === null || value === "") return "–";
-  if (typeof value === "number") return numeral(value, "", digits);
+  if (typeof value === "number") return digits === YEAR ? String(value) : numeral(value, "", digits);
+  if (digits !== undefined && digits !== YEAR && /^-?\d+(?:\.\d+)?$/.test(value))
+    return numeral(Number(value), "", digits);
   const date = /^\d{4}-/.test(value) ? momentOf(value) : null;
   if (date) return moment(date);
   return value === "true" ? say("yes") : value === "false" ? say("no") : value;
 };
 
 /** Short words stay on one line; only a column with very long ones may part them. */
-const widthOf = (cells: readonly Cell[]): string | null => {
+export const widthOf = (cells: readonly Cell[]): string | null => {
   const words = cells.map((cell) => shownAs(cell));
   if (words.every((one) => one.length <= 16)) return "hz-short";
   return words.some((one) => one.split(/[\s-]/).some((word) => word.length > 18)) ? "hz-long" : null;
@@ -73,7 +85,11 @@ export function table(host: HTMLElement, part: Element, rows: Rows, state: State
       ...column,
       numbers,
       look: numbers ? "hz-number-cell" : widthOf(cells),
-      digits: numbers ? digitsOf(cells, unitOf(cells)) : 0,
+      digits: years(column.title, cells)
+        ? YEAR
+        : numbers
+          ? digitsOf(cells, unitOf(cells) || moneyIn(column.title))
+          : undefined,
       unit: numbers ? unitOf(cells) : "",
     };
   });
@@ -90,8 +106,9 @@ export function table(host: HTMLElement, part: Element, rows: Rows, state: State
     state.sorted = first === undefined ? null : { at: first, down: /^(?:desc|down|ab)/i.test(way) };
   const size = Math.max(1, Math.min(100, Number.parseInt(part.getAttribute("page") ?? "", 10) || PAGE));
   const searches = part.hasAttribute("search") ? !NO.test(part.getAttribute("search") ?? "") : rows.rows.length > LONG;
-  const filters = listed(part.getAttribute("filter"), rows).flatMap(({ name, title: called }) => {
+  const filters = listed(part.getAttribute("filter"), rows).flatMap(({ name, title: said }) => {
     const at = placeOf(rows, name);
+    const called = said === name ? (columns.find((column) => column.at === at)?.title ?? said) : said;
     const values = [...new Set(rows.rows.map((row) => shownAs(row[at] ?? null)))];
     return at < 0 || values.length < 2 || values.length > MOST_CHOICES ? [] : [{ at, called, values }];
   });
@@ -152,7 +169,11 @@ export function table(host: HTMLElement, part: Element, rows: Rows, state: State
           {},
           ...columns.map(({ at, look, digits, unit }, place) => {
             const sum = found.reduce((all, row) => all + (numberOf(row[at]) || 0), 0);
-            const text = total.includes(at) ? numeral(sum, unit, digits) : place === 0 ? say("sum") : "";
+            const text = total.includes(at)
+              ? numeral(sum, unit, Math.max(0, digits ?? 0))
+              : place === 0
+                ? say("sum")
+                : "";
             return make("td", { class: look }, text);
           }),
         ),
@@ -204,7 +225,8 @@ export function table(host: HTMLElement, part: Element, rows: Rows, state: State
         type: "text",
         // Its words stay in this page: they only choose among the rows below it.
         placeholder: say("search"),
-        "aria-label": `${say("search")}: ${title || say("table")}`,
+        title: say("searchHere"),
+        "aria-label": [title, say("search"), say("searchHere")].filter(Boolean).join(". "),
         autocomplete: "off",
         spellcheck: "false",
         value: String(state.search ?? ""),

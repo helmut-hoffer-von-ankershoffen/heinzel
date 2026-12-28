@@ -151,6 +151,8 @@ class MindProgram:
                     number = said["id"]
                 except (ValueError, KeyError, TypeError):
                     break  # half a line or none of ours: what follows can't be trusted either
+                if type(number) is not int:
+                    break
                 with self._lock:
                     if waits := self._waiting.pop(number, None):
                         waits[1].update(said)

@@ -114,6 +114,10 @@ struct PushPayloadTests {
         }
         let shared = PushKeyStore.keyOnlyRegistration(identity: identity, actionKey: key, name: "Mac", platform: "macos", shares: true)
         precondition(shared["action_scopes"] as? [String] == ["attention", "share.send"])
+        // The page names what its hz knows; nothing else of what it names is asked.
+        let widget = PushKeyStore.keyOnlyRegistration(
+            identity: identity, actionKey: key, name: "Mac", platform: "macos", shares: false, widgets: ["notice.decide", "widget.press"])
+        precondition(widget["action_scopes"] as? [String] == ["attention", "widget.press"])
     }
 
     static func testAReplyReachesOnlyTheWorkspaceItAnswers() {

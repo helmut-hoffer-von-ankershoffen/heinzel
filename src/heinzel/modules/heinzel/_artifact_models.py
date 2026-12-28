@@ -15,6 +15,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, TypeAdapter, f
 from heinzel import Widget
 from heinzel.modules.heinzel._artifact_markup import real
 from heinzel.modules.heinzel._job_models import OneLine
+from heinzel.modules.heinzel._native_models import Native
 from heinzel.spec._contributions import Size
 from heinzel.spec._model import BaseModel
 
@@ -34,8 +35,9 @@ SLOWEST_READ: Final = 900
 FASTEST: Final = 5
 """So many seconds apart a value is made or read anew at most."""
 
-Place = Literal["today", "top", "chat"]
-"""Where an artifact stands: on the page Today, in the bar at the top of the window, below the answer in the chat."""
+Place = Literal["today", "top", "chat", "device"]
+"""Where an artifact stands: on the page Today, in the bar at the top of the window, below the answer in the chat, and
+as a native widget on the person's own devices (ADR 0249)."""
 Where = Literal["today", "top", "both", "nowhere"]
 WHERE: Final[dict[str, list[Place]]] = {
     "today": ["today"],
@@ -104,6 +106,12 @@ class File(_Shows):
     path: str = Field(min_length=1, max_length=300, description="Its path in that folder.")
 
 
+class Waiting(_Shows):
+    """How many cards and questions of all Heinzels wait for the person's press."""
+
+    kind: Literal["waiting"] = Field(default="waiting", description="Which kind this is.")
+
+
 class GivenValue(_Shows):
     """A value the Heinzel says, and says anew when it has changed."""
 
@@ -153,6 +161,11 @@ class Read(_Shows):
         default=None, ge=SLOWEST_READ, le=86_400, description="hz repeats it every so many seconds; null: never."
     )
     asks: bool = Field(default=False, description="Whether repeating it still waits for the person's press.")
+    there: bool = Field(
+        default=False,
+        exclude_if=lambda there: not there,  # an older hz refuses a page with a field it doesn't know
+        description="Whether it goes on only while the page is on a device.",
+    )
     stamp: str = Field(default="", description="Which tool of which plugin that was, by hz.")
     frozen: str = Field(default="", description="The digest of the call the person's word is for.")
 
@@ -170,7 +183,7 @@ class PageValue(_Shows):
 
     name: Name
     read: Read | None = Field(default=None, description="The tool hz reads it with; none: another way.")
-    own: Annotated[Notes | Dates | Report | File, Field(discriminator="kind")] | None = Field(
+    own: Annotated[Notes | Dates | Report | File | Waiting, Field(discriminator="kind")] | None = Field(
         default=None, description="What hz knows itself; none: another way."
     )
     rows: list[Row] | None = Field(
@@ -252,9 +265,6 @@ class Page(_Shows):
 
     @model_validator(mode="after")
     def _fits(self) -> Self:
-        if not self.html and not self.script:
-            msg = "a page needs html or script"
-            raise ValueError(msg)
         names = [each.name for each in self.data]
         if len(names) != len(set(names)):
             msg = "two values have the same name"
@@ -268,7 +278,7 @@ class Page(_Shows):
 Given = GivenValue | GivenList | GivenLine
 GIVEN: Final[TypeAdapter[Given]] = TypeAdapter(Given)
 Shows = Annotated[
-    RandomNumber | Countdown | Notes | Dates | Report | File | GivenValue | GivenList | GivenLine | Page,
+    RandomNumber | Countdown | Notes | Dates | Report | File | Waiting | GivenValue | GivenList | GivenLine | Page,
     Field(discriminator="kind"),
 ]
 """What a widget shows. A kind that this hz doesn't know leaves its widget out, and no other."""
@@ -297,6 +307,19 @@ class Artifact(BaseModel):
     made_at: AwareDatetime = Field(
         description="When it was first made; of two at the same place the newer one is first."
     )
+    device_at: AwareDatetime | None = Field(
+        default=None, description="When it last came onto the person's devices; the newest one is shown first there."
+    )
+    native: Native | None = Field(
+        default=None, description="Its look on the person's devices; null: hz makes it (ADR 0249)."
+    )
+
+    @model_validator(mode="after")
+    def _is_something(self) -> Self:
+        if isinstance(self.shows, Page) and not (self.shows.html or self.shows.script or self.native):
+            msg = "a page needs html or script"
+            raise ValueError(msg)
+        return self
 
 
 class Held(BaseModel):

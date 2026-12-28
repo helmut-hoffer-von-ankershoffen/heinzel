@@ -158,6 +158,8 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   read: [],
   unread: [],
   left: [],
+  looked_at: null,
+  looked_at_more: 0,
   reason: "",
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
   cost_usd: 0.03,

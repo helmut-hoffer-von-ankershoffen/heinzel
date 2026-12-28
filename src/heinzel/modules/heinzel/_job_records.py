@@ -37,6 +37,8 @@ TAKEN: Final = "heinzel.access-taken"
 """The person took back all this Heinzel may use."""
 CREW: Final = "crew.did"
 """An answer in this chat made, changed or retired another Heinzel, because its person asked for it here (ADR 0220)."""
+OFFERED: Final = "crew.undo-offered"
+"""An Undo button stands under an answer, for one change hz found itself (ADR 0220)."""
 RETIRED: Final = "heinzel.retired"
 RESTORED: Final = "heinzel.restored"
 
@@ -227,7 +229,7 @@ def with_runs(
 
 
 def _by_the_heinzel(event: SessionEvent) -> bool:
-    return event.kind == CREW or event.data.get("by") == "heinzel"
+    return event.kind in {CREW, OFFERED} or event.data.get("by") == "heinzel"
 
 
 def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:
