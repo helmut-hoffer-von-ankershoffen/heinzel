@@ -1,5 +1,5 @@
 // Offscreen probe of the Mac's alert window (ADR 0245): what it asks hz, the 700 ms, its three answers, when it stays
-// away and what others may read, through a made-up hz. With a second argument it also writes PNGs of the window's
+// away and what others may read, through a made-up hz. With a second argument it also writes pictures of the window's
 // content into that directory. A plain binary: no app bundle, no network, no window on screen. From the repository root:
 //
 //   xcrun swiftc -parse-as-library -swift-version 6 apple/Shared/AttentionState.swift apple/Shared/AttentionClient.swift \
