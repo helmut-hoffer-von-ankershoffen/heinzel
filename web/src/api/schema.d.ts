@@ -18468,6 +18468,13 @@ export interface components {
             /** @description What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written. */
             role?: components["schemas"]["HeinzelRole"] | null;
             /**
+             * Servers
+             * @description With a folder: the servers its git settings name now, by the way in, `https` or `ssh`. git may sign in there after a yes and nowhere else, and `digest` covers them. Null where it signs in nowhere, as in a rehearsal.
+             */
+            servers?: {
+                [key: string]: string[];
+            } | null;
+            /**
              * Session Id
              * @description The Heinzel that asks, or that the person changes.
              */

@@ -2,11 +2,11 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { renderPage } from "@/test/heinzelPage";
-import { ask, inFolder as folder, heinzelJobs, kuno, pip, reads, suggest } from "@/test/jobs";
+import { ask, inFolder as folder, heinzelJobs, job, kuno, pip, reads, suggest, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { AccessSection } from "./AccessSection";
 import { JobAsks } from "./JobAsks";
-import type { HeinzelAsk } from "./types";
+import type { HeinzelAsk, HeinzelJobs } from "./types";
 
 const facts = (within_: HTMLElement) =>
   within(within_)
@@ -14,12 +14,12 @@ const facts = (within_: HTMLElement) =>
     .map((item) => item.textContent);
 
 /** hz with one question; the press is answered when the person at their Mac has done something. */
-function hz(question: HeinzelAsk) {
+function hz(question: HeinzelAsk, more: Partial<HeinzelJobs> = {}) {
   let decide: (answer: unknown) => void = () => {};
   const answer = new Promise((resolve) => {
     decide = resolve;
   });
-  let now = heinzelJobs({ asks: [question] });
+  let now = heinzelJobs({ jobs: [], ...more, asks: [question] });
   mockApi({ "/api/heinzel/jobs": () => now, "/api/heinzel/answer-ask": () => answer });
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   return {
@@ -52,6 +52,21 @@ it("says what a folder means, what waits for the person, and that their Mac asks
   ]);
   expect(screen.queryByText(NOW)).toBeNull();
   await expectAccessible(card);
+});
+
+it("names the servers git may sign in at, each once, and the jobs that work there", async () => {
+  const servers = { https: ["example.org"], ssh: ["git@example.org", "git@example.com:2222"] };
+  hz(ask({ access: folder(), why: "", servers }), { jobs: [view({ job: job({ title: "Tend the blog" }) })] });
+  const card = await screen.findByRole("region", { name: "Pip asks for more access" });
+  expect(facts(card)).toContain("Reaches the internet, and git with your sign-in at example.org, example.com:2222");
+  expect(facts(card)).toContain("What it works on there now: “Tend the blog”");
+  await expectAccessible(card);
+});
+
+it("says that git signs in nowhere where the folder names no server", async () => {
+  hz(suggest({ ...kuno, access: folder() }, { servers: {} }));
+  const says = "Reaches the internet. The folder names no server of git, so git signs in nowhere";
+  expect(await screen.findByText(says)).toBeVisible();
 });
 
 it("says of a rehearsal that the folder stays as it is", async () => {

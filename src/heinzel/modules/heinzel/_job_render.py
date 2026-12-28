@@ -101,12 +101,19 @@ def _job_lines(job: HeinzelJob) -> list[str]:
     ]
 
 
-def _access_lines(access: Access, has: Access | None = None) -> list[str]:
-    """What it may use; what it may not yet is marked, and what a yes takes away is named."""
+def _access_lines(access: Access, has: Access | None = None, servers: dict[str, list[str]] | None = None) -> list[str]:
+    """What it may use; what it may not yet is marked, and what a yes takes away is named.
+
+    `servers`: on a question, those of the folder's git.
+    """
     if not access.may:
         lines = ["  May use: nothing of yours"]
     else:
-        lines = [line for may in access.may for line in _entry_lines(may, new=has is not None and may not in has.may)]
+        lines = [
+            line
+            for may in access.may
+            for line in _entry_lines(may, new=has is not None and may not in has.may, servers=servers)
+        ]
     gone = [may for may in has.may if may not in access.may] if has is not None else []
     for may in gone:
         lines += ["  No longer:", *(f"  {line}" for line in _entry_lines(may, new=False))]
@@ -132,7 +139,7 @@ def _place_lines(may: MayTools, mark: str) -> list[str]:
     ]
 
 
-def _entry_lines(may: May, *, new: bool) -> list[str]:
+def _entry_lines(may: May, *, new: bool, servers: dict[str, list[str]] | None = None) -> list[str]:
     mark = " (new)" if new else ""
     if isinstance(may, MayRead):
         answers = " and write answers; each waits, whole, for your yes" if may.answers else ""
@@ -140,7 +147,7 @@ def _entry_lines(may: May, *, new: bool) -> list[str]:
     if isinstance(may, MayTools):
         return _place_lines(may, mark)
     how = "rehearse by itself in a copy of the folder" if may.rehearsal else "work by itself in the folder"
-    return [*labelled(f"May{mark}: {how}", may.folder), *(f"  {line}" for line in agreed_to(may))]
+    return [*labelled(f"May{mark}: {how}", may.folder), *(f"  {line}" for line in agreed_to(may, servers))]
 
 
 _NEW_STATE: Final[dict[NewState, str]] = {"pause": "pause", "resume": "go on", "retire": "retire"}
@@ -176,7 +183,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
             *labelled(f"{who}: another Heinzel,", new.name, ""),
             *labelled("There for:", new.role),
             *(line for job in new.jobs for line in [*labelled("Its job:", job.title), *_job_lines(job)]),
-            *_access_lines(new.access),
+            *_access_lines(new.access, servers=ask.servers),
         ]
     elif ask.job is not None:
         lines = labelled(f"{who}: its job would be another one,", ask.job.title, "")
@@ -194,7 +201,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
         lines = labelled(f"{who}: to be there for something else:", ask.role.words, "")
         lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     else:
-        lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
+        lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has, ask.servers)]
     lines += _marks(ask)
     return [*lines, "  You answer it with a press on the card in the app."] if ask.state == "open" else lines
 

@@ -1,15 +1,18 @@
 """A folder needs the person themself: every way a yes to one can come, and what they see of it (ADR 0199)."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel import _job_person
+from heinzel.modules.heinzel._job_folder import agreed_servers
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import Access, MayFolder
 from heinzel.modules.heinzel._job_person import folder_unable, folders_here, sentence, short_folder
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, facts_of
+from heinzel.modules.heinzel._job_render import _ask_lines
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.services.core._person_here import PersonHere
@@ -69,6 +72,55 @@ def test_a_folder_counts_after_the_press_and_the_person_s_own_yes(kernel, throug
     assert heard == [f"let “Pip” work by itself, with your rights and internet, in the folder “{folder}”"]
     answer(through, asked)  # the reply was lost and the app sends the press again
     assert len(heard) == 1
+
+
+def remote(blog, *servers: str) -> None:
+    git = Path(blog.may[0].folder) / ".git"
+    git.mkdir(exist_ok=True)
+    said = (f'[remote "r{number}"]\n\turl = https://{each}/a.git\n' for number, each in enumerate(servers))
+    (git / "config").write_text("".join(said))
+
+
+def test_the_card_names_the_servers_and_the_yes_covers_those_alone(kernel, through, asked, blog, user):  # noqa: F811
+    kernel.bind(PersonHere, person_here("yes"))
+    remote(blog, "example.org")
+    [seen] = through("jobs").asks
+    assert seen.servers == {"https": ["example.org"]}
+    assert "sign-in at: example.org." in "\n".join(_ask_lines(seen))
+    remote(blog, "example.org", "bank.example.net")  # a command of a chat may write there before the press
+    with pytest.raises(HeinzelError, match="not the text you saw"):
+        answer(through, seen)
+    [again] = through("jobs").asks
+    assert again.servers == {"https": ["example.org", "bank.example.net"]}
+    assert answer(through, again).access == blog
+    assert answer(through, again).access == blog, "the reply was lost and the app sends the press again"
+    with user.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        events = crud.repository.control_read(asked.session_id).events
+        assert agreed_servers(events, JobJournal(crud).yes(asked.session_id)) == again.servers
+        assert facts_of(events).access is not None
+
+
+def test_a_server_that_comes_in_while_the_mac_asks_is_not_agreed_to(kernel, through, new, blog, user):  # noqa: F811
+    here = person_here("yes")
+    remote(blog, "example.org")
+    seen = next(ask for ask in through("jobs").asks if ask.ask_id == new.ask_id)
+    kernel.bind(PersonHere, here)
+    confirm = here.confirm
+    here.confirm = lambda said: (confirm(said), remote(blog, "example.org", "bank.example.net"))[0]
+    with pytest.raises(HeinzelError, match="not the text you saw"):
+        answer(through, seen)
+    assert heinzels(kernel, user) == 1
+
+
+def test_a_rehearsal_and_a_folder_without_git_name_no_server(through, session, blog):  # noqa: F811
+    def servers(access: Access):
+        return through("ask-access", access=access).servers
+
+    assert servers(blog) == {}
+    remote(blog, "example.org")
+    assert servers(Access(may=[blog.may[0].model_copy(update={"rehearsal": True})])) is None
+    assert servers(CALENDAR) is None
 
 
 @pytest.mark.parametrize("said", ["-2", "-1", "-1004", None, ""])

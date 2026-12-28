@@ -44,6 +44,7 @@ _LATER: Final = frozenset(
         "of_month",
         "not_after",
         "setup",
+        "servers",
     }
 )
 """Fields that came after a release: they are stored when they say something, and only then."""

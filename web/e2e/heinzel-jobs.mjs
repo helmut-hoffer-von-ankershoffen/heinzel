@@ -798,7 +798,12 @@ async function watch(options) {
  * goes on ends with one press. */
 async function folder(options) {
   const wish = asked("d", { access: inFolder(true) });
-  const real = asked("e", { access: inFolder(), has: inFolder(true), why: "The rehearsal went well." });
+  const real = asked("e", {
+    access: inFolder(),
+    has: inFolder(true),
+    servers: { https: ["example.org"], ssh: ["git@example.com"] },
+    why: "The rehearsal went well.",
+  });
   const hz = workspace({
     jobs: [{ job: blog, state: "on", next_run: at(5), last_run: null }],
     asks: [wish],
@@ -837,6 +842,8 @@ async function folder(options) {
   const second = next.page.getByRole("region", { name: "Pip asks for more access" });
   await says(second, [
     "Works in ~/blog by itself, with your rights and internet",
+    `What it works on there now: “${blog.title}”`,
+    "Reaches the internet, and git with your sign-in at example.org, example.com",
     "Where git signs in with https, a command can read the password or token git uses there.",
     "Closed to it: your other folders, your apps, your other passwords and keys, and background services",
     "Told to leave to you: any spending, every message, deleting for good outside the folder.",

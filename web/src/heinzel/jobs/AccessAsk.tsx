@@ -36,9 +36,9 @@ function Part({ label, ...props }: PartProps) {
   );
 }
 
-type AccessProps = { access: Access; home?: string; sources?: readonly Source[] };
+type AccessProps = { access: Access; home?: string; sources?: readonly Source[]; jobs?: readonly string[] };
 
-export function AccessAsk({ access, home, sources = [], ...question }: QuestionProps & AccessProps) {
+export function AccessAsk({ access, home, sources = [], jobs, ...question }: QuestionProps & AccessProps) {
   const { ask, name } = question;
   const { added, kept, lost } = changeOf(access, ask.has);
   const from = { home, sources };
@@ -59,7 +59,7 @@ export function AccessAsk({ access, home, sources = [], ...question }: QuestionP
       {several && <hr className="border-border" />}
       <ul className="flex flex-col gap-2">
         <ReadsFact access={access} />
-        <FolderFacts access={{ may: added }} />
+        <FolderFacts access={{ may: added }} servers={ask.servers} jobs={jobs} />
         <BetweenFact access={access} />
         <Fact icon={Undo2}>{t("jobs.may.all", { name })}</Fact>
       </ul>

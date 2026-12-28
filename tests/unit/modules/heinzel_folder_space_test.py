@@ -191,6 +191,7 @@ def test_the_servers_are_those_of_the_folders_remotes(work):
         "../beside",
         "http://plain.example.org/x",
         "-oProxyCommand=x:y",
+        f"https://{'a' * 300}.example.org/x",
     )
     assert place.servers(work.folder) == {
         "https": ["example.org"],

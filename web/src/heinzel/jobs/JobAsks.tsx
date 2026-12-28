@@ -221,6 +221,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       afterReading={ask.after_reading}
                       heard={ask.heard}
                       wantedBy={ask.wanted_by}
+                      servers={ask.servers}
                       onAnswer={(yes) => press(ask, yes, ask.digest)}
                     />
                   )}
@@ -229,6 +230,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       {...card}
                       ask={ask}
                       access={ask.access}
+                      jobs={jobs.jobs.map(({ job }) => job.title)}
                       home={jobs.home}
                       sources={jobs.sources}
                       name={name}

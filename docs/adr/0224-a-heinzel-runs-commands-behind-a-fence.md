@@ -104,13 +104,14 @@ folder differ. There is one fence and one record of what ran and changed.
 
    **git signs in outside the fence.** A small program beside the keeper answers for two things only: the password of an
    `https` server and a connection by `ssh`, both only to the servers that stood in the folder's git settings when the
-   person said yes. A server that comes in later gets no sign-in, and the report of the run says so; the person allows
+   person said yes. The card names them, and one that comes in after they looked makes it another card, for which the old
+   press does not count. A server that comes in later gets no sign-in, and the report of the run says so; the person allows
    it by giving the folder again. No key and no agent is in the fence, but the password of an `https` server is, once
    git has asked for it: the card says so. **From the yes on the words of such a run are its person's**: no chat changes
    its job or what the Heinzel is there for, it goes by no skill whose newest steps somebody else wrote, and what a
    Heinzel set itself to do runs without the folder. Before the yes a Heinzel may have changed its job in a clean chat,
-   as every Heinzel may; the run follows those words, the notice of the first run names the job, and the card does not
-   show it. **The run is a process of its own**, so that the background service stays
+   as every Heinzel may; the run follows those words, the card of a Heinzel that is there already names its jobs by their
+   titles, and so does the notice of the first run. **The run is a process of its own**, so that the background service stays
    free, and at most four go on at once. hz's own update waits for them, three hours at most. Stop, taking the folder
    back and pausing the job each end it, also while the command asked first runs; when commands are switched off, none starts any more.
 11. **A rehearsal can send nothing.** If the person wants to see first what a Heinzel would do, each run works in a copy
