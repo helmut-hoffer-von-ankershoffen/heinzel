@@ -360,7 +360,7 @@ def test_from_the_list_over_the_press_to_the_day_the_old_one_is_off(mac):
     assert "The larch is well." in said
     assert "Claude: all is well." in said
     assert mac.claude.all_bytes() == before  # nothing at Claude is different
-    with pytest.raises(HeinzelError, match="hz sees by itself"):
+    with pytest.raises(HeinzelError, match="hz sees it there"):
         mac.them.is_off(taken.task.key)
     row["enabled"] = False  # the person switched it off there
     mac.claude.write()

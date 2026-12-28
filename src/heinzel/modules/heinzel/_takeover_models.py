@@ -97,7 +97,7 @@ class Need(BaseModel):
 class TakeoverPlan(BaseModel):
     """What one press would make of a task."""
 
-    task: ClaudeTask
+    task: ClaudeTask = Field(description="The task as it stands at Claude.")
     when: str = Field(description="The old times in words.")
     job: HeinzelJob | None = Field(default=None, description="The job as it would be; null when it can't be one.")
     new_when: str = Field(default="", description="The times the job would have, in words.")
@@ -123,7 +123,7 @@ class RunResult(BaseModel):
 class Compared(BaseModel):
     """The latest results of both, the newest first."""
 
-    task: ScheduledTask
+    task: ScheduledTask = Field(description="The task, with how far it is.")
     heinzel: list[RunResult] = Field(default_factory=list[RunResult], description="Those of the Heinzel.")
     claude: list[RunResult] = Field(default_factory=list[RunResult], description="Those of the old task.")
     problem: str = Field(default="", description="Why hz has none of the old task.")
@@ -132,7 +132,7 @@ class Compared(BaseModel):
 class TakenOver(BaseModel):
     """What a press has made."""
 
-    task: ScheduledTask
+    task: ScheduledTask = Field(description="The task, with how far it is.")
     session_id: SessionId = Field(description="The Heinzel that does it now.")
     job_id: str = Field(description="Its job.")
 

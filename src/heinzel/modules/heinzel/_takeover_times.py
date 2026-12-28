@@ -6,7 +6,10 @@ coming times of both are counted for four weeks and compared.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["croniter"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._next_run",
+]
 
 from collections.abc import Sequence
 from dataclasses import dataclass

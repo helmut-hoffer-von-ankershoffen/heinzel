@@ -176,7 +176,7 @@ def ask(state_dir: Path, name: str, tool: str, arguments: dict[str, Any], client
         raise HeinzelError(NOT_THERE)
     if isinstance(result := answer.get("result"), dict):
         return result
-    raise HeinzelError(str(answer.get("error") or "hz gave no answer; try again"))
+    raise HeinzelError(str(answer.get("error") or "There came no answer from hz; try again"))
 
 
 __all__ = [

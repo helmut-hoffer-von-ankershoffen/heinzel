@@ -1590,7 +1590,7 @@ Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'c
 
 ## `heinzel_offer_scheduled_task`
 
-Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.
+Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.
 
 Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'code' \| 'cowork' \| 'told', title: string, about: string, when: string, on: boolean, sees: boolean, last_run: string \| null, state: 'found' \| 'proposed' \| 'trial' \| 'moved', proposed_by: string, session_id: string \| null, heinzel: string, job_id: string, paused: boolean, changed: boolean, problem: string}`.
 
@@ -1606,6 +1606,7 @@ Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'c
       "type": "string"
     },
     "title": {
+      "description": "Its name.",
       "maxLength": 80,
       "minLength": 1,
       "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",

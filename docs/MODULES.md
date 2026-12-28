@@ -207,7 +207,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what a scheduled task does, when, what it needs, and which of that a Heinzel has. | `hz heinzel claude-task` | `heinzel_claude_task` | — | `GET /api/heinzel/claude-task` |  |  |
 | Show the latest results of a scheduled task and of the Heinzel that does it too. | `hz heinzel compare-takeover` | — | — | `GET /api/heinzel/compare-takeover` |  |  |
 | Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses. | `hz heinzel propose-takeover` | `heinzel_propose_takeover` | — | `POST /api/heinzel/propose-takeover` | yes |  |
-| Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over. | `hz heinzel offer-scheduled-task` | `heinzel_offer_scheduled_task` | — | `POST /api/heinzel/offer-scheduled-task` | yes |  |
+| Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over. | `hz heinzel offer-scheduled-task` | `heinzel_offer_scheduled_task` | — | `POST /api/heinzel/offer-scheduled-task` | yes |  |
 | Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is. | `hz heinzel take-over` | — | — | `POST /api/heinzel/take-over` | yes |  |
 | Put an agent's suggestion about a scheduled task away. | `hz heinzel put-away-takeover` | — | — | `POST /api/heinzel/put-away-takeover` | yes |  |
 | Say that you switched the old task off, where hz can't see it; hz switches nothing off at Claude. | `hz heinzel old-task-is-off` | — | — | `POST /api/heinzel/old-task-is-off` | yes |  |

@@ -7869,7 +7869,8 @@
             "type": "string"
           },
           "task": {
-            "$ref": "#/components/schemas/ScheduledTask"
+            "$ref": "#/components/schemas/ScheduledTask",
+            "description": "The task, with how far it is."
           }
         },
         "required": [
@@ -24747,6 +24748,7 @@
         "description": "The outside agents that work with your Heinzels.",
         "properties": {
           "agents": {
+            "description": "Each agent that was here, with what it may hear.",
             "items": {
               "$ref": "#/components/schemas/OutsideAgent"
             },
@@ -36189,7 +36191,8 @@
             "type": "string"
           },
           "task": {
-            "$ref": "#/components/schemas/ScheduledTask"
+            "$ref": "#/components/schemas/ScheduledTask",
+            "description": "The task, with how far it is."
           }
         },
         "required": [
@@ -36270,7 +36273,8 @@
             "type": "string"
           },
           "task": {
-            "$ref": "#/components/schemas/ClaudeTask"
+            "$ref": "#/components/schemas/ClaudeTask",
+            "description": "The task as it stands at Claude."
           },
           "when": {
             "description": "The old times in words.",
@@ -44379,6 +44383,7 @@
             "type": "string"
           },
           "title": {
+            "description": "Its name.",
             "maxLength": 80,
             "minLength": 1,
             "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
@@ -54431,7 +54436,7 @@
     },
     "/heinzel/offer-scheduled-task": {
       "post": {
-        "description": "Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.",
+        "description": "Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.",
         "operationId": "heinzel_offer_scheduled_task",
         "requestBody": {
           "content": {
@@ -54465,7 +54470,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.",
+        "summary": "Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.",
         "tags": [
           "heinzel"
         ]

@@ -11,8 +11,11 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_runs",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._new_look",
+    "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._skill_shelf",
+    "heinzel.modules.heinzel._skill_text",
     "heinzel.modules.heinzel._takeover_needs",
     "heinzel.modules.heinzel._takeover_times",
 ]
@@ -282,7 +285,7 @@ class Takeovers:
         """
         task = self._task(key)
         if not (task.source == "told" or task.in_cloud):
-            msg = "hz sees by itself when this one is off; switch it off in Claude Desktop"
+            msg = "Switch this one off in Claude Desktop; hz sees it there by itself"
             raise HeinzelError(msg)
         with self._writing() as book:
             kept = book.tasks.get(key, Kept())

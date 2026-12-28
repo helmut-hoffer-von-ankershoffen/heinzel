@@ -8,6 +8,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._takeover_models",
     "heinzel.modules.heinzel._takeovers",
 ]
 
@@ -117,7 +119,10 @@ def _register_proposing(module: Module) -> None:
         current: CurrentUser,
         agent: AgentName,
         title: Annotated[
-            str, StringConstraints(strip_whitespace=True), OneLine, Field(min_length=1, max_length=MAX_TITLE)
+            str,
+            StringConstraints(strip_whitespace=True),
+            OneLine,
+            Field(min_length=1, max_length=MAX_TITLE, description="Its name."),
         ],
         prompt: Annotated[str, Field(min_length=1, max_length=MAX_PROMPT, description="The whole prompt.")],
         cron: Annotated[
@@ -131,7 +136,7 @@ def _register_proposing(module: Module) -> None:
         ] = None,
         changes: Annotated[bool, Field(description="Whether it changes files in them.")] = False,
     ) -> ScheduledTask:
-        """Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over."""
+        """Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over."""
         _for_the_owner(current)
         task = ClaudeTask(
             key="0" * 16,

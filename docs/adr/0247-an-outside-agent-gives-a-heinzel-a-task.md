@@ -56,7 +56,7 @@ Chosen option: **a task with a record and a run of its own**.
 5. An agent hears of its own tasks. Another one's id is told like one that does not exist. It hears of every Heinzel
    its name, role and jobs, without what was written after a read of private data. Of the steps of a task it hears
    only fixed words by the kind of tool: the address of a page and the words of a search can carry what the Heinzel
-   has just read.
+   has read a moment ago.
 6. It is on at first for the programs of this person on this Mac, and Settings, MCP switches it off
    (`heinzel.outside_agents`). An agent that comes over HTTP with a token may be on another computer, so for those it is
    off until the person switches it on (`heinzel.outside_agents_over_http`). A project's settings say neither. The same

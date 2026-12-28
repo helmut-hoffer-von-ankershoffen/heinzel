@@ -992,7 +992,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `note-tag-undo`: Bring two tags back that were made one.
 * `note-undo`: Take the last change of a note back;...
 * `notes`: List or search the notes your Heinzels...
-* `offer-scheduled-task`: Describe a scheduled task that hz can&#x27;t...
+* `offer-scheduled-task`: Describe a scheduled task hz can&#x27;t see,...
 * `old-task-is-off`: Say that you switched the old task off,...
 * `outside-agents`: List the outside agents that give your...
 * `own-schedule`: Show when a Heinzel wakes itself and with...
@@ -2560,7 +2560,7 @@ $ hz heinzel notes [OPTIONS]
 
 ### `hz heinzel offer-scheduled-task`
 
-Describe a scheduled task that hz can&#x27;t see, such as one in Claude&#x27;s cloud, so a Heinzel can take it over.
+Describe a scheduled task hz can&#x27;t see, such as one in a cloud, for a Heinzel to take over.
 
 **Usage**:
 
@@ -2571,7 +2571,7 @@ $ hz heinzel offer-scheduled-task [OPTIONS] {agent} {title} {prompt}
 **Arguments**:
 
 * `agent <str>`: What the agent is called.  [required]
-* `title <str>`: [required]
+* `title <str>`: Its name.  [required]
 * `prompt <str>`: The whole prompt.  [required]
 
 **Options**:

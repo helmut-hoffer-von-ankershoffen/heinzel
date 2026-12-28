@@ -2679,8 +2679,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.
-         * @description Describe a scheduled task that hz can't see, such as one in Claude's cloud, so a Heinzel can take it over.
+         * Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.
+         * @description Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.
          */
         post: operations["heinzel_offer_scheduled_task"];
         delete?: never;
@@ -13214,6 +13214,7 @@ export interface components {
              * @default
              */
             problem: string;
+            /** @description The task, with how far it is. */
             task: components["schemas"]["ScheduledTask"];
         };
         /**
@@ -22917,7 +22918,10 @@ export interface components {
          * @description The outside agents that work with your Heinzels.
          */
         OutsideAgentList: {
-            /** Agents */
+            /**
+             * Agents
+             * @description Each agent that was here, with what it may hear.
+             */
             agents: components["schemas"]["OutsideAgent"][];
             /**
              * On
@@ -29896,6 +29900,7 @@ export interface components {
              * @description The Heinzel that does it now.
              */
             session_id: string;
+            /** @description The task, with how far it is. */
             task: components["schemas"]["ScheduledTask"];
         };
         /**
@@ -29951,6 +29956,7 @@ export interface components {
              * @default
              */
             skill: string;
+            /** @description The task as it stands at Claude. */
             task: components["schemas"]["ClaudeTask"];
             /**
              * When
@@ -34476,7 +34482,10 @@ export interface components {
              * @description The whole prompt.
              */
             prompt: string;
-            /** Title */
+            /**
+             * Title
+             * @description Its name.
+             */
             title: string;
             /**
              * Tools

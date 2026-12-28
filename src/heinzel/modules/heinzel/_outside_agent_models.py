@@ -61,7 +61,7 @@ class OutsideAgentList(BaseModel):
 
     on: bool = Field(description="Whether outside agents are let in at all; on at first.")
     tokens: bool = Field(default=False, description="Whether also those that come over HTTP with a token.")
-    agents: list[OutsideAgent]
+    agents: list[OutsideAgent] = Field(description="Each agent that was here, with what it may hear.")
 
 
 class HearsAsk(BaseModel):
