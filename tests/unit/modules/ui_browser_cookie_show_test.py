@@ -14,9 +14,10 @@ import textwrap
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import Config, Settings
+from heinzel import Config, Kernel, Settings
 from heinzel.heads.cli import _command
 from heinzel.heads.web._sign_ins import SignIns
+from heinzel.kernel import discover
 from heinzel.modules.ui.browser.cookie import _app_list, _grants
 from heinzel.modules.ui.browser.cookie._service import CookieImport
 from heinzel.services.core._cookie_bridge import CookieBridge
@@ -37,10 +38,12 @@ NAMES = ("example.org", "example.co.uk", "google.com", "mybank.de", "Person", "W
 
 
 @pytest.fixture
-def kernel(make_kernel):
+def kernel():
+    """The `ui` modules alone: a web app of every built-in module has hundreds of routes and costs most of the limit."""
     settings = Config.empty().settings(Settings, "hz")
     settings = settings.model_copy(update={"ui_allowed_origins": frozenset({f"https://{FAR}"})})
-    made = make_kernel(builtins=True, settings_=settings)
+    records = [record for record in discover(plugins=False)[0] if record.qualname.split(".")[0] == "ui"]
+    made = Kernel(settings, records)
     made.bind(CookieImport, CookieImport(made, system="darwin", clock=lambda: NOW))
     return made
 
