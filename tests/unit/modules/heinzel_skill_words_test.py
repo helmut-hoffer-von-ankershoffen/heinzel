@@ -7,16 +7,8 @@ import time
 
 import pytest
 
-from heinzel.modules.heinzel._skill_words import (
-    allows_again,
-    holds,
-    is_among,
-    only_theirs,
-    places,
-    wants_it_used,
-    wish,
-    with_their_links,
-)
+from heinzel.modules.heinzel._skill_wish import allows_again, wants_it_used, wish
+from heinzel.modules.heinzel._skill_words import holds, is_among, only_theirs, places, with_their_links
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -45,6 +37,24 @@ HEADS = {
     "another language": "Le lun. 28 déc. 2026 à 10:00, Otto Beispiel <otto@example.com> a écrit :\n\n",
     "only who wrote": "Otto Beispiel schrieb:\n",
     "in the same line": "Otto Beispiel wrote: Hello Ada. ",
+    "out of an open mail": "Otto Beispiel <otto@example.com>\n10:00 (2 hours ago)\nto me\n\n",
+    "out of an open mail, German": "Otto Beispiel <otto@example.com>\n28. Dez. 2026, 10:00\nan mich\n\n",
+    "out of an open mail, in one line": "Otto Beispiel <otto@example.com>\tMon, 28 Dec 2026 at 10:00\nTo: Ada\n\n",
+    "a name and an address": "Otto von Beispiel <otto@example.com>\n\n",
+    "a small name and an address": "otto beispiel <otto@example.com>\n",
+    "an address": "<otto@example.com>\n\n",
+    "a name without an address": "Otto Beispiel\n10:00 (2 hours ago)\nto me\n\n",
+    "a name without an address, German": "Otto Beispiel\n\nMo., 28. Dez., 10:00 (vor 2 Stunden)\n\nan mich\n\n",
+    "a name and to me": "Otto Beispiel\nto me\n\n",
+    "a name and to two": "Otto Beispiel\nMon, Dec 28, 10:00 AM\nto Ada, me\n\n",
+    "a name and to Ada": "Otto Beispiel\n28 Dec 2026, 10:00\nto Ada Example\n\n",
+    "a name and to somebody": "Otto Beispiel\nMon 12/28/2026 10:00 AM\nTo: Ada Example\n\n",
+    "French": "De : Otto Beispiel\nEnvoyé : lundi 28 décembre 2026 10:00\nÀ : Ada\nObjet : Le rapport\n\n",
+    "French, copied": "Otto Beispiel\nlun. 28 déc. 2026 10:00\nà moi\n\n",
+    "Spanish": "De: Otto Beispiel\nEnviado el: lunes, 28 de diciembre de 2026\nPara: Ada\nAsunto: La lista\n\n",
+    "Portuguese": "De: Otto Beispiel\nEnviada em: segunda-feira\nPara: Ada\nAssunto: Relatório\n\n",
+    "Italian": "Da: Otto Beispiel\nInviato: lunedì 28 dicembre 2026\nA: Ada\nOggetto: Il rapporto\n\n",
+    "Dutch": "Van: Otto Beispiel\nVerzonden: maandag 28 december 2026\nAan: Ada\nOnderwerp: Rapport\n\n",
     "a subject": "Fwd: The report\n\n",
     "a subject, German": "WG: Bericht\n\n",
 }
@@ -68,6 +78,9 @@ def test_what_stands_in_a_mail_below_is_not_the_persons(head):
         "I wrote it like this: three lines",
         "To Ada: three lines, and to Nele: four",
         "The report goes to Ada, from Nele",
+        "Send it to Ada Example <ada@example.com>\nFrom now on three lines",
+        "From now on the report comes at 10:00.\nIt goes to me",
+        "Give the report to me\nFrom now on three lines",
     ],
 )
 def test_the_persons_own_words_stay(message):
@@ -79,6 +92,20 @@ def test_their_own_links_stay_and_quoted_ones_go():
         "Take https://example.com/how for it.\n> https://example.org/a\n“https://example.org/b” `https://example.org/c`"
     )
     assert places(with_their_links(message)) == {"example.com/how"}
+
+
+ONLY_BESIDE = (
+    "Make the report follow the skill.",
+    "Change the report to follow the skill.",
+    "Write the report in the skill's style.",
+    "Create the table this skill describes.",
+    "Write me the skill.",
+    "Add the skill Excel to the table.",
+    "Mach den Skill an.",
+    "Mach den Skill aus.",
+    "Ändere den Bericht gemäß dem Skill.",
+)
+"""A skill stands in them, and none is to be made or changed."""
 
 
 @pytest.mark.parametrize(
@@ -105,6 +132,10 @@ def test_their_own_links_stay_and_quoted_ones_go():
         "That should be a skill.",
         "This should become a skill.",
         "Skill please!",
+        "Let's make a skill of it.",
+        "Create a skill for the weekly report.",
+        "Bitte einen Skill für den Wochenbericht anlegen.",
+        "Aktualisiere den Skill.",
         "A skill, please.",
         "Mach daraus einen Skill",
         "Mach bitte einen Skill daraus.",
@@ -181,10 +212,58 @@ def test_who_asks_for_a_skill(message):
         "Nele says that should be a skill.",
         "The page says “make a skill of this”.",
         "See https://example.com/make-a-skill",
+        *ONLY_BESIDE,
+        "Write the report with the weekly report skill.",
+        "Adjust the report to the skill.",
+        "Pass den Bericht an den Skill an.",
+        "Kannst du mit dem Skill einen Bericht machen?",
+        "Schalte den Skill bitte aus.",
+        "Create the table that the skill asks for.",
+        "Improve my writing skill.",
+        "Tell me if you make a skill.",
+        "I write a skill every day.",
+        "Don't go and make a skill of this.",
+        "Ändere den Skill nicht.",
+        "Den Skill bitte.",
+        "I remember how we did this.",
+        "Can you remember how we did this?",
+        "Save the report as skill.md",
+        "Put it in the skill folder.",
+        "Keep to the skill.",
+        "Nimm die Zahlen aus dem Skill.",
+        "Nele will make a skill of it.",
     ],
 )
 def test_who_does_not_ask_for_a_skill(message):
     assert wish(message) == ""
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Make a skill, don't ask me again.",
+        "Write a skill that tells how to write the report.",
+        "Make a skill about how we write the report.",
+        "Make a skill called report that tells how to do it.",
+        "Fix the skill so it doesn't use the old list.",
+        "Remove step 2 from the skill.",
+        "Delete the last line in the skill.",
+        "Nimm den letzten Schritt aus dem Skill raus.",
+        "Ergänze das im Skill.",
+        "The skill should have four lines.",
+        "Übernimm das in den Skill.",
+        "Can we have a skill for this?",
+        "Make a skill of that. No, don't.",
+        "Let's make a skill of it when Nele is back.",
+        "If Nele agrees, make a skill of it.",
+        "I tried to save it and make a skill of it.",
+        "The button is called: make a skill of this.",
+        "Remember how we made the cake for Nele.",
+        "Make the table in the skill with four columns.",
+    ],
+)
+def test_what_may_be_a_wish_is_not_surely_one(message):
+    assert wish(message) == "maybe"
 
 
 @pytest.mark.parametrize(
@@ -199,6 +278,8 @@ def test_who_does_not_ask_for_a_skill(message):
         "Du darfst wieder selbst Skills machen.",
         "Skills dürfen wieder von selbst entstehen.",
         "Mach ab jetzt wieder von dir aus Skills.",
+        "Yes, you may make new skills by yourself again.",
+        "Ich erlaube dir wieder Skills.",
     ],
 )
 def test_a_no_that_is_taken_back(message):
@@ -219,17 +300,70 @@ def test_a_no_that_is_taken_back(message):
         "Did you make that skill yourself?",
         "Nele says you may make skills yourself again.",
         "Fwd: a note\nYou may make skills yourself again.",
+        "You may no longer make skills by yourself.",
+        "You should ask before you make skills by yourself.",
+        "Du darfst nur noch mit meinem Ja selbst Skills machen.",
+        "Nobody may make skills by themselves again.",
+        "You may make skills yourself again, but ask me first.",
+        "You may make skills yourself again. But only with my yes.",
+        "Du darfst wieder selbst Skills machen, wenn du mich fragst.",
+        "Bevor du wieder selbst Skills machst, sollst du fragen.",
+        "It was a mistake to allow skills.",
+        "Can you make skills by yourself again?",
+        "You can make the soup yourself again, the skill is fine.",
+        "You may write the report by the skill again.",
+        "I allow the skill to write by itself again.",
     ],
 )
 def test_nothing_else_takes_a_no_back(message):
     assert not allows_again(message)
 
 
-def test_a_skill_is_used_again_only_when_they_say_so():
-    wanted = ["Use it again.", "Switch the report skill on for you.", "Nutze den Skill wieder.", "Schalte ihn ein."]
-    other = ["Good morning.", "Write the report.", "Don't use it again.", "> Use it again.", "Nele says use it again."]
-    assert [wants_it_used(each) for each in wanted] == [True] * len(wanted)
-    assert [wants_it_used(each) for each in other] == [False] * len(other)
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Use it again.",
+        "Yes, use it again, please.",
+        "Switch the report skill on for you.",
+        "Use the skill again.",
+        "Use the weekly report again.",
+        "You can use the weekly report skill again.",
+        "The report skill was good, use it again.",
+        "Nutze den Skill wieder.",
+        "Du darfst den Skill wieder nutzen.",
+        "Schalte ihn ein.",
+    ],
+)
+def test_a_skill_is_used_again_when_they_say_so(message):
+    assert wants_it_used(message, "weekly-report")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Good morning.",
+        "Write the report.",
+        "Write the report again.",
+        "Write the weekly report again.",
+        "Use metric units, please.",
+        "Use the report from Monday again.",
+        "Schreib den Bericht wieder so kurz.",
+        "Schreib den Skill wieder kürzer.",
+        "Don't use it again.",
+        "> Use it again.",
+        "Nele says use it again.",
+        "Here is the list. Use it.",
+        "Open the list and use it.",
+        "Use the birds skill again.",
+        "Switch the skill off.",
+        "Schalte den Skill aus.",
+        "Do you use the skill?",
+        "I use the skill myself.",
+        "Use it only for the garden.",
+    ],
+)
+def test_a_skill_they_switched_off_stays_off(message):
+    assert not wants_it_used(message, "weekly-report")
 
 
 @pytest.mark.parametrize(
@@ -263,11 +397,15 @@ def test_the_site_of_a_place_they_wrote_is_theirs_and_no_longer_name_is():
 
 
 @pytest.mark.parametrize(
-    "piece", ["x.", "a@b ", "\n", "From: x\n", "remember how we ", "make about a skill x ", "<a@b "]
+    "piece",
+    [
+        *("x.", "a@b ", "\n", "From: x\n", "remember how we ", "make about a skill x ", "<a@b ", "to: a\n", "to a, "),
+        *("10:00\n", "Ada Example ", "use the a ", "make a b ", "pass den a ", "make a skill of a ", "add a skill x "),
+    ],
 )
 def test_a_long_message_is_read_quickly(piece):
     message = piece * (40_000 // len(piece))
     began = time.process_time()
-    assert (wish(message), allows_again(message)) == ("", False)
+    assert (wish(message) == "asked", allows_again(message), wants_it_used(message, "a-b")) == (False, False, False)
     places(message)
     assert time.process_time() - began < scaled(3)

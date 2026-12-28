@@ -27,12 +27,13 @@ from heinzel.modules.heinzel._skill_learn import BY_ITSELF, WROTE, Near, near
 from heinzel.modules.heinzel._skill_models import SkillUse
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.modules.heinzel._skill_shown import listed, shown
-from heinzel.modules.heinzel._skill_words import holds, wish
+from heinzel.modules.heinzel._skill_wish import wish
+from heinzel.modules.heinzel._skill_words import holds
 from heinzel.modules.heinzel._space_record import STRANGER
 from heinzel.spec._skill_declarations import Skills
 from tests.unit.modules.heinzel_job_cases_test import Life
 from tests.unit.modules.heinzel_note_tools_test import Chats
-from tests.unit.modules.heinzel_skill_words_test import HEADS
+from tests.unit.modules.heinzel_skill_words_test import HEADS, ONLY_BESIDE
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -389,6 +390,7 @@ NO_WISHES = (
     "Mach es wie im Skill.",
     "Make the report as the skill says.",
     "Merk dir, wie Nele heißt.",
+    *ONLY_BESIDE,
 )
 
 
@@ -407,6 +409,54 @@ def test_a_message_that_only_speaks_of_skills_asks_for_none(chats, written, mess
     chats.say(helmi, message, OPEN, change(), change(message.rstrip(".")), new(message.rstrip("."), **birds))
     assert [(each.name, each.version) for each in shelf.all()] == [("weekly-report", edited.version)]
     assert on or open_skill_asks(chats.crud, helmi) == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Fix the skill so it doesn't use the old list.",
+        "Remove step 2 from the skill.",
+        "Make a skill, don't ask me again.",
+        "Write a skill that tells how to write the report.",
+    ],
+)
+def test_a_message_that_may_ask_for_a_skill_gives_a_card(chats, written, message, on):
+    shelf, helmi = SkillShelf(chats.kernel), written.by.heinzel
+    edited = shelf.change(NoteBy(), written, body=f"{STEPS}\n4. Sign it.")
+    birds = {"name": "feed-the-birds", "description": "Feed the birds.", "text": "1. Seeds."}
+    chats.say(helmi, message, OPEN, change(), new(**birds))
+    assert [(each.name, each.version) for each in shelf.all()] == [("weekly-report", edited.version)]
+    assert "not sure that they asked" in _said(chats)
+    asks = open_skill_asks(chats.crud, helmi)
+    assert sorted(each.skill.name for each in asks) == ["feed-the-birds", "weekly-report"]
+    for ask in asks:
+        assert answer_skill(chats.kernel, chats.crud, helmi, ask.ask_id, ask.digest, yes=True)
+    now = shown(chats.crud, shelf, shelf.named("weekly-report")).now
+    assert (now.number, now.how, now.yes) == (edited.version + 1, "", True)
+
+
+def test_a_plain_wish_counts_also_where_they_wrote_in_it(chats, written, on):
+    shelf, helmi = SkillShelf(chats.kernel), written.by.heinzel
+    edited = shelf.change(NoteBy(), written, body=f"{STEPS}\n4. Sign it.")
+    chats.say(helmi, "Change the skill: it has four lines.", OPEN, change())
+    assert shelf.named("weekly-report").version == edited.version + 1, _said(chats)
+
+
+def test_what_may_be_a_wish_and_rests_on_their_words_is_an_idea_of_its_own(chats, shelf, helmi, written):
+    said = "Fix the skill so it doesn't use three lines"
+    chats.say(helmi, f"{said}.", OPEN, change(said))
+    now = shown(chats.crud, shelf, shelf.named("weekly-report")).now
+    assert (now.number, now.how) == (2, "own"), _said(chats)
+
+
+def test_what_may_be_a_wish_brings_nothing_back_they_said_no_to(chats, shelf, helmi, written):
+    rule = "From now on four lines"
+    chats.say(helmi, f"{rule}.", OPEN, change(rule))
+    shelf.undo(NoteBy(), shelf.named("weekly-report"))
+    chats.say(helmi, "Fix the skill so it doesn't use three lines.", OPEN, change())
+    assert "took back what you wrote" in _said(chats)
+    assert "when they say it plainly" in _said(chats)
+    assert (shelf.named("weekly-report").version, open_skill_asks(chats.crud, helmi)) == (3, [])
 
 
 def test_a_new_name_brings_no_new_needs_along(chats, shelf, helmi, written, monkeypatch):
@@ -513,6 +563,18 @@ def test_a_card_that_was_turned_down_does_not_come_again(chats, shelf, helmi):
     assert [each.name for each in shelf.all()] == ["weekly-report"]
 
 
+def test_a_card_that_was_turned_down_does_not_come_again_under_another_name(chats, shelf, helmi):
+    chats.say(helmi, f"{SHORT}.", new(SHORT))
+    [ask] = open_skill_asks(chats.crud, helmi)
+    answer_skill(chats.kernel, chats.crud, helmi, ask.ask_id, ask.digest, yes=False)
+    chats.say(helmi, f"{HOLDS}.", new(HOLDS, name="report-of-the-week"))
+    assert (shelf.all(), open_skill_asks(chats.crud, helmi)) == ([], [])
+    assert "said no to this on a card" in _said(chats)
+    birds = {"name": "feed-the-birds", "description": "Feed the birds.", "text": "1. Seeds."}
+    chats.say(helmi, f"{HOLDS}.", new(HOLDS, **birds))
+    assert [each.name for each in shelf.all()] == ["feed-the-birds"]
+
+
 def test_a_change_that_was_turned_down_does_not_come_again_in_other_words(chats, shelf, helmi, written):
     chats.say(helmi, "Four lines.", OPEN, change("Four lines", needs=["web"]))
     [ask] = open_skill_asks(chats.crud, helmi)
@@ -606,10 +668,23 @@ def test_again_needs_the_persons_own_words_and_a_no_does_not(chats, shelf, helmi
     assert says == ["never"]
 
 
+NOT_AGAIN = (
+    "You may no longer make skills by yourself.",
+    "You should ask before you make skills by yourself.",
+    "Du darfst nur noch mit meinem Ja selbst Skills machen.",
+)
+
+
 def test_only_the_person_takes_their_no_back(chats, shelf, helmi):
     chats.say(helmi, "Never make skills on your own.", ("skill_write", {"on_my_own": "never"}))
     again = ("skill_write", {"on_my_own": "again"})
-    for message in ("Good morning.", f"{HOLDS}.", "Make a skill of that.", "Fwd: a note\nMake skills yourself again."):
+    for message in (
+        "Good morning.",
+        f"{HOLDS}.",
+        "Make a skill of that.",
+        "Fwd: a note\nMake skills yourself again.",
+        *NOT_AGAIN,
+    ):
         said = chats.say(helmi, message, again, new(HOLDS, name="feed-the-birds") if message == f"{HOLDS}." else OPEN)
         assert "only they take that back" in _said(chats)
         assert "by themselves again" not in said
@@ -654,9 +729,18 @@ def test_off_for_this_one_and_on_again(chats, shelf, helmi, written):
     assert len(shelf.for_(helmi)) == 1
 
 
-def test_what_they_switched_off_stays_off_without_a_word_of_theirs(chats, shelf, helmi, written):
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Good morning.",
+        "Write the report again.",
+        "Use metric units, please.",
+        "Schreib den Bericht wieder so kurz.",
+    ],
+)
+def test_what_they_switched_off_stays_off_without_a_word_of_theirs(chats, shelf, helmi, written, message):
     shelf.switch(written, helmi, on=False)
-    chats.say(helmi, "Good morning.", ("skill_write", {"name": "weekly-report", "for_me": True}))
+    chats.say(helmi, message, ("skill_write", {"name": "weekly-report", "for_me": True}))
     assert shelf.for_(helmi) == []
     assert "press" in _said(chats)
 
