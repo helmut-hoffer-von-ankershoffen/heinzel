@@ -35,6 +35,7 @@ from heinzel.modules.heinzel._outside_agent_models import HearsAsk, OutsideAgent
 from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_journal import Known, OutsideJournal
 from heinzel.modules.heinzel._session_bodies import immutable_body
+from heinzel.services.session._outside_names import as_now
 from heinzel.services.session._outside_tasks import Agent
 
 if TYPE_CHECKING:
@@ -81,8 +82,13 @@ def outside_asked(events: Iterable[SessionEvent]) -> dict[str, SessionEvent]:
     return open_
 
 
+def _agent(event: SessionEvent, name: str = "") -> Agent:
+    """The agent a question is about, under the name it has now."""
+    return Agent(*as_now(str(event.data.get("agent")), name), str(event.data.get("client")))
+
+
 def _about(event: SessionEvent) -> tuple[str, str]:
-    agent = Agent(str(event.data.get("agent")), "", str(event.data.get("client")))
+    agent = _agent(event)
     return agent.key, agent.company
 
 
@@ -172,7 +178,7 @@ def open_outside_asks(crud: "SessionCrud", session: str) -> list[HeinzelAsk]:
 
 def _beside(crud: "SessionCrud", event: SessionEvent, said: HearsAsk) -> "dict[str, JsonValue]":
     """How many more answers for this agent a yes lets out at once, counted anew for each look."""
-    journal, agent = OutsideJournal(crud), Agent(str(event.data["agent"]), said.agent, str(event.data["client"]))
+    journal, agent = OutsideJournal(crud), _agent(event, said.agent)
     agents, theirs = OutsideAgents(journal), set(said.kinds)
     kept = (
         kept_here(each.kinds, agents, agent) for key, each in journal.of(agent).items() if key != event.data.get("task")
@@ -201,7 +207,7 @@ def answer_outside(crud: "SessionCrud", session: str, ask_id: str, digest: str, 
         if event.data.get("digest") != digest:
             msg = "This is not the text you saw; look at the question again before you answer"
             raise HeinzelError(msg)
-        agent = Agent(str(event.data["agent"]), said.agent, str(event.data["client"]))
+        agent = _agent(event, said.agent)
         OutsideAgents(OutsideJournal(crud)).decide(agent, said.kinds, yes=yes)
         who = {"owner": crud.repository.principal_id, "origin": crud.repository.authentication}
         writer.append(ANSWERED, key=ask_id, data={**given, **who})
@@ -217,7 +223,7 @@ def settle(crud: "SessionCrud", key: str) -> None:
             continue
         with crud.repository.control_writer(head.session) as writer:
             for ask_id, event in outside_asked(crud.repository.control_read(head.session).events).items():
-                if event.data.get("agent") != key:
+                if _agent(event).key != key:
                     continue
                 said = _asked(crud, head.session, event)
                 company = said.company or "" if said is not None else ""

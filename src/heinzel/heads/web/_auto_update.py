@@ -9,6 +9,7 @@ import logging
 import logging.handlers
 import os
 import platform
+import re
 import sys
 import threading
 import weakref
@@ -422,7 +423,10 @@ def counts_as_work(method: str, path: str, query: str = "") -> bool:
     if method in {"GET", "HEAD", "OPTIONS"}:
         return False
     # Keep writes and ambiguous combinations (including duplicate preview flags) busy.
-    if (method, path, query) in ASKS:
+    if (method, path, query) in ASKS or (
+        (method, path) == ("POST", "/api/system/plugin/refresh")
+        and re.fullmatch(r"distribution=[^&]+&preview=true", query)
+    ):
         return False
     # The desktop restart checks existing activity itself; it must not count its own request.
     return path != f"/api{DESKTOP_UPDATE_PATH}" and not path.startswith(f"/api{AUTO_UPDATE_PATH}")

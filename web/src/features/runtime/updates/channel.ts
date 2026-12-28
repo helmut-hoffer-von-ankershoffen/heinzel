@@ -35,7 +35,8 @@ export function useChannelReport(value: unknown, enabled = true) {
     enabled,
     queryKey: keys.system.channel(value),
     queryFn: () => unwrap(api.POST("/system/channel")),
-    staleTime: 5 * 60_000,
+    // An answer that could not name Beta's or Dev's release is asked again at the next look, not kept a while.
+    staleTime: ({ state }) => (state.data && (!state.data.beta || !state.data.dev) ? 0 : 5 * 60_000),
   });
 }
 

@@ -54,6 +54,7 @@ GOES: Final = {
     "modules/heinzel/_note_folder.py": "its page and its diary",
     "modules/heinzel/_note_index.py": "its page and its diary",
     "modules/heinzel/_note_versions.py": "its page and its diary",
+    "modules/ai/_usage.py": "its name beside what it used",
 }
 """The store and the line in the list that empties it."""
 RECORD: Final = {
@@ -64,7 +65,6 @@ RECORD: Final = {
 }
 """The record itself, which goes last."""
 NOTHING: Final = {
-    "modules/ai/_usage.py": "what runs cost, by ids and counts; the owner's spending stays true without the chat",
     "modules/ai/access/_chatgpt.py": "the name this computer has for the ChatGPT plan",
     "modules/ai/access/_configured.py": "a key of the owner",
     "modules/ai/access/_discovery.py": "which models an AI company has",
