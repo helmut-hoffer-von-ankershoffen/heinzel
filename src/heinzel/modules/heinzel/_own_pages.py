@@ -11,9 +11,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._page_address",
     "heinzel.modules.heinzel._page_fetch",
     "heinzel.modules.heinzel._page_text",
-    "heinzel.spec._untrusted",
 ]
 
 import base64

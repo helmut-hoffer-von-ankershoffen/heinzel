@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_entries",
+    "heinzel.modules.heinzel._own_page_models",
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",

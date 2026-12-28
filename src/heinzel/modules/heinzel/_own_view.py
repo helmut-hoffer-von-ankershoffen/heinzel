@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._own_entries",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._own_page_models",
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",

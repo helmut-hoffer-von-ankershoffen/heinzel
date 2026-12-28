@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_months",
+    "heinzel.modules.heinzel._own_page_models",
 ]
 
 import re
