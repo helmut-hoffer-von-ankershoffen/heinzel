@@ -31,12 +31,13 @@ from heinzel.modules.heinzel._dream_heard import learned
 from heinzel.modules.heinzel._dream_models import Gathered
 from heinzel.modules.heinzel._dream_operations import register_dreaming
 from heinzel.modules.heinzel._dream_write import MOST_LETTERS
+from heinzel.modules.heinzel._job_records import last_happened
 from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._levels import LevelChange
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import OwnPause
-from heinzel.modules.heinzel._own_records import OWN_BEGAN, last_happened
+from heinzel.modules.heinzel._own_records import OWN_BEGAN
 from heinzel.modules.heinzel._own_runs import OwnRuns
 from heinzel.modules.heinzel._own_standing import switch_standing
 from heinzel.modules.heinzel._own_view import own_times
@@ -132,10 +133,10 @@ class Bed:
             runs = OwnRuns(self.person.kernel, self.person.crud, self.chat())
             return runs.wake((talk or self.talk).session, self.now)
 
-    def sleeps_until(self, now: datetime, *, each: timedelta = timedelta(minutes=15)) -> None:
-        """Time goes by, and the service looks after both Heinzels."""
-        while self.now < now:
-            self.now += each
+    def sleeps_until(self, end: datetime) -> None:
+        """Time goes by, and the service looks after both Heinzels: often at night, now and then by day."""
+        while self.now < end:
+            self.now = min(end, self.now + timedelta(minutes=15 if 2 <= self.now.hour < 6 else 60))
             for talk in (self.talk, self.pip):
                 self.ticks(talk)
 

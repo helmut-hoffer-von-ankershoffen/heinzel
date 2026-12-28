@@ -40,7 +40,7 @@ from heinzel.kernel._approval import (
 )
 from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, sent_by
-from heinzel.modules.heinzel._job_records import open_asks
+from heinzel.modules.heinzel._job_records import last_happened, open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._message_page import (
@@ -55,7 +55,6 @@ from heinzel.modules.heinzel._message_page import (
 from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._mood_journal import mood_in
 from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
-from heinzel.modules.heinzel._own_records import last_happened
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
