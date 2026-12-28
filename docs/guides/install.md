@@ -296,7 +296,7 @@ If removal is interrupted, the command prints the exact recovery command to run.
 <!-- docs-test -->
 ```bash
 hz --version
-hz system changelog news                   # what is new for you, in plain sentences
+hz system changelog news                   # what is new, and every change of each version
 hz system changelog                        # everything in the installed version, for programmers
 hz system changelog --newer                # what newer releases bring, before you update
 hz system release                          # is there a newer release? (asks GitHub now)
