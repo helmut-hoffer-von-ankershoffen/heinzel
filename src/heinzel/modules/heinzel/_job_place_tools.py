@@ -12,7 +12,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._direct_tools",
     "heinzel.modules.heinzel._job_places",
-    "heinzel.modules.heinzel._outside_places",
 ]
 
 import contextlib
@@ -36,7 +35,6 @@ from heinzel.modules.heinzel._job_places import (
     stamp_of,
     tool_words,
 )
-from heinzel.modules.heinzel._outside_places import too_many
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.services.session._data_heard import note_stranger
 from heinzel.spec._chat_tool_contracts import AUTHENTICATION
@@ -111,8 +109,6 @@ class RunPlaces:
     """Whether it may prepare changes at one of its places at least."""
     yes: Callable[[], Mapping[tuple[str, str], int]] = dict
     """The number of the person's yes to changes at each place and its stamp, read afresh; a change keeps it."""
-    enough: Callable[[], str] = str
-    """Why its person has enough to press for now; empty while one more change may wait."""
     looks: dict[str, Look] = field(default_factory=dict[str, Look])
     """The last look-up at each place that answered; hz makes it once more after a change there is done."""
     _asked_hz: bool = False
@@ -315,9 +311,6 @@ class RunPlaces:
         if len(self.unread.waits) >= CHANGES or not self.run:
             msg = f"Nothing was done: one run may prepare {CHANGES} changes. Say in the report what is left."
             raise ChatToolError(msg)
-        if why := self.enough():
-            msg = f"Nothing was done: {why}. Say in the report that they have to look at those first, and what is left."
-            raise ChatToolError(msg)
         with self.kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
             yes = self.yes().get((may.place, may.stamp), 0)
         if type(yes) is not int or yes < 1:
@@ -428,12 +421,9 @@ def with_places(  # noqa: PLR0913, PLR0917 - whose run it is, and what it may us
     def yes() -> Mapping[tuple[str, str], int]:
         return kernel.resolve(RunYes).standing(session) if kernel.provides(RunYes) else {}
 
-    def enough() -> str:
-        return too_many(kernel, session, run)
-
     own = list[PlaceTool]()
     if places:
-        own += RunPlaces(kernel, every, rights, may, unread, run, changes, yes, enough).tools()
+        own += RunPlaces(kernel, every, rights, may, unread, run, changes, yes).tools()
     if answers:
         from heinzel.modules.heinzel._job_answers import RunAnswers  # noqa: PLC0415 - it builds on this file
 

@@ -91,6 +91,9 @@ class Card:
     """The tool it looked with, as its place names it."""
     module: str = ""
     """Whose operation a press runs: a module of hz or of a plugin, or `mcp:` and a server."""
+    letter: str = ""
+    """For a letter that a task of an outside agent prepared: a digest of all but its text, the same when that is
+    written again."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,7 +12,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CurrentUser, HeinzelError
 from heinzel.kernel import McpChatSessions
-from heinzel.modules.heinzel import _job_runs, _outside_desk, _outside_places, _outside_runs
+from heinzel.modules.heinzel import _job_runs, _outside_desk, _outside_room, _outside_runs
 from heinzel.modules.heinzel._job_models import Access
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_places import looked_up
@@ -24,7 +24,7 @@ from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.modules.system.runner.chat import ChatService, _waiting
 from heinzel.services.session._outside_crew import checked, here
-from heinzel.services.session._outside_tasks import MOST_WORDS
+from heinzel.spec._outside_cards import TASK_RUN
 from heinzel.spec._run_changes import RunYes
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_places_test import CHANGE, LIBRARY, Life, change, library
@@ -88,9 +88,13 @@ class Asked:
             task = checked(self.crew, agent, "task_give", {"task": "Keep my books", "to": "Pip"})["task"]
         else:
             checked(self.crew, agent, "task_say", {"task": task, "text": "This one, too."})
+        self.settle()
+        return task
+
+    @staticmethod
+    def settle():
         while working := [each for each in threading.enumerate() if each.name == "hz-task"]:
             working[0].join(scaled(20))
-        return task
 
     def look(self, task, agent=LARCH):
         return checked(self.crew, agent, "task_look", {"task": task})["tasks"][0]
@@ -162,20 +166,6 @@ def test_the_agent_and_the_next_run_hear_of_the_press(asked, yes, state, said):
     asked.wants(task=task)
     assert f"your person {said} to a change that you suggested earlier" in asked.pip.said[0]
     assert "why" not in asked.look(task)
-
-
-@pytest.mark.parametrize("yes", [True, False])
-def test_a_press_on_a_card_about_a_place_is_a_word_of_the_person(asked, monkeypatch, yes):
-    """An agent has six words until its person speaks (ADR 0247); a press on such a card counts like any other."""
-    task = asked.wants("Dune")
-    monkeypatch.setattr(OutsideTasks, "look", lambda *_: [])
-    words = {"task": task, "text": "And now?"}
-    for _ in range(MOST_WORDS - 1):
-        checked(asked.crew, LARCH, "task_say", words)
-    with pytest.raises(HeinzelError, match="without a word of its person"):
-        checked(asked.crew, LARCH, "task_say", words)
-    asked.press(yes=yes)
-    checked(asked.crew, LARCH, "task_say", words)
 
 
 def test_a_change_that_failed_after_the_press_is_not_called_done(asked):
@@ -251,7 +241,7 @@ def test_a_card_of_a_run_that_was_cut_off_is_known_as_well(asked, monkeypatch):
 
 
 def test_the_chat_knows_the_runs_of_a_task_by_their_name():
-    assert f"/{_outside_runs._RUN}" == _waiting._TASK_RUN == _outside_places._OF_A_TASK
+    assert f"/{_outside_runs._RUN}" == TASK_RUN
 
 
 # When the person takes the right back ---------------------------------------------------------------------------------
@@ -374,7 +364,7 @@ def test_a_press_whose_end_nobody_knows_is_not_called_done(asked, monkeypatch):
 
 
 def test_only_so_many_cards_of_tasks_wait_at_once(asked, monkeypatch):
-    monkeypatch.setattr(_outside_places, "MOST", 2)
+    monkeypatch.setattr(_outside_room, "MOST", 2)
     asked.wants("Dune", "Emma")
     asked.pip.said.clear()
     asked.wants("Momo", agent=BIRCH)
