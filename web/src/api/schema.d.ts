@@ -1174,6 +1174,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/claude-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what a scheduled task does, when, what it needs, and which of that a Heinzel has.
+         * @description Show what a scheduled task does, when, what it needs, and which of that a Heinzel has.
+         */
+        get: operations["heinzel_claude_task"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/claude-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each.
+         * @description List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each.
+         */
+        get: operations["heinzel_claude_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/coming": {
         parameters: {
             query?: never;
@@ -1246,6 +1286,26 @@ export interface paths {
          * @description List what your Heinzels run on this Mac now, and what they ran in the last seven days.
          */
         get: operations["heinzel_commands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/compare-takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the latest results of a scheduled task and of the Heinzel that does it too.
+         * @description Show the latest results of a scheduled task and of the Heinzel that does it too.
+         */
+        get: operations["heinzel_compare_takeover"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2807,6 +2867,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/offer-scheduled-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.
+         * @description Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.
+         */
+        post: operations["heinzel_offer_scheduled_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/old-task-is-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that you switched the old task off, where hz can't see it; hz switches nothing off at Claude.
+         * @description Say that you switched the old task off, where hz can't see it; hz switches nothing off at Claude.
+         */
+        post: operations["heinzel_old_task_is_off"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/outside-agents": {
         parameters: {
             query?: never;
@@ -3253,6 +3353,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/propose-takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses.
+         * @description Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses.
+         */
+        post: operations["heinzel_propose_takeover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/publish-draft-workflow": {
         parameters: {
             query?: never;
@@ -3267,6 +3387,26 @@ export interface paths {
          * @description Publish only the exact standing draft grant approved through the trusted human boundary.
          */
         post: operations["heinzel_publish_draft_workflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/put-away-takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put an agent's suggestion about a scheduled task away.
+         * @description Put an agent's suggestion about a scheduled task away.
+         */
+        post: operations["heinzel_put_away_takeover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4603,6 +4743,26 @@ export interface paths {
          * @description Take a line of yours out of a chat's summary again.
          */
         post: operations["heinzel_take_out_of_summary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/take-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is.
+         * @description Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is.
+         */
+        post: operations["heinzel_take_over"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13249,6 +13409,90 @@ export interface components {
             skipped: number;
         };
         /**
+         * ClaudeTask
+         * @description A scheduled task as it stands at Claude.
+         */
+        ClaudeTask: {
+            /**
+             * About
+             * @description Its own short description.
+             * @default
+             */
+            about: string;
+            /**
+             * Changes
+             * @description Whether it may change files in its folders without asking.
+             * @default false
+             */
+            changes: boolean;
+            /**
+             * Cron
+             * @description Its times, as a cron line in local time; empty: once, or by hand.
+             * @default
+             */
+            cron: string;
+            /**
+             * Folders
+             * @description The folders it was given.
+             */
+            folders?: string[];
+            /**
+             * In Cloud
+             * @description Whether it runs in Claude's cloud by now.
+             * @default false
+             */
+            in_cloud: boolean;
+            /**
+             * Key
+             * @description The task, as `claude-tasks` names it; no name of an account.
+             */
+            key: string;
+            /**
+             * Last Run
+             * @description When it ran last.
+             */
+            last_run?: string | null;
+            /**
+             * On
+             * @description Whether it is on at Claude.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Once
+             * @description The one moment at which it runs.
+             */
+            once?: string | null;
+            /**
+             * Problem
+             * @description Why hz can't read all of it; empty when it can.
+             * @default
+             */
+            problem: string;
+            /**
+             * Prompt
+             * @description The whole prompt, word for word.
+             * @default
+             */
+            prompt: string;
+            /**
+             * Source
+             * @description Where it is: `code`, `cowork`, or `told` by an agent.
+             * @enum {string}
+             */
+            source: "code" | "cowork" | "told";
+            /**
+             * Title
+             * @description Its name there.
+             */
+            title: string;
+            /**
+             * Tools
+             * @description The tools it may use for good.
+             */
+            tools?: components["schemas"]["ToolUsed"][];
+        };
+        /**
          * Cleared
          * @description What is left of the words of a text.
          */
@@ -13590,6 +13834,30 @@ export interface components {
              * @default
              */
             words: string;
+        };
+        /**
+         * Compared
+         * @description The latest results of both, the newest first.
+         */
+        Compared: {
+            /**
+             * Claude
+             * @description Those of the old task.
+             */
+            claude?: components["schemas"]["RunResult"][];
+            /**
+             * Heinzel
+             * @description Those of the Heinzel.
+             */
+            heinzel?: components["schemas"]["RunResult"][];
+            /**
+             * Problem
+             * @description Why hz has none of the old task.
+             * @default
+             */
+            problem: string;
+            /** @description The task, with how far it is. */
+            task: components["schemas"]["ScheduledTask"];
         };
         /**
          * CompiledContract
@@ -22186,6 +22454,34 @@ export interface components {
             path: string;
         };
         /**
+         * Need
+         * @description One thing the task needs.
+         */
+        Need: {
+            /**
+             * Has
+             * @description Whether a Heinzel has it once the person has pressed.
+             */
+            has: boolean;
+            /**
+             * Kind
+             * @description What kind of thing.
+             * @enum {string}
+             */
+            kind: "times" | "command" | "folder" | "web" | "search" | "connector" | "data" | "notice" | "alert" | "memory" | "length" | "other";
+            /**
+             * Says
+             * @description How, or what is missing, in hz's words.
+             * @default
+             */
+            says: string;
+            /**
+             * What
+             * @description Which one, such as a program, a folder or a connector.
+             */
+            what: string;
+        };
+        /**
          * Neighbour
          * @description A Heinzel of another workspace, as that one said last.
          */
@@ -27355,6 +27651,35 @@ export interface components {
             show_command: boolean;
         };
         /**
+         * RunResult
+         * @description What came of one run.
+         */
+        RunResult: {
+            /**
+             * At
+             * Format: date-time
+             * @description When it began.
+             */
+            at: string;
+            /**
+             * Seconds
+             * @description How long it took.
+             */
+            seconds?: number | null;
+            /**
+             * Text
+             * @description What it said at the end.
+             * @default
+             */
+            text: string;
+            /**
+             * Went
+             * @description Why there is no text, or why it is not whole; else empty.
+             * @default
+             */
+            went: string;
+        };
+        /**
          * SamplerState
          * @description How the sampler runs: its rate, its own cost and how exact its shares are.
          */
@@ -27832,6 +28157,118 @@ export interface components {
              * @enum {string}
              */
             status: "recorded" | "unresolved" | "abandoned";
+        };
+        /**
+         * ScheduledTask
+         * @description A task on the list, with how far a Heinzel is with it.
+         */
+        ScheduledTask: {
+            /**
+             * About
+             * @description Its own short description.
+             * @default
+             */
+            about: string;
+            /**
+             * Changed
+             * @description Whether the prompt or the times at Claude are others since.
+             * @default false
+             */
+            changed: boolean;
+            /**
+             * Heinzel
+             * @description What that Heinzel is called.
+             * @default
+             */
+            heinzel: string;
+            /**
+             * Job Id
+             * @description Its job.
+             * @default
+             */
+            job_id: string;
+            /**
+             * Key
+             * @description The task, as `claude-tasks` names it; no name of an account.
+             */
+            key: string;
+            /**
+             * Last Run
+             * @description When the old one ran last.
+             */
+            last_run?: string | null;
+            /**
+             * On
+             * @description Whether the old one is on, as far as hz can see.
+             */
+            on: boolean;
+            /**
+             * Paused
+             * @description Whether that job is paused: then nobody may be doing it.
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * Problem
+             * @description Why hz can't read all of it.
+             * @default
+             */
+            problem: string;
+            /**
+             * Proposed By
+             * @description The agent that proposed it.
+             * @default
+             */
+            proposed_by: string;
+            /**
+             * Sees
+             * @description Whether hz sees by itself when the old one is off; else the person says so.
+             * @default true
+             */
+            sees: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel that does it now.
+             */
+            session_id?: string | null;
+            /**
+             * Source
+             * @description Where it is: `code`, `cowork`, or `told` by an agent.
+             * @enum {string}
+             */
+            source: "code" | "cowork" | "told";
+            /**
+             * State
+             * @description `found`, `proposed` by an agent, on `trial` beside the old one, or `moved`: the old one is off.
+             * @enum {string}
+             */
+            state: "found" | "proposed" | "trial" | "moved";
+            /**
+             * Title
+             * @description Its name.
+             */
+            title: string;
+            /**
+             * When
+             * @description Its times in words.
+             */
+            when: string;
+        };
+        /**
+         * ScheduledTasks
+         * @description The scheduled tasks hz knows of.
+         */
+        ScheduledTasks: {
+            /**
+             * Problems
+             * @description What hz could not read, in plain words.
+             */
+            problems?: string[];
+            /**
+             * Tasks
+             * @description Those on this Mac, and told.
+             */
+            tasks?: components["schemas"]["ScheduledTask"][];
         };
         /**
          * SearchAnswered
@@ -30778,6 +31215,85 @@ export interface components {
             undone: boolean;
         };
         /**
+         * TakenOver
+         * @description What a press has made.
+         */
+        TakenOver: {
+            /**
+             * Job Id
+             * @description Its job.
+             */
+            job_id: string;
+            /**
+             * Session Id
+             * @description The Heinzel that does it now.
+             */
+            session_id: string;
+            /** @description The task, with how far it is. */
+            task: components["schemas"]["ScheduledTask"];
+        };
+        /**
+         * TakeoverPlan
+         * @description What one press would make of a task.
+         */
+        TakeoverPlan: {
+            /** @description All the Heinzel may use by itself after the press. */
+            access?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
+            /**
+             * Digest
+             * @description What the press must name.
+             */
+            digest: string;
+            /**
+             * Heinzel
+             * @description What the new Heinzel is called.
+             */
+            heinzel: string;
+            /** @description The job as it would be; null when it can't be one. */
+            job?: components["schemas"]["HeinzelJob"] | null;
+            /**
+             * Limits
+             * @description What holds for every run of a Heinzel.
+             */
+            limits?: string[];
+            /**
+             * Needs
+             * @description What it needs, the missing things first.
+             */
+            needs?: components["schemas"]["Need"][];
+            /**
+             * New When
+             * @description The times the job would have, in words.
+             * @default
+             */
+            new_when: string;
+            /**
+             * Problem
+             * @description Why it can't be taken over; empty when it can.
+             * @default
+             */
+            problem: string;
+            /**
+             * Same Times
+             * @description Whether both come at the same times.
+             * @default false
+             */
+            same_times: boolean;
+            /**
+             * Skill
+             * @description The skill the prompt becomes when it is too long for a job.
+             * @default
+             */
+            skill: string;
+            /** @description The task as it stands at Claude. */
+            task: components["schemas"]["ClaudeTask"];
+            /**
+             * When
+             * @description The old times in words.
+             */
+            when: string;
+        };
+        /**
          * TalkAsk
          * @description What a Heinzel asks about the talk: another model, or to think harder than High.
          */
@@ -32353,6 +32869,23 @@ export interface components {
              * @description The reference in that format.
              */
             text: string;
+        };
+        /**
+         * ToolUsed
+         * @description A tool somebody allowed this task for good.
+         */
+        ToolUsed: {
+            /**
+             * Name
+             * @description Its name at Claude, such as `Bash`.
+             */
+            name: string;
+            /**
+             * Rule
+             * @description For what, such as `git status:*`; empty: for all.
+             * @default
+             */
+            rule: string;
         };
         /**
          * ToolWork
@@ -35336,6 +35869,54 @@ export interface components {
              */
             note: string;
         };
+        /** heinzel_offer_scheduled_task_Input */
+        heinzel_offer_scheduled_task_Input: {
+            /**
+             * Agent
+             * @description What the agent is called.
+             */
+            agent: string;
+            /**
+             * Changes
+             * @description Whether it changes files in them.
+             * @default false
+             */
+            changes: boolean;
+            /**
+             * Cron
+             * @description Its times as a cron line of five fields in local time; or empty.
+             * @default
+             */
+            cron: string;
+            /**
+             * Folders
+             * @description The folders it works in, as full paths.
+             */
+            folders?: string[] | null;
+            /**
+             * Prompt
+             * @description The whole prompt.
+             */
+            prompt: string;
+            /**
+             * Title
+             * @description Its name.
+             */
+            title: string;
+            /**
+             * Tools
+             * @description The tools it uses, by Claude's names, like Bash.
+             */
+            tools?: string[] | null;
+        };
+        /** heinzel_old_task_is_off_Input */
+        heinzel_old_task_is_off_Input: {
+            /**
+             * Key
+             * @description The task, as `claude-tasks` names it; no name of an account.
+             */
+            key: string;
+        };
         /** heinzel_pause_agent_schedule_Input */
         heinzel_pause_agent_schedule_Input: {
             /**
@@ -35724,6 +36305,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_propose_takeover_Input */
+        heinzel_propose_takeover_Input: {
+            /**
+             * Agent
+             * @description What the agent is called.
+             */
+            agent: string;
+            /**
+             * Key
+             * @description The task, as `claude-tasks` names it; no name of an account.
+             */
+            key: string;
+        };
         /** heinzel_publish_draft_workflow_Input */
         heinzel_publish_draft_workflow_Input: {
             /**
@@ -35748,6 +36342,14 @@ export interface components {
              * @description The owning durable personal chat identity.
              */
             session_id: string;
+        };
+        /** heinzel_put_away_takeover_Input */
+        heinzel_put_away_takeover_Input: {
+            /**
+             * Key
+             * @description The task, as `claude-tasks` names it; no name of an account.
+             */
+            key: string;
         };
         /** heinzel_put_on_devices_Input */
         heinzel_put_on_devices_Input: {
@@ -36680,6 +37282,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_take_over_Input */
+        heinzel_take_over_Input: {
+            /**
+             * Digest
+             * @description The digest of the plan you read.
+             */
+            digest: string;
+            /**
+             * Key
+             * @description The task, as `claude-tasks` names it; no name of an account.
+             */
+            key: string;
+        };
         /** heinzel_todo_change_Input */
         heinzel_todo_change_Input: {
             /**
@@ -37444,6 +38059,7 @@ export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaChromeStatus = components['schemas']['ChromeStatus'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
+export type SchemaClaudeTask = components['schemas']['ClaudeTask'];
 export type SchemaCleared = components['schemas']['Cleared'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
 export type SchemaClickSaving = components['schemas']['ClickSaving'];
@@ -37455,6 +38071,7 @@ export type SchemaComingState = components['schemas']['ComingState'];
 export type SchemaCommandList = components['schemas']['CommandList'];
 export type SchemaCommandPrinted = components['schemas']['CommandPrinted'];
 export type SchemaCommandView = components['schemas']['CommandView'];
+export type SchemaCompared = components['schemas']['Compared'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
 export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
@@ -37700,6 +38317,7 @@ export type SchemaNative = components['schemas']['Native'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
 export type SchemaNavigate = components['schemas']['Navigate'];
+export type SchemaNeed = components['schemas']['Need'];
 export type SchemaNeighbour = components['schemas']['Neighbour'];
 export type SchemaNeighbours = components['schemas']['Neighbours'];
 export type SchemaNewHeinzel = components['schemas']['NewHeinzel'];
@@ -37844,6 +38462,7 @@ export type SchemaRule = components['schemas']['Rule'];
 export type SchemaRunCommand = components['schemas']['RunCommand'];
 export type SchemaRunMeasure = components['schemas']['RunMeasure'];
 export type SchemaRunOperation = components['schemas']['RunOperation'];
+export type SchemaRunResult = components['schemas']['RunResult'];
 export type SchemaSamplerState = components['schemas']['SamplerState'];
 export type SchemaSaved = components['schemas']['Saved'];
 export type SchemaSavedFile = components['schemas']['SavedFile'];
@@ -37858,6 +38477,8 @@ export type SchemaScheduledAgentProposal = components['schemas']['ScheduledAgent
 export type SchemaScheduledNotificationPage = components['schemas']['ScheduledNotificationPage'];
 export type SchemaScheduledNotificationPolicy = components['schemas']['ScheduledNotificationPolicy'];
 export type SchemaScheduledNotificationView = components['schemas']['ScheduledNotificationView'];
+export type SchemaScheduledTask = components['schemas']['ScheduledTask'];
+export type SchemaScheduledTasks = components['schemas']['ScheduledTasks'];
 export type SchemaSearchAnswered = components['schemas']['SearchAnswered'];
 export type SchemaSearchQuestion = components['schemas']['SearchQuestion'];
 export type SchemaSearchStanding = components['schemas']['SearchStanding'];
@@ -37934,6 +38555,8 @@ export type SchemaSummaryLine = components['schemas']['SummaryLine'];
 export type SchemaSupervisor = components['schemas']['Supervisor'];
 export type SchemaSystemInfo = components['schemas']['SystemInfo'];
 export type SchemaTagJoin = components['schemas']['TagJoin'];
+export type SchemaTakenOver = components['schemas']['TakenOver'];
+export type SchemaTakeoverPlan = components['schemas']['TakeoverPlan'];
 export type SchemaTalkAsk = components['schemas']['TalkAsk'];
 export type SchemaTalkChosen = components['schemas']['TalkChosen'];
 export type SchemaTalkLength = components['schemas']['TalkLength'];
@@ -37974,6 +38597,7 @@ export type SchemaToolActivity = components['schemas']['ToolActivity'];
 export type SchemaToolPlace = components['schemas']['ToolPlace'];
 export type SchemaToolPlaces = components['schemas']['ToolPlaces'];
 export type SchemaToolReference = components['schemas']['ToolReference'];
+export type SchemaToolUsed = components['schemas']['ToolUsed'];
 export type SchemaToolWork = components['schemas']['ToolWork'];
 export type SchemaTopicPiece = components['schemas']['TopicPiece'];
 export type SchemaTopicsOf = components['schemas']['TopicsOf'];
@@ -38081,6 +38705,8 @@ export type SchemaHeinzelNoteSectionSaveInput = components['schemas']['heinzel_n
 export type SchemaHeinzelNoteTagJoinInput = components['schemas']['heinzel_note_tag_join_Input'];
 export type SchemaHeinzelNoteTagUndoInput = components['schemas']['heinzel_note_tag_undo_Input'];
 export type SchemaHeinzelNoteUndoInput = components['schemas']['heinzel_note_undo_Input'];
+export type SchemaHeinzelOfferScheduledTaskInput = components['schemas']['heinzel_offer_scheduled_task_Input'];
+export type SchemaHeinzelOldTaskIsOffInput = components['schemas']['heinzel_old_task_is_off_Input'];
 export type SchemaHeinzelPauseAgentScheduleInput = components['schemas']['heinzel_pause_agent_schedule_Input'];
 export type SchemaHeinzelPauseJobInput = components['schemas']['heinzel_pause_job_Input'];
 export type SchemaHeinzelPauseOwnEntryInput = components['schemas']['heinzel_pause_own_entry_Input'];
@@ -38098,7 +38724,9 @@ export type SchemaHeinzelProposeRollingConnectedReadInput = components['schemas'
 export type SchemaHeinzelProposeScheduledAgentInput = components['schemas']['heinzel_propose_scheduled_agent_Input'];
 export type SchemaHeinzelProposeSkillDraftInput = components['schemas']['heinzel_propose_skill_draft_Input'];
 export type SchemaHeinzelProposeSkillSharingInput = components['schemas']['heinzel_propose_skill_sharing_Input'];
+export type SchemaHeinzelProposeTakeoverInput = components['schemas']['heinzel_propose_takeover_Input'];
 export type SchemaHeinzelPublishDraftWorkflowInput = components['schemas']['heinzel_publish_draft_workflow_Input'];
+export type SchemaHeinzelPutAwayTakeoverInput = components['schemas']['heinzel_put_away_takeover_Input'];
 export type SchemaHeinzelPutOnDevicesInput = components['schemas']['heinzel_put_on_devices_Input'];
 export type SchemaHeinzelQueueAgentNotificationInput = components['schemas']['heinzel_queue_agent_notification_Input'];
 export type SchemaHeinzelRefreshPlaceInput = components['schemas']['heinzel_refresh_place_Input'];
@@ -38150,6 +38778,7 @@ export type SchemaHeinzelTakeAwayAgentInput = components['schemas']['heinzel_tak
 export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
 export type SchemaHeinzelTakeFolderInput = components['schemas']['heinzel_take_folder_Input'];
 export type SchemaHeinzelTakeOutOfSummaryInput = components['schemas']['heinzel_take_out_of_summary_Input'];
+export type SchemaHeinzelTakeOverInput = components['schemas']['heinzel_take_over_Input'];
 export type SchemaHeinzelTodoChangeInput = components['schemas']['heinzel_todo_change_Input'];
 export type SchemaHeinzelTopicFollowInput = components['schemas']['heinzel_topic_follow_Input'];
 export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_write_Input'];
@@ -39949,6 +40578,58 @@ export interface operations {
             };
         };
     };
+    heinzel_claude_task: {
+        parameters: {
+            query: {
+                /** @description The task, as `claude-tasks` names it; no name of an account. */
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeoverPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_claude_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTasks"];
+                };
+            };
+        };
+    };
     heinzel_coming: {
         parameters: {
             query?: {
@@ -40066,6 +40747,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_compare_takeover: {
+        parameters: {
+            query: {
+                /** @description The task, as `claude-tasks` names it; no name of an account. */
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Compared"];
                 };
             };
             /** @description Validation Error */
@@ -42537,6 +43250,72 @@ export interface operations {
             };
         };
     };
+    heinzel_offer_scheduled_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_offer_scheduled_task_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_old_task_is_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_old_task_is_off_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_outside_agents: {
         parameters: {
             query?: never;
@@ -43235,6 +44014,39 @@ export interface operations {
             };
         };
     };
+    heinzel_propose_takeover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_propose_takeover_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_publish_draft_workflow: {
         parameters: {
             query?: never;
@@ -43255,6 +44067,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DraftPublicationTerms"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_put_away_takeover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_put_away_takeover_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTasks"];
                 };
             };
             /** @description Validation Error */
@@ -45394,6 +46239,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["heinzel__modules__heinzel___context_models__ChatSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_take_over: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_take_over_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakenOver"];
                 };
             };
             /** @description Validation Error */

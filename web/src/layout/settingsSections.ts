@@ -267,6 +267,7 @@ export const PAGES: Page[] = [
     icon: Download,
     heading: "computer",
     owns: [],
+    keywords: "scheduled tasks watchdog cron take over skills servers",
   },
   {
     id: "updates",

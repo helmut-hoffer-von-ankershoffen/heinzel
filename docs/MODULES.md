@@ -216,6 +216,14 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List the outside agents that give your Heinzels tasks, with their last use and what they may hear. | `hz heinzel outside-agents` | — | — | `GET /api/heinzel/outside-agents` |  |  |
 | Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more. | `hz heinzel take-away-agent` | — | — | `POST /api/heinzel/take-away-agent` | yes |  |
 | Let an outside agent work with your Heinzels again; what it may hear is asked anew. | `hz heinzel let-agent-in` | — | — | `POST /api/heinzel/let-agent-in` | yes |  |
+| List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each. | `hz heinzel claude-tasks` | `heinzel_claude_tasks` | — | `GET /api/heinzel/claude-tasks` |  |  |
+| Show what a scheduled task does, when, what it needs, and which of that a Heinzel has. | `hz heinzel claude-task` | `heinzel_claude_task` | — | `GET /api/heinzel/claude-task` |  |  |
+| Show the latest results of a scheduled task and of the Heinzel that does it too. | `hz heinzel compare-takeover` | — | — | `GET /api/heinzel/compare-takeover` |  |  |
+| Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses. | `hz heinzel propose-takeover` | `heinzel_propose_takeover` | — | `POST /api/heinzel/propose-takeover` | yes |  |
+| Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over. | `hz heinzel offer-scheduled-task` | `heinzel_offer_scheduled_task` | — | `POST /api/heinzel/offer-scheduled-task` | yes |  |
+| Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is. | `hz heinzel take-over` | — | — | `POST /api/heinzel/take-over` | yes |  |
+| Put an agent's suggestion about a scheduled task away. | `hz heinzel put-away-takeover` | — | — | `POST /api/heinzel/put-away-takeover` | yes |  |
+| Say that you switched the old task off, where hz can't see it; hz switches nothing off at Claude. | `hz heinzel old-task-is-off` | — | — | `POST /api/heinzel/old-task-is-off` | yes |  |
 | List the topics of your Heinzels: who follows each, and how much was said there. | `hz heinzel topics` | — | — | `GET /api/heinzel/topics` |  |  |
 | Read what was said in a topic, word for word, from its first day on. | `hz heinzel topic` | — | — | `GET /api/heinzel/topic` |  |  |
 | Write into a topic: every Heinzel that follows it hears of it. | `hz heinzel topic-write` | — | — | `POST /api/heinzel/topic-write` | yes |  |

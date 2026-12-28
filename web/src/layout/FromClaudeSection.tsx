@@ -161,7 +161,8 @@ function SkillRow({ skill }: { skill: Skill }) {
   );
 }
 
-export function FromClaudeSection() {
+/** `children`: what stands above the servers, such as the scheduled tasks. */
+export function FromClaudeSection({ children }: { children?: ReactNode }) {
   const claude = useClaude();
   return (
     <>
@@ -181,6 +182,7 @@ export function FromClaudeSection() {
         </Button>
       </div>
       <p className="mb-4 text-sm text-muted-foreground">{t("fromClaude.intro")}</p>
+      {children}
       <Loaded query={claude}>
         {(scan) => (
           <>

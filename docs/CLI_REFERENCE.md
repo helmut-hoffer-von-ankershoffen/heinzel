@@ -947,7 +947,10 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `chat-turn-steps`: Show every step of one turn in plain...
 * `check`: (expert) Check contracts and list every...
+* `claude-task`: Show what a scheduled task does, when,...
+* `claude-tasks`: List the scheduled tasks of Claude on this...
 * `coming`: Show what all your Heinzels do by...
+* `compare-takeover`: Show the latest results of a scheduled...
 * `crew-net`: Show who of your Heinzels talks with whom,...
 * `crew-talk`: Read what two Heinzels wrote to each...
 * `data-rights`: Show what this Heinzel may read of your...
@@ -993,6 +996,8 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `note-tag-undo`: Bring two tags back that were made one.
 * `note-undo`: Take the last change of a note back;...
 * `notes`: List or search the notes your Heinzels...
+* `offer-scheduled-task`: Describe a scheduled task hz can&#x27;t see,...
+* `old-task-is-off`: Say that you switched the old task off,...
 * `outside-agents`: List the outside agents that give your...
 * `own-schedule`: Show when a Heinzel wakes itself and with...
 * `pause-job`: Pause a job; it runs at none of its times...
@@ -1003,8 +1008,10 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `profile`: Save this Heinzel&#x27;s name or look against...
 * `propose-check-in`: Propose local five-minute check-ins; the...
 * `propose-scheduled-agent`: Save an inert agent execution proposal; it...
+* `propose-takeover`: Suggest that a Heinzel takes over a...
 * `prune`: (expert) Delete drafts and records older...
 * `publish-draft-workflow`: Publish only the exact standing draft...
+* `put-away-takeover`: Put an agent&#x27;s suggestion about a...
 * `put-on-devices`: Put a widget on your iPhone, iPad and the...
 * `refresh-place`: Ask a place anew which tools it has.
 * `release-workflow`: Read the published workflow and durable...
@@ -1056,6 +1063,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `take-away-agent`: Take an outside agent&#x27;s access to your...
 * `take-back-data`: Take back that this Heinzel may read a...
 * `take-out-of-summary`: Take a line of yours out of a chat&#x27;s...
+* `take-over`: Make a Heinzel that does this scheduled...
 * `task-give`: (expert) Give a Heinzel a task as an...
 * `task-say`: (expert) Answer a Heinzel&#x27;s question about...
 * `task-wait`: (expert) Wait until a task of an outside...
@@ -1644,6 +1652,42 @@ $ hz heinzel check [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel claude-task`
+
+Show what a scheduled task does, when, what it needs, and which of that a Heinzel has.
+
+**Usage**:
+
+```console
+$ hz heinzel claude-task [OPTIONS] {key}
+```
+
+**Arguments**:
+
+* `key <str>`: The task, as `claude-tasks` names it; no name of an account.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel claude-tasks`
+
+List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each.
+
+**Usage**:
+
+```console
+$ hz heinzel claude-tasks [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel coming`
 
 Show what all your Heinzels do by themselves in the next days, by day and time.
@@ -1657,6 +1701,26 @@ $ hz heinzel coming [OPTIONS]
 **Options**:
 
 * `--days <int>`: How many days, today counted.  [default: 7]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel compare-takeover`
+
+Show the latest results of a scheduled task and of the Heinzel that does it too.
+
+**Usage**:
+
+```console
+$ hz heinzel compare-takeover [OPTIONS] {key}
+```
+
+**Arguments**:
+
+* `key <str>`: The task, as `claude-tasks` names it; no name of an account.  [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2584,6 +2648,52 @@ $ hz heinzel notes [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel offer-scheduled-task`
+
+Describe a scheduled task hz can&#x27;t see, such as one in a cloud, for a Heinzel to take over.
+
+**Usage**:
+
+```console
+$ hz heinzel offer-scheduled-task [OPTIONS] {agent} {title} {prompt}
+```
+
+**Arguments**:
+
+* `agent <str>`: What the agent is called.  [required]
+* `title <str>`: Its name.  [required]
+* `prompt <str>`: The whole prompt.  [required]
+
+**Options**:
+
+* `--cron <str>`: Its times as a cron line of five fields in local time; or empty.
+* `--tools <list[str]>`: The tools it uses, by Claude&#x27;s names, like Bash.
+* `--folders <list[str]>`: The folders it works in, as full paths.
+* `--changes / --no-changes`: Whether it changes files in them.  [default: no-changes]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel old-task-is-off`
+
+Say that you switched the old task off, where hz can&#x27;t see it; hz switches nothing off at Claude.
+
+**Usage**:
+
+```console
+$ hz heinzel old-task-is-off [OPTIONS] {key}
+```
+
+**Arguments**:
+
+* `key <str>`: The task, as `claude-tasks` names it; no name of an account.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel outside-agents`
 
 List the outside agents that give your Heinzels tasks, with their last use and what they may hear.
@@ -2793,6 +2903,27 @@ $ hz heinzel propose-scheduled-agent [OPTIONS] {session_id} {request_id} {contra
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel propose-takeover`
+
+Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses.
+
+**Usage**:
+
+```console
+$ hz heinzel propose-takeover [OPTIONS] {key} {agent}
+```
+
+**Arguments**:
+
+* `key <str>`: The task, as `claude-tasks` names it; no name of an account.  [required]
+* `agent <str>`: What the agent is called.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel prune`
 
 (expert) Delete drafts and records older than ` retention_days` (default 90); receipts are kept.
@@ -2826,6 +2957,26 @@ $ hz heinzel publish-draft-workflow [OPTIONS] {session_id} {request_id} {JSON} {
 * `request_id <str>`: [required]
 * `JSON <str>`: The complete exact terms displayed at human review. JSON, @FILE with it, or - for standard input.  [required]
 * `approval_proof <str>`: Private proof supplied only by the trusted in-process confirmation boundary.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel put-away-takeover`
+
+Put an agent&#x27;s suggestion about a scheduled task away.
+
+**Usage**:
+
+```console
+$ hz heinzel put-away-takeover [OPTIONS] {key}
+```
+
+**Arguments**:
+
+* `key <str>`: The task, as `claude-tasks` names it; no name of an account.  [required]
 
 **Options**:
 
@@ -3934,6 +4085,27 @@ $ hz heinzel take-out-of-summary [OPTIONS] {session_id} {line_id}
 
 * `session_id <str>`: [required]
 * `line_id <str>`: The line, as `chat-summary` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel take-over`
+
+Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is.
+
+**Usage**:
+
+```console
+$ hz heinzel take-over [OPTIONS] {key} {digest}
+```
+
+**Arguments**:
+
+* `key <str>`: The task, as `claude-tasks` names it; no name of an account.  [required]
+* `digest <str>`: The digest of the plan you read.  [required]
 
 **Options**:
 

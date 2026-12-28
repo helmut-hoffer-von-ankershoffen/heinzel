@@ -32,6 +32,7 @@ import { runtime } from "./messages/runtime";
 import { settings } from "./messages/settings";
 import { shell } from "./messages/shell";
 import { skills } from "./messages/skills";
+import { takeover } from "./messages/takeover";
 import { todo } from "./messages/todo";
 import { topics } from "./messages/topics";
 import { workspaces } from "./messages/workspaces";
@@ -71,6 +72,7 @@ const en = {
   ...settings,
   ...shell,
   ...skills,
+  ...takeover,
   ...workspaces,
 } as const;
 

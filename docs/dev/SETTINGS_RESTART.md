@@ -87,7 +87,7 @@ set of modules truly needs a restart.
 | `heinzel.retention_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.shared_folder` | no | Read again whenever a Heinzel or the page opens the shared folder. |
 | `heinzel.outside_agents` | no | Read again at every call of an agent; the switch is on the MCP page. |
-| `heinzel.outside_agents_over_http` | yes | The tools of the server for agents with a token are listed as it starts. |
+| `heinzel.outside_agents_over_http` | yes | The tools of the server for agents with a token are listed as it starts. Switched off, it holds at the next call. |
 | `heinzel.searches_month_max` | no | Read again before every search. |
 | `heinzel.searches_ask_first` | no | Read again before every search. |
 | `org.handle` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
