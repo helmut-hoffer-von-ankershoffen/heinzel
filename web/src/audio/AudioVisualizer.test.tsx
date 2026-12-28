@@ -14,10 +14,16 @@ vi.mock("./capture", () => ({
   captureAudio: vi.fn(),
   captureMicrophone: vi.fn(() => new Promise(() => undefined)),
   systemAudioAvailable: vi.fn(async () => false),
-  hasDesktopAudio: vi.fn(
+  hearsLevelsOnly: vi.fn(
     () =>
-      typeof (globalThis as { heinzelDesktop?: { systemAudio?: unknown } }).heinzelDesktop?.systemAudio === "function",
+      typeof (globalThis as { heinzelDesktop?: { systemLevels?: unknown } }).heinzelDesktop?.systemLevels ===
+      "function",
   ),
+  hasDesktopAudio: vi.fn(() => {
+    const desktop = (globalThis as { heinzelDesktop?: { systemAudio?: unknown; systemLevels?: unknown } })
+      .heinzelDesktop;
+    return typeof desktop?.systemAudio === "function" || typeof desktop?.systemLevels === "function";
+  }),
 }));
 
 const stop = vi.fn();
@@ -929,8 +935,11 @@ describe("AudioVisualizer", () => {
     }
   });
 
-  it("lets the iOS app retry a transient system audio failure", async () => {
-    vi.stubGlobal("heinzelDesktop", { mobileWorkspace: true, workspaceAudio: false, systemAudio: vi.fn() });
+  it.each([
+    ["iOS", { mobileWorkspace: true }],
+    ["Mac", { clientFlavor: "native", clientOS: "macOS" }],
+  ])("lets the %s app retry a transient system audio failure", async (_app, bridge) => {
+    vi.stubGlobal("heinzelDesktop", { ...bridge, workspaceAudio: false, systemAudio: vi.fn() });
     vi.mocked(systemAudioAvailable).mockResolvedValue(true);
     vi.mocked(captureAudio)
       .mockRejectedValueOnce(new Error("Audio could not start. Try again."))
@@ -943,6 +952,56 @@ describe("AudioVisualizer", () => {
       expect(sessionStorage.getItem("hz.audio.nosystem")).not.toBe("1");
       fireEvent.click(pane().getByRole("radio", { name: "System audio" }));
       await waitFor(() => expect(captureAudio).toHaveBeenCalledTimes(2));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    [{ clientFlavor: "native", clientOS: "macOS" }, /only for the hz on this Mac\. Update the app/],
+    [{ clientFlavor: "native", clientOS: "iPadOS", mobileWorkspace: true }, /needs iOS 27 or iPadOS 27/],
+    [
+      { clientFlavor: "native", clientOS: "macOS", systemAudio: vi.fn() },
+      /cannot offer system audio here at the moment/,
+    ],
+  ])("says in one line why the app does not offer system audio (%#)", async (bridge, line) => {
+    vi.stubGlobal("heinzelDesktop", bridge);
+    try {
+      render(<AudioVisualizer />);
+      open();
+      expect(await pane().findByText(line)).toBeVisible();
+      expect(screen.queryByRole("radio", { name: "System audio" })).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers system audio once the window comes to the front after the app said no while it was switching", async () => {
+    vi.stubGlobal("heinzelDesktop", { clientFlavor: "native", clientOS: "macOS", systemLevels: vi.fn() });
+    try {
+      render(<AudioVisualizer />);
+      open();
+      expect(await pane().findByText(/at the moment/)).toBeVisible();
+      vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+      fireEvent.focus(window);
+      expect(await pane().findByRole("radio", { name: "System audio" })).toBeVisible();
+      expect(pane().queryByText(/at the moment/)).not.toBeInTheDocument();
+      expect(captureAudio).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says that an hz on another computer gets levels and no sound", async () => {
+    vi.stubGlobal("heinzelDesktop", { clientFlavor: "native", clientOS: "macOS", systemLevels: vi.fn() });
+    vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+    vi.mocked(captureAudio).mockResolvedValueOnce({ ...captured, label: "System audio" });
+    try {
+      render(<AudioVisualizer />);
+      open();
+      fireEvent.click(await pane().findByRole("radio", { name: "System audio" }));
+      await waitForSource("System audio");
+      expect(pane().getByText(/It gets only how loud your Mac plays .* no sound/)).toBeVisible();
     } finally {
       vi.unstubAllGlobals();
     }

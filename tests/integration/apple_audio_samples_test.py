@@ -1,4 +1,4 @@
-"""Exercise the Mac tap's PCM buffer without starting a capture or opening an app."""
+"""Exercise the Mac tap's PCM buffer, each workspace's yes and another computer's levels, with no capture or app."""
 
 import platform
 import plistlib
@@ -31,18 +31,27 @@ def test_background_capture_is_ios_app_only():
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Core Audio requires macOS")
 @pytest.mark.timeout(75)
-def test_tap_samples_deliver_and_bound_pcm(tmp_path):
-    probe = tmp_path / "audio-samples"
+@pytest.mark.parametrize(
+    ("fixture", "flags"),
+    [
+        ("tests/fixtures/apple-audio-samples.swift", []),
+        ("apple/tests/SystemAudioConsentTests.swift", ["-parse-as-library"]),
+    ],
+    ids=["samples", "consent-and-levels"],
+)
+def test_the_tap_hands_over_what_it_may(tmp_path, fixture, flags):
+    probe = tmp_path / "audio-probe"
     subprocess.run(
         [
             "xcrun",
             "swiftc",
+            *flags,
             "-swift-version",
             "6",
             "-target",
             f"{platform.machine()}-apple-macosx15.0",
             str(ROOT / "apple/App/SystemAudio.swift"),
-            str(ROOT / "tests/fixtures/apple-audio-samples.swift"),
+            str(ROOT / fixture),
             "-o",
             str(probe),
         ],

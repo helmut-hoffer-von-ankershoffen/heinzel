@@ -10,6 +10,8 @@ export const notify = {
   "audio.visualizerHelpMicrophone": "Nothing is recorded or uploaded. The microphone hears the room.",
   "audio.visualizerHelpSystem":
     "Nothing is recorded or uploaded. Heinzel listens to system audio after you allow it; the Mac app remembers your choice.",
+  "audio.visualizerHelpLevels":
+    "This hz runs on another computer. It gets only how loud your Mac plays and a coarse picture of low and high tones, no sound. The Mac app asks once for this workspace; take it back in its Connection Help.",
   "audio.visualizerHelpShared": "Nothing is recorded or uploaded. Sharing a tab shows your browser's sharing bar.",
   "audio.visualizerHelpOwn": "Nothing is recorded or uploaded. This browser shows Heinzel's own sound only.",
   "sound.title": "Sound",

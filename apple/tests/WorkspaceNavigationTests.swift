@@ -74,6 +74,35 @@ private final class FixtureWindow: NSWindow {
         }
     }
 
+    /// The page's bridge to system audio. No yes is recorded here, so nothing can open a tap.
+    @MainActor static func systemAudio(in tab: WKWebView, remote: Bool, select: (Bool) -> Void) async throws {
+        precondition(SystemAudioConsent.others().isEmpty && !UserDefaults.standard.bool(forKey: SystemAudioConsent.key))
+        func answer(_ call: String) async throws -> String? {
+            try await tab.callAsyncJavaScript("return String(await \(call))", contentWorld: .page) as? String
+        }
+        let kinds = try await answer("['systemAudio', 'nativeAudio', 'systemLevels'].map(name => typeof window.heinzelDesktop[name])")
+        precondition(kinds == (remote ? "undefined,undefined,function" : "function,function,undefined"), "Wrong bridge: \(kinds ?? "")")
+        let bridge = remote ? "window.heinzelDesktop.systemLevels" : "window.heinzelDesktop.nativeAudio"
+        let available = remote ? "\(bridge)('available')" : "window.heinzelDesktop.systemAudio()"
+        let offered = try await answer(available), resumed = try await answer("\(bridge)('resume')")
+        precondition(offered == "true", "System audio is not offered")
+        precondition(resumed == "click", "A page restored system audio without a yes")
+        // Past the bridge, straight to the app, as a changed page could: still no start without the person's click.
+        let raw = try await answer("window.webkit.messageHandlers.heinzelAudio.postMessage('start')")
+        let read = try await answer("window.webkit.messageHandlers.heinzelAudio.postMessage('read')")
+        precondition(raw == "false" && read == "null", "A page started system audio on its own")
+        // A page the app is still switching to asks before it is selected, and is answered once it is.
+        select(false)
+        _ = try await tab.evaluateJavaScript("window.offered = 'waiting'; void \(available).then(value => { window.offered = String(value); }); true")
+        try await Task.sleep(for: .milliseconds(300))
+        let early = try await tab.evaluateJavaScript("window.offered") as? String
+        precondition(early == "waiting", "Answered a page that is not shown: \(early ?? "")")
+        select(true)
+        try await wait("The page never learned of system audio") {
+            try await tab.evaluateJavaScript("window.offered") as? String == "true"
+        }
+    }
+
     @MainActor static func main() async throws {
         let args = CommandLine.arguments
         let token = ProcessInfo.processInfo.environment["FIXTURE_SESSION"]!
@@ -82,10 +111,11 @@ private final class FixtureWindow: NSWindow {
         let certificate = try Data(contentsOf: URL(fileURLWithPath: args[3]))
         var view: WKWebView?
         var established = false
+        var selected = true
         var opened = 0
         var issues: [WorkspaceProblem] = []
         let host = NSHostingView(rootView: WorkspaceView(endpoint: endpoint, isObscured: false,
-            registerPage: { view = $0 }, requiresVerification: { !established },
+            registerPage: { view = $0 }, isSelected: { selected }, requiresVerification: { !established },
             isMenuWorkspaceCurrent: { true }, openWorkspaceChooser: { opened += 1; return true },
             selectedWorkspaceName: { "Studio" }, ready: { established = true }, reportError: { issues.append($0) }))
         let window = FixtureWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 440),
@@ -128,6 +158,7 @@ private final class FixtureWindow: NSWindow {
         _ = try await tab.evaluateJavaScript("\(item).click()")
         try await wait("Chooser action did not reach native host") { opened == 1 }
         try await wait("Menu stayed open") { try await tab.evaluateJavaScript("document.querySelector('[role=menu]') === null") as? Bool == true }
+        try await systemAudio(in: tab, remote: endpoint.origin.scheme == "https") { selected = $0 }
         // A 503 resource now coincides with lifecycle rejecting the credential. Only the latter reaches recovery.
         _ = try await tab.evaluateJavaScript("location.assign('/denied')")
         try await wait("Confirmed loss was not reported") { !issues.isEmpty }

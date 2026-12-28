@@ -1886,6 +1886,7 @@ struct ConnectionView: View {
         if connectFlow?.address == item.address { connectFlow = nil }
         let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
         if let removed = Endpoint(item.address), let host = removed.origin.host() {
+            SystemAudioConsent(origin: removed.origin).withdraw()
             PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: removed), removed: true)
             let earlier = siteDataRemoval
             siteDataRemoval = Task {
@@ -2856,6 +2857,7 @@ struct ConnectionView: View {
             }
             if message.blocksSession { confirmedOrigin = nil }
             if message.revokesAccess && endpoint.origin.scheme == "https" {
+                SystemAudioConsent(origin: endpoint.origin).withdraw()
                 PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
             }
             if message == .signIn && endpoint.origin.scheme == "https" {
@@ -4192,6 +4194,7 @@ struct ConnectionView: View {
 
     private func disconnect() {
         if let endpoint, endpoint.origin.scheme == "https" {
+            SystemAudioConsent(origin: endpoint.origin).withdraw()
             PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
             #if os(iOS)
             remember(left: endpoint.origin, .signedOut)
@@ -4331,6 +4334,7 @@ struct ConnectionView: View {
                 if lost.issue.blocksSession {
                     confirmedOrigin = nil
                     if lost.issue.revokesAccess {
+                        SystemAudioConsent(origin: target.origin).withdraw()
                         PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: target))
                     }
                     if lost.issue == .signIn { needsSignIn.insert(watch.origin) }
@@ -4950,6 +4954,14 @@ private struct ConnectionHelp: View {
     @Environment(\.openURL) private var openURL
     @State private var run = 1
     @State private var audioRun = 0
+    #if os(macOS)
+    @State private var audioYes = ConnectionHelp.systemAudioYes()
+
+    private static func systemAudioYes() -> [URL] {
+        ([URL(string: "http://127.0.0.1")].compactMap { $0 } + SystemAudioConsent.others().compactMap { URL(string: $0) })
+            .filter { SystemAudioConsent(origin: $0).allowed }
+    }
+    #endif
     @State private var checking = true
     @State private var testingAudio = false
     @State private var askingPermission = false
@@ -5025,12 +5037,8 @@ private struct ConnectionHelp: View {
     }
 
     private var canTestSystemAudio: Bool {
-        Self.canTestSystemAudio(for: activeWorkspace)
-    }
-
-    fileprivate static func canTestSystemAudio(for workspace: Endpoint?) -> Bool {
         #if os(macOS)
-        SystemAudio.available && (workspace == nil || workspace?.origin.scheme == "http")
+        SystemAudio.available
         #elseif canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
         if #available(iOS 27, *) { SystemAudio.available } else { false }
         #else
@@ -5071,7 +5079,7 @@ private struct ConnectionHelp: View {
             #endif
         }
         #if os(macOS)
-        return Result(.optional, "Open a local Mac workspace to test sharing")
+        return Result(.unavailable, "System audio capture is unavailable on this Mac")
         #elseif targetEnvironment(simulator)
         return Result(.unavailable, "Requires a physical device running \(systemName) 27 or later")
         #else
@@ -5297,6 +5305,16 @@ private struct ConnectionHelp: View {
             if canTestSystemAudio {
                 Button("Test System Audio") { audioRun += 1 }.buttonStyle(.bordered)
             }
+            #if os(macOS)
+            // Every yes can be taken back here, also that of a workspace that is not open.
+            ForEach(audioYes, id: \.self) { origin in
+                let consent = SystemAudioConsent(origin: origin)
+                Button("Stop Sharing with " + (consent.onThisMac ? "This Mac" : origin.host(percentEncoded: false) ?? origin.absoluteString)) {
+                    consent.withdraw()
+                    audioYes = Self.systemAudioYes()
+                }.buttonStyle(.bordered)
+            }
+            #endif
         case .notifications:
             if results[.notifications]?.status == .optional {
                 Button("Enable Notifications") { Task { await requestNotifications() } }.buttonStyle(.bordered)
@@ -5380,9 +5398,6 @@ private struct ConnectionHelp: View {
 
     fileprivate static func audioAvailability(for workspace: Endpoint?) -> Result {
         #if os(macOS)
-        if let workspace, workspace.origin.scheme != "http" {
-            return Result(.optional, "System audio is available in the local Mac workspace")
-        }
         return SystemAudio.available ? Result(.optional, "System audio is available to test with your permission")
                                      : Result(.unavailable, "System audio capture is unavailable on this Mac")
         #elseif canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
@@ -5457,13 +5472,19 @@ private struct ConnectionHelp: View {
                 return Result(.off, "System audio sharing is off. Try again.")
             }
             let confirmed = await withTaskCancellationHandler {
-                await capture.confirm(in: window)
+                await capture.confirm(SystemAudio.testQuestion, in: window)
             } onCancel: {
                 Task { @MainActor in capture.stop() }
             }
             guard confirmed else { return Result(.off, "System audio sharing is off. Try again.") }
             #endif
-            guard !Task.isCancelled, await capture.start() else {
+            guard !Task.isCancelled else { return Result(.off, "System audio sharing didn’t start. Try again.") }
+            #if os(macOS)
+            let started = await capture.start(.levels)
+            #else
+            let started = await capture.start()
+            #endif
+            guard started else {
                 return Result(.off, "System audio sharing didn’t start. Try again.")
             }
             for _ in 0..<20 {
