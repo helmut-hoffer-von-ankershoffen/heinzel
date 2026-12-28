@@ -17,6 +17,8 @@ MOST_OPEN: Final = 20
 """So many tasks of one agent may be open at the same time."""
 ALL_OPEN: Final = 40
 """And so many of all agents together: a program on this computer can call itself anything."""
+MOST_WORDS: Final = 6
+"""So many words of an agent one task takes, the task itself being the first, until its person speaks again."""
 LONGEST_LOOK: Final = 50
 """So many seconds a look may wait for a change."""
 MAX_TASK: Final = 8_000
@@ -212,6 +214,7 @@ class Tasks(BaseModel):
 __all__ = [
     "LONGEST_LOOK",
     "MOST_OPEN",
+    "MOST_WORDS",
     "OPEN",
     "Agent",
     "Find",
