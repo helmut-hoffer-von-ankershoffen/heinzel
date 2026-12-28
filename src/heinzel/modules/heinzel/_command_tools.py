@@ -1,6 +1,6 @@
 """The hands of a Heinzel: `run` starts commands on this Mac, `processes` looks at them and stops them (ADR 0224).
 
-Every turn has them where the flag `heinzel_hands` is on, a run of a job as well. What a command may use, the person's
+Every turn has them unless `heinzel_hands` is switched off, a run of a job as well. What a command may use, the person's
 wishes and what the turn has read so far decide (`_commands`). What a command prints may be a stranger's words: then the
 turn is marked before the model hears it, as after a page or a file (ADR 0193).
 
@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_kept",
     "heinzel.modules.heinzel._command_others",
+    "heinzel.modules.heinzel._command_start",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._data_journal",
@@ -40,6 +41,7 @@ from heinzel.modules.heinzel._command_models import (
     spent,
 )
 from heinzel.modules.heinzel._command_others import BEGINS, others, stop_other
+from heinzel.modules.heinzel._command_start import programs
 from heinzel.modules.heinzel._commands import Commands, Known, Running, Turn
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._data_journal import READ, note_read, note_stranger
@@ -61,6 +63,15 @@ _LINES: Final = 400
 """The most lines of one look into an output."""
 
 
+_OFF: Final = (
+    "Commands are switched off on this Mac. Say so in a sentence when you are asked for one, and also when one "
+    "would do at once what you can't or what takes you many steps, such as counting or changing something in all notes "
+    "or files. Say then where your person can switch them on: in hz's Settings, page “Heinzels”, the switch “Commands "
+    "on this Mac”; and offer what you can do without. Only they switch it on: never offer to do it, and don't send "
+    "them to a terminal instead. "
+)
+
+
 class _Run(BaseModel):
     commands: list[Asked] = Field(min_length=1, max_length=AT_ONCE)
 
@@ -80,10 +91,14 @@ class HandTools(TalkTools):
         self._hands: Commands | None = None
         self.changed: list[str] = []
         """The files that are different since the last call of `run`, for the record of the turn."""
+        self.says = ""
+        """What the turn is told about commands beside its tools: only where the person could switch them on."""
         self._mac = kernel
         self._helpers = partial(others, kernel, session) if kernel is not None else list[Row]
         if kernel is not None and Commands.able(kernel, crud):
             self._hands = Commands(kernel, crud, session)
+        elif kernel is not None and Commands.possible(kernel, crud):
+            self.says = _OFF
 
     @property
     @override
@@ -96,7 +111,7 @@ class HandTools(TalkTools):
         """How the model sees them."""
         if self._hands is None:
             return super().schemas()
-        return [*super().schemas(), *_schemas(sorted(Commands.programs()), online=Commands.online())]
+        return [*super().schemas(), *_schemas(sorted(programs()), online=Commands.online())]
 
     @override
     def _do(self, name: str, arguments: "dict[str, JsonValue]") -> str:
@@ -157,7 +172,7 @@ class HandTools(TalkTools):
     def _as_it_stands(self) -> Turn:
         watched = not self._run and self._rights is not None and self._rights.attended
         heard = 0 if not self._heard_a_stranger() else GIVEN if self._only_what_was_given() else STRANGER
-        return Turn(self._turn or "", watched=watched, heard=heard)
+        return Turn(self._turn or "", watched=watched, heard=heard, read=self._read_data())
 
     def _only_what_was_given(self) -> bool:
         """Whether every foreign word of this chat came in a file or folder its person gave it."""
@@ -218,9 +233,9 @@ class HandTools(TalkTools):
     def _one(self, hands: Commands, wanted: _Processes) -> str:
         if wanted.id.startswith(BEGINS):
             return self._helper(wanted.id)
-        known = hands.get(wanted.id)
-        place = hands.printed(known.about)
-        text, first, more = words.lines_of(place, wanted.from_line, _LINES, words.HEARD)
+        known, place, (text, first, more) = hands.heard(
+            hands.get(wanted.id), lambda place: words.lines_of(place, wanted.from_line, _LINES, words.HEARD)
+        )
         self._mark([known])
         if known.ended is not None:
             hands.tell(known.about.id)  # it hears of the end now, and need not be woken for it

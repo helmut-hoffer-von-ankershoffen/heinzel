@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 import pytest
 
 from heinzel import CurrentUser
-from heinzel.heads.web._widget_cards import FEATURE
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
 from heinzel.modules.heinzel._artifact_models import Artifact, GivenValue, Page
 from heinzel.modules.heinzel._change_models import Author
@@ -66,7 +65,6 @@ class Cards(World):
 
 @pytest.fixture
 def cards(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     return Cards(make_kernel, monkeypatch)
 
 
@@ -193,7 +191,7 @@ def test_too_many_presses_in_a_minute_wait(cards):
 
 
 def test_a_device_without_the_right_to_press_only_reads(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", f"{FEATURE},push_notices")
+    monkeypatch.setenv("HZ_FEATURES", "push_notices")
     cards = Cards(make_kernel, monkeypatch, scopes=("share.send",))
     name = water(cards)
     key = button_of(cards.get("widget-card", id=name).json())

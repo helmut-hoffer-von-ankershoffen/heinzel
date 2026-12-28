@@ -169,6 +169,17 @@ describe("PushSettings", () => {
     expect(await screen.findByText("iPhone")).toBeInTheDocument();
   });
 
+  it("asks a paired app for a key that may also press its widgets", async () => {
+    localStorage.setItem("hz.device", "hzd_paired");
+    const push = vi.fn(async () => null);
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user } = show();
+    await user.click(await screen.findByRole("button", { name: "Push to this device" }));
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith({ action: "enable", paired: true, widgets: ["widget.press"] }),
+    );
+  });
+
   it("in the app, turning this device off forgets its key and unregisters it at hz", async () => {
     const push = vi.fn(async ({ action }: { action: string }) =>
       action === "status"

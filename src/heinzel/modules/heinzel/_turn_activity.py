@@ -31,6 +31,16 @@ _PLAIN_NAMES: Final = frozenset(
     ]
 )
 """The turn's own tools whose name is written down without a source in front of it."""
+UNKNOWN: Final = "unknown"
+"""A step whose recorded name is no tool's: it stays in the list, and what stands there as its name is not repeated."""
+
+
+def _known(name: str) -> bool:
+    return (
+        name == "text.word_count"
+        or name in _PLAIN_NAMES
+        or re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}:[a-z][a-z0-9-]{0,127}", name) is not None
+    )
 
 
 def interactive_turn_id(request_id: str) -> str:
@@ -119,11 +129,6 @@ class TurnActivityProjection:
                 event.turn not in starts
                 or starts[event.turn] >= event.seq
                 or not isinstance(name, str)
-                or (
-                    name != "text.word_count"
-                    and name not in _PLAIN_NAMES
-                    and re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}:[a-z][a-z0-9-]{0,127}", name) is None
-                )
                 or status not in {"requested", "completed", "failed", "denied"}
                 or (name == "unavailable" and status != "denied")
             ):
@@ -134,7 +139,7 @@ class TurnActivityProjection:
                     seq=event.seq,
                     at=event.ts,
                     turn_id=event.turn,
-                    tool=name,
+                    tool=name if _known(name) else UNKNOWN,
                     status=cast("Literal['requested', 'completed', 'failed', 'denied']", status),
                 )
             )

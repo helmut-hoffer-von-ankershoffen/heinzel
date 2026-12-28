@@ -109,6 +109,7 @@ it("shows a text that waits in the same list, and says what came of it", async (
   expect(screen.queryByText("Yes, at four.")).not.toBeInTheDocument();
   await waitFor(() => expect(document.querySelector("output")).toHaveTextContent("0"));
   expect(screen.getByText("Approved. It went to emma@example.com.")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Waiting for your answer" })).not.toBeInTheDocument();
 });
 
 it("goes on showing one of which nobody knows whether it was sent", async () => {

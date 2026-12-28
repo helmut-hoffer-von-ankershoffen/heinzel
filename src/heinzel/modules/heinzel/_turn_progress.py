@@ -186,7 +186,9 @@ def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, 
     return tell
 
 
-def turn_steps(events: Iterable[SessionEvent], turn: str, titles: Titles, *, running: bool) -> list[TurnStep]:
+def turn_steps(
+    events: Iterable[SessionEvent], turn: str, titles: Callable[[str], str], *, running: bool
+) -> list[TurnStep]:
     """Every tool call of `turn` in order, each with its end if it has one."""
     found: dict[str, TurnStep] = {}
     for event in events:

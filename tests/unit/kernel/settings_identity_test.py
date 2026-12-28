@@ -29,9 +29,11 @@ USER_ONLY = {
     "disabled_modules": ("['notes']", frozenset({"notes"}), "[]"),
     "expert": ("true", True, "false"),
     "features": ("['mine']", frozenset({"mine"}), "['theirs']"),
+    "heinzel_hands": ("false", False, "true"),
+    "heinzel_hands_network": ("false", False, "true"),
+    "heinzel_things": ("false", False, "true"),
     "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),
     "mcp_http": ("false", False, "true"),
-    "native_widgets": ("false", False, "true"),
     "plugins_enabled": ("false", False, "true"),
     "state_dir": ("'/mine/state'", Path("/mine/state"), "'/theirs/state'"),
     "ui_allowed_origins": (
@@ -42,6 +44,8 @@ USER_ONLY = {
     "ui_port": ("9001", 9001, "9002"),
     "update_channel": ("'beta'", "beta", "'main'"),
     "update_check": ("false", False, "true"),
+    "native_widgets": ("false", False, "true"),
+    "work_sessions": ("false", False, "true"),
 }
 
 

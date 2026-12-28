@@ -259,6 +259,10 @@ def adopt_restarted(installation: Installation, state: Path) -> Adoption:
     """
     try:
         with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
+            # A record that was killed half way left its marker: it goes if the tool is still the recorded one.
+            clear = getattr(installation, "clear_stale_startup_pending", None)
+            if callable(clear):
+                clear()
             blocked, changed = _blocked(installation, state, frozenset()), None
             if blocked is None:
                 blocked, changed = _restarted(installation, state, datetime.now(UTC), frozenset())

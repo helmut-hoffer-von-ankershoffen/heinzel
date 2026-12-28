@@ -55,7 +55,11 @@ _SYSTEM_FOLDERS: Final = ("/private/etc/ssl", "/private/var/db/timezone")
 _LINKS: Final = ("/etc", "/tmp", "/var", "/dev", "/private/tmp")  # noqa: S108 - names in rules, nothing is made there
 _BREW: Final = (Path("/opt/homebrew"), Path("/usr/local"))
 _BREW_FOLDERS: Final = ("bin", "sbin", "lib", "libexec", "share", "Cellar", "opt", "Frameworks")
-_BREW_FILES: Final = ("etc/openssl@3", "etc/ca-certificates", "etc/gitconfig")
+_BREW_FILES: Final = (
+    *(f"etc/openssl@{version}/{name}" for version in (3, 4) for name in ("openssl.cnf", "certs")),
+    "etc/ca-certificates",
+    "etc/gitconfig",
+)
 """Never all of `etc` or `var`: databases and their passwords are there."""
 _APPLE: Final = (Path("/Library/Developer/CommandLineTools"), Path("/private/var/db/xcode_select_link"))
 _CALLS: Final = (
@@ -80,6 +84,8 @@ _LOOKS: Final = (
     'touch "$HOME/proof" && rm "$HOME/proof" || exit 4'
 )
 """Ends with 3 if it reads one of the places that are closed, and with 4 if it can't write where it may."""
+FOLDERS: Final = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
+"""Where the programs a Heinzel is told about may be."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +112,12 @@ def missing() -> str:
     if str(sys.platform) != "darwin":
         return f"Commands need macOS for now, {_NO_FENCE}"
     return "" if os.access(SANDBOX, os.X_OK) else f"This macOS has no {SANDBOX} any more, {_NO_FENCE}"
+
+
+def certificates() -> Path | None:
+    """The file that says which web servers are real, the fullest one first: macOS's own service for that is closed."""
+    places = (*(folder / "etc/ca-certificates/cert.pem" for folder in _BREW), Path("/private/etc/ssl/cert.pem"))
+    return next((each for each in places if each.is_file()), None)
 
 
 def toolchains() -> tuple[Path, ...]:
@@ -208,6 +220,31 @@ def around(run_id: str, openings: Openings, argv: Sequence[str]) -> list[str]:
     return [python, "-I", "-S", "-c", LAUNCHER, *fenced]
 
 
+def environment(home: Path, openings: Openings, notes: Path) -> dict[str, str]:
+    """The whole of it; nothing hz holds, no key and no line to the person's ssh agent, is in there."""
+    found = [folder for folder in FOLDERS if Path(folder).is_dir()]
+    real = certificates() if openings.network else None
+    return {
+        "PATH": ":".join([str(home / "bin"), *found]),
+        "HOME": str(home),
+        "TMPDIR": str(home),
+        "LANG": os.environ.get("LANG") or "en_US.UTF-8",
+        "TERM": "dumb",
+        "PAGER": "cat",
+        "FILES": str(openings.change[0]),
+        "NOTES": str(notes),
+        "SKILLS": str(home / "skills"),
+        "GIT_PAGER": "cat",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_AUTHOR_NAME": "Heinzel",
+        "GIT_AUTHOR_EMAIL": "heinzel@localhost",
+        "GIT_COMMITTER_NAME": "Heinzel",
+        "GIT_COMMITTER_EMAIL": "heinzel@localhost",
+        **({"TZ": os.environ["TZ"]} if os.environ.get("TZ") else {}),
+        **({"SSL_CERT_FILE": str(real), "CURL_CA_BUNDLE": str(real)} if real is not None else {}),
+    }
+
+
 def _seen(place: Path) -> bool:
     """Whether hz itself can look into this place, so that a command that can't has met the fence."""
     try:
@@ -247,4 +284,4 @@ def prove(home: Path, closed: Iterable[Path]) -> None:
         raise HeinzelError(msg)
 
 
-__all__ = ["Openings", "around", "missing", "prove", "rules", "toolchains"]
+__all__ = ["FOLDERS", "Openings", "around", "certificates", "environment", "missing", "prove", "rules", "toolchains"]

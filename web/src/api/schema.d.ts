@@ -2161,6 +2161,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/let-agent-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let an outside agent work with your Heinzels again; what it may hear is asked anew.
+         * @description Let an outside agent work with your Heinzels again; what it may hear is asked anew.
+         */
+        post: operations["heinzel_let_agent_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/level": {
         parameters: {
             query?: never;
@@ -2681,6 +2701,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/outside-agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the outside agents that give your Heinzels tasks, with their last use and what they may hear.
+         * @description List the outside agents that give your Heinzels tasks, with their last use and what they may hear.
+         */
+        get: operations["heinzel_outside_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/own-schedule": {
         parameters: {
             query?: never;
@@ -3141,7 +3181,7 @@ export interface paths {
          * @description Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.
          *
          *     Raises:
-         *         HeinzelError: If it isn't you in the app, or the widget was changed meanwhile.
+         *         HeinzelError: If it isn't you in the app, widgets are switched off, or this one was changed meanwhile.
          */
         post: operations["heinzel_put_on_devices"];
         delete?: never;
@@ -4355,6 +4395,26 @@ export interface paths {
          * @description Take back all a Heinzel may use; its jobs go on without it.
          */
         post: operations["heinzel_take_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/take-away-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more.
+         * @description Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more.
+         */
+        post: operations["heinzel_take_away_agent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9996,6 +10056,12 @@ export interface components {
          */
         AlertsUp: {
             /**
+             * Hide Titles
+             * @description Whether the Mac's window says only who has something, as `org.countdown.hide_titles` sets it.
+             * @default false
+             */
+            hide_titles: boolean;
+            /**
              * Next
              * @description When to look again without being told: then one comes back. None: nothing waits.
              */
@@ -14692,6 +14758,28 @@ export interface components {
             request_id: string | null;
         };
         /**
+         * DataClosed
+         * @description A question of this Heinzel that was never answered and can't be any more: the chat went on.
+         */
+        DataClosed: {
+            /**
+             * Id
+             * @description The question.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description The kind of data it asked to read.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Turn Id
+             * @description The answer it asked in.
+             */
+            turn_id: string;
+        };
+        /**
          * DataHour
          * @description A kind of your data this Heinzel may read in this chat for a while.
          */
@@ -14777,6 +14865,11 @@ export interface components {
              * @description What it may always read, until you take it back.
              */
             allowed: components["schemas"]["DataRight"][];
+            /**
+             * Closed
+             * @description What it asked and you left when the chat went on.
+             */
+            closed: components["schemas"]["DataClosed"][];
             /**
              * Hours
              * @description What it may read in this chat for an hour, until you take it back.
@@ -17776,6 +17869,49 @@ export interface components {
             lines: string[];
         };
         /**
+         * HearsAsk
+         * @description Whether an outside agent may hear what a Heinzel read of the person's data.
+         */
+        HearsAsk: {
+            /**
+             * Agent
+             * @description What the agent is called.
+             */
+            agent: string;
+            /**
+             * Answer
+             * @description The Heinzel's answer that waits; empty, as the task, for anyone but the person.
+             */
+            answer: string;
+            /**
+             * Company
+             * @description The AI company its program says it belongs to; null when hz knows none.
+             */
+            company?: string | null;
+            /**
+             * Kinds
+             * @description What the answers use.
+             */
+            kinds: ("work-items" | "mail" | "calendar" | "documents")[];
+            /**
+             * More
+             * @description How many more answers for this agent a yes lets out at once.
+             * @default 0
+             */
+            more: number;
+            /**
+             * Task
+             * @description What it asked for.
+             */
+            task: string;
+            /**
+             * Token
+             * @description Whether a token proves its name; else it is only what it says.
+             * @default false
+             */
+            token: boolean;
+        };
+        /**
          * HeinzelAppearance
          * @description Personal appearance on the renderer's closed vocabulary; state and theme are application-owned.
          */
@@ -17888,6 +18024,8 @@ export interface components {
              * @description With `after_reading`: where the words came from that were read before this was written. Null when hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.
              */
             heard?: ("work-items" | "mail" | "calendar" | "documents" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
+            /** @description Whether an outside agent may hear what the Heinzel read of your data (ADR 0247). */
+            hears?: components["schemas"]["HearsAsk"] | null;
             /** @description Another Heinzel. */
             heinzel?: components["schemas"]["NewHeinzel"] | null;
             /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */
@@ -17926,6 +18064,11 @@ export interface components {
             touches?: components["schemas"]["HeinzelJob"][];
             /** @description A time at which it wants to wake itself, new or changed (ADR 0206). */
             wake?: components["schemas"]["WakeAsk"] | null;
+            /**
+             * Wanted By
+             * @description The outside agent whose task this came from (ADR 0247); null when there is none.
+             */
+            wanted_by?: string | null;
             /** @description That job as it stands today, to show what is new. */
             was?: components["schemas"]["HeinzelJob"] | null;
             /**
@@ -23055,6 +23198,79 @@ export interface components {
              * @description When it starts again by itself; null when a pause has no end, and for all else.
              */
             until?: string | null;
+        };
+        /**
+         * OutsideAgent
+         * @description One agent that works with the Heinzels.
+         */
+        OutsideAgent: {
+            /**
+             * Agent
+             * @description Its id here.
+             */
+            agent: string;
+            /**
+             * Away
+             * @description Whether you took its access away.
+             */
+            away: boolean;
+            /**
+             * Company
+             * @description The AI company behind it, as its program says; often unknown.
+             */
+            company?: string | null;
+            /**
+             * Hears
+             * @description What of your data it may hear of in an answer.
+             */
+            hears: ("work-items" | "mail" | "calendar" | "documents")[];
+            /**
+             * Last Used
+             * @description Its last call.
+             */
+            last_used?: string | null;
+            /**
+             * Name
+             * @description What it calls itself, or the name of its token.
+             */
+            name: string;
+            /**
+             * Open
+             * @description How many of them are not done.
+             */
+            open: number;
+            /**
+             * Tasks
+             * @description How many tasks it gave in the last three months.
+             */
+            tasks: number;
+            /**
+             * Token
+             * @description Whether it comes with a token; else it is a program on this computer.
+             */
+            token: boolean;
+        };
+        /**
+         * OutsideAgentList
+         * @description The outside agents that work with your Heinzels.
+         */
+        OutsideAgentList: {
+            /**
+             * Agents
+             * @description Each agent that was here, with what it may hear.
+             */
+            agents: components["schemas"]["OutsideAgent"][];
+            /**
+             * On
+             * @description Whether outside agents are let in at all; on at first.
+             */
+            on: boolean;
+            /**
+             * Tokens
+             * @description Whether also those that come over HTTP with a token.
+             * @default false
+             */
+            tokens: boolean;
         };
         /**
          * Overlap
@@ -34252,6 +34468,14 @@ export interface components {
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
         };
+        /** heinzel_let_agent_in_Input */
+        heinzel_let_agent_in_Input: {
+            /**
+             * Agent
+             * @description The agent, as `outside-agents` names it.
+             */
+            agent: string;
+        };
         /** heinzel_limit_jobs_Input */
         heinzel_limit_jobs_Input: {
             /**
@@ -35692,6 +35916,14 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_take_away_agent_Input */
+        heinzel_take_away_agent_Input: {
+            /**
+             * Agent
+             * @description The agent, as `outside-agents` names it.
+             */
+            agent: string;
+        };
         /** heinzel_take_back_data_Input */
         heinzel_take_back_data_Input: {
             /**
@@ -36479,6 +36711,7 @@ export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
 export type SchemaCrossHistoryRequest = components['schemas']['CrossHistoryRequest'];
 export type SchemaDaemonStatus = components['schemas']['DaemonStatus'];
 export type SchemaDataAnswered = components['schemas']['DataAnswered'];
+export type SchemaDataClosed = components['schemas']['DataClosed'];
 export type SchemaDataHour = components['schemas']['DataHour'];
 export type SchemaDataMissed = components['schemas']['DataMissed'];
 export type SchemaDataQuestion = components['schemas']['DataQuestion'];
@@ -36569,6 +36802,7 @@ export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHeadline = components['schemas']['Headline'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeardLines = components['schemas']['HeardLines'];
+export type SchemaHearsAsk = components['schemas']['HearsAsk'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
 export type SchemaHeinzelChange = components['schemas']['HeinzelChange'];
@@ -36720,6 +36954,8 @@ export type SchemaOperationCall = components['schemas']['OperationCall'];
 export type SchemaOperationDoc = components['schemas']['OperationDoc'];
 export type SchemaOption = components['schemas']['Option'];
 export type SchemaOtherHeinzel = components['schemas']['OtherHeinzel'];
+export type SchemaOutsideAgent = components['schemas']['OutsideAgent'];
+export type SchemaOutsideAgentList = components['schemas']['OutsideAgentList'];
 export type SchemaOverlap = components['schemas']['Overlap'];
 export type SchemaOwnTime = components['schemas']['OwnTime'];
 export type SchemaOwnTimes = components['schemas']['OwnTimes'];
@@ -37040,6 +37276,7 @@ export type SchemaHeinzelFolderAddInput = components['schemas']['heinzel_folder_
 export type SchemaHeinzelGiveFolderInput = components['schemas']['heinzel_give_folder_Input'];
 export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
+export type SchemaHeinzelLetAgentInInput = components['schemas']['heinzel_let_agent_in_Input'];
 export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
 export type SchemaHeinzelMadeBackInput = components['schemas']['heinzel_made_back_Input'];
 export type SchemaHeinzelMadeUndoInput = components['schemas']['heinzel_made_undo_Input'];
@@ -37116,6 +37353,7 @@ export type SchemaHeinzelSumUpInput = components['schemas']['heinzel_sum_up_Inpu
 export type SchemaHeinzelSumUpAtInput = components['schemas']['heinzel_sum_up_at_Input'];
 export type SchemaHeinzelSwitchPlaceInput = components['schemas']['heinzel_switch_place_Input'];
 export type SchemaHeinzelTakeAccessInput = components['schemas']['heinzel_take_access_Input'];
+export type SchemaHeinzelTakeAwayAgentInput = components['schemas']['heinzel_take_away_agent_Input'];
 export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
 export type SchemaHeinzelTakeFolderInput = components['schemas']['heinzel_take_folder_Input'];
 export type SchemaHeinzelTakeOutOfSummaryInput = components['schemas']['heinzel_take_out_of_summary_Input'];
@@ -40449,6 +40687,39 @@ export interface operations {
             };
         };
     };
+    heinzel_let_agent_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_let_agent_in_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideAgentList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_level: {
         parameters: {
             query: {
@@ -41285,6 +41556,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_outside_agents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideAgentList"];
                 };
             };
         };
@@ -43961,6 +44252,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelJobs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_take_away_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_take_away_agent_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideAgentList"];
                 };
             };
             /** @description Validation Error */

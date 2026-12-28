@@ -34,15 +34,18 @@ TOKEN = "t" * 43
 STREAM = "/api/system/notify/stream"
 STOPS_WITHIN = 5.0
 UI_SCRIPT = """
-import functools, sys
+import faulthandler, functools, runpy, signal, sys
 from pathlib import Path
+faulthandler.register(signal.SIGUSR1)
 from heinzel.heads import web
-from heinzel.heads.cli import main
 web.serve = functools.partial(web.serve, static=Path(sys.argv[1]))
 sys.argv = ["hz", "ui", "serve", "--no-browser", "--port", "0"]
-main()
+runpy.run_module("heinzel", run_name="__main__")
 """
-"""`hz ui` itself, with the built app swapped for a made-up one, so the test needs no `make web-build`."""
+"""`hz ui` itself, with the built app swapped for a made-up one, so the test needs no `make web-build`.
+
+It goes through `heinzel/__main__.py` as the installed `hz` does: that sets what was loaded aside, without which Python
+takes two or three times as long to end. SIGUSR1 makes it write what each thread is doing (`Stop.watch`)."""
 BUSY_SCRIPT = """
 import socket, sys, time
 import uvicorn
@@ -105,6 +108,53 @@ def open_stream(base: str, token: str) -> list[str | float]:
     return ended
 
 
+class Stop:
+    """One stop of `hz ui`: what it wrote on stderr, and how long after Ctrl-C each step of it came."""
+
+    def __init__(self, process: subprocess.Popen[str], stream: list[str | float], started: float) -> None:
+        self.process, self.stream, self.started = process, stream, started
+        self.lines: list[tuple[float, str]] = []
+        self.gone = 0.0
+
+    def after(self) -> float:
+        """Seconds since Ctrl-C."""
+        return time.monotonic() - self.started
+
+    def watch(self) -> None:
+        """Wait for the end. Just before the deadline, ask a process that is still there what its threads do."""
+
+        def read() -> None:
+            assert self.process.stderr
+            for line in self.process.stderr:
+                self.lines.append((self.after(), line.rstrip("\n")))
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        try:
+            self.process.wait(max(0.0, STOP_SECONDS - 0.5 - self.after()))
+        except subprocess.TimeoutExpired:
+            self.process.send_signal(signal.SIGUSR1)
+            self.process.wait(STOPS_WITHIN * 2)
+        self.gone = self.after()
+        reader.join(STOPS_WITHIN)
+
+    @property
+    def err(self) -> str:
+        """All of stderr."""
+        return "\n".join(line for _, line in self.lines)
+
+    @property
+    def served(self) -> float:
+        """When the server had ended and `hz` said so; only Python's own end comes after it."""
+        return next((at for at, line in self.lines if line == UI_STOPPED), float("inf"))
+
+    def __str__(self) -> str:
+        """The steps, for a failure to say where the time went."""
+        stream = f"{float(self.stream[1]) - self.started:.2f} s" if self.stream[:1] == ["ended"] else self.stream
+        steps = f"stream ended {stream}, server ended {self.served:.2f} s, process gone {self.gone:.2f} s"
+        return "\n".join([f"after Ctrl-C: {steps}", *(f"  {at:.2f} s  {line}" for at, line in self.lines)])
+
+
 def drain(socket) -> None:
     """Read the shell's output until the socket closes."""
     while True:
@@ -120,15 +170,17 @@ def test_ctrl_c_stops_hz_ui_at_once_with_one_friendly_line(hz_ui, presses):
     for _ in range(presses):
         process.send_signal(signal.SIGINT)
         time.sleep(0.05)
-    _, err = process.communicate(timeout=STOPS_WITHIN * 2)
-    assert time.monotonic() - started < STOPS_WITHIN
-    assert process.returncode == 0
-    assert err.strip() == UI_STOPPED
-    assert "Traceback" not in err
-    assert "ERROR" not in err
+    stop = Stop(process, ended, started)
+    stop.watch()
+    assert stop.served < GRACE_SECONDS, stop  # nothing had to wait for the grace to run out
+    assert stop.gone < STOPS_WITHIN, stop
+    assert process.returncode == 0, stop
+    assert stop.err.strip() == UI_STOPPED, stop
+    assert "Traceback" not in stop.err
+    assert "ERROR" not in stop.err
     # The stream ended its response well before uvicorn's grace ran out; it wasn't cut off.
-    assert ended[0] == "ended", ended
-    assert float(ended[1]) - started < GRACE_SECONDS / 2
+    assert ended[0] == "ended", stop
+    assert float(ended[1]) - started < GRACE_SECONDS / 2, stop
 
 
 def test_ctrl_c_before_the_server_is_up_still_stops_with_the_friendly_line(make_kernel, monkeypatch):

@@ -35,8 +35,8 @@ LARGEST = 4 << 30
 """Bytes one file of a command may have."""
 FREE = 2 << 30
 """Bytes that stay free on this Mac's disk, or half of what was free at the start if that is less."""
-START, END, LATER = "start.json", "end.json", "later"
-"""The files of a command: what to do, how it ended, and that nobody waits for the answer any more."""
+START, RUNS, END, LATER = "start.json", "runs.json", "end.json", "later"
+"""The files of a command: what to do, that it runs, how it ended, and that nobody waits for the answer any more."""
 
 
 def write(folder: str, name: str, said: "dict[str, object]") -> None:
@@ -133,12 +133,12 @@ else:
 class Kept:
     """The command while it runs."""
 
-    def __init__(self, folder: str) -> None:
-        """Read what to do, and start."""
+    def __init__(self, folder: str, out: int) -> None:
+        """Read what to do, and start; all it prints goes into the open file `out`."""
         with open(os.path.join(folder, START), encoding="utf-8") as file:  # noqa: PTH118, PTH123
             self.start: dict[str, object] = json.load(file)
         self.folder, self.began = folder, time.time()
-        self.out = os.open(str(self.start["out"]), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        self.out = out
         self.news = News()
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # the queue tells of it
         self.news.of_stop()
@@ -151,7 +151,7 @@ class Kept:
                 self.gone = True  # the hz that started it has ended meanwhile
         self.least = min(FREE, self._free() // 2)
         self.child, self.code = begin(self.start, self.out), 0
-        write(folder, "runs.json", {"keeper": os.getpid(), "group": self.child, "at": self.began})
+        write(folder, RUNS, {"keeper": os.getpid(), "group": self.child, "at": self.began})
         self.over = False
         with contextlib.suppress(ProcessLookupError):
             self.news.of_end(self.child)
@@ -187,6 +187,8 @@ class Kept:
         while not self.ended():
             if self.gone:
                 return "restarted"
+            if os.path.exists(os.path.join(self.folder, END)):  # noqa: PTH110, PTH118
+                return "stopped"  # somebody took it for one that would never start
             if time.time() >= until:
                 return "time"
             if over := self._over_a_limit():
@@ -239,11 +241,11 @@ def again(does: "object", path: str, _why: BaseException) -> None:
             os.unlink(path)  # noqa: PTH108
 
 
-def main(folder: str, heard: int) -> None:
+def main(folder: str, out: int, heard: int) -> None:
     """Keep the command of `folder`; the pipe `heard` closes when its end is written down."""
-    if heard >= 0:
-        os.set_inheritable(heard, False)  # noqa: FBT003 - as Python names it
-    kept = Kept(folder)
+    for each in (out, heard):
+        os.set_inheritable(each, False)  # noqa: FBT003 - as Python names it
+    kept = Kept(folder, out)
     how = kept.wait()
     gone = kept.end()
     said: dict[str, object] = {
@@ -254,8 +256,7 @@ def main(folder: str, heard: int) -> None:
         "gone": gone,
     }
     write(folder, END, said)
-    if heard >= 0:
-        os.close(heard)
+    os.close(heard)
     if gone:  # else something could put a link in the way of what is tidied here, outside the fence
         shutil.rmtree(str(kept.start["home"]), onexc=again)
     after = kept.start.get("after")
@@ -265,4 +266,4 @@ def main(folder: str, heard: int) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else -1)  # noqa: PLR2004 - the pipe is optional
+    main(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))

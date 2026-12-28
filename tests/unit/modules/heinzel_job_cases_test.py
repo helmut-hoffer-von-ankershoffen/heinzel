@@ -143,6 +143,7 @@ MONDAY = HeinzelJob(
 )
 
 
+@pytest.mark.usefixtures("without_commands")
 def test_the_time_goes_out_once_an_hour_and_the_run_is_offered_no_tool_but_the_web(pip):
     pip.report = "It is 13:00."
     [let], run = pip.run(HOURLY)

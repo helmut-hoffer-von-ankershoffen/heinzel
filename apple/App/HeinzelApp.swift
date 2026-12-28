@@ -645,6 +645,29 @@ private final class MacCountdown {
     }
 }
 
+/// What the alerts window is wired to: the selected workspace's page, and the countdown it gives way to (ADR 0245).
+@MainActor
+private enum MacAlerts {
+    static func wiring(countdown: CountdownModel) -> AlertWiring {
+        AlertWiring(
+            request: { path, body, post in
+                await MenuBarWorkspaceLink.shared.navigation?.alertRequest(path, body: body, post: post)
+            },
+            open: { route in
+                MacCountdown.showWorkspace?()
+                MenuBarWorkspaceLink.shared.navigation?.openAlert(route: route)
+            },
+            veiled: { countdown.audience == .shared },
+            waits: { countdown.meetingShown },
+            present: {
+                // Any event of a key or the pointer within the last minute; asking needs no permission.
+                guard let any = CGEventType(rawValue: ~0) else { return false }
+                return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) < 60
+            }
+        )
+    }
+}
+
 /// Everything the menu bar needs once at launch: the workspace host, the Quick Chat shortcut, the right-click menu, the
 /// Settings window's inputs and the window's page. Run from the label, which has `openWindow`, and from the workspace
 /// host, which exists even when the icon is hidden; each part runs once.
@@ -730,7 +753,11 @@ private final class MacStatusMenu {
     let preferences = MenuPreferences()
     let countdown = CountdownModel(wiring: MacCountdown().wiring)
     @ObservationIgnored private var countdownPanel: CountdownPanelController?
-    func stopCountdown() { countdownPanel?.stop() }
+    @ObservationIgnored private var alertPanel: AlertPanelController?
+    func stopCountdown() {
+        countdownPanel?.stop()
+        alertPanel?.stop()
+    }
     @ObservationIgnored private var workspaceHost: NSHostingView<AnyView>?
     @ObservationIgnored private var backgroundWindow: NSWindow?
     @ObservationIgnored private var parkingObserver: NSObjectProtocol?
@@ -754,6 +781,8 @@ private final class MacStatusMenu {
         host.layoutSubtreeIfNeeded()
         countdownPanel = CountdownPanelController(model: countdown)
         countdownPanel?.start()
+        alertPanel = AlertPanelController(model: AlertModel(wiring: MacAlerts.wiring(countdown: countdown)))
+        alertPanel?.start()
         return host
     }
     var snapshot: ActivityWidgetData?

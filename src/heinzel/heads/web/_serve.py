@@ -26,6 +26,7 @@ from heinzel.services.core._activity import sampling
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _replaced_files, _start_check
 from heinzel.services.session._first_answer import FirstAnswer
+from heinzel.services.session._outside_crew import OutsideCrew
 from heinzel.spec._picture_sessions import END, OPEN
 from heinzel.spec._updater_looks import ASK, READ
 
@@ -93,6 +94,7 @@ def _publish(
     """
     publication.publish(announce, browser=browser)
     _share_servers(kernel)
+    _hear_outside_agents(kernel)
     if supervised is not None and publication.control is not None:
         # An update restarted this server under the launcher the old code wrote: migrate it now.
         _head().migrate_own_launcher(kernel, supervised)
@@ -212,8 +214,31 @@ def _share_servers(kernel: "HeadKernel") -> None:
         threading.Thread(target=servers.look_beside, name="mcp-found-lists", daemon=True).start()
 
 
+def _hear_outside_agents(kernel: "HeadKernel") -> None:
+    """Answer the small MCP servers that outside agents start; without the line they say that hz is not there."""
+    try:
+        if kernel.provides(OutsideCrew):
+            kernel.resolve(OutsideCrew).share()
+    except (HeinzelError, OSError) as exc:
+        log_event(log, "web.outside_agents", level=logging.WARNING, error=broke(exc))
+
+
+def _withdraw(publication: "WebPublication", kernel: "HeadKernel") -> None:
+    """Take away what told others where this server is."""
+    publication.close()
+    _leave_outside_agents(kernel)
+
+
+def _leave_outside_agents(kernel: "HeadKernel") -> None:
+    """Take the line away as this process ends, or a dead socket stays where the small servers look."""
+    with contextlib.suppress(Exception):  # nothing of it keeps hz from ending
+        if kernel.provides(OutsideCrew):
+            kernel.resolve(OutsideCrew).close()
+
+
 def _end_servers(kernel: "HeadKernel") -> None:
     """End the MCP servers this process runs: one that ignores the end of its input would go on with its keys."""
+    _leave_outside_agents(kernel)
     if kernel.provides(FoundMcpServers):
         kernel.resolve(FoundMcpServers).stop_all()
 
@@ -342,7 +367,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             server.run(sockets=[sock])
     finally:
         updater.stop()
-        publication.close()
+        _withdraw(publication, kernel)
         sock.close()
     if handover.fd is not None and not stopping.interrupted:  # Ctrl-C while restarting stops it
         handover.take_over()

@@ -169,12 +169,15 @@ def write_private(path: Path, text: str, *, shared_dir: bool = False) -> None:
         private_dir(path.parent)
     descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     temporary = Path(name)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    temporary.chmod(PRIVATE_FILE)  # the umask may have narrowed os.open's mode
-    temporary.replace(path)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.chmod(PRIVATE_FILE)  # the umask may have narrowed os.open's mode
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)  # still there only if the write ended early, e.g. on a full disk
     fsync_dir(path.parent)
 
 

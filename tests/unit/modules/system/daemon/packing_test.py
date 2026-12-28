@@ -909,6 +909,23 @@ def test_a_note_that_cannot_be_written_stops_no_packing(folder, receipts, monkey
     assert Ledger(folder).broken() == {}
 
 
+def test_a_note_cut_off_while_written_leaves_the_old_one_whole(folder, tmp_path, monkeypatch):
+    note = tmp_path / "daemon" / packing.SINCE
+    ahead = json.dumps({"since": (NOW + timedelta(days=1)).isoformat()}) + "\n"
+    note.parent.mkdir(mode=0o700)
+    note.write_text(ahead)
+
+    def full(_descriptor: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fsync", full)
+        with pytest.raises(HeinzelError, match="No space left on device"):
+            packing.older_hz(folder, note.parent, {}, NOW, running=False)
+    assert note.read_text() == ahead
+    assert list(note.parent.iterdir()) == [note]  # no half-written copy stays behind
+
+
 def test_a_changed_byte_in_a_pack_that_was_checked_is_found(folder, tmp_path):
     write(folder, JOB, [START + EVERY * n for n in range(4)])
     pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))

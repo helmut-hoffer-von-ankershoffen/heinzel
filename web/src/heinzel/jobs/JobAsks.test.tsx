@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { Providers, queryClient } from "@/app/providers";
 import { Timetable } from "@/heinzel/page/Timetable";
 import answered from "@/test/heinzelJobsAnswer.json";
 import { posted, renderPage } from "@/test/heinzelPage";
@@ -412,6 +413,21 @@ it("shows a time at which it wants to wake itself with all its words, and one pr
   await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
   expect(await screen.findByText("Done. It counts from now on.")).toBeVisible();
   expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
+});
+
+it("says no more that a yes was done once the chat went on", async () => {
+  const wake = { entry_id: "own-1", line: "Looks for the parcel", prompt: "Look.", tell: "needs-you", today: null };
+  const { set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake } as Partial<HeinzelAsk>)] }), () =>
+    set(heinzelJobs()),
+  );
+  const at = (refresh: string) => <JobAsks sessionId={pip} name="Pip" look={{}} refresh={refresh} />;
+  sessionStorage.setItem("hz.token", "test-token");
+  const client = queryClient();
+  const view = render(<Providers client={client}>{at("1")}</Providers>);
+  await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("Done. It counts from now on.")).toBeVisible();
+  view.rerender(<Providers client={client}>{at("2")}</Providers>);
+  await waitFor(() => expect(screen.queryByText("Done. It counts from now on.")).not.toBeInTheDocument());
 });
 
 it("shows what is new about it beside what stands today", async () => {

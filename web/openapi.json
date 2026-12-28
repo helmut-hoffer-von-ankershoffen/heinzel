@@ -2348,6 +2348,12 @@
       "AlertsUp": {
         "description": "What stands on the one screen for alerts now.",
         "properties": {
+          "hide_titles": {
+            "default": false,
+            "description": "Whether the Mac's window says only who has something, as `org.countdown.hide_titles` sets it.",
+            "title": "Hide Titles",
+            "type": "boolean"
+          },
           "next": {
             "anyOf": [
               {
@@ -10498,6 +10504,39 @@
         "title": "DataAnswered",
         "type": "object"
       },
+      "DataClosed": {
+        "description": "A question of this Heinzel that was never answered and can't be any more: the chat went on.",
+        "properties": {
+          "id": {
+            "description": "The question.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of data it asked to read.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "The answer it asked in.",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "turn_id"
+        ],
+        "title": "DataClosed",
+        "type": "object"
+      },
       "DataHour": {
         "description": "A kind of your data this Heinzel may read in this chat for a while.",
         "properties": {
@@ -10632,6 +10671,14 @@
             "title": "Allowed",
             "type": "array"
           },
+          "closed": {
+            "description": "What it asked and you left when the chat went on.",
+            "items": {
+              "$ref": "#/components/schemas/DataClosed"
+            },
+            "title": "Closed",
+            "type": "array"
+          },
           "hours": {
             "description": "What it may read in this chat for an hour, until you take it back.",
             "items": {
@@ -10682,6 +10729,7 @@
           "allowed",
           "hours",
           "questions",
+          "closed",
           "missed",
           "kept_in"
         ],
@@ -15731,6 +15779,73 @@
         "title": "HeardLines",
         "type": "object"
       },
+      "HearsAsk": {
+        "description": "Whether an outside agent may hear what a Heinzel read of the person's data.",
+        "properties": {
+          "agent": {
+            "description": "What the agent is called.",
+            "title": "Agent",
+            "type": "string"
+          },
+          "answer": {
+            "description": "The Heinzel's answer that waits; empty, as the task, for anyone but the person.",
+            "title": "Answer",
+            "type": "string"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI company its program says it belongs to; null when hz knows none.",
+            "title": "Company"
+          },
+          "kinds": {
+            "description": "What the answers use.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Kinds",
+            "type": "array"
+          },
+          "more": {
+            "default": 0,
+            "description": "How many more answers for this agent a yes lets out at once.",
+            "title": "More",
+            "type": "integer"
+          },
+          "task": {
+            "description": "What it asked for.",
+            "title": "Task",
+            "type": "string"
+          },
+          "token": {
+            "default": false,
+            "description": "Whether a token proves its name; else it is only what it says.",
+            "title": "Token",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent",
+          "kinds",
+          "task",
+          "answer"
+        ],
+        "title": "HearsAsk",
+        "type": "object"
+      },
       "HeinzelAppearance": {
         "additionalProperties": false,
         "description": "Personal appearance on the renderer's closed vocabulary; state and theme are application-owned.",
@@ -16033,6 +16148,17 @@
             "description": "With `after_reading`: where the words came from that were read before this was written. Null when hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.",
             "title": "Heard"
           },
+          "hears": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HearsAsk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether an outside agent may hear what the Heinzel read of your data (ADR 0247)."
+          },
           "heinzel": {
             "anyOf": [
               {
@@ -16157,6 +16283,18 @@
               }
             ],
             "description": "A time at which it wants to wake itself, new or changed (ADR 0206)."
+          },
+          "wanted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outside agent whose task this came from (ADR 0247); null when there is none.",
+            "title": "Wanted By"
           },
           "was": {
             "anyOf": [
@@ -25043,6 +25181,121 @@
           "name"
         ],
         "title": "OtherHeinzel",
+        "type": "object"
+      },
+      "OutsideAgent": {
+        "description": "One agent that works with the Heinzels.",
+        "properties": {
+          "agent": {
+            "description": "Its id here.",
+            "title": "Agent",
+            "type": "string"
+          },
+          "away": {
+            "description": "Whether you took its access away.",
+            "title": "Away",
+            "type": "boolean"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI company behind it, as its program says; often unknown.",
+            "title": "Company"
+          },
+          "hears": {
+            "description": "What of your data it may hear of in an answer.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "title": "Hears",
+            "type": "array"
+          },
+          "last_used": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its last call.",
+            "title": "Last Used"
+          },
+          "name": {
+            "description": "What it calls itself, or the name of its token.",
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "description": "How many of them are not done.",
+            "title": "Open",
+            "type": "integer"
+          },
+          "tasks": {
+            "description": "How many tasks it gave in the last three months.",
+            "title": "Tasks",
+            "type": "integer"
+          },
+          "token": {
+            "description": "Whether it comes with a token; else it is a program on this computer.",
+            "title": "Token",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent",
+          "name",
+          "token",
+          "tasks",
+          "open",
+          "hears",
+          "away"
+        ],
+        "title": "OutsideAgent",
+        "type": "object"
+      },
+      "OutsideAgentList": {
+        "description": "The outside agents that work with your Heinzels.",
+        "properties": {
+          "agents": {
+            "description": "Each agent that was here, with what it may hear.",
+            "items": {
+              "$ref": "#/components/schemas/OutsideAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "on": {
+            "description": "Whether outside agents are let in at all; on at first.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "tokens": {
+            "default": false,
+            "description": "Whether also those that come over HTTP with a token.",
+            "title": "Tokens",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on",
+          "agents"
+        ],
+        "title": "OutsideAgentList",
         "type": "object"
       },
       "Overlap": {
@@ -44099,6 +44352,22 @@
         "title": "heinzel_indexed_conversation_search_Input",
         "type": "object"
       },
+      "heinzel_let_agent_in_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "The agent, as `outside-agents` names it.",
+            "pattern": "^(here|token):.{1,200}$",
+            "title": "Agent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "title": "heinzel_let_agent_in_Input",
+        "type": "object"
+      },
       "heinzel_limit_jobs_Input": {
         "additionalProperties": false,
         "properties": {
@@ -46773,6 +47042,22 @@
           "session_id"
         ],
         "title": "heinzel_take_access_Input",
+        "type": "object"
+      },
+      "heinzel_take_away_agent_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "The agent, as `outside-agents` names it.",
+            "pattern": "^(here|token):.{1,200}$",
+            "title": "Agent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "title": "heinzel_take_away_agent_Input",
         "type": "object"
       },
       "heinzel_take_back_data_Input": {
@@ -53090,6 +53375,48 @@
         ]
       }
     },
+    "/heinzel/let-agent-in": {
+      "post": {
+        "description": "Let an outside agent work with your Heinzels again; what it may hear is asked anew.",
+        "operationId": "heinzel_let_agent_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_let_agent_in_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideAgentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let an outside agent work with your Heinzels again; what it may hear is asked anew.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/level": {
       "get": {
         "description": "Read this Heinzel's intelligence level, provider and exact model, and what a turn runs on now.",
@@ -54489,6 +54816,28 @@
         ]
       }
     },
+    "/heinzel/outside-agents": {
+      "get": {
+        "description": "List the outside agents that give your Heinzels tasks, with their last use and what they may hear.",
+        "operationId": "heinzel_outside_agents",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideAgentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the outside agents that give your Heinzels tasks, with their last use and what they may hear.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/own-schedule": {
       "get": {
         "description": "Show when a Heinzel wakes itself and with which words, each in one line.",
@@ -55423,7 +55772,7 @@
     },
     "/heinzel/put-on-devices": {
       "post": {
-        "description": "Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.\n\nRaises:\n    HeinzelError: If it isn't you in the app, or the widget was changed meanwhile.",
+        "description": "Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.\n\nRaises:\n    HeinzelError: If it isn't you in the app, widgets are switched off, or this one was changed meanwhile.",
         "operationId": "heinzel_put_on_devices",
         "requestBody": {
           "content": {
@@ -58138,6 +58487,48 @@
           }
         },
         "summary": "Take back all a Heinzel may use; its jobs go on without it.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/take-away-agent": {
+      "post": {
+        "description": "Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more.",
+        "operationId": "heinzel_take_away_agent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_take_away_agent_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideAgentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more.",
         "tags": [
           "heinzel"
         ]

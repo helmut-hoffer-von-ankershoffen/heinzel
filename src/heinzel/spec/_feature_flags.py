@@ -3,6 +3,9 @@
 A flag hides behaviour, not data: a state schema change follows the rule that schemas are only ever fixed forward.
 Register a flag here when the work starts, and delete it with its checks when the work ships.
 
+What shipped and a person can still switch off moves from `FEATURES` to `SWITCHES`: it is on for everybody, and a plain
+switch of the same name in the kernel's settings turns it off (ADR 0115, 28 December 2026). The checks stay the same.
+
 The declarations of `heinzel.kernel.ai._features`, which stays the published path: the functions keep it as their
 `__module__` and read `FEATURES` and `RETIRED_FEATURES` there at call time when it is loaded, so setting one there (a
 test's `monkeypatch`) still applies.
@@ -31,20 +34,12 @@ FEATURES: dict[str, str] = {
     "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
     "issue with a picture in the tracker you choose for it in `suggest.tracker` (ADR 0141); a project's hz.toml can't "
     "switch it.",
-    "heinzel_hands": "A Heinzel runs commands on this Mac, several at once and in the background, inside a fence that "
-    "opens only the shared folder and the folders you gave it (ADR 0224). Off, it has no such tool; a project's "
-    "hz.toml can't switch it.",
-    "heinzel_hands_network": "A command of a Heinzel may reach web servers when the Heinzel asks for that, and then "
-    "sees no notes and no given folder (ADR 0224). Off, no command has a network. It counts only beside "
-    "`heinzel_hands`, and a project's hz.toml can't switch it.",
-    "heinzel_things": "Files, photos and folders in the chat with a Heinzel (ADR 0214): add them beside your message "
-    "and it answers about what is in them. Photos and PDFs need a Mac; a project's hz.toml can't switch it.",
-    "work_sessions": "A Heinzel works in a folder you give it, inside a boundary hz proves first (ADR 0192); so far "
-    "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
-SWITCHES: frozenset[str] = frozenset({"native_widgets"})
+SWITCHES: frozenset[str] = frozenset(
+    {"heinzel_hands", "heinzel_hands_network", "heinzel_things", "native_widgets", "work_sessions"}
+)
 """What is on unless its person switches it off: each is a yes-or-no setting of this name in the kernel's `Settings`,
 which a project's hz.toml can't set. A setting `features` that still names one is ignored, not reported."""
 

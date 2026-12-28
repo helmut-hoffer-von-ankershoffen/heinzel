@@ -33,7 +33,7 @@ from heinzel.spec._skill_declarations import SkillFolders
 
 PERSONAL = "personal"
 _BEHIND: Final = {"make-a-native-widget": "native_widgets"}
-"""Core skills about a preview feature (ADR 0115): nobody is offered one while it is off."""
+"""Core skills about what a person can switch off (ADR 0115): nobody is offered one while it is off."""
 
 
 @dataclass(frozen=True, slots=True)

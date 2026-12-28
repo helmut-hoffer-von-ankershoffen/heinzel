@@ -55,7 +55,7 @@ def service(make_kernel, tmp_path):
     return make
 
 
-def test_a_core_skill_of_a_switched_off_feature_is_not_offered(service, monkeypatch):
+def test_a_core_skill_goes_with_what_its_person_switched_off(service, monkeypatch):
     assert "make-a-native-widget" in service().chat_allowed()
     monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
     assert "make-a-native-widget" not in service().chat_allowed()

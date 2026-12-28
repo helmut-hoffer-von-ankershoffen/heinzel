@@ -22,7 +22,15 @@ from heinzel import CurrentUser, HeinzelError, Module, clean_text
 from heinzel.kernel import PRIVATE_WRITE
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._data_hour import hours, until
-from heinzel.modules.heinzel._data_journal import always_since, kept_in, missed, press, questions, take_back
+from heinzel.modules.heinzel._data_journal import (
+    always_since,
+    closed_questions,
+    kept_in,
+    missed,
+    press,
+    questions,
+    take_back,
+)
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -57,6 +65,14 @@ class DataQuestion(BaseModel):
     kind: DataKind = Field(description="The kind of data it wants to read.")
 
 
+class DataClosed(BaseModel):
+    """A question of this Heinzel that was never answered and can't be any more: the chat went on."""
+
+    id: str = Field(description="The question.")
+    kind: DataKind = Field(description="The kind of data it asked to read.")
+    turn_id: str = Field(description="The answer it asked in.")
+
+
 class DataMissed(BaseModel):
     """A kind of your data this Heinzel went without while nobody was there to ask."""
 
@@ -72,6 +88,7 @@ class DataRights(BaseModel):
     allowed: list[DataRight] = Field(description="What it may always read, until you take it back.")
     hours: list[DataHour] = Field(description="What it may read in this chat for an hour, until you take it back.")
     questions: list[DataQuestion] = Field(description="What it asks you now, in the chat.")
+    closed: list[DataClosed] = Field(description="What it asked and you left when the chat went on.")
     missed: list[DataMissed] = Field(description="What it went without while nobody was there, since your last word.")
     kept_in: datetime | None = Field(
         description="When it last went without a step outside hz while nobody was there, in UTC: it had read your data."
@@ -145,6 +162,7 @@ def register_data_operations(module: Module) -> None:
                 if (ends := until(pressed.data)) is not None
             ],
             questions=[DataQuestion(id=question.id, kind=question.kind) for question in questions(events)],
+            closed=[DataClosed(id=q.id, kind=q.kind, turn_id=q.turn) for q in closed_questions(events)],
             missed=[DataMissed(kind=kind, at=at) for kind, at in missed(events).items()],
             kept_in=kept_in(events),
         )

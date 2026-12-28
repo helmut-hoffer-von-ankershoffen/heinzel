@@ -231,7 +231,8 @@ wheel vouches for or that differs from it, receipt options, a changed, missing o
 a path file outside the policy, a change during the walk, the budget, an unreadable file, a kill, and a second look at
 a refused state. A durable pending marker makes checks fail closed after an interrupted or uncertain write until
 explicit repair or a newly verified reinstall; it is never automatically adopted. Its successful removal is the commit
-point, not a permission grant. A client that loses the acknowledgement cannot infer whether the commit occurred.
+point, not a permission grant. One marker goes by itself: that of a tool which is still the recorded one, also when only
+a restart has renumbered its disk since (a record killed half way; what it had half written goes with it). A client that loses the acknowledgement cannot infer whether the commit occurred.
 Cooperating writers are serialized. A concurrent change can still occur after any check, and same-user control is
 outside this guarantee. Ordinary receipt queries accept canonical filesystem aliases, while continuity requires a
 physical prefix. Mutation hooks, uncertain changes, independent updates and daemon off-state preservation still need
