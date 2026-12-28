@@ -1,0 +1,1320 @@
+{
+ "version": 1,
+ "generated_at": "2027-01-20T09:30:00Z",
+ "id": "art-0000000c",
+ "title": "Next dates",
+ "maker": "Berry",
+ "chat": "hz-00000000000000000000000001",
+ "waiting": null,
+ "revision": "f674b430d586d0b57cf8251fbf88c38c",
+ "private": true,
+ "as_of": "2027-01-20T09:30:00Z",
+ "fresh_until": null,
+ "look_again": "2027-01-20T15:30:00Z",
+ "language": "en",
+ "opens": "card",
+ "faces": {
+  "small": {
+   "root": {
+    "is": "column",
+    "parts": [
+     {
+      "is": "text",
+      "words": "Next",
+      "role": "note",
+      "color": "quiet"
+     },
+     {
+      "is": "text",
+      "words": "Breakfast with Ada",
+      "role": "body",
+      "weight": "bold",
+      "lines": 3,
+      "private": true
+     },
+     {
+      "is": "text",
+      "words": "Wed 20, 10:30",
+      "role": "note",
+      "color": "accent",
+      "private": true
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "medium": {
+   "root": {
+    "is": "column",
+    "parts": [
+     {
+      "is": "text",
+      "words": "Next dates",
+      "role": "note",
+      "color": "quiet"
+     },
+     {
+      "is": "list",
+      "grow": true,
+      "private": true,
+      "rows": [
+       {
+        "is": "row",
+        "gap": 8,
+        "parts": [
+         {
+          "is": "shape",
+          "form": "capsule",
+          "wide": 4,
+          "tall": 16,
+          "color": "accent"
+         },
+         {
+          "is": "text",
+          "words": "Breakfast with Ada",
+          "role": "body",
+          "grow": true,
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 10:30",
+          "role": "small",
+          "color": "quiet",
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "row",
+        "gap": 8,
+        "parts": [
+         {
+          "is": "shape",
+          "form": "capsule",
+          "wide": 4,
+          "tall": 16,
+          "color": "accent"
+         },
+         {
+          "is": "text",
+          "words": "Plan the garden",
+          "role": "body",
+          "grow": true,
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 13:30",
+          "role": "small",
+          "color": "quiet",
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "row",
+        "gap": 8,
+        "parts": [
+         {
+          "is": "shape",
+          "form": "capsule",
+          "wide": 4,
+          "tall": 16,
+          "color": "accent"
+         },
+         {
+          "is": "text",
+          "words": "Choir",
+          "role": "body",
+          "grow": true,
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 18:30",
+          "role": "small",
+          "color": "quiet",
+          "private": true
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "large": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Next dates",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "list",
+      "gap": 12,
+      "grow": true,
+      "private": true,
+      "rows": [
+       {
+        "is": "column",
+        "gap": 1,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Breakfast with Ada",
+          "role": "body",
+          "lines": 2,
+          "grow": true,
+          "weight": "medium",
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 10:30",
+          "role": "note",
+          "color": "quiet",
+          "lines": 1,
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "column",
+        "gap": 1,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Plan the garden",
+          "role": "body",
+          "lines": 2,
+          "grow": true,
+          "weight": "medium",
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 13:30",
+          "role": "note",
+          "color": "quiet",
+          "lines": 1,
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "column",
+        "gap": 1,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Choir",
+          "role": "body",
+          "lines": 2,
+          "grow": true,
+          "weight": "medium",
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 18:30",
+          "role": "note",
+          "color": "quiet",
+          "lines": 1,
+          "private": true
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "extraLarge": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Next dates",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "list",
+      "gap": 12,
+      "grow": true,
+      "private": true,
+      "rows": [
+       {
+        "is": "column",
+        "gap": 1,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Breakfast with Ada",
+          "role": "body",
+          "lines": 2,
+          "grow": true,
+          "weight": "medium",
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 10:30",
+          "role": "note",
+          "color": "quiet",
+          "lines": 1,
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "column",
+        "gap": 1,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Plan the garden",
+          "role": "body",
+          "lines": 2,
+          "grow": true,
+          "weight": "medium",
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 13:30",
+          "role": "note",
+          "color": "quiet",
+          "lines": 1,
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "column",
+        "gap": 1,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Choir",
+          "role": "body",
+          "lines": 2,
+          "grow": true,
+          "weight": "medium",
+          "private": true
+         },
+         {
+          "is": "text",
+          "words": "Wed 20, 18:30",
+          "role": "note",
+          "color": "quiet",
+          "lines": 1,
+          "private": true
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "circular": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "align": "center",
+    "parts": [
+     {
+      "is": "text",
+      "words": "20",
+      "role": "hero",
+      "say": "Next dates",
+      "private": true
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "rectangular": {
+   "root": {
+    "is": "column",
+    "gap": 1,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Next dates",
+      "role": "small",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "text",
+      "words": "Breakfast with Ada",
+      "role": "note",
+      "lines": 2,
+      "private": true
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "inline": {
+   "root": {
+    "is": "text",
+    "words": "Breakfast with Ada",
+    "private": true
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  }
+ },
+ "later": [
+  {
+   "at": "2027-01-20T11:30:00Z",
+   "faces": {
+    "small": {
+     "root": {
+      "is": "column",
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next",
+        "role": "note",
+        "color": "quiet"
+       },
+       {
+        "is": "text",
+        "words": "Plan the garden",
+        "role": "body",
+        "weight": "bold",
+        "lines": 3,
+        "private": true
+       },
+       {
+        "is": "text",
+        "words": "Wed 20, 13:30",
+        "role": "note",
+        "color": "accent",
+        "private": true
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "medium": {
+     "root": {
+      "is": "column",
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "note",
+        "color": "quiet"
+       },
+       {
+        "is": "list",
+        "grow": true,
+        "private": true,
+        "rows": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "shape",
+            "form": "capsule",
+            "wide": 4,
+            "tall": 16,
+            "color": "accent"
+           },
+           {
+            "is": "text",
+            "words": "Plan the garden",
+            "role": "body",
+            "grow": true,
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 13:30",
+            "role": "small",
+            "color": "quiet",
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "shape",
+            "form": "capsule",
+            "wide": 4,
+            "tall": 16,
+            "color": "accent"
+           },
+           {
+            "is": "text",
+            "words": "Choir",
+            "role": "body",
+            "grow": true,
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 18:30",
+            "role": "small",
+            "color": "quiet",
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "shape",
+            "form": "capsule",
+            "wide": 4,
+            "tall": 16,
+            "color": "accent"
+           },
+           {
+            "is": "text",
+            "words": "Train to the sea",
+            "role": "body",
+            "grow": true,
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Thu 21, 09:30",
+            "role": "small",
+            "color": "quiet",
+            "private": true
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "large": {
+     "root": {
+      "is": "column",
+      "gap": 6,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "note",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 1
+       },
+       {
+        "is": "list",
+        "gap": 12,
+        "grow": true,
+        "private": true,
+        "rows": [
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Plan the garden",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 13:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Choir",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 18:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Train to the sea",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Thu 21, 09:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "extraLarge": {
+     "root": {
+      "is": "column",
+      "gap": 6,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "note",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 1
+       },
+       {
+        "is": "list",
+        "gap": 12,
+        "grow": true,
+        "private": true,
+        "rows": [
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Plan the garden",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 13:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Choir",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 18:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Train to the sea",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Thu 21, 09:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "circular": {
+     "root": {
+      "is": "column",
+      "gap": 6,
+      "align": "center",
+      "parts": [
+       {
+        "is": "text",
+        "words": "20",
+        "role": "hero",
+        "say": "Next dates",
+        "private": true
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "rectangular": {
+     "root": {
+      "is": "column",
+      "gap": 1,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "small",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 1
+       },
+       {
+        "is": "text",
+        "words": "Plan the garden",
+        "role": "note",
+        "lines": 2,
+        "private": true
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "inline": {
+     "root": {
+      "is": "text",
+      "words": "Plan the garden",
+      "private": true
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    }
+   }
+  },
+  {
+   "at": "2027-01-20T14:30:00Z",
+   "faces": {
+    "small": {
+     "root": {
+      "is": "column",
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next",
+        "role": "note",
+        "color": "quiet"
+       },
+       {
+        "is": "text",
+        "words": "Choir",
+        "role": "body",
+        "weight": "bold",
+        "lines": 3,
+        "private": true
+       },
+       {
+        "is": "text",
+        "words": "Wed 20, 18:30",
+        "role": "note",
+        "color": "accent",
+        "private": true
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "medium": {
+     "root": {
+      "is": "column",
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "note",
+        "color": "quiet"
+       },
+       {
+        "is": "list",
+        "grow": true,
+        "private": true,
+        "rows": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "shape",
+            "form": "capsule",
+            "wide": 4,
+            "tall": 16,
+            "color": "accent"
+           },
+           {
+            "is": "text",
+            "words": "Choir",
+            "role": "body",
+            "grow": true,
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 18:30",
+            "role": "small",
+            "color": "quiet",
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "shape",
+            "form": "capsule",
+            "wide": 4,
+            "tall": 16,
+            "color": "accent"
+           },
+           {
+            "is": "text",
+            "words": "Train to the sea",
+            "role": "body",
+            "grow": true,
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Thu 21, 09:30",
+            "role": "small",
+            "color": "quiet",
+            "private": true
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "large": {
+     "root": {
+      "is": "column",
+      "gap": 6,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "note",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 1
+       },
+       {
+        "is": "list",
+        "gap": 12,
+        "grow": true,
+        "private": true,
+        "rows": [
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Choir",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 18:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Train to the sea",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Thu 21, 09:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "extraLarge": {
+     "root": {
+      "is": "column",
+      "gap": 6,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "note",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 1
+       },
+       {
+        "is": "list",
+        "gap": 12,
+        "grow": true,
+        "private": true,
+        "rows": [
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Choir",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Wed 20, 18:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         },
+         {
+          "is": "column",
+          "gap": 1,
+          "parts": [
+           {
+            "is": "text",
+            "words": "Train to the sea",
+            "role": "body",
+            "lines": 2,
+            "grow": true,
+            "weight": "medium",
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Thu 21, 09:30",
+            "role": "note",
+            "color": "quiet",
+            "lines": 1,
+            "private": true
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "circular": {
+     "root": {
+      "is": "column",
+      "gap": 6,
+      "align": "center",
+      "parts": [
+       {
+        "is": "text",
+        "words": "20",
+        "role": "hero",
+        "say": "Next dates",
+        "private": true
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "rectangular": {
+     "root": {
+      "is": "column",
+      "gap": 1,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "small",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 1
+       },
+       {
+        "is": "text",
+        "words": "Choir",
+        "role": "note",
+        "lines": 2,
+        "private": true
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "inline": {
+     "root": {
+      "is": "text",
+      "words": "Choir",
+      "private": true
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    }
+   }
+  },
+  {
+   "at": "2027-01-20T19:30:00Z",
+   "faces": {
+    "small": {
+     "root": {
+      "is": "column",
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next",
+        "role": "note",
+        "color": "quiet"
+       },
+       {
+        "is": "text",
+        "words": "Train to the sea",
+        "role": "body",
+        "weight": "bold",
+        "lines": 3,
+        "private": true
+       },
+       {
+        "is": "text",
+        "words": "Thu 21, 09:30",
+        "role": "note",
+        "color": "accent",
+        "private": true
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "medium": {
+     "root": {
+      "is": "column",
+      "parts": [
+       {
+        "is": "text",
+        "words": "Next dates",
+        "role": "note",
+        "color": "quiet"
+       },
+       {
+        "is": "list",
+        "grow": true,
+        "private": true,
+        "rows": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "shape",
+            "form": "capsule",
+            "wide": 4,
+            "tall": 16,
+            "color": "accent"
+           },
+           {
+            "is": "text",
+            "words": "Train to the sea",
+            "role": "body",
+            "grow": true,
+            "private": true
+           },
+           {
+            "is": "text",
+            "words": "Thu 21, 09:30",
+            "role": "small",
+            "color": "quiet",
+            "private": true
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "large": {
+     "root": {
+      "is": "column",
+      "gap": 12,
+      "parts": [
+       {
+        "is": "column",
+        "gap": 2,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Next dates",
+          "role": "note",
+          "color": "quiet",
+          "weight": "medium"
+         },
+         {
+          "is": "number",
+          "value": 21,
+          "role": "hero",
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "space"
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "extraLarge": {
+     "root": {
+      "is": "column",
+      "gap": 12,
+      "parts": [
+       {
+        "is": "column",
+        "gap": 2,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Next dates",
+          "role": "note",
+          "color": "quiet",
+          "weight": "medium"
+         },
+         {
+          "is": "number",
+          "value": 21,
+          "role": "hero",
+          "private": true
+         }
+        ]
+       },
+       {
+        "is": "space"
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "circular": {
+     "root": {
+      "is": "column",
+      "gap": 0,
+      "align": "center",
+      "parts": [
+       {
+        "is": "number",
+        "value": 21,
+        "role": "title",
+        "private": true
+       },
+       {
+        "is": "text",
+        "words": "Next",
+        "role": "small",
+        "lines": 1
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "rectangular": {
+     "root": {
+      "is": "row",
+      "parts": [
+       {
+        "is": "column",
+        "gap": 1,
+        "parts": [
+         {
+          "is": "text",
+          "words": "Next dates",
+          "role": "small",
+          "color": "quiet",
+          "weight": "medium",
+          "lines": 2
+         },
+         {
+          "is": "number",
+          "value": 21,
+          "role": "hero",
+          "private": true
+         }
+        ]
+       }
+      ]
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    },
+    "inline": {
+     "root": {
+      "is": "text",
+      "words": "Next dates: 21",
+      "private": true
+     },
+     "ground": null,
+     "tint": null,
+     "opens": null
+    }
+   }
+  }
+ ],
+ "workspace_id": "0000000000000000000000000000000000000000000000000000000000000000"
+}

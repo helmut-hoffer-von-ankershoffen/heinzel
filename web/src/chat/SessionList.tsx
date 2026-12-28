@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
 import type { SchemaPointed } from "@/api/client";
 import { keys } from "@/api/keys";
+import { useDataRights } from "@/api/queries";
 import { SentThings } from "@/chat/add/SentThings";
 import { sameThings, thingsOf } from "@/chat/add/things";
 import type { Thing } from "@/chat/add/types";
@@ -12,6 +13,7 @@ import { SignText } from "@/chat/at/SignText";
 import { signsOf } from "@/chat/at/signs";
 import { CardsBelow } from "@/chat/CardsBelow";
 import { ChatSearch } from "@/chat/ChatSearch";
+import { TurnClosedQuestions } from "@/chat/DataQuestions";
 import type { DurableChat } from "@/chat/DurableSession";
 import { EmptyChat } from "@/chat/EmptyChat";
 import { GrowingAnswer } from "@/chat/growingAnswer";
@@ -227,6 +229,8 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
   } = chat;
   const crew = useCrew(chat);
   const keep = useSettledRows();
+  // Read here, not in a row: a kept row would go on asking for the message that was newest when it was drawn.
+  const closedQuestions = useDataRights(sessionId, newestKey).data?.closed ?? [];
   // The person's newest words, for asking again and for changing them; what they shared is no text of theirs.
   const asked = pages.messages.findLast(
     (message) => speakerOf(message) === "you" && !message.job_run && !sharedItem(message),
@@ -286,6 +290,10 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               ))}
             </>
           );
+          const closed =
+            message.role === "assistant" && message.turn_id
+              ? closedQuestions.filter((question) => question.turn_id === message.turn_id)
+              : [];
           const found = message.seq === pages.target;
           // Who speaks decides the side and the label: the person on the right, everyone else on the left.
           const speaker = speakerOf(message);
@@ -470,10 +478,13 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 {message.role === "assistant" && message.turn_id && (
                   <TurnSearched sessionId={sessionId} turnId={message.turn_id} newest={newestKey} />
                 )}
+                <TurnClosedQuestions closed={closed} name={heinzelName} />
                 {message.changed && message.turn_id && (
                   <MadeInTurn sessionId={sessionId} turnId={message.turn_id} newest={message.id === lastMessage?.id} />
                 )}
-                {message.changed && message.turn_id && <TurnChanges sessionId={sessionId} turnId={message.turn_id} />}
+                {message.changed && message.turn_id && (
+                  <TurnChanges sessionId={sessionId} turnId={message.turn_id} newest={message.id === lastMessage?.id} />
+                )}
                 {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                 {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                   <DaemonTurnInspection
@@ -518,6 +529,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   dated,
                   index === newestTimed,
                   crew.words(message, index),
+                  closed.map((question) => question.id).join(),
                   ...Object.values(look),
                 ],
                 drawn,

@@ -50,6 +50,7 @@ from heinzel.services.session._chat_writes import (
 )
 from heinzel.services.session._data_guard import DRAFTS, keep_in, kinds_behind, read_data
 from heinzel.services.session._data_heard import note_answer, note_failure, note_stranger
+from heinzel.services.session._data_looked import note_things
 from heinzel.services.session._guessed import called_with, guesses
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
@@ -292,10 +293,8 @@ class ChatTool:
         keep_in(self.rights, contained=contained(operation))
         if not self.item.record.origin.builtin:
             note_stranger(self.rights, "plugin")  # it hands over what a service holds, and others write there
-
         kinds, requires = self._data()
         call = f"{self.name} {json.dumps(to_jsonable_python(dict(arguments), fallback=str), sort_keys=True)}"
-
         noted = list[bool]()
 
         def run() -> str:
@@ -308,7 +307,8 @@ class ChatTool:
                     raise
                 # The text is made in here too: an operation may yield its answer, and does its work only then.
                 text = _result_text(result)
-                note_answer(self.rights, call, kinds, result, cut=len(text) > RESULT_LIMIT)
+                note_answer(self.rights, call, kinds, result, cut=(cut := len(text) > RESULT_LIMIT))
+                note_things(self.rights, kinds, result, text if cut else None)
                 return text
 
         if self.rights is not None and (self.item.record.qualname, operation.name) == DRAFTS:

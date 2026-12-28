@@ -1,0 +1,296 @@
+{
+ "version": 1,
+ "generated_at": "2027-01-20T09:30:00Z",
+ "id": "art-00000004",
+ "title": "Lisbon",
+ "maker": "Berry",
+ "chat": "hz-00000000000000000000000001",
+ "waiting": null,
+ "revision": "116487d1097c43d5e135dc244a0d6d01",
+ "private": false,
+ "as_of": "2027-01-20T09:26:00Z",
+ "fresh_until": "2027-01-20T11:30:00Z",
+ "look_again": "2027-01-20T10:00:00Z",
+ "language": "en",
+ "opens": "card",
+ "faces": {
+  "small": {
+   "root": {
+    "is": "column",
+    "parts": [
+     {
+      "is": "icon",
+      "name": "airplane",
+      "role": "title",
+      "color": "accent"
+     },
+     {
+      "is": "space"
+     },
+     {
+      "is": "text",
+      "words": "Lisbon",
+      "role": "body",
+      "weight": "bold"
+     },
+     {
+      "is": "clock",
+      "at": "2027-03-01T09:00:00+01:00",
+      "shows": "until",
+      "role": "title"
+     },
+     {
+      "is": "progress",
+      "from": "2026-12-01T09:00:00+01:00",
+      "until": "2027-03-01T09:00:00+01:00",
+      "color": "accent"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "medium": {
+   "root": {
+    "is": "row",
+    "gap": 16,
+    "parts": [
+     {
+      "is": "icon",
+      "name": "airplane",
+      "role": "hero",
+      "color": "accent"
+     },
+     {
+      "is": "column",
+      "grow": true,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Lisbon",
+        "role": "title"
+       },
+       {
+        "is": "clock",
+        "at": "2027-03-01T09:00:00+01:00",
+        "shows": "until",
+        "role": "title"
+       },
+       {
+        "is": "progress",
+        "from": "2026-12-01T09:00:00+01:00",
+        "until": "2027-03-01T09:00:00+01:00",
+        "color": "accent"
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "large": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Lisbon",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium"
+     },
+     {
+      "is": "clock",
+      "at": "2027-03-01T08:00:00+00:00",
+      "shows": "until",
+      "role": "hero"
+     },
+     {
+      "is": "clock",
+      "at": "2027-03-01T08:00:00+00:00",
+      "shows": "date",
+      "role": "note",
+      "color": "quiet"
+     },
+     {
+      "is": "space"
+     },
+     {
+      "is": "row",
+      "parts": [
+       {
+        "is": "space"
+       },
+       {
+        "is": "layers",
+        "align": "center",
+        "parts": [
+         {
+          "is": "progress",
+          "form": "ring",
+          "from": "2027-01-20T09:30:00+00:00",
+          "until": "2027-03-01T08:00:00+00:00",
+          "color": "accent",
+          "wide": 140,
+          "tall": 140
+         },
+         {
+          "is": "icon",
+          "name": "hourglass",
+          "color": "accent",
+          "say": "Lisbon",
+          "role": "hero"
+         }
+        ]
+       },
+       {
+        "is": "space"
+       }
+      ]
+     },
+     {
+      "is": "space"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "extraLarge": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Lisbon",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium"
+     },
+     {
+      "is": "clock",
+      "at": "2027-03-01T08:00:00+00:00",
+      "shows": "until",
+      "role": "hero"
+     },
+     {
+      "is": "clock",
+      "at": "2027-03-01T08:00:00+00:00",
+      "shows": "date",
+      "role": "note",
+      "color": "quiet"
+     },
+     {
+      "is": "space"
+     },
+     {
+      "is": "row",
+      "parts": [
+       {
+        "is": "space"
+       },
+       {
+        "is": "layers",
+        "align": "center",
+        "parts": [
+         {
+          "is": "progress",
+          "form": "ring",
+          "from": "2027-01-20T09:30:00+00:00",
+          "until": "2027-03-01T08:00:00+00:00",
+          "color": "accent",
+          "wide": 140,
+          "tall": 140
+         },
+         {
+          "is": "icon",
+          "name": "hourglass",
+          "color": "accent",
+          "say": "Lisbon",
+          "role": "hero"
+         }
+        ]
+       },
+       {
+        "is": "space"
+       }
+      ]
+     },
+     {
+      "is": "space"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "circular": {
+   "root": {
+    "is": "layers",
+    "align": "center",
+    "parts": [
+     {
+      "is": "progress",
+      "form": "ring",
+      "from": "2027-01-20T09:30:00+00:00",
+      "until": "2027-03-01T08:00:00+00:00",
+      "color": "accent"
+     },
+     {
+      "is": "icon",
+      "name": "hourglass",
+      "color": "accent",
+      "say": "Lisbon",
+      "role": "title"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "rectangular": {
+   "root": {
+    "is": "column",
+    "gap": 1,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Lisbon",
+      "role": "small",
+      "color": "quiet",
+      "weight": "medium"
+     },
+     {
+      "is": "clock",
+      "at": "2027-03-01T08:00:00+00:00",
+      "shows": "until",
+      "role": "title"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "inline": {
+   "root": {
+    "is": "clock",
+    "at": "2027-03-01T08:00:00+00:00",
+    "shows": "until"
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  }
+ },
+ "later": [],
+ "workspace_id": "0000000000000000000000000000000000000000000000000000000000000000"
+}

@@ -29,9 +29,6 @@ then starts the same launcher. No administrator access. You can
 wget -qO- https://heinzel.team/install.sh | sh
 ```
 
-Through the pipe it can't ask you anything: it installs, then stops and tells you to run `uvx heinzel@latest`. Open a
-new terminal window for that; it asks its questions and opens Heinzel.
-
 The first run picks the newest standard release, verifies its hashes, installs the default plugins and opens
 the workspace. Later interactive runs check the latest standard release and update an older verified app when
 the managed installation can safely change. If the release server cannot be reached, the launcher reports the
@@ -51,8 +48,9 @@ Then it installs and opens the Mac app, which asks for your name and your team. 
 them, and whether to **Set up AI later?** (default yes). Chat then still needs AI access, and a scheduled Heinzel reports
 what it lacks. The browser opens once `hz system doctor` is green.
 
-Without a terminal nothing is asked. `uvx heinzel@latest --yes` says yes to all four; `--no-app` leaves the Mac app out,
-and `--ask` asks again about one you declined.
+Without a terminal nothing is asked, and the install script ends with the command that sets Heinzel up.
+`uvx heinzel@latest --yes` says yes to all four; `--no-app` leaves the Mac app out, and `--ask` asks again about one you
+declined. A terminal where nobody types, such as `docker run -t`, waits for the answers.
 
 If macOS has notifications turned off for Heinzel Notifier, open **System Settings → Notifications → Heinzel
 Notifier** and enable **Allow notifications**. Run `hz system notify install` to send a test notification, then

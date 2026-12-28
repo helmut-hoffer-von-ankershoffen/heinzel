@@ -107,7 +107,7 @@ final class PushNotifications {
     /// `action_key` goes only to a page that sends its paired device token: hz refuses it from any other (ADR 0181),
     /// and the refusal would take the push registration with it.
     private func registration(
-        for identity: PushKeyStore.Identity, token: String, paired: Bool
+        for identity: PushKeyStore.Identity, token: String, paired: Bool, widgets: [String]
     ) -> [String: Any] {
         #if DEBUG
         let environment = "sandbox"
@@ -122,7 +122,7 @@ final class PushNotifications {
         ]
         if paired, let key = PushKeyStore.current?.loadOrCreateActionKey(workspace: identity.workspace) {
             registration["action_key"] = key.publicKey.rawRepresentation.base64URL
-            registration["action_scopes"] = ["attention", "notice.reply", "notice.decide", "share.send"]
+            registration["action_scopes"] = ["attention", "notice.reply", "notice.decide", "share.send"] + PushKeyStore.widgetScopes(widgets)
         }
         return registration
     }
@@ -138,16 +138,17 @@ final class PushNotifications {
     /// The action key alone (ADR 0181), for a paired page whose workspace has no push here: the countdown's buttons
     /// are signed with it. Needs only the push keychain, no push build, permission or APNs token, and registers
     /// nothing for pushes: no token, public key, topic or environment. NSNull unless the page is paired.
-    func keyOnly(scope: String, paired: Bool) -> Any {
+    func keyOnly(scope: String, paired: Bool, widgets: [String] = []) -> Any {
         guard paired, let store = PushKeyStore.current, let identity = store.loadOrCreate(workspace: scope),
               let key = store.loadOrCreateActionKey(workspace: scope) else { return NSNull() }
         let (platform, name) = Self.deviceKind
         return PushKeyStore.keyOnlyRegistration(
-            identity: identity, actionKey: key, name: name, platform: platform, shares: takesShares(scope: scope))
+            identity: identity, actionKey: key, name: name, platform: platform, shares: takesShares(scope: scope),
+            widgets: widgets)
     }
 
     /// What the page registers, or `["problem": …]` in words: the person turned push on for this workspace.
-    func enable(scope: String, paired: Bool = false) async -> [String: Any] {
+    func enable(scope: String, paired: Bool = false, widgets: [String] = []) async -> [String: Any] {
         guard Self.enabledInBuild, let store = PushKeyStore.current else {
             return ["problem": "This build of Heinzel can't receive pushes."]
         }
@@ -161,7 +162,7 @@ final class PushNotifications {
             return ["problem": "The device key could not be kept."]
         }
         scopes.insert(scope)
-        return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined(), paired: paired)
+        return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined(), paired: paired, widgets: widgets)
     }
 
     /// What the page says its hz does with `share_to_heinzel`; off until it says so.
@@ -174,10 +175,10 @@ final class PushNotifications {
     func takesShares(scope: String) -> Bool { defaults.stringArray(forKey: shareKey)?.contains(scope) == true }
 
     /// What the page registers again while this workspace is on (each load, a new token); NSNull when it is off.
-    func status(scope: String, paired: Bool = false) -> Any {
+    func status(scope: String, paired: Bool = false, widgets: [String] = []) -> Any {
         guard Self.enabledInBuild, scopes.contains(scope), let token,
               let identity = PushKeyStore.current?.load(workspace: scope) else { return NSNull() }
-        return registration(for: identity, token: token, paired: paired)
+        return registration(for: identity, token: token, paired: paired, widgets: widgets)
     }
 
     /// Turn push off for this workspace: its key is forgotten here, and the page unregisters the device id at hz.

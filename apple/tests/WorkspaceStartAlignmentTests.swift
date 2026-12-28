@@ -7,22 +7,35 @@ import SwiftUI
     let height: Int
     let rgba: [UInt8]
 
+    /// The picture of `view` on white. An overloaded Mac can hand back one it never drew: transparent all over, where a
+    /// drawn one is opaque. Only such a picture is asked for again, so ink that a drawn one lacks still fails at once.
     init(_ view: some View, width: CGFloat, height: CGFloat) {
-        let renderer = ImageRenderer(content: view.frame(width: width, height: height)
-            .background(.white).environment(\.colorScheme, .light))
-        renderer.scale = 2
-        let image = renderer.cgImage!
-        self.width = image.width
-        self.height = image.height
-        var rgba = [UInt8](repeating: 255, count: image.width * image.height * 4)
-        rgba.withUnsafeMutableBytes { buffer in
-            let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
-                                    bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        for asked in 1...Self.most {
+            let renderer = ImageRenderer(content: view.frame(width: width, height: height)
+                .background(.white).environment(\.colorScheme, .light))
+            renderer.scale = 2
+            let image = renderer.cgImage!
+            var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            rgba.withUnsafeMutableBytes { buffer in
+                let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height,
+                                        bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                        space: CGColorSpaceCreateDeviceRGB(),
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            if stride(from: 3, to: rgba.count, by: 4).contains(where: { rgba[$0] > 0 }) {
+                if asked > 1 { print("NOTE: drawn at picture \(asked), the ones before were never drawn") }
+                self.width = image.width
+                self.height = image.height
+                self.rgba = rgba
+                return
+            }
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         }
-        self.rgba = rgba
+        preconditionFailure("No picture was drawn in \(Self.most) tries: each was transparent, without even its white background")
     }
+
+    private static let most = 50
 
     /// Ink: any pixel clearly darker than the white background. Rows are top-down.
     func ink(x: Int, y: Int) -> Bool {

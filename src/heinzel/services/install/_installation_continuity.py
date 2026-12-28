@@ -630,11 +630,15 @@ def _remove_stale_marker(directory: int) -> None:
     os.fsync(directory)
 
 
-def clear_stale_pending(prefix: Path, authority: Callable[[], object]) -> bool:
+def clear_stale_pending(
+    prefix: Path, authority: Callable[[], object], *, restarted: Callable[[], bool] = lambda: False
+) -> bool:
     """Remove a pending marker left by an unfinished transaction when the installation matches its record again.
 
     That is the case after a put-back restored the verified generation, or when the transaction failed before it
-    changed anything. Under the writer lock, so no transaction is running. True if a marker was removed.
+    changed anything. `restarted` says it of a tool whose record is from before the computer started again: a record
+    killed half way. What that record had only half written goes first. Under the writer lock, so no transaction is
+    running. True if a marker was removed.
 
     Raises:
         HeinzelError: If the marker is unsafe.
@@ -646,7 +650,10 @@ def clear_stale_pending(prefix: Path, authority: Callable[[], object]) -> bool:
             fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False  # a writer runs now and finishes its own marker
-        if not _pending_exists(directory) or not matches(prefix, authority, pending=True):
+        if not _pending_exists(directory):
+            return False
+        _continuity_records.remove_left_records(directory)
+        if not matches(prefix, authority, pending=True) and not restarted():
             return False
         _remove_stale_marker(directory)
         return True

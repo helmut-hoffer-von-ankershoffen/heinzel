@@ -216,6 +216,8 @@ def test_after_a_mail_no_undo_is_said_in_words(crew):  # noqa: F811
     press(crew)
     for message in ("undo", "undo funnier", "What does the mail say?", ""):
         back = crew.tools(message, stranger=True)
+        if message:
+            assert "Nothing is undone yet" in back("heinzel_change", undo="last")
         for _ in range(2):
             with pytest.raises(HeinzelError, match="Undo button"):
                 back("heinzel_change", undo="last")
@@ -361,6 +363,35 @@ def test_an_answer_that_names_another_heinzel_takes_nothing_of_the_one_asked_abo
         says(crew, "Anton's then")("heinzel_change", name="Anton", undo="last")
     says(crew, "yes")("heinzel_change", undo="last")
     assert (*_older(crew), anton("jobs").role) == ("Be funnier.", "teal", was)
+
+
+def test_its_own_name_never_takes_the_newer_change_of_another_heinzel(crew):  # noqa: F811
+    """“Undo yours” and “Helga, undo that” may both come with her name: hz names both, and nothing goes yet."""
+    says(crew, "Be funnier.")("heinzel_change", role="Be funnier.")
+    says(crew, "Anton in teal")("heinzel_change", name="Anton", look={"hat": "teal"})
+    anton = crew.of(crew.anton)
+    for words in ("last", "teal"):
+        with pytest.raises(HeinzelError, match="hz can't tell which") as told:
+            says(crew, "undo yours")("heinzel_change", name="Helga", undo=words)
+        assert "(Helga: " in str(told.value)
+        assert "(Anton: " in str(told.value)
+    assert (crew.helga("jobs").role, crew.look(anton).hat) == ("Be funnier.", "teal")
+    [own] = [each.change_id for each in crew.helga.changes() if each.undo and "funnier" in each.line]
+    says(crew, "undo yours")("heinzel_change", name="Helga", undo=own)
+    assert (crew.helga("jobs").role, crew.look(anton).hat) == ("Writes a brief.", "teal")
+
+
+def test_a_number_that_two_heinzels_have_is_taken_only_with_a_name(crew):  # noqa: F811
+    says(crew, "Be funnier.")("heinzel_change", role="Be funnier.")
+    [own] = [each.change_id for each in crew.helga.changes() if each.undo]
+    anton, number = crew.of(crew.anton), 0
+    while own not in [each.change_id for each in anton.changes()]:
+        number += 1
+        assert number < 20
+        says(crew, "Anton again")("heinzel_change", name="Anton", role=f"Be short, {number}.")
+    with pytest.raises(HeinzelError, match="hz can't tell which"):
+        says(crew, "undo that")("heinzel_change", undo=own)
+    assert crew.helga("jobs").role == "Be funnier."
 
 
 def test_a_yes_reaches_what_was_done_in_the_chat_of_another_heinzel(crew):  # noqa: F811

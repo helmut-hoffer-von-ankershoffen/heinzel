@@ -1,0 +1,434 @@
+{
+ "version": 1,
+ "generated_at": "2027-01-20T09:30:00Z",
+ "id": "art-00000001",
+ "title": "Merged today",
+ "maker": "Berry",
+ "chat": "hz-00000000000000000000000001",
+ "waiting": null,
+ "revision": "27b39b2e8f686bd42175b61b919703ac",
+ "private": false,
+ "as_of": "2027-01-20T09:26:00Z",
+ "fresh_until": "2027-01-20T11:30:00Z",
+ "look_again": "2027-01-20T10:00:00Z",
+ "language": "en",
+ "opens": "card",
+ "faces": {
+  "small": {
+   "root": {
+    "is": "column",
+    "gap": 4,
+    "parts": [
+     {
+      "is": "row",
+      "parts": [
+       {
+        "is": "icon",
+        "name": "arrow.triangle.merge",
+        "role": "note",
+        "color": "accent"
+       },
+       {
+        "is": "text",
+        "words": "Merged today",
+        "role": "note",
+        "color": "quiet"
+       }
+      ]
+     },
+     {
+      "is": "number",
+      "value": 1,
+      "role": "hero",
+      "color": "bad"
+     },
+     {
+      "is": "chart",
+      "form": "bars",
+      "grow": true,
+      "series": [
+       {
+        "name": "Merged",
+        "points": [
+         [
+          "Thu 14",
+          3
+         ],
+         [
+          "Fri 15",
+          5
+         ],
+         [
+          "Sat 16",
+          2
+         ],
+         [
+          "Sun 17",
+          7
+         ],
+         [
+          "Mon 18",
+          4
+         ],
+         [
+          "Tue 19",
+          6
+         ],
+         [
+          "Wed 20",
+          1
+         ]
+        ],
+        "color": "accent"
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "medium": {
+   "root": {
+    "is": "row",
+    "gap": 16,
+    "parts": [
+     {
+      "is": "column",
+      "gap": 2,
+      "wide": 100,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Merged today",
+        "role": "note",
+        "color": "quiet"
+       },
+       {
+        "is": "number",
+        "value": 1,
+        "role": "hero",
+        "color": "bad"
+       },
+       {
+        "is": "text",
+        "words": "28 this week",
+        "role": "small",
+        "color": "quiet"
+       }
+      ]
+     },
+     {
+      "is": "chart",
+      "form": "bars",
+      "axes": "x",
+      "grow": true,
+      "goal": 4,
+      "series": [
+       {
+        "name": "Merged",
+        "points": [
+         [
+          "Thu 14",
+          3
+         ],
+         [
+          "Fri 15",
+          5
+         ],
+         [
+          "Sat 16",
+          2
+         ],
+         [
+          "Sun 17",
+          7
+         ],
+         [
+          "Mon 18",
+          4
+         ],
+         [
+          "Tue 19",
+          6
+         ],
+         [
+          "Wed 20",
+          1
+         ]
+        ],
+        "color": "accent"
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "large": {
+   "root": {
+    "is": "column",
+    "gap": 12,
+    "parts": [
+     {
+      "is": "column",
+      "gap": 2,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Merged today",
+        "role": "note",
+        "color": "quiet",
+        "weight": "medium"
+       },
+       {
+        "is": "number",
+        "value": 1,
+        "role": "hero"
+       },
+       {
+        "is": "text",
+        "words": "Wed 20",
+        "role": "small",
+        "color": "quiet"
+       }
+      ]
+     },
+     {
+      "is": "chart",
+      "form": "bars",
+      "axes": "x",
+      "series": [
+       {
+        "name": "Merged today",
+        "points": [
+         [
+          "Thu 14",
+          3
+         ],
+         [
+          "Fri 15",
+          5
+         ],
+         [
+          "Sat 16",
+          2
+         ],
+         [
+          "Sun 17",
+          7
+         ],
+         [
+          "Mon 18",
+          4
+         ],
+         [
+          "Tue 19",
+          6
+         ],
+         [
+          "Wed 20",
+          1
+         ]
+        ],
+        "color": "accent"
+       }
+      ],
+      "grow": true,
+      "say": "Merged today"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "extraLarge": {
+   "root": {
+    "is": "column",
+    "gap": 12,
+    "parts": [
+     {
+      "is": "column",
+      "gap": 2,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Merged today",
+        "role": "note",
+        "color": "quiet",
+        "weight": "medium"
+       },
+       {
+        "is": "number",
+        "value": 1,
+        "role": "hero"
+       },
+       {
+        "is": "text",
+        "words": "Wed 20",
+        "role": "small",
+        "color": "quiet"
+       }
+      ]
+     },
+     {
+      "is": "chart",
+      "form": "bars",
+      "axes": "x",
+      "series": [
+       {
+        "name": "Merged today",
+        "points": [
+         [
+          "Thu 14",
+          3
+         ],
+         [
+          "Fri 15",
+          5
+         ],
+         [
+          "Sat 16",
+          2
+         ],
+         [
+          "Sun 17",
+          7
+         ],
+         [
+          "Mon 18",
+          4
+         ],
+         [
+          "Tue 19",
+          6
+         ],
+         [
+          "Wed 20",
+          1
+         ]
+        ],
+        "color": "accent"
+       }
+      ],
+      "grow": true,
+      "say": "Merged today"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "circular": {
+   "root": {
+    "is": "column",
+    "gap": 0,
+    "align": "center",
+    "parts": [
+     {
+      "is": "number",
+      "value": 1,
+      "role": "title"
+     },
+     {
+      "is": "text",
+      "words": "Merged",
+      "role": "small",
+      "lines": 1
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "rectangular": {
+   "root": {
+    "is": "row",
+    "parts": [
+     {
+      "is": "column",
+      "gap": 1,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Merged today",
+        "role": "small",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 2
+       },
+       {
+        "is": "number",
+        "value": 1,
+        "role": "hero"
+       }
+      ]
+     },
+     {
+      "is": "chart",
+      "form": "bars",
+      "axes": "none",
+      "series": [
+       {
+        "name": "Merged today",
+        "points": [
+         [
+          "Thu 14",
+          3
+         ],
+         [
+          "Fri 15",
+          5
+         ],
+         [
+          "Sat 16",
+          2
+         ],
+         [
+          "Sun 17",
+          7
+         ],
+         [
+          "Mon 18",
+          4
+         ],
+         [
+          "Tue 19",
+          6
+         ],
+         [
+          "Wed 20",
+          1
+         ]
+        ],
+        "color": "accent"
+       }
+      ],
+      "tall": 36,
+      "say": "Merged today"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "inline": {
+   "root": {
+    "is": "text",
+    "words": "Merged today: 1"
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  }
+ },
+ "later": [],
+ "workspace_id": "0000000000000000000000000000000000000000000000000000000000000000"
+}

@@ -3,7 +3,8 @@
 Whatever goes on by itself later, a call every hour, a notice, an alert or a place on Today, needs the person's word.
 In a chat that holds nobody else's words their Heinzel's word is theirs. Once it does, the wish has to stand in what
 they have just typed (`_artifact_word`); else it is kept as a question, and nothing of it happens before their press.
-After private data was read it is always a question.
+After private data was read it is always a question. Only a place on the person's own devices is not, and what keeps a
+card there up to date: they have rules of their own (`_native_repeat`, ADR 0249).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -15,6 +16,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_rules",
     "heinzel.modules.heinzel._artifact_sentence",
     "heinzel.modules.heinzel._artifact_word",
+    "heinzel.modules.heinzel._native_repeat",
+    "heinzel.modules.heinzel._native_word",
 ]
 
 import json
@@ -23,9 +26,9 @@ import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
-from typing import Any, Final, Literal, cast, override
+from typing import Any, Final, Literal, Self, cast, override
 
-from pydantic import ConfigDict, Field, JsonValue
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._artifact_markup import is_code, is_empty, real
@@ -42,16 +45,25 @@ from heinzel.modules.heinzel._artifact_models import (
     Report,
     Row,
     Rule,
+    Waiting,
 )
 from heinzel.modules.heinzel._artifact_reading import MOMENTS, Got, NotReadError, Reading, digest
 from heinzel.modules.heinzel._artifact_refresh import MAX_REPEATED, in_words, interval_of, named
 from heinzel.modules.heinzel._artifact_rules import number_column
 from heinzel.modules.heinzel._artifact_sentence import is_plain, limits_in_words
-from heinzel.modules.heinzel._artifact_word import limits, names_place, repeats
+from heinzel.modules.heinzel._artifact_word import (
+    limits,
+    names_place,
+    repeats,
+    typed_addresses,
+)
+from heinzel.modules.heinzel._native_repeat import going_on
+from heinzel.modules.heinzel._native_word import asks_for_a_look, names_their_device
 from heinzel.spec._model import BaseModel
 
 HOUR: Final = 3600
 _DATA_NAME: Final = re.compile(r"<hz-[a-z]+\b[^>]*?\bdata\s*=\s*[\"']?([\w-]+)", re.IGNORECASE)
+_GERMAN: Final = str.maketrans({"ß": "ss"} | {each: f"{to}e" for each, to in zip("äöüÄÖÜ", "aouAOU", strict=True)})
 _REMARK: Final = re.compile(r"(?<!:)//[^\n]*|/\*.*?\*/", re.DOTALL)
 _SAID: Final = re.compile(r"[^\W\d_]{1,20}(?:_[^\W\d_]{1,20}){0,3}")
 """A name can come over every window with an alert: a stranger's message shall not fit into it."""
@@ -64,8 +76,17 @@ _OWN: Final[dict[str, tuple[type[Any], dict[str, Any]]]] = {
     "next-dates": (Dates, {}),
     "job-report": (Report, {}),
     "file": (File, {}),
+    "waiting": (Waiting, {}),
 }
 """What hz reads itself for a page, without a tool and without a right: it goes to the person's screen alone."""
+
+
+def slug_of(name: str) -> str:
+    """A name of a value as hz keeps it: “Nächste Beiträge” is `Naechste_Beitraege`."""
+    if re.fullmatch(r"\w+", name, re.ASCII):
+        return name
+    plain = unicodedata.normalize("NFKD", name.translate(_GERMAN)).encode("ascii", "ignore").decode()
+    return re.sub(r"\W+", "_", plain, flags=re.ASCII).strip("_") or name
 
 
 class DataWish(BaseModel):
@@ -74,10 +95,19 @@ class DataWish(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    called: str = ""
+    """The name as it was said, when it has letters or blanks a name can't have: a heading on a device."""
     tool: str | None = None
     args: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     pick: str = ""
     rows: list[Row] | None = None
+
+    @model_validator(mode="after")
+    def _named(self) -> Self:
+        name, said = slug_of(self.name), " ".join(self.name.replace("_", " ").split())
+        self.called = said if name != self.name and _SAID.fullmatch(said.replace(" ", "_")) else ""
+        self.name = name
+        return self
 
 
 class RuleWish(BaseModel):
@@ -108,11 +138,12 @@ class Word:
     used: Mapping[tuple[str, float], tuple[str, str]] = field(default_factory=dict[tuple[str, float], tuple[str, str]])
     """The numbers they typed that already became a rule in this turn, and which one: one number is one rule."""
 
-    def _typed(self, wish: Callable[[str], bool], *, strict: bool = False) -> bool:
+    def _typed(self, wish: Callable[[str], bool], *, strict: bool = False, stays: bool = False) -> bool:
+        """`stays`: nothing leaves hz by it and it only touches the person's own devices, whatever was read before."""
         if self.marked is False and not strict:
             return True
         typed = cast("object", self.message)
-        return self.private is False and isinstance(typed, str) and wish(typed)
+        return (stays or self.private is False) and isinstance(typed, str) and wish(typed)
 
     def may_repeat(self) -> bool:
         """Whether the person asks for a call to go on by itself."""
@@ -135,7 +166,25 @@ class Word:
 
     def may_stand(self, place: Place) -> bool:
         """Whether they ask for the page to stand there."""
-        return place != "chat" and self._typed(lambda message: names_place(message, place))
+        if place == "chat":
+            return False
+        if place == "device":
+            # What comes onto a phone was asked for in so many words: never by a guess, never by nobody (ADR 0249).
+            marked = self.marked is not False
+            return self._typed(lambda said: names_their_device(said, marked=marked), strict=True, stays=True)
+        return self._typed(lambda message: names_place(message, place))
+
+    def may_change_there(self, title: str, *, colours: bool = False) -> bool:
+        """Whether they ask for another look of what stands on their devices already; `colours`: of those alone."""
+        typed = cast("object", self.message)
+        if not isinstance(typed, str) or not typed.strip():
+            return False
+        return self._typed(lambda message: asks_for_a_look(message, title, colours=colours), stays=True)
+
+    def addresses(self) -> list[str]:
+        """The addresses they typed in this turn."""
+        typed = cast("object", self.message)
+        return typed_addresses(typed) if isinstance(typed, str) else []
 
 
 @dataclass(slots=True)
@@ -168,10 +217,19 @@ class PageWish:
         """Whether it says anything."""
         return any(each is not None for each in (self.html, self.script, self.data, self.rules, self.every))
 
-    def page(self, before: Page | None, reading: Reading, word: Word, *, job: Callable[[str], str], room: int) -> Made:
+    def page(  # noqa: PLR0913 - the page before, how it is read, whose words these are, and where it shall stand
+        self,
+        before: Page | None,
+        reading: Reading,
+        word: Word,
+        *,
+        job: Callable[[str], str],
+        room: int,
+        device: bool = False,
+    ) -> Made:
         """The page after this wish, on top of the one before; each new call is made once, so a mistake shows now.
 
-        `room`: how many more values of this Heinzel hz can keep up to date.
+        `room`: how many more values of this Heinzel hz can keep up to date. `device`: it shall stand on their devices.
 
         Raises:
             HeinzelError: If something doesn't fit or can't be read; the text is for the model.
@@ -185,11 +243,7 @@ class PageWish:
             new = _value(each, old.get(each.name), reading, job)
             values[each.name] = new
             if new.read is not None and (each.name not in old or old[each.name].read != new.read):
-                try:
-                    looks[each.name] = reading.now(new.read)
-                except NotReadError as exc:
-                    msg = f"{each.name} could not be read, so nothing was kept: {exc}"
-                    raise HeinzelError(msg) from None
+                looks[each.name] = _looked(each.name, new.read, reading, device=device)
         self._keeps_what_is_drawn(before, values)
         once = self._once(values, looks, reading)
         typed = {name for name, each in values.items() if each.rows is not None}
@@ -215,13 +269,15 @@ class PageWish:
             for rule in rules
         ]
         said = {rule.value for rule in told}
+        there = going_on(values, looks, once, reading, word, every=self.every) if device else set[str]()
         values = {
-            name: each if name in once else self._going_on(each, rules, said, word) for name, each in values.items()
+            name: each if name in once else self._going_on(each, rules, said, word, there=name in there)
+            for name, each in values.items()
         }
         rules = [
             rule.model_copy(update={"asks": rule not in told}) if _is_new(rule, before) else rule for rule in rules
         ]
-        html, script = self._written(before, values)
+        html, script = self._written(before, values, drawn_by_hz=device)
         page = Page(html=html, script=script, data=list(values.values()), rules=rules)
         if sum(each.read is not None and each.read.every is not None for each in page.data) > max(room, 0):
             msg = f"hz keeps {MAX_REPEATED} values of yours up to date at most"
@@ -229,15 +285,17 @@ class PageWish:
         renamed = _ruled([], [wish for wish in wanted if wish.do != "off" and wish.one], values)
         return Made(page, looks, waiting(page), told, [each for each in renamed if each not in told], once)
 
-    def _written(self, before: Page | None, values: Mapping[str, PageValue]) -> tuple[str, str]:
-        """The page's own words: its HTML and its script.
+    def _written(self, before: Page | None, values: Mapping[str, PageValue], *, drawn_by_hz: bool) -> tuple[str, str]:
+        """The page's own words: its HTML and its script. A widget for their devices needs none: hz draws it.
 
         Raises:
             HeinzelError: If they draw nothing, or name a value that isn't there.
         """
         html = real(self.html) if self.html is not None else before.drawn if before is not None else ""
         script = self.script if self.script is not None else before.script if before is not None else ""
-        if is_empty(html) and "show" not in _REMARK.sub("", script):
+        # One that had none and is changed by a colour or a value stays as it is, also after it was taken off a device.
+        had_none = before is not None and not before.html.strip() and self.html is None and self.script is None
+        if not (drawn_by_hz or had_none) and is_empty(html) and "show" not in _REMARK.sub("", script):
             name = next(iter(values), "NAME")
             msg = f"The page draws nothing yet: give html too, like <hz-chart data={name} x=start y=merged></hz-chart>"
             raise HeinzelError(msg)
@@ -287,17 +345,20 @@ class PageWish:
                 )
                 raise HeinzelError(msg)
 
-    def _going_on(self, value: PageValue, rules: list[Rule], said: set[str], word: Word) -> PageValue:
+    def _going_on(self, value: PageValue, rules: list[Rule], said: set[str], word: Word, *, there: bool) -> PageValue:
         """The value with how often hz repeats its call, and whether that still waits for a press."""
         if (read := value.read) is None:
             return value
         ruled = any(rule.value == value.name for rule in rules)
-        every = self.every or read.every or (HOUR if ruled else None)
+        every = self.every or read.every or (HOUR if ruled or there else None)
         if every is None or (every == read.every and read.frozen == digest(read) and not read.asks):
             return value
         every = min(max(every, SLOWEST_READ), 86_400)
         may = word.may_repeat() or (value.name in said and every >= HOUR)  # a rule alone is for full hours
-        new = read.model_copy(update={"every": every, "asks": not may, "frozen": digest(read) if may else ""})
+        there, may = there and not may, may or there
+        new = read.model_copy(
+            update={"every": every, "asks": not may, "there": there, "frozen": digest(read) if may else ""}
+        )
         return value.model_copy(update={"read": new})
 
 
@@ -356,8 +417,10 @@ def how_often(every: int | None) -> str:
 def goes_on(page: Page) -> str:
     """What hz does for a page by itself: “Every hour by itself. Notice below 2 an hour, alert at 0.”; else empty."""
     every = interval_of(page)
-    renews = f"{how_often(every).capitalize()} by itself." if every is not None else ""
-    return " ".join(filter(None, [renews, limits_in_words(page.rules)]))
+    renews = f"{how_often(every).capitalize()} by itself" if every is not None else ""
+    if renews and all(each.read.there for each in page.data if each.read is not None and each.read.every is not None):
+        renews += " while their devices show it"
+    return " ".join(filter(None, [f"{renews}." if renews else "", limits_in_words(page.rules)]))
 
 
 def heard_of(looks: "Mapping[str, Got]") -> str:
@@ -402,6 +465,26 @@ def _value(wish: DataWish, before: PageValue | None, reading: Reading, job: Call
     if same is not None and digest(same) == digest(read):  # said again: what was agreed for it stays
         return PageValue(name=wish.name, read=same)
     return PageValue(name=wish.name, read=read)
+
+
+def _looked(name: str, read: Read, reading: Reading, *, device: bool) -> Got:
+    """The first look of a new call, so a mistake shows now.
+
+    Raises:
+        HeinzelError: If it can't be read, or holds several lists, which no widget on a device can tell apart.
+    """
+    try:
+        got = reading.now(read)
+    except NotReadError as exc:
+        msg = f"{name} could not be read, so nothing was kept: {exc}"
+        raise HeinzelError(msg) from None
+    if device and got.lists:
+        msg = (
+            f"{name} holds several lists: {', '.join(got.lists)}. Give each its own entry in data, with "
+            f"pick: “{got.lists[0]}” and a name in their language"
+        )
+        raise HeinzelError(msg)
+    return got
 
 
 def _is_new(rule: Rule, before: Page | None) -> bool:
@@ -515,7 +598,7 @@ def schema_of_data() -> "dict[str, JsonValue]":
     fields: dict[str, JsonValue] = {
         "name": {
             "type": "string",
-            "description": "What it counts, one to four words like prs_per_hour: an alert says it. "
+            "description": "What it counts, in their language, one to four words like prs_per_hour: an alert says it. "
             "The page names it in data=NAME.",
         },
         "tool": {

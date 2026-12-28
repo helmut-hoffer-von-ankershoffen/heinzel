@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { type ToolPlace, usable, useToolPlaces } from "@/heinzel/places/places";
 import { t } from "@/i18n";
 import { ConnectorList } from "./ConnectorList";
-import { hasCamera, oldApp, screenshotBy, takesWithSystemCamera } from "./device";
+import { filesAlone, hasCamera, oldApp, screenshotBy, takesWithSystemCamera } from "./device";
 import { adding } from "./server";
 import type { Adding } from "./types";
 
@@ -167,6 +167,7 @@ export default function AddMenu({
   const ready = places.data?.places.filter(usable).length;
   const why = new Set([
     old === "mac" && t("add.oldApp.mac"),
+    pictures && filesAlone() && t("add.files.alone.why"),
     takes?.pictures === false && takes.pictures_why,
     takes?.folders === false && takes.folders_why,
   ]);
@@ -271,7 +272,7 @@ export default function AddMenu({
                     onChoose();
                   }}
                 >
-                  {t("add.files")}
+                  {t(filesAlone() ? "add.files.alone" : "add.files")}
                 </Line>
               )}
               {takes?.folders && (

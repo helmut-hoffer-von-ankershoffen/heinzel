@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 import { useVoice } from "../voice/useVoice";
 import { VoiceLine } from "../voice/VoiceLine";
 import { AddedRow, useToldOnce } from "./AddedRow";
-import { type ShotWay, screenshotBy } from "./device";
+import { filesAlone, type ShotWay, screenshotBy } from "./device";
 import { isNarrow, useJustMoved } from "./stepAside";
 import { hasUnsent, setFirst, type Things, tilesOf } from "./things";
 
@@ -269,8 +269,9 @@ export function ChatField({
         multiple
         tabIndex={-1}
         aria-hidden="true"
-        // Without an image type an iPhone would leave out its photo library; `application/octet-stream` is any file there.
-        accept={isIOS() ? "image/*,application/octet-stream" : undefined}
+        // Without an image type an iPhone leaves out its photo library, and with one its menu offers the camera.
+        // `application/octet-stream` is any file there.
+        accept={isIOS() ? `${filesAlone() ? "" : "image/*,"}application/octet-stream` : undefined}
         onChange={(event) => {
           add([...(event.target.files ?? [])]);
           toField();

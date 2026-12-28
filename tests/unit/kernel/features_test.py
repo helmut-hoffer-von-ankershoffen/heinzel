@@ -1,15 +1,42 @@
-"""Feature flags keep big work dark until someone names it."""
+"""Feature flags keep big work dark until someone names it; what shipped is on until its person switches it off."""
 
 import pytest
 
 from heinzel.kernel import Settings, feature_enabled
-from heinzel.kernel.ai._features import FEATURES, unknown_features
+from heinzel.kernel.ai._features import FEATURES, RETIRED_FEATURES, unknown_features
+from heinzel.services.core._user_features import users_feature_enabled
+from heinzel.spec._feature_flags import SWITCHES
 
 pytestmark = pytest.mark.unit
 
 
 def test_every_flag_is_off_by_default():
     assert not any(feature_enabled(Settings(), name) for name in FEATURES)
+
+
+@pytest.mark.parametrize("name", sorted(SWITCHES))
+def test_what_shipped_is_on_for_everybody_and_a_plain_switch_turns_it_off_for_good(monkeypatch, tmp_path, name):
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv(f"HZ_{name.upper()}", raising=False)
+    own = tmp_path / "config.toml"
+    assert users_feature_enabled(name)  # who never chose
+    own.write_text(f'[hz]\nfeatures = ["{name}"]\n')
+    assert users_feature_enabled(name)  # who had named it as a preview
+    assert unknown_features(Settings(features=frozenset({name}))) == []
+    own.write_text(f'[hz]\nfeatures = ["{name}"]\n{name} = false\n')
+    assert not users_feature_enabled(name)
+    own.write_text("[hz\n")
+    assert not users_feature_enabled(name)  # what can't be read is no yes
+
+
+def test_a_switch_is_a_setting_with_words_of_its_own_and_no_preview():
+    assert not SWITCHES & (FEATURES.keys() | RETIRED_FEATURES)
+    for name in SWITCHES:
+        field = Settings.model_fields[name]
+        assert (field.annotation, field.default) == (bool, True)
+        assert field.title
+        assert field.description
+    assert Settings.ignored_in_project >= SWITCHES
 
 
 def test_a_named_flag_is_on_and_others_stay_off(monkeypatch):

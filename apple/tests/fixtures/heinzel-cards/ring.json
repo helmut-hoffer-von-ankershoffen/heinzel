@@ -1,0 +1,342 @@
+{
+ "version": 1,
+ "generated_at": "2027-01-20T09:30:00Z",
+ "id": "art-00000022",
+ "title": "Merged today",
+ "maker": "Berry",
+ "chat": "hz-00000000000000000000000001",
+ "waiting": null,
+ "revision": "befb50c47398bc858a9c76164b446d48",
+ "private": false,
+ "as_of": "2027-01-20T09:26:00Z",
+ "fresh_until": "2027-01-20T11:30:00Z",
+ "look_again": "2027-01-20T10:00:00Z",
+ "language": "en",
+ "opens": "card",
+ "faces": {
+  "small": {
+   "root": {
+    "is": "column",
+    "gap": 4,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Merged today",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "row",
+      "parts": [
+       {
+        "is": "space"
+       },
+       {
+        "is": "layers",
+        "align": "center",
+        "parts": [
+         {
+          "is": "gauge",
+          "form": "ring",
+          "value": 7,
+          "low": 0,
+          "high": 10,
+          "color": "accent",
+          "wide": 84,
+          "tall": 84
+         },
+         {
+          "is": "column",
+          "gap": 0,
+          "align": "center",
+          "parts": [
+           {
+            "is": "number",
+            "value": 7,
+            "role": "title"
+           },
+           {
+            "is": "text",
+            "words": "of 10",
+            "role": "small",
+            "color": "quiet"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "space"
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "medium": {
+   "root": {
+    "is": "row",
+    "gap": 16,
+    "parts": [
+     {
+      "is": "layers",
+      "align": "center",
+      "parts": [
+       {
+        "is": "gauge",
+        "form": "ring",
+        "value": 7,
+        "low": 0,
+        "high": 10,
+        "color": "accent",
+        "wide": 84,
+        "tall": 84
+       },
+       {
+        "is": "number",
+        "value": 7,
+        "role": "title"
+       }
+      ]
+     },
+     {
+      "is": "column",
+      "gap": 2,
+      "grow": true,
+      "parts": [
+       {
+        "is": "text",
+        "words": "Merged today",
+        "role": "note",
+        "color": "quiet",
+        "weight": "medium",
+        "lines": 2
+       },
+       {
+        "is": "text",
+        "words": "7 of 10",
+        "role": "title"
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "large": {
+   "root": {
+    "is": "column",
+    "gap": 12,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Merged today",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "row",
+      "parts": [
+       {
+        "is": "space"
+       },
+       {
+        "is": "layers",
+        "align": "center",
+        "parts": [
+         {
+          "is": "gauge",
+          "form": "ring",
+          "value": 7,
+          "low": 0,
+          "high": 10,
+          "color": "accent",
+          "wide": 200,
+          "tall": 200
+         },
+         {
+          "is": "column",
+          "gap": 0,
+          "align": "center",
+          "parts": [
+           {
+            "is": "number",
+            "value": 7,
+            "role": "hero"
+           },
+           {
+            "is": "text",
+            "words": "of 10",
+            "role": "small",
+            "color": "quiet"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "space"
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "extraLarge": {
+   "root": {
+    "is": "column",
+    "gap": 12,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Merged today",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "row",
+      "parts": [
+       {
+        "is": "space"
+       },
+       {
+        "is": "layers",
+        "align": "center",
+        "parts": [
+         {
+          "is": "gauge",
+          "form": "ring",
+          "value": 7,
+          "low": 0,
+          "high": 10,
+          "color": "accent",
+          "wide": 200,
+          "tall": 200
+         },
+         {
+          "is": "column",
+          "gap": 0,
+          "align": "center",
+          "parts": [
+           {
+            "is": "number",
+            "value": 7,
+            "role": "hero"
+           },
+           {
+            "is": "text",
+            "words": "of 10",
+            "role": "small",
+            "color": "quiet"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "space"
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "circular": {
+   "root": {
+    "is": "layers",
+    "align": "center",
+    "parts": [
+     {
+      "is": "gauge",
+      "form": "ring",
+      "value": 7,
+      "low": 0,
+      "high": 10,
+      "color": "accent",
+      "wide": 56,
+      "tall": 56
+     },
+     {
+      "is": "number",
+      "value": 7,
+      "role": "hero"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "rectangular": {
+   "root": {
+    "is": "column",
+    "gap": 2,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Merged today",
+      "role": "small",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "row",
+      "gap": 4,
+      "parts": [
+       {
+        "is": "number",
+        "value": 7,
+        "role": "title"
+       },
+       {
+        "is": "text",
+        "words": "of 10",
+        "role": "small",
+        "color": "quiet"
+       }
+      ]
+     },
+     {
+      "is": "gauge",
+      "form": "bar",
+      "value": 7,
+      "low": 0,
+      "high": 10
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "inline": {
+   "root": {
+    "is": "text",
+    "words": "Merged today: 7 of 10"
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  }
+ },
+ "later": [],
+ "workspace_id": "0000000000000000000000000000000000000000000000000000000000000000"
+}

@@ -19,6 +19,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
+    "heinzel.modules.heinzel._command_room",
+    "heinzel.modules.heinzel._command_start",
+    "heinzel.modules.heinzel._command_switch",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_closed",
@@ -31,23 +34,22 @@ import os
 import secrets
 import select
 import shutil
-import subprocess
 import sys
-import threading
 import time
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from pydantic import ValidationError
-
 from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel import _command_beside as beside
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel import _command_kept as kept
+from heinzel.modules.heinzel._command_beside import Mark, beside_all, whose
 from heinzel.modules.heinzel._command_ending import (
+    BORN,
     FOLDER,
     KEEPER,
     STOPPING,
@@ -60,14 +62,16 @@ from heinzel.modules.heinzel._command_ending import (
 )
 from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
-from heinzel.modules.heinzel._command_models import OF_ALL, OF_ONE, WAIT, Asked, Command, Ended
+from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
+from heinzel.modules.heinzel._command_room import apart, meets, paths, room
+from heinzel.modules.heinzel._command_start import keep, programs, prove, service_of
+from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
-from heinzel.modules.heinzel._skill_closed import skills_for_commands, skills_place
-from heinzel.modules.heinzel._space_record import GIVEN, RECORDS, STRANGER, Change, SpaceRecord, Whose
-from heinzel.services.core._left_programs import born
-from heinzel.services.core._private_control import private_read, private_write
+from heinzel.modules.heinzel._skill_closed import lay_for_a_command, skills_for_commands
+from heinzel.modules.heinzel._space_record import GIVEN, NOBODY, RECORDS, STRANGER, Change, Runs, SpaceRecord, Whose
+from heinzel.services.core._private_control import private_write
 from heinzel.services.core._user_features import users_feature_enabled
 
 if TYPE_CHECKING:
@@ -76,7 +80,6 @@ if TYPE_CHECKING:
 
 FLAG: Final = "heinzel_hands"
 NETWORK: Final = "heinzel_hands_network"
-ABOUT: Final = "about.json"
 TOLD: Final = "told"
 MORE: Final = 500
 """How many more programs than now may run while a command does."""
@@ -86,12 +89,7 @@ MEMORY: Final = min(8 << 30, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_S
 """The most bytes of memory one command holds with all it started; the keeper looks once a second."""
 KEPT: Final = 7 * 86_400.0
 """Seconds the output of a command stays."""
-_BORN: Final = 10.0
-"""Seconds after which a command without a keeper never had one."""
 _ALPHABET: Final = "0123456789abcdefghjkmnpqrstvwxyz"
-_PROGRAMS: Final = ("bash", "rg", "git", "python3", "node")
-_FOLDERS: Final = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
-_proven: set[tuple[Path, int]] = set()
 
 
 class Reach(NamedTuple):
@@ -146,8 +144,13 @@ class Commands:
 
     @staticmethod
     def able(kernel: "Kernel | None", crud: "SessionCrud") -> bool:
-        """Whether Heinzels run commands here: the flag is on, this Mac has a fence, and it is its owner's hz."""
-        return not fence.missing() and users_feature_enabled(FLAG) and Commands.its_owners(kernel, crud)
+        """Whether Heinzels run commands here: they are switched on, this Mac has a fence, and it is its owner's hz."""
+        return kernel is not None and users_feature_enabled(FLAG) and Commands.possible(kernel, crud)
+
+    @staticmethod
+    def possible(kernel: "Kernel", crud: "SessionCrud") -> bool:
+        """Whether they could once they are switched on."""
+        return not fence.missing() and Commands.its_owners(kernel, crud)
 
     @staticmethod
     def its_owners(kernel: "Kernel | None", crud: "SessionCrud") -> bool:
@@ -164,33 +167,65 @@ class Commands:
         """Whether a command may ask for the network at all."""
         return users_feature_enabled(NETWORK)
 
-    @staticmethod
-    def programs() -> dict[str, Path]:
-        """What is here of the programs a Heinzel is told about."""
-        path = ":".join([*_FOLDERS, os.environ.get("PATH", "")])
-        found = {name: shutil.which(name, path=path) for name in _PROGRAMS}
-        real = {name: Path(place) for name, place in found.items() if place}
-        if not any(each.exists() for each in fence.toolchains() if "Developer" in str(each)):
-            # Without Apple's tools these two only ask to install them.
-            real = {
-                name: at for name, at in real.items() if name not in {"git", "python3"} or at.parent != Path("/usr/bin")
-            }
-        return real
-
     def files(self) -> Path:
         """The shared folder where commands begin."""
         place = shared_folder(self._kernel.settings) / FILES
         place.mkdir(mode=0o700, parents=True, exist_ok=True)
         return place.resolve()
 
-    def record(self, folder: Path | None = None) -> SpaceRecord:
-        """What hz knows of the files in `Files`, or in a folder a person gave."""
+    def record(self, folder: Path | None = None, *, copies: bool = True) -> SpaceRecord:
+        """What hz knows of the files in `Files`, or in a folder a person gave; `copies`: not where it only reads."""
         name = "files" if folder is None else hashlib.sha256(os.fsencode(folder)).hexdigest()[:24]
-        return SpaceRecord(folder or self.files(), self._state / RECORDS / name)
+        place = folder or self.files()
+        return SpaceRecord(place, self._state / RECORDS / name, lambda: self._write_in(place), copies=copies)
+
+    def _write_in(self, folder: Path) -> list[Runs]:
+        """The commands of all Heinzels that may have written in there since hz looked last."""
+        return [
+            Runs(whose(about), self._heard_beside(about, folder), about.started.timestamp())
+            for about in beside.unnoted(self._root)
+            if about.lost or meets(folder, [self.files(), *paths(about.given)])
+        ]
+
+    def _reaches(self, about: Command, folder: Path) -> bool:
+        """Whether it may read what comes into there."""
+        return about.lost or meets(folder, [self.files(), *paths(about.given, about.looks)])
+
+    def _heard_beside(self, about: Command, folder: Path) -> int:
+        """Its mark with what has come by now to where else it reads: what it wrote into this folder may repeat that."""
+        if about.outside == STRANGER or self._met_a_note(about):
+            return STRANGER
+        since = about.started.timestamp()
+        places = (record for record in self._all_records(about) if record.folder != folder)
+        return max([about.outside, *(record.comes(since) for record in places)])
+
+    def _met_a_note(self, about: Command) -> bool:
+        """Whether a note that is closed now was not when it began."""
+        notes = shared_folder(self._kernel.settings) / NOTES
+        if not notes.is_dir():
+            return False
+        return beside.came_since(self._root / about.session / about.id, closed_notes(self._kernel, notes.resolve()))
 
     def _records(self, about: Command) -> list[SpaceRecord]:
         """Those of every folder this command may change."""
-        return [self.record(), *([self.record(Path(about.given))] if about.given else [])]
+        return [self.record(), *map(self.record, self._gave(about, change=True) or paths(about.given))]
+
+    def _all_records(self, about: Command) -> list[SpaceRecord]:
+        """Also those of what it may only read."""
+        only_read = self._gave(about, change=False) or paths(about.looks)
+        return [*self._records(about), *map(self._only_read, only_read)]
+
+    def _only_read(self, folder: Path) -> SpaceRecord:
+        """That of a folder one only reads. No copies, but while another one runs that may change what is in there."""
+        changed = (path for each in beside.unnoted(self._root) for path in paths(each.given))
+        return self.record(folder, copies=meets(folder, changed))
+
+    def _gave(self, about: Command, *, change: bool) -> list[Path]:
+        """For one of which hz can't read where it began: all folders its Heinzel has now."""
+        if about.lost:
+            with contextlib.suppress(HeinzelError, OSError):
+                return [each.path for each in folders_of(self._crud, about.session) if each.change is change]
+        return []
 
     # Starting ---------------------------------------------------------------------------------------------------------
 
@@ -198,24 +233,24 @@ class Commands:
         """Start all of them side by side; one that can't start says why, and the others go on.
 
         Raises:
-            HeinzelError: If this Heinzel was retired or its chat deleted, or no fence holds here.
+            HeinzelError: If commands are off by now, this Heinzel was retired or its chat deleted, or no fence holds
+                here.
         """
-        self._prove()
+        prove(self._root, [self._state, self._kernel.settings.data_dir.resolve()])
         self._mine.mkdir(mode=0o700, parents=True, exist_ok=True)
         with alone(self._root):  # `forget` holds it too, so nothing starts in a chat that is being deleted
             self._still_there()
             self.settle()
-            going = [each for each in self.everybodys() if each.ended is None]
+            self._still_on()
+            going = self._going()
             self._look(self.record(), going)
-            started = list[Running]()
+            started, now = list[Running](), list(going)
             for asked in commands:
                 one = Running(asked)
                 try:
                     if asked.background:
-                        _room(going, started, self._session)
-                    self._begin(
-                        one, turn, [*going, *(Known(each.about, None, later=True) for each in started if each.about)]
-                    )
+                        room(going, started, self._session)
+                    self._begin(one, turn, now)
                 except HeinzelError as exc:
                     one.problem, one.asks = str(exc), isinstance(exc, NeedsYesError)
                 except OSError as exc:
@@ -239,17 +274,57 @@ class Commands:
             msg = "This Heinzel was retired or its chat deleted, so it runs no commands"
             raise HeinzelError(msg)
 
-    def _begin(self, one: Running, turn: Turn, going: Iterable[Known]) -> None:
+    @staticmethod
+    def _still_on() -> None:
+        """Start nothing once commands are off: an answer keeps the tools it began with.
+
+        Raises:
+            HeinzelError: If they are, or hz can't tell.
+        """
+        if users_feature_enabled(FLAG):
+            return
+        msg = (
+            "Commands were switched off on this Mac, so none starts; your person switches them on in Settings, Heinzels"
+            if switched_off(FLAG)
+            else "hz can't read its settings, so it starts no command until your person has corrected them"
+        )
+        raise HeinzelError(msg)
+
+    def _going(self) -> list[Known]:
+        """Those of all Heinzels that run now; what the others changed is noted before anything else begins."""
+        every = self.everybodys()
+        for each in every:
+            if each.ended is not None and not beside.is_noted(self._root / each.about.session / each.about.id):
+                self._note(each.about)
+        return [each for each in every if each.ended is None]
+
+    def _meet(self, going: list[Known], mark: Mark) -> None:
+        """Tell those that run what runs or is written beside them from now on."""
+        going[:] = [Known(beside.raised(self._root, each.about, mark), None, each.later) for each in going]
+
+    def _begin(self, one: Running, turn: Turn, going: list[Known]) -> None:
         asked = one.asked
         at, given, called = self._place(asked.folder)
+        if given is not None:
+            self._look(self.record(given.path) if given.change else self._only_read(given.path), going)
         openings, outside, read = self.reach(one, turn, given)
+        skills = skills_for_commands(self._kernel, self._session, outside, network=asked.network)
         outside = STRANGER if turn.agreed else outside
-        self._apart(going, network=asked.network, private=outside > 0 or read)
+        mark = Mark(outside, read, private=not asked.network and (outside > 0 or read))
+        apart(going, network=asked.network, private=mark.private)
+        mark = beside_all(mark, (each.about for each in going))
         name = "c-" + "".join(secrets.choice(_ALPHABET) for _ in range(10))
-        folder, out = self._mine / name, self._outputs(outside) / f"{name}.txt"
+        folder, out = self._mine / name, self._outputs(mark.outside) / f"{name}.txt"
         home = folder / "home"
+        folder.mkdir(mode=0o700)
         (home / "bin").mkdir(mode=0o700, parents=True)
-        env = self._environment(home, openings)
+        notes = shared_folder(self._kernel.settings) / NOTES
+        env = fence.environment(home, openings, notes.resolve())
+        try:
+            lay_for_a_command(Path(env["SKILLS"]), skills)
+        except (HeinzelError, OSError):
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         openings = self._with_programs(openings, home)
         about = Command(
             id=name,
@@ -260,14 +335,16 @@ class Commands:
             started=datetime.now(UTC),
             minutes=asked.minutes,
             network=asked.network,
-            outside=outside,
-            read=read,
-            given=str(given.path) if given is not None and given.path in openings.change else "",
+            outside=mark.outside,
+            read=mark.read,
+            private=mark.private,
+            given=str(given.path) if given is not None and given.change else "",
+            looks=str(given.path) if given is not None and not given.change else "",
             turn=turn.id,
         )
-        if about.given:
-            self._look(self.record(Path(about.given)), [])
-        private_write(folder / ABOUT, about.model_dump_json())
+        beside.keep_closed(folder, closed_notes(self._kernel, notes.resolve()) if notes.is_dir() else ())
+        self._meet(going, mark)
+        beside.write_down(folder, about)
         if asked.background:
             (folder / keeper.LATER).touch(mode=0o600)
         start = {
@@ -276,39 +353,18 @@ class Commands:
             "env": env,
             "cwd": str(at),
             "home": str(home),
-            "out": str(out),
             "seconds": asked.minutes * 60,
             "most": PRINTED,
             "memory": MEMORY,
             "later": asked.background,
-            "service": self._service(),
+            "service": service_of(self._crud),
             "processes": running() + MORE,
             "after": [sys.executable, "-P", "-m", "heinzel.modules.heinzel._command_ended", self._session, name],
         }
         private_write(folder / keeper.START, json.dumps(start))
-        one.pipe = self._keep(folder)
+        one.pipe = keep(folder, out)
         one.about = about
-
-    @staticmethod
-    def _apart(going: Iterable[Known], *, network: bool, private: bool) -> None:
-        """Never let one that reaches the network run beside one that may put private things into the shared folder.
-
-        What a command must not see is settled when it starts, and the other one could write there after that.
-
-        Raises:
-            HeinzelError: If such a one runs.
-        """
-        for each in going:
-            theirs = each.about
-            if (network and not theirs.network and (theirs.outside or theirs.read)) or (
-                theirs.network and not network and private
-            ):
-                has = "sees private or marked things" if network else "has the network"
-                msg = (
-                    f"“{theirs.name}” still runs and {has}, and the two may not run at the same time. Wait until it "
-                    "has ended, and then run this one"
-                )
-                raise HeinzelError(msg)
+        going.append(Known(about, None, asked.background))
 
     def reach(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
         """What this command may use.
@@ -319,27 +375,16 @@ class Commands:
         """
         asked, files = one.asked, self.files()
         home = self._mine  # its own is set with the programs
-        outside = STRANGER if asked.marked else max(turn.heard, GIVEN if given is not None else 0)
-        known, not_these = skills_for_commands(self._kernel, self._session, outside, network=asked.network)
+        level = STRANGER if asked.marked else max(turn.sees, GIVEN if given is not None else 0)
+        outside = max(level, turn.heard)
         if asked.network:
-            if not self.online():
-                msg = "Commands have no network here. Use hz's own tools for the web if you have them"
-                raise HeinzelError(msg)
-            if given is not None or asked.marked:
-                msg = (
-                    "With `network` a command sees `Files` alone, not what may hold a stranger's words: no notes, no "
-                    "folder your person gave you, and not `marked`. Do it in two steps"
-                )
-                raise HeinzelError(msg)
-            if not turn.free:
-                raise NeedsYesError(no_network(turn))
-            look = [self._outputs(0), *known]
-            apart = (*self._marked_files(one, 0), *not_these)
-            return Reach(fence.Openings(home, (files,), tuple(look), closed=apart, network=True), STRANGER, read=False)
+            return self._online(one, turn, given)
         may_see(asked, turn)
         if given is not None and not turn.uses_what_was_given:
             raise NeedsYesError(not_there(turn))
-        closed, look = [*not_these], [*(self._outputs(level) for level in range(outside + 1)), *known]
+        read = given is not None or asked.marked or turn.read
+        read = read or (outside > 0 and any(each.about.read for each in self._in(self._mine)))  # what they printed
+        closed, look = list[Path](), [self._outputs(each) for each in range(outside + 1)]
         notes = shared_folder(self._kernel.settings) / NOTES
         if notes.is_dir():
             look.append(notes.resolve())
@@ -347,25 +392,55 @@ class Commands:
                 apart = closed_notes(self._kernel, notes.resolve())
                 one.hidden += sum(each.suffix == ".md" for each in apart)
                 closed.extend(apart)
-        if outside < STRANGER:
-            closed += self._marked_files(one, outside)
+        if level < STRANGER:
+            clean = {each.about.id for each in self._in(self._mine) if not each.about.read}
+            own = self.record().made_by(self._session, clean, turn.heard)
+            closed += self._marked_files(one, level, own)
+            if given is not None:  # as `file_read` would hear a stranger in such a file
+                closed += self._marked_files(one, level, of=given)
         change = [files]
         if given is not None:
             (change if given.change else look).append(given.path)
         gave = (given.path,) if given is not None else ()
         openings = fence.Openings(home, tuple(change), tuple(look), given=gave, closed=tuple(closed))
-        return Reach(openings, outside, read=given is not None or (asked.marked and notes.is_dir()))
+        return Reach(openings, outside, read)
 
-    def _marked_files(self, one: Running, above: int) -> tuple[Path, ...]:
-        """The files that may hold words of others than this command may see.
+    def _online(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
+        """The same with the network.
+
+        Raises:
+            HeinzelError: If it asks for more beside the network, or there is none here.
+            NeedsYesError: If this turn may not have the network.
+        """
+        asked = one.asked
+        if not self.online():
+            msg = "Commands have no network here. Use hz's own tools for the web if you have them"
+            raise HeinzelError(msg)
+        if given is not None or asked.marked:
+            msg = (
+                "With `network` a command sees `Files` alone, not what may hold a stranger's words: no notes, no "
+                "folder your person gave you, and not `marked`. Do it in two steps"
+            )
+            raise HeinzelError(msg)
+        if not turn.free:
+            raise NeedsYesError(no_network(turn))
+        closed = self._marked_files(one, 0)
+        openings = fence.Openings(self._mine, (self.files(),), (self._outputs(0),), closed=closed, network=True)
+        return Reach(openings, STRANGER, read=False)
+
+    def _marked_files(
+        self, one: Running, above: int, but: Collection[str] = (), of: GivenTo | None = None
+    ) -> tuple[Path, ...]:
+        """The files that may hold words of others than this command may see, except `but`.
 
         Raises:
             HeinzelError: If there are too many to close each.
         """
-        closed = self.record().closed(above)
+        closed = self.record(of.path if of is not None else None).closed(above, but)
         if closed is None:
+            where = "this folder" if of is not None else "`Files`"
             msg = (
-                "Too many files in `Files` may hold a stranger's words for keeping them apart. Say `marked: true`, "
+                f"Too many files in {where} may hold a stranger's words for keeping them apart. Say `marked: true`, "
                 "without `network`, or ask your person to tidy up"
             )
             raise HeinzelError(msg)
@@ -406,7 +481,7 @@ class Commands:
     def _with_programs(self, openings: fence.Openings, home: Path) -> fence.Openings:
         """The same with the private folder of the command, and with programs that lie outside of every open folder."""
         tools, apart = [*fence.toolchains(), *map(Path, ("/usr/bin", "/bin"))], list[Path]()
-        for name, place in self.programs().items():
+        for name, place in programs().items():
             real = place.resolve()
             if name == "rg" and not any(real.is_relative_to(each) for each in tools):
                 (home / "bin" / name).symlink_to(real)
@@ -421,87 +496,10 @@ class Commands:
             network=openings.network,
         )
 
-    def _environment(self, home: Path, openings: fence.Openings) -> dict[str, str]:
-        """The whole of it; nothing hz holds, no key and no line to the person's ssh agent, is in there."""
-        found = [folder for folder in _FOLDERS if Path(folder).is_dir()]
-        return {
-            "PATH": ":".join([str(home / "bin"), *found]),
-            "HOME": str(home),
-            "TMPDIR": str(home),
-            "LANG": os.environ.get("LANG") or "en_US.UTF-8",
-            "TERM": "dumb",
-            "PAGER": "cat",
-            "FILES": str(openings.change[0]),
-            "NOTES": str((shared_folder(self._kernel.settings) / NOTES).resolve()),
-            "SKILLS": str(place.resolve()) if (place := skills_place(self._kernel)) is not None else "",
-            "GIT_PAGER": "cat",
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_AUTHOR_NAME": "Heinzel",
-            "GIT_AUTHOR_EMAIL": "heinzel@localhost",
-            "GIT_COMMITTER_NAME": "Heinzel",
-            "GIT_COMMITTER_EMAIL": "heinzel@localhost",
-            **({"TZ": os.environ["TZ"]} if os.environ.get("TZ") else {}),
-        }
-
     def _outputs(self, outside: int) -> Path:
         place = self._mine / f"printed-{outside}"
         place.mkdir(mode=0o700, parents=True, exist_ok=True)
         return place
-
-    def _service(self) -> int:
-        """The process with which every command ends; 0 at a terminal, where hz lives as long as one answer."""
-        how = self._crud.repository.authentication
-        if how == "daemon":
-            return os.getppid()  # a run of a job is a child of the background service
-        return os.getpid() if how in {"web-session", "web-device", "api-bearer", "self-chat"} else 0
-
-    @staticmethod
-    def _keep(folder: Path) -> int:
-        """Start the keeper of a command; the pipe that closes when the command has ended.
-
-        Raises:
-            OSError: If it can't be started.
-        """
-        python = str(Path(getattr(sys, "_base_executable", "") or sys.executable).resolve())
-        read, write = os.pipe()
-        log = os.open(folder / "keeper.log", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        try:
-            process = subprocess.Popen(  # noqa: S603 - this interpreter and hz's own file
-                [python, "-I", "-S", "-B", str(Path(keeper.__file__).resolve()), str(folder), str(write)],
-                cwd="/",
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=log,
-                pass_fds=(write,),
-                start_new_session=True,
-            )
-        except OSError:
-            os.close(read)
-            raise
-        finally:
-            os.close(write)
-            os.close(log)
-        private_write(folder / KEEPER, json.dumps({"pid": process.pid, "born": born(process.pid)}))
-        # A server goes on beside it and must take its end away, or it would seem to be there for ever.
-        threading.Thread(target=process.wait, name="hz-command-end", daemon=True).start()
-        return read
-
-    def _prove(self) -> None:
-        """Try the fence once in each process of hz.
-
-        Raises:
-            HeinzelError: If it does not hold.
-        """
-        key = (self._root, os.getpid())
-        if key in _proven:
-            return
-        home = self._root / f"proof-{secrets.token_hex(6)}"
-        home.mkdir(mode=0o700, parents=True)
-        try:
-            fence.prove(home, [self._state, self._kernel.settings.data_dir.resolve()])
-        finally:
-            shutil.rmtree(home, ignore_errors=True)
-        _proven.add(key)
 
     # Waiting ----------------------------------------------------------------------------------------------------------
 
@@ -537,7 +535,7 @@ class Commands:
         if about is None:
             return
         try:
-            _room(going, [], self._session)
+            room(going, [], self._session)
         except HeinzelError as exc:
             self.stop(about.id)
             self._finished(one)
@@ -554,17 +552,47 @@ class Commands:
             one.ended = self._ended(one.about.id)
             self.tell(one.about.id)
             one.changes = self.note(one.about)
+            one.about = beside.newest(self._root, one.about)
+
+    def heard[T](self, known: Known, reads: Callable[[Path], T]) -> tuple[Known, Path, T]:
+        """What `reads` makes of what a command printed, where that is, and the command with the mark that has by then.
+
+        The mark is asked for after the reading, for the command may print something marked in between.
+        """
+        while True:
+            place = self.printed(known.about)
+            said, now = reads(place), self._marked_now(known)
+            if self.printed(now.about) == place:
+                return now, place, said
+            known = now  # it lies somewhere else now, so read it there
+
+    def _marked_now(self, known: Known) -> Known:
+        if known.is_old():
+            return known
+        with alone(self._root):
+            if known.ended is not None:
+                self._note(known.about)
+            else:
+                going = [each for each in self.everybodys() if each.ended is None]
+                for record in self._all_records(known.about):
+                    self._look(record, going)
+                self._since(known.about)
+        return Known(beside.newest(self._root, known.about), known.ended, known.later)
+
+    def _since(self, about: Command) -> None:
+        """Raise its mark if something marked has come into its folders since it began."""
+        came = max(record.worst_since(about.started.timestamp()) for record in self._all_records(about))
+        mark = Mark(came, read=came > 0, private=came > 0)
+        if about.outside < STRANGER and self._met_a_note(about):
+            mark = Mark(STRANGER, read=True, private=True)
+        beside.raised(self._root, about, mark)
 
     def note(self, about: Command) -> list[Change]:
-        """Note what is different in the folders of this command, which has ended."""
-        others = [each for each in self.everybodys() if each.ended is None and each.about.id != about.id]
-        mine = Whose(about.session, about.id, about.name)
-        outside = max(about.outside, *(each.about.outside for each in others), 0)
-        whose = [mine, *(_whose(each) for each in others)]
-        found = [
-            (record, each) for record in self._records(about) for each in record.look(whose, outside=outside).changes
-        ]
-        self._beside_the_answer(about, found)
+        """Note what is different in the folders of this command, which has ended; the same whoever asks and when."""
+        self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with alone(self._root):
+            found = self._note(about)
+        self._beside_the_answer(about, found)  # outside the lock: it writes into the chat
         return [change for _, change in found]
 
     def _beside_the_answer(self, about: Command, found: Sequence[tuple[SpaceRecord, Change]]) -> None:
@@ -581,36 +609,82 @@ class Commands:
                 [(at.folder, "" if at.folder == shared else str(at.folder), change) for at, change in found],
             )
 
+    def _note(self, about: Command) -> list[tuple[SpaceRecord, Change]]:
+        """Each change with the list it stands in."""
+        place, records = self._root / about.session / about.id, self._records(about)
+        if (done := beside.noted(place)) is not None:
+            known = [(at, each) for at, record in enumerate(records) for each in record.changes(500)]
+            return [(records[at], each) for at, each in known if (at, each.number) in done]
+        about = beside.newest(self._root, about)
+        there = place.is_dir()  # else its chat was deleted meanwhile, and no list names it again
+        mine = whose(about) if there else Whose(*NOBODY)
+        found = [record.look([mine], outside=about.outside).changes for record in records]
+        if there:
+            for record in self._all_records(about)[len(records) :]:
+                record.look()  # it changed nothing there, but may have read what came
+            self._since(about)
+            beside.note_down(place, found)
+        return [(records[at], change) for at, changes in enumerate(found) for change in changes]
+
+    @contextlib.contextmanager
+    def safely(self, *, outside: int = 0, read: bool = False) -> Generator[list[Known]]:
+        """Around one write into the shared files that is no command's, when its own looks note it.
+
+        `outside`: whose words may be in it (`GIVEN`, `STRANGER`). `read`: whether something private may be in it. No
+        command starts meanwhile, and those that run count as having read it.
+
+        Yields:
+            Those that run.
+
+        Raises:
+            HeinzelError: If a command with the network runs, which could send away something private that comes now.
+        """
+        self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        private = outside > 0 or read
+        with alone(self._root):
+            going = self._going()
+            apart(going, network=False, private=private)
+            self._meet(going, Mark(outside, read, private))
+            yield going
+
     @contextlib.contextmanager
     def writing(
         self, name: str, folder: Path | None = None, *, outside: int = 0, read: bool = False
     ) -> Generator[None]:
         """Around what a tool of hz itself writes into the shared files: noted and restored as a command's changes are.
 
-        `name`: what it does, as the person reads it. `outside`: whose words may be in it (`GIVEN`, `STRANGER`).
-        `read`: whether something private may be in it. No command starts meanwhile.
+        `name`: what it does, as the person reads it. The rest and what it refuses: `safely`.
 
         Yields:
             Nothing.
-
-        Raises:
-            HeinzelError: If a command with the network runs, which could send away something private that comes now.
         """
-        self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with alone(self._root):
-            going = [each for each in self.everybodys() if each.ended is None]
-            self._apart(going, network=False, private=outside > 0 or read)
+        with self.safely(outside=outside, read=read) as going:
             record = self.record(folder)
             self._look(record, going)
             try:
                 yield
             finally:
-                level = max(outside, *(each.about.outside for each in going), 0)
-                record.look([Whose(self._session, "", name), *map(_whose, going)], outside=level)
+                record.look([Whose(self._session, "", name)], outside=outside)
 
-    @staticmethod
-    def _look(record: SpaceRecord, going: Sequence[Known]) -> None:
-        record.look([_whose(each) for each in going], outside=max((each.about.outside for each in going), default=0))
+    def restore(self, number: int, folder: Path | None = None) -> Change:
+        """Bring back what a file was before this change, for its person or a tool of hz.
+
+        Raises:
+            HeinzelError: If that is not kept, or may be private while a command with the network runs.
+        """
+        record = self.record(folder)
+        level = record.mark_before(number)
+        with self.safely(outside=level, read=level > 0):
+            return record.restore(number)
+
+    def _look(self, record: SpaceRecord, going: list[Known]) -> None:
+        """Note what is different by now, and tell those that run of what marked has come in since they began."""
+        record.look()
+        for at, each in enumerate(going):
+            came = record.worst_since(each.about.started.timestamp()) if self._reaches(each.about, record.folder) else 0
+            if came:
+                about = beside.raised(self._root, each.about, Mark(came, read=True, private=True))
+                going[at] = Known(about, None, each.later)
 
     # What runs, and what it printed -----------------------------------------------------------------------------------
 
@@ -620,7 +694,7 @@ class Commands:
 
     def everybodys(self) -> list[Known]:
         """Those of all Heinzels on this Mac."""
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(FileNotFoundError):
             return [known for folder in self._root.iterdir() if folder.is_dir() for known in self._in(folder)]
         return []
 
@@ -628,8 +702,7 @@ class Commands:
     def _in(folder: Path) -> list[Known]:
         found = list[Known]()
         for place in folder.glob("c-*"):
-            with contextlib.suppress(HeinzelError, OSError, ValidationError):
-                about = Command.model_validate_json(private_read(place / ABOUT))
+            if (about := beside.about_in(place)) is not None:
                 found.append(Known(about, end_in(place), later=(place / keeper.LATER).exists()))
         return sorted(found, key=lambda each: each.about.started, reverse=True)
 
@@ -686,16 +759,21 @@ class Commands:
     def settle(self) -> list[Command]:
         """End what must not run any more; those that were cut off with their keeper.
 
-        That is what a keeper left that is gone, and whatever a Heinzel runs that was retired.
+        That is what a keeper left that is gone, whatever a Heinzel runs that was retired, all once commands are
+        switched off, and what has the network once that is.
         """
-        cut = list[Command]()
-        for each in self.everybodys():
-            if each.ended is None and self._is_retired(each.about.session):
-                Commands(self._kernel, self._crud, each.about.session).stop(each.about.id, "retired")
+        cut, every = list[Command](), self.everybodys()
+        runs = any(each.ended is None for each in every)
+        off, offline = runs and switched_off(FLAG), runs and switched_off(NETWORK)
+        for each in every:
+            why: How | None = "off" if off else "offline" if offline and each.about.network else None
+            if each.ended is None and (why or self._is_retired(each.about.session)):
+                its = Commands(self._kernel, self._crud, each.about.session)
+                its.stop(each.about.id, why or "retired")
                 continue
             place = self._root / each.about.session / each.about.id
             age = (datetime.now(UTC) - each.about.started).total_seconds()
-            if each.ended is None and not keeper_of(place) and (age > _BORN or (place / KEEPER).exists()):
+            if each.ended is None and not keeper_of(place) and (age > BORN or (place / KEEPER).exists()):
                 cut_off(place, "restarted")
                 cut.append(each.about)
         return cut
@@ -705,6 +783,7 @@ class Commands:
         old = [each for each in self.everybodys() if each.is_old()]
         for each in old:
             if each.ended is not None:
+                self.note(each.about)
                 kept.pack(self._root / each.about.session, each.about, each.ended)
         return len(old)
 
@@ -713,26 +792,6 @@ class Commands:
             return is_retired(self._crud.repository.control_read(session).events)
         except (HeinzelError, OSError):
             return False
-
-
-def _room(going: Iterable[Known], started: Iterable[Running], session: str) -> None:
-    """Hold to the limits of the background.
-
-    Raises:
-        HeinzelError: If it is full.
-    """
-    of = [each.about.session for each in going if each.later and each.ended is None]
-    of += [each.about.session for each in started if each.about is not None and each.asked.background]
-    if of.count(session) >= OF_ONE:
-        msg = f"{OF_ONE} of yours run in the background already, and that is the most; stop one first, or wait"
-        raise HeinzelError(msg)
-    if len(of) >= OF_ALL:
-        msg = f"{OF_ALL} commands run in the background on this Mac already, and that is the most; try it later"
-        raise HeinzelError(msg)
-
-
-def _whose(known: Known) -> Whose:
-    return Whose(known.about.session, known.about.id, known.about.name)
 
 
 __all__ = ["FLAG", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]

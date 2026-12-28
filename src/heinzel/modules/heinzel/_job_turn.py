@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_tools import JobTools
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._turn_use import TurnMeter
+    from heinzel.spec._looked_at import Thing
 
 REQUESTS: Final = 12
 """Model requests a run may make in all."""
@@ -134,6 +135,8 @@ class JobTurn:
     """What the person lets the Heinzel use at this moment; every use of a place asks it."""
     answers: bool = False
     """Whether it may write answers to its person's mail."""
+    searches: bool = False
+    """Whether it may search the web, not only open an address."""
 
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).
@@ -244,6 +247,11 @@ class JobRights(TurnDataRights):
         """Keep which mails the run was shown: only those can be left for the next one."""
         if self._unread is not None:
             self._unread.shown.update(signs)
+
+    def note_things(self, kind: DataKind, things: "list[tuple[Thing, bool]]") -> None:
+        """Keep which mails, entries, issues and documents it was handed, for the record of the run."""
+        if (looked := getattr(self._unread, "looked", None)) is not None:
+            looked.note(kind, things)
 
     def holds(self, kind: DataKind) -> bool:
         """Whether the yes covers `kind`."""

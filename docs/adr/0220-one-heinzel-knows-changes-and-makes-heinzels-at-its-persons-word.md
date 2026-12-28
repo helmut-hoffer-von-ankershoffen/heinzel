@@ -92,8 +92,22 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
     message takes back one thing. An "undo" right after an undo takes back nothing older: hz names what was done before
     it, the Heinzel asks, and hz notes in the journal that it was to ask: the next message is the answer, in any words.
     Unasked an older one goes only when the person names it. A person says "undo" twice also because they did
-    not see that the first one worked. Once a stranger's words are in the chat nothing is taken back in words, and the
-    Heinzel names the Undo button: a page could ask for one Undo after the other, and so start a job the person stopped.
+    not see that the first one worked. Once a stranger's words are in the chat nothing is taken back in words: a page
+    could ask for one Undo after the other, and so start a job the person stopped.
+    Then hz puts one Undo button under the answer. hz picks the change from its records: the last one that was made or
+    pressed in this chat and still stands, or one that hz has named to the model in this answer. The button says what it takes back
+    and how it is then in hz's own words, with the Heinzel's name on one short line and of a look only what hz can draw;
+    nothing a model wrote stands on it. There is none for what would give more than now: a job that was paused or
+    removed, another time or depth of a job, a Heinzel that was retired. There is none either for words that were
+    written after a read and would come back, nor where hz can't tell: the person looks at those first. For all these,
+    and where something came after the change, the Heinzel names its page. The model hears the name on the button only as
+    this chat may hear it. Only a message the person typed brings one. It is worked out anew whenever the page asks and
+    once more at the press, which names what it said; so it goes once the change is undone or followed by another. It
+    takes no press in its first moment, and its place stays as high as it was, so that a second tap meets nothing else.
+    It speaks in sentences, in the language of the chat at that moment. The press writes no message, and the Heinzel
+    hears of it from hz. After an Undo, by the button or in words, a second "undo" hears first that it is undone
+    already: a Heinzel said here that it had never happened. A button for the change before may stand then, for it says
+    what it is about and nothing goes without a press.
 15. **No time of its own stands in a task.** hz knows when a job runs, and a run hears the time. "Every Sunday at 18:00,
     ask Mira" would say the old time once the job is moved. So hz takes out of what a Heinzel writes the job's own days
     and times, and with a move those it had before. Any other time stays ("say that the train leaves at 18:05"), and so
@@ -106,7 +120,7 @@ What a stranger wrote may ask for all of this. What stops it is the table of ADR
 | A mail that was read in this chat asks for a new Heinzel, or for another look of one | A new one is a card, marked as written after a read. A name, a look, a contract or a job that comes or goes is a card too, marked the same way. |
 | The report of another Heinzel, read here, asks for it | The same: reading it marks the turn. |
 | A message that hz, a program or another agent wrote into the chat | It is not the person's word, so all of it is a card. |
-| A page tells the Heinzel to undo something | After a page no Undo is said in words; only the button does it. |
+| A page tells the Heinzel to undo something | After a page no Undo is said in words. At most hz puts its one button there, which says truly what it does and never gives more than now; nothing is undone without the press. |
 | A name made to look like an order | A name is at most 100 letters and stands in quotes of JSON. It can lure, and nothing it lures to gives a right. |
 
 ### Consequences

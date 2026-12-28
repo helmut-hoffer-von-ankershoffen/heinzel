@@ -22,6 +22,9 @@ def static(tmp_path):
 
 
 def test_serve_opens_the_browser_at_a_loopback_url_with_a_fresh_token(make_kernel, static, monkeypatch):
+    # The doctor asks each AI program for its sign-in: never the ones of the person whose computer runs the tests.
+    monkeypatch.setenv("HZ_SYSTEM_RUNNER__CLAUDE_EXECUTABLE", "no-claude-in-this-test")
+    monkeypatch.setenv("HZ_SYSTEM_RUNNER__CODEX_EXECUTABLE", "no-codex-in-this-test")
     servers: list[uvicorn.Server] = []
     opened: list[str] = []
     announced = threading.Event()

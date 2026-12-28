@@ -15,7 +15,7 @@ __lazy_modules__ = ["heinzel.modules.org._models", "heinzel.modules.org._selecti
 from datetime import UTC, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated, Final, Literal, cast
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, PrivateAttr
 
 from heinzel import Calendar, Event, HeinzelError, Module, NotSupportedError, Window, clean_text
 from heinzel.kernel import CapabilityView
@@ -31,6 +31,7 @@ from heinzel.modules.org._agenda import (
 )
 from heinzel.modules.org._models import OrgSettings
 from heinzel.modules.org._selection import CalendarChoice
+from heinzel.spec._looked_at import known_as
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -66,6 +67,7 @@ class ComingEntry(BaseModel):
     answer: str = Field(default="", description="Your answer to the invitation, or `pending`; empty for none.")
     kind: str = Field(default="default", description="What it is, such as a focus time, a birthday or a task.")
     notes: str = Field(default="", description="The beginning of its notes.")
+    _id_there: str = PrivateAttr(default="")
 
 
 class Coming(BaseModel):
@@ -172,7 +174,8 @@ def _lines(events: list[CalendarWeekEvent], asked: "list[CalendarSource]", span:
         and each.start < span.until
         and (each.end > span.since or each.start >= span.since)
     ]
-    return [
+    shown.sort(key=lambda each: (each.start.astimezone(UTC), each.id))
+    lines = [
         ComingEntry(
             state="over" if each.end <= now else "now" if each.start <= now else "coming",
             start=each.start.astimezone(now.tzinfo),
@@ -187,8 +190,11 @@ def _lines(events: list[CalendarWeekEvent], asked: "list[CalendarSource]", span:
             kind=each.kind,
             notes=_line(each.description or "", _NOTES),
         )
-        for each in sorted(shown, key=lambda each: (each.start.astimezone(UTC), each.id))
+        for each in shown
     ]
+    for line, each in zip(lines, shown, strict=True):
+        known_as(line, each.id)
+    return lines
 
 
 def _people(event: Event) -> list[str]:

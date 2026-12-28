@@ -1,9 +1,10 @@
 // What changed about a Heinzel, on its page and below the answer in which it changed itself, and the one press that
 // takes a change back (ADR 0194). Helga's morning, on made-up data.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
+import { keys } from "@/api/keys";
 import { dataRights } from "@/test/dataRights";
 import { shell } from "@/test/fixtures";
 import { posted, renderPage } from "@/test/heinzelPage";
@@ -50,6 +51,7 @@ const listed = (...changes: HeinzelChange[]): HeinzelChanges => ({
   changes,
   more: false,
   elsewhere: [],
+  offered: [],
 });
 
 /** hz as it takes a change back: that one is undone, and the Undo is a change itself. */
@@ -219,4 +221,139 @@ it("has an Undo for the next change too, also seconds after the one before", asy
   rerender(chat("turn-1", "turn-2"));
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
   expect(await screen.findByRole("button", { name: /09:00/ })).toBeEnabled();
+});
+
+const button = {
+  turn_id: "turn-2",
+  session_id: pip,
+  label: "Changed at 15:22: Fiete wears a blue hat",
+  will_be: "Undo brings back the red hat.",
+  done: "Undone. The red hat is back.",
+  digest: "a".repeat(64),
+};
+const withButton = (one = button): HeinzelChanges => ({ ...listed(), offered: [one] });
+
+/** Two answers of a chat; the button belongs under the second. */
+function twoAnswers() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const answers = (newest: boolean) => (
+    <QueryClientProvider client={client}>
+      <TurnChanges sessionId={pip} turnId="turn-1" newest={false} />
+      <TurnChanges sessionId={pip} turnId="turn-2" newest={newest} />
+    </QueryClientProvider>
+  );
+  const shown = render(answers(true));
+  return { ...shown, goesOn: () => shown.rerender(answers(false)) };
+}
+
+it("has one Undo after somebody else's words, which says what it takes back and how it is then", async () => {
+  const { calls } = mockApi({
+    "/api/heinzel/changes": withButton(),
+    "/api/heinzel/undo-offered": listed(),
+  });
+  const { container } = twoAnswers();
+  const undo = await screen.findByRole("button", { name: `Undo: ${button.label}` });
+  expect(undo).toHaveAccessibleDescription(`${button.label}. ${button.will_be}`);
+  expect(undo).not.toHaveFocus();
+  await waitFor(() => expect(screen.getAllByRole("button")).toHaveLength(1));
+  await waitFor(() => expect(undo).toBeEnabled());
+  await expectAccessible(container);
+  await userEvent.click(undo);
+  expect(await screen.findByRole("status")).toHaveTextContent("Undone. The red hat is back.");
+  expect(screen.queryByRole("button")).toBeNull();
+  const [sent] = posted(calls, "/undo-offered");
+  expect(await sent?.json()).toEqual({ session_id: pip, turn_id: "turn-2", digest: button.digest });
+});
+
+it("puts a second Enter or tap on nothing: the words have the focus, and the place stays as high as it was", async () => {
+  const high = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(76);
+  try {
+    const { calls } = mockApi({ "/api/heinzel/changes": withButton(), "/api/heinzel/undo-offered": listed() });
+    const { goesOn } = twoAnswers();
+    const undo = await screen.findByRole("button", { name: `Undo: ${button.label}` });
+    await waitFor(() => expect(undo).toBeEnabled());
+    undo.focus();
+    await userEvent.keyboard("{Enter}");
+    const done = await screen.findByRole("status");
+    await waitFor(() => expect(done).toHaveFocus());
+    expect(done.parentElement).toHaveStyle({ minHeight: "76px" });
+    await userEvent.keyboard("{Enter} ");
+    expect(posted(calls, "/undo-offered")).toHaveLength(1);
+    goesOn();
+    expect(done.parentElement).not.toHaveStyle({ minHeight: "76px" });
+  } finally {
+    high.mockRestore();
+  }
+});
+
+it("says no more than Undone where hz has no words for what is back", async () => {
+  mockApi({ "/api/heinzel/changes": withButton({ ...button, done: "" }), "/api/heinzel/undo-offered": listed() });
+  twoAnswers();
+  const undo = await screen.findByRole("button", { name: `Undo: ${button.label}` });
+  await waitFor(() => expect(undo).toBeEnabled());
+  await userEvent.click(undo);
+  expect((await screen.findByRole("status")).textContent).toBe("Undone");
+});
+
+it("takes no press in its first moment, nor when it says something else since", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { calls } = mockApi({ "/api/heinzel/changes": withButton(), "/api/heinzel/undo-offered": listed() });
+    twoAnswers();
+    const undo = await screen.findByRole("button", { name: `Undo: ${button.label}` });
+    expect(undo).toBeDisabled();
+    undo.click();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(undo).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(undo).toBeEnabled();
+    expect(posted(calls, "/undo-offered")).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("says why when it is not what stands there any more, and shows what stands now", async () => {
+  let now = withButton();
+  mockApi({
+    "/api/heinzel/changes": () => now,
+    "/api/heinzel/undo-offered": () => {
+      now = withButton({ ...button, label: "Changed at 15:30: the name", digest: "b".repeat(64) });
+      return Response.json({ detail: "This is not what you saw" }, { status: 409 });
+    },
+  });
+  twoAnswers();
+  const undo = await screen.findByRole("button", { name: `Undo: ${button.label}` });
+  await waitFor(() => expect(undo).toBeEnabled());
+  await userEvent.click(undo);
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Undo: Changed at 15:30: the name" })).toBeDisabled();
+});
+
+it("says so below the older answer once its change was taken back in words, in an answer that changed nothing", async () => {
+  let messages: object[] = [
+    { id: "message-1", seq: 1, role: "user", text: "A green hat", status: "completed" },
+    { id: "r", seq: 2, role: "assistant", turn_id: "turn-1", text: "It is green.", status: "completed", changed: true },
+  ];
+  let now = listed(earlier());
+  mockApi({
+    ...shell,
+    ...dataRights(pip),
+    "/api/heinzel/jobs": heinzelJobs(),
+    "/api/heinzel/changes": () => now,
+    "/api/system/runner/chat/heinzel-actions": () => [],
+    "/api/heinzel/session": () => ({ session_id: pip, heinzel_id: pip, name: "Helga", messages }),
+  });
+  const { client } = renderAt(`/heinzel?chat=${pip}`);
+  expect(await screen.findByRole("button", { name: /^Undo: “Morning brief”/ })).toBeEnabled();
+  now = listed(back(earlier()), earlier({ undone: true, undo: null }));
+  messages = [
+    ...messages,
+    { id: "message-2", seq: 3, role: "user", text: "Take the hat back", status: "completed" },
+    { id: "r2", seq: 4, role: "assistant", turn_id: "turn-2", text: "It is red.", status: "completed" },
+  ];
+  await act(() => client.invalidateQueries({ queryKey: keys.heinzel.session(pip) }));
+  expect(await screen.findByText("It is red.")).toBeInTheDocument();
+  expect(await screen.findByText("Undone")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
 });

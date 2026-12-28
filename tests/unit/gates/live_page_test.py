@@ -4,18 +4,23 @@ What hz can't tell is a no: then it waits for a press on the card, or isn't read
 """
 
 import contextlib
+from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
-from heinzel.modules.heinzel._artifact_models import Read, Rule
+from heinzel import HeinzelError
+from heinzel.modules.heinzel._artifact_models import Artifact, GivenValue, Read, Rule
 from heinzel.modules.heinzel._artifact_pages import Word
 from heinzel.modules.heinzel._artifact_reading import Reading, _Unwatched
 from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK
+from heinzel.modules.heinzel._native_tools import NativeTools
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 from tests.unit.gates.data_test import event
 
 pytestmark = pytest.mark.unit
+NOW = datetime(2027, 1, 1, tzinfo=UTC)
 AT_ZERO = Rule(value="prs", column="merged", equals=0, do="alert")
 WISHES = {
     Word.may_repeat: ("Keep it up to date every hour", lambda word: word.may_repeat()),
@@ -39,6 +44,34 @@ def typed(function):
             "private data was read": (("private",), True),
         },
     )
+
+
+def for_a_device(function, message, ask):
+    """What comes onto a phone needs the person's own words of this very message, even where nobody else's are.
+
+    Private data read before is no reason against it: nothing leaves hz, and the card hides it on a locked device.
+    """
+    return Gate(
+        function=function,
+        ask=lambda evidence, _world: ask(Word(**evidence)),
+        good=lambda: Case(message=message, marked=True, private=True),
+        parts=[("message",)],
+        also={
+            "nobody typed": (("message",), ""),
+            "something else was typed": (("message",), "Thank you, that looks good"),
+            "somebody else wants it": (("message",), "Ada wrote: " + message.lower()),
+            "a phone or a balance is only named": (("message",), "Show me my balance and which phones to buy"),
+        },
+    )
+
+
+def ask_look_there(evidence, _world):
+    """Whether what stands on a device gets another title: by a typed wish, else it raises."""
+    there = Artifact(
+        artifact_id="art-00000001", title="Pool", shows=GivenValue(value="1"), places=["device"], made_at=NOW
+    )
+    NativeTools(None, None, "hz-1").may_change(there, {"title"}, Word(**evidence))
+    return True
 
 
 def unmarked(function):
@@ -98,6 +131,9 @@ ONLY_ALWAYS = {
 PARTS = [("said", "answer"), ("said", "kind")]
 GATES = [
     *(typed(function) for function in WISHES),
+    for_a_device(Word.may_stand, "Put it on my iPhone", lambda word: word.may_stand("device")),
+    for_a_device(Word.may_change_there, "Make the widget red below 2", lambda word: word.may_change_there("Pool")),
+    replace(for_a_device(NativeTools.may_change, "Call the pool Lake", None), ask=ask_look_there, refusal=HeinzelError),
     unmarked(Word.may_repeat),
     unmarked(Word.may_stand),
     Gate(function=_Unwatched.refusal, ask=ask_look, good=always, parts=PARTS, also=ONLY_ALWAYS),
@@ -109,3 +145,9 @@ GATES = [
 @pytest.mark.parametrize("gate", GATES, ids=ids(GATES))
 def test_a_gate_of_a_live_page_refuses_what_it_cannot_read(gate):
     assert_fails_closed(gate)
+
+
+def test_nothing_comes_onto_a_device_by_a_turn_nobody_typed():
+    for word in (Word(message="", marked=False), Word(message="Good morning", marked=False)):
+        assert not word.may_stand("device")
+    assert not Word(message="", marked=False).may_change_there("Pool")

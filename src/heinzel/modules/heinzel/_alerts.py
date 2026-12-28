@@ -20,12 +20,12 @@ import hashlib
 import secrets
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta, tzinfo
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, ClassVar, Final, cast
 from urllib.parse import quote
 
 from pydantic import ValidationError
 
-from heinzel import HeinzelError, Kernel, Notice, NoticeKind, Notifications, SessionEvent
+from heinzel import HeinzelError, Kernel, ModuleSettings, Notice, NoticeKind, Notifications, SessionEvent
 from heinzel.modules.heinzel._alert_board import LATER, OLD, AlertBoard, Up, joined
 from heinzel.modules.heinzel._alert_models import (
     MAX_LINE,
@@ -62,6 +62,14 @@ NIGHT: Final = (22, 6)
 """The hours their night begins and ends, by the clock of this computer."""
 AFTER_ALERT: Final = "after-alert:"
 """How the order of a notice begins that is there instead of a screen; `notify/_policy.py` knows it, too."""
+
+
+class _Countdown(ModuleSettings):
+    """The one switch of the countdown that the window for alerts keeps, too; a project's file can't set it."""
+
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"hide_titles"})
+
+    hide_titles: bool = False
 
 
 def _id(key: str) -> str:
@@ -322,7 +330,14 @@ class Alerts:
                 more = {"route": route_of(each.alert), "notice": each.notice}
                 named = {"alert_id": each.alert_id, "right_id": right.right_id, "what": right.what}
                 found.append(AlertView.model_validate(each.alert.model_dump() | named | more))
-        return AlertsUp(up=found, next=board.next_look(now))
+        return AlertsUp(up=found, next=board.next_look(now), hide_titles=self._hides_titles())
+
+    def _hides_titles(self) -> bool:
+        """Served with the alerts, so the window knows it before it shows a word, with the countdown off, too."""
+        try:
+            return self._kernel.config.reread().settings(_Countdown, "org.countdown").hide_titles
+        except (HeinzelError, OSError, ValueError):
+            return True  # not known: say only who has something
 
     def answer(self, ids: Collection[str], answer: Answer) -> AlertsUp:
         """Take alerts off the screen; with `later` they are back in ten minutes, also in the quiet hours."""

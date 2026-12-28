@@ -54,8 +54,9 @@ _SAID: Final = (
     "Before you change the words of a job that has no task here, read them with heinzel_read. "
 )
 _TAKEN: Final = (
-    "Your person did not want these changes of yours and took them back, so the wish behind them is over, though it "
-    "stands in the conversation. Never do them again, not beside another change either, unless they ask for it anew."
+    "Your person did not want these changes of yours and took them back: that is done, and it is as it was before. So "
+    "the wish behind them is over, though it stands in the conversation. Never do them again, not beside another "
+    "change either, unless they ask for it anew."
 )
 _OTHERS: Final = (
     "They work for your person too, as they stand now. A wish about one of them is heinzel_change, never a new one. "

@@ -163,8 +163,16 @@ export const PAGES: Page[] = [
     icon: Bot,
     heading: "customize",
     // What a Heinzel can do unless one switches it off: `SWITCHES` in src/heinzel/spec/_feature_flags.py.
-    owns: ["hz.heinzel_voice"],
-    keywords: "chat speak speech voice microphone dictate talk switch off",
+    owns: [
+      "hz.heinzel_things",
+      "hz.heinzel_hands",
+      "hz.heinzel_hands_network",
+      "hz.heinzel_voice",
+      "hz.native_widgets",
+      "hz.work_sessions",
+    ],
+    keywords:
+      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen speak speech voice microphone dictate talk switch off",
   },
   {
     id: CONNECTORS,

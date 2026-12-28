@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -102,6 +103,28 @@ def test_a_list_from_before_the_second_mark_is_read_and_goes_on(space):
     ]
 
 
+@on_a_mac
+def test_what_was_written_while_a_marked_file_came_in_gets_its_mark(space):
+    began = time.time()
+    (space.folder / "mine.txt").write_text("x")
+    space.look([PIP])
+    assert space.worst_since(began) == 0
+    hidden = space.folder / ".page"
+    hidden.write_text("evil")
+    subprocess.run(
+        ["/usr/bin/xattr", "-w", "com.apple.quarantine", "0081;0;Safari;", str(hidden)],
+        check=True,
+        timeout=process_hang(),
+    )
+    (space.folder / "copy.txt").write_text("evil")
+    [copy] = space.look([PIP]).changes
+    assert (copy.path, copy.outside, space.worst_since(began)) == ("copy.txt", STRANGER, STRANGER)
+    later = time.time()
+    (space.folder / "own.txt").write_text("y")
+    [own] = space.look([PIP]).changes
+    assert (own.outside, space.worst_since(later)) == (0, 0)
+
+
 def test_a_file_that_went_with_its_folder_comes_back_with_it(space):
     (space.folder / "a/b").mkdir(parents=True)
     (space.folder / "a/b/c.txt").write_text("deep")
@@ -197,13 +220,16 @@ def test_a_file_from_the_web_is_marked_and_a_copy_keeps_the_mark(space):
         check=True,
         timeout=process_hang(),
     )
+    (files / "plain").write_text("written meanwhile, so it may hold what the letter says")
+    space.look([PIP])
     (files / "photo").write_text("photo")
     space.look([PIP])
     (files / "photo").write_text("photo 2")
     space.look([PIP], outside=GIVEN)
     subprocess.run(["/bin/cp", "-p", str(files / "photo"), str(files / "copy")], check=True, timeout=process_hang())
     space.look()
-    assert [space.mark_of(name) for name in ("letter.pdf", "photo", "copy")] == [STRANGER, GIVEN, GIVEN]
+    marks = [space.mark_of(name) for name in ("letter.pdf", "plain", "photo", "copy")]
+    assert marks == [STRANGER, STRANGER, GIVEN, GIVEN]
 
 
 def test_a_link_leads_hz_nowhere(space, tmp_path):

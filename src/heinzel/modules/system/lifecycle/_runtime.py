@@ -5,9 +5,12 @@ __lazy_modules__ = ["heinzel.modules.system.lifecycle._web_models"]
 from collections.abc import Callable
 from pathlib import Path
 
+from packaging.version import InvalidVersion, Version
+
 from heinzel import Check, Status
 from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, may_replace_app
+from heinzel.kernel._desktop_update_promise import update_on_quit_promised
 from heinzel.modules.system.lifecycle._web_models import WebStatus
 from heinzel.services.core import _github_limit
 from heinzel.services.core._desktop_update_settled import (
@@ -16,6 +19,7 @@ from heinzel.services.core._desktop_update_settled import (
     desktop_update_settled,
 )
 from heinzel.services.install._channels import without_app
+from heinzel.services.install._receipt_pins import CorePin
 
 VAIN_TRIES = 3
 """An app update that failed so often in a row doesn't mend itself, though it is still tried once a day."""
@@ -31,10 +35,13 @@ def runtime_checks(
     return [_service(status(), version or str(installed))]
 
 
-def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path, *, automatic: bool = True) -> list[Check]:
-    """The finding when the app stayed behind because its update failed, or came and did not start; else none.
+def desktop_app_checks(
+    installed: str, app: DesktopApp | None, home: Path, *, automatic: bool = True, pin: CorePin | None = None
+) -> list[Check]:
+    """The finding when the app stayed behind, or came and did not start; else none.
 
-    `automatic`: automatic updates are on. Off, the app isn't updated by itself either.
+    It stays behind when its update failed, or when `pin` holds hz. `automatic`: automatic updates are on, and nothing
+    holds hz. Off, the app isn't updated by itself either.
     """
     if app is None or app.version is None or without_app(installed):
         return []
@@ -56,7 +63,7 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path, *, au
         return [_settled(app, settled, automatic=automatic)]
     failure = desktop_update_failure(home, installed)
     if failure is None:
-        return []
+        return _held(app, pin, installed, home)
     next_try = _github_limit.clock(failure.next_try)
     again = f" (hz tries again on its own after {next_try})" if automatic else ""
     mends = automatic and failure.tries < VAIN_TRIES
@@ -69,6 +76,34 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path, *, au
             cause="The Heinzel app couldn't be updated",
             remedy=None if mends else "Update the app under Settings, Updates",
             by_itself=f"Heinzel tries again by itself after {next_try}" if mends else None,
+        )
+    ]
+
+
+def _older(app: DesktopApp, installed: str) -> bool:
+    try:
+        return app.variant is not None and Version(app.version or "") < Version(installed)
+    except InvalidVersion:
+        return False
+
+
+def _held(app: DesktopApp, pin: CorePin | None, installed: str, home: Path) -> list[Check]:
+    """The app that nothing brings along, because hz is pinned: only automatic updates do that by themselves.
+
+    An open app that an update promised to replace when it is quit is not left behind.
+    """
+    if pin is None or not _older(app, installed) or update_on_quit_promised(home):
+        return []
+    why = "installed from a file or folder" if pin.kind == "local" else "pinned"
+    stays = f"the desktop app is still {app.version}, not {installed}: this hz is {why}, so nothing updates its app"
+    return [
+        Check(
+            name="runtime: desktop app",
+            status=Status.DEGRADED,
+            detail=stays,
+            fix="Run `hz app install --restart`; once a newer release is out, `hz system update` says how to get it",
+            cause="The Heinzel app is older, and nothing updates it by itself",
+            remedy="Update the app under Settings, Updates",
         )
     ]
 

@@ -121,6 +121,15 @@ def test_always_is_taken_back_also_from_the_terminal(kernel, user, session):
     assert rights(kernel, user, session).allowed == []
 
 
+def test_a_question_left_behind_is_told_as_closed_with_its_answer(kernel, user, session):
+    assert rights(kernel, user, session).closed == []
+    with user.local("cli"):
+        kernel.resolve(SessionCrud).accept(session, MessageRequest(request_id="second", text="Tell me a joke."))
+    now = rights(kernel, user, session)
+    assert now.questions == []
+    assert [(q.id, q.kind, q.turn_id) for q in now.closed] == [(QUESTION, "work-items", TURN)]
+
+
 def test_what_an_unwatched_turn_went_without_is_told(kernel, user, session):
     with user.local("cli"):
         note(kernel.resolve(SessionCrud).repository, session, "interactive-alone", "calendar", MISSED)

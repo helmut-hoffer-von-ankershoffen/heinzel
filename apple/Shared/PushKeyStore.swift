@@ -127,16 +127,21 @@ struct PushKeyStore {
         return status == errSecSuccess ? key : nil
     }
 
+    /// What the widgets' cards need. The page names the scopes its hz knows: an older hz refuses a registration with
+    /// one it doesn't, and with it the push. Only these are ever asked, whatever a page names.
+    static func widgetScopes(_ known: [String]) -> [String] { ["widget.press"].filter(known.contains) }
+
     /// What a paired page registers for a key without push (ADR 0181): the device, its action key and the scope the
     /// countdown needs (`share.send` only when asked). Never a token, public key, topic or environment, and never a
     /// notice scope: nothing is pushed to such a device.
     static func keyOnlyRegistration(
-        identity: Identity, actionKey: Curve25519.Signing.PrivateKey, name: String, platform: String, shares: Bool
+        identity: Identity, actionKey: Curve25519.Signing.PrivateKey, name: String, platform: String, shares: Bool,
+        widgets: [String] = []
     ) -> [String: Any] {
         [
             "device": identity.device, "name": name, "platform": platform,
             "action_key": actionKey.publicKey.rawRepresentation.base64URL,
-            "action_scopes": shares ? ["attention", "share.send"] : ["attention"],
+            "action_scopes": (shares ? ["attention", "share.send"] : ["attention"]) + widgetScopes(widgets),
         ]
     }
 

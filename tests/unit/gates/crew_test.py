@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel.modules.heinzel import _crew_tools
+from heinzel import HeinzelError
+from heinzel.modules.heinzel import _crew_tools, _undo_button
+from heinzel.modules.heinzel._change_models import ChangePart
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
@@ -29,7 +31,65 @@ def ask_at_once(evidence, _world):
     return tools._at_once()
 
 
+def ask_no_more(evidence, _world):
+    """An Undo after a stranger's words, by what it would bring back."""
+    part = ChangePart(what=evidence["what"], was=evidence["was"], now=evidence["then"])
+    undo = SimpleNamespace(also=evidence["also"], result=[part]) if evidence["undo"] else None
+    change = SimpleNamespace(kind=evidence["kind"], undo=undo, job_id="job-time", entry_id=evidence["entry"])
+    return _undo_button.gives_no_more(SimpleNamespace(did=evidence["did"], change=change if evidence["same"] else None))
+
+
+def ask_no_read_words(evidence, world):
+    """The same Undo, by whose words stood there before the change."""
+    changes = SimpleNamespace(
+        before=lambda _: give(evidence["before"]), written_after_a_read=lambda _: give(evidence["strange"])
+    )
+    world.patch.setattr(_undo_button, "Changes", lambda _crud, _session: changes)
+    undo = SimpleNamespace(also=[], result=[ChangePart(what=evidence["what"], was="a", now="b")])
+    change = SimpleNamespace(change_id="change-7", kind="changed", undo=undo, job_id=evidence["job"], entry_id=None)
+    buttons = object.__new__(_undo_button.UndoButtons)
+    buttons._crud = None
+    return buttons._may_stand(SimpleNamespace(did="changed", session="hz-1", change=change))
+
+
 GATES = [
+    Gate(
+        function=_undo_button.UndoButtons._may_stand,
+        ask=ask_no_read_words,
+        good=lambda: Case(
+            what="task", job="job-time", before=["its start"], strange=frozenset({(("job", "job-other"), "task")})
+        ),
+        parts=[],
+        also={
+            f"{what} fails with {type(error).__name__}": ((what,), error)
+            for what in ("before", "strange")
+            for error in (HeinzelError("no journal"), OSError("no disk"), ValueError("no JSON"))
+        }
+        | {
+            "the change is not in the journal": (("before",), StopIteration()),
+            "nothing stands before it": (("before",), []),
+            "its words came from a read": (("strange",), frozenset({(("job", "job-time"), "task")})),
+            "more than now": (("what",), "when"),
+        },
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
+        function=_undo_button.gives_no_more,
+        ask=ask_no_more,
+        good=lambda: Case(
+            what="role", was="a", then="b", also=[], undo=True, kind="changed", entry=None, did="changed", same=True
+        ),
+        parts=[],
+        also={f"another {what}": (("what",), what) for what in ("when", "thinking", "state", "model", "effort", "size")}
+        | {
+            "no Undo": (("undo",), False),
+            "a later change goes with it": (("also",), ["change-9"]),
+            "a job that was removed": (("kind",), "removed"),
+            "a time it wakes itself": (("entry",), "own-1"),
+            "no change that can be read": (("same",), False),
+        },
+        refused=lambda passed: passed is False,
+    ),
     Gate(
         function=_crew_tools.own_words,
         ask=ask_own_words,

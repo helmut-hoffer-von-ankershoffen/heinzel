@@ -179,6 +179,31 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         """
 
     var countdownEndpoint: Endpoint { endpoint }
+
+    /// One request of the alerts window through this page's signed-in session (ADR 0245): the body hz answered with,
+    /// or nil. A `body` makes it a POST. The session token stays in the page.
+    func alertRequest(_ path: String, body: String? = nil, post: Bool = false) async -> Data? {
+        guard isSelected(), let workspace, workspace.url.map(endpoint.owns) == true,
+              let value = try? await inspectWorkspace(
+                in: workspace, arguments: ["path": path, "body": body ?? "", "post": post || body != nil], body: """
+                    const response = await fetch(path, {
+                        ...options, method: post ? 'POST' : 'GET',
+                        headers: { ...options.headers, 'Content-Type': 'application/json' },
+                        ...(body ? { body } : {})
+                    });
+                    return response.ok ? await response.text() : null;
+                    """) as? String,
+              self.workspace === workspace, value.utf8.count <= 131_072 else { return nil }
+        return Data(value.utf8)
+    }
+
+    /// Has the page go where an alert leads; hz made the path.
+    func openAlert(route: String) {
+        guard let workspace, workspace.url.map(endpoint.owns) == true,
+              let data = try? JSONEncoder().encode(route) else { return }
+        workspace.evaluateJavaScript("window.dispatchEvent(new CustomEvent('hz:alert-open', { detail: { route: "
+            + String(decoding: data, as: UTF8.self) + " } }))", completionHandler: nil)
+    }
     #endif
 
     func openChat(_ request: HeinzelChatRequest) {
@@ -219,6 +244,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         MacMenuHostSource.scheduler.install(owner: ObjectIdentifier(self), revision: revision) { [self, host] in
             guard !Task.isCancelled, workspace === host else { return }
             await refreshWidgetActivity()
+            // Asked for here too, for an hz whose page does not say when a card changed.
+            HeinzelCardMacFeed.shared.page = { [weak self] in self?.cardPage() }
+            await HeinzelCardMacFeed.shared.refresh()
         }
         #else
         guard enabled else {
@@ -237,6 +265,39 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         #endif
     }
+
+    #if os(macOS)
+    /// Lets the cards of the widget "From my Heinzels" be asked for through this page, while it is the current one.
+    private func cardPage() -> (scope: String, ask: HeinzelCardMacFeed.Ask)? {
+        guard isWidgetWorkspaceCurrent(), widgetContextCurrent, hasCommittedWorkspace, let workspace,
+              workspace.url.map(endpoint.owns) == true, let scope = ActivityWidgetData.currentScope(for: endpoint.origin) else { return nil }
+        let revision = documentRevision, invalidation = ActivityWidgetData.invalidation
+        return (scope, { [weak self, weak workspace] name, query, tag, body, most in
+            guard let self, let workspace, revision == self.documentRevision, self.workspace === workspace else { return nil }
+            var address = URLComponents()
+            address.path = "/api/_web/" + name
+            if !query.isEmpty { address.queryItems = query }
+            let arguments: [String: Any] = ["path": address.string ?? "", "tag": tag ?? "", "sent": body.map { String(decoding: $0, as: UTF8.self) } ?? "", "most": most]
+            let result = try? await self.inspectWorkspace(in: workspace, arguments: arguments, body: """
+                const headers = { ...options.headers };
+                if (tag) headers['If-None-Match'] = tag;
+                if (sent) headers['Content-Type'] = 'application/json';
+                const response = await fetch(path, { ...options, headers, ...(sent ? { method: 'POST', body: sent } : {}) });
+                const bytes = new Uint8Array(await response.arrayBuffer());
+                if (bytes.length > most) return null;
+                let text = '';
+                for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768));
+                return JSON.stringify([String(response.status), response.headers.get('etag') ?? '', btoa(text)]);
+                """) as? String
+            // The pairing may have ended meanwhile: nothing of it is kept then.
+            guard let result, revision == self.documentRevision, invalidation == ActivityWidgetData.invalidation,
+                  self.isWidgetWorkspaceCurrent(), self.widgetContextCurrent,
+                  let parts = try? JSONDecoder().decode([String].self, from: Data(result.utf8)), parts.count == 3,
+                  let status = Int(parts[0]), let data = Data(base64Encoded: parts[2]) else { return nil }
+            return .init(status: status, body: data, tag: HeinzelCardAnswer.tag(parts[1]))
+        })
+    }
+    #endif
 
     private func refreshWidgetActivity() async {
         guard isWidgetWorkspaceCurrent(), widgetContextCurrent, let workspace, workspace.url.map(endpoint.owns) == true else { return }
@@ -888,6 +949,15 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             }
             return (answer.page, nil)
         }
+        if message.name == "heinzelWidgetCards" {
+            guard revision == documentRevision, case .idle = provisionalLoad else { return (false, nil) }
+            // Only that something changed: the cards themselves are asked for, never taken from the page's message.
+            #if os(macOS)
+            HeinzelCardMacFeed.shared.page = { [weak self] in self?.cardPage() }
+            #endif
+            HeinzelCardHost.changed()
+            return (true, nil)
+        }
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (nil, "Workspace command unavailable")
@@ -1056,6 +1126,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         let notices = WorkspaceNotifications.shared
         let revision = documentRevision
         let current = { self.isSelected() && self.workspace === view && self.documentRevision == revision }
+        let widgets = request["widgets"] as? [String] ?? []
         switch request["action"] as? String {
         case "status": return await notices.status(for: endpoint)
         case "enable":
@@ -1069,14 +1140,14 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         case "push-enable":
             guard current() else { return ["problem": "Open this workspace first."] }
             return await PushNotifications.shared.enable(
-                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
+                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
         case "push-status":
             if let on = request["share"] as? Bool { PushNotifications.shared.setShares(on, scope: notices.scope(for: endpoint)) }
             return PushNotifications.shared.status(
-                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
+                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
         case "push-key":
             return PushNotifications.shared.keyOnly(
-                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
+                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
         case "push-disable":
             guard current() else { return ["problem": "Open this workspace first."] }
             return PushNotifications.shared.disable(scope: notices.scope(for: endpoint))
@@ -1252,6 +1323,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelWorkspaces", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelAlbum", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelShare", contentWorld: .page)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelWidgetCards", contentWorld: .page)
         #if os(iOS) && HEINZEL_APP_INTENTS
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNowPlaying", contentWorld: .page)
         #endif
