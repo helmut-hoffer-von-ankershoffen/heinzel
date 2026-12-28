@@ -5,6 +5,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
+    "heinzel.modules.heinzel._note_index",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_text",
 ]
@@ -111,7 +112,7 @@ def _said(note: "Indexed") -> str:
 
 
 def _writers(notes: "Sequence[Indexed]") -> list[str]:
-    from heinzel.modules.heinzel._note_kit import who  # noqa: PLC0415 - the tools and the app name them alike
+    from heinzel.modules.heinzel._note_said import who  # noqa: PLC0415 - the tools and the app name them alike
 
     return who(notes)
 

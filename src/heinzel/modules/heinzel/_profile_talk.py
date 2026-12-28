@@ -12,7 +12,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._said_changes",
-    "heinzel.modules.heinzel._said_language",
 ]
 
 import re

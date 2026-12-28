@@ -159,10 +159,11 @@ it("turns a link from file to file into one the app opens, and leaves every othe
 });
 
 it("says that only this Heinzel hears what it knows, and leads to what all of them hear", async () => {
-  shown(page());
+  const { router } = shown(page());
   await userEvent.click(await screen.findByRole("button", { name: /^What Helmi knows about you/ }));
   expect(screen.getByText(/^Only Helmi hears this\./)).toBeVisible();
-  expect(screen.getByRole("link", { name: "your profile" })).toHaveAttribute("href", "/profile");
   await userEvent.click(screen.getByRole("button", { name: /^Who Helmi works with/ }));
   expect(screen.getAllByText(/^Only Helmi hears this\./)).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "My profile" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/profile"));
 });

@@ -2,7 +2,7 @@
 // opens it to read and to change. Nothing stands here before it has written something.
 import { Check, ChevronDown, NotebookPen, PencilLine, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router";
+import { useNavigate } from "react-router";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
@@ -116,11 +116,18 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
   );
 }
 
-const ToProfile = () => (
-  <Link to="/profile" className="underline underline-offset-2">
-    {t("mine.only.link")}
-  </Link>
-);
+/** Whose ears this is for, and the way to what all of them hear. */
+function OnlyThisOne({ name }: Readonly<{ name: string }>) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+      <p className="text-foreground/80">{t("mine.only", { name })}</p>
+      <Button type="button" className="min-h-11" onClick={() => navigate("/profile")}>
+        {t("nav.profile")}
+      </Button>
+    </div>
+  );
+}
 
 function Row(props: PartProps) {
   const { name, part, title, kept } = props;
@@ -157,11 +164,7 @@ function Row(props: PartProps) {
                 {t("page.mind.change")}
               </Button>
             )}
-            {part.heading === ABOUT_YOU && (
-              <p className="text-sm text-foreground/80">
-                {t("mine.only", { name })} {kept.row.mark.strangers ? t("mine.only.link") : <ToProfile />}.
-              </p>
-            )}
+            {part.heading === ABOUT_YOU && <OnlyThisOne name={name} />}
           </>
         )}
         {open && writing && (

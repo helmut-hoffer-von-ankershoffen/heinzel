@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Final, cast
 
+from heinzel.services.session._data_guard import keep_in
 from heinzel.spec._chat_tool_contracts import ChatToolError
 from heinzel.spec._private_data import DataRights
 
@@ -27,15 +28,16 @@ def _texts(value: object) -> Iterator[str]:
         yield str(value)
 
 
-def keep_the_profile(rights: DataRights | None, arguments: object, *, contained: bool) -> None:
-    """Refuse a call that goes out without a card and repeats the profile.
+def keep_private(rights: DataRights | None, arguments: object, *, contained: bool) -> None:
+    """Refuse a call that goes out without a card and could carry private data, or repeats the profile.
 
     Raises:
-        ChatToolError: If it does; the text is for the model.
+        ChatToolError: If it does, or could; the text is for the model.
     """
+    keep_in(rights, contained=contained)
     repeats: Callable[[str], bool] | None = getattr(rights, "repeats", None)
     if repeats is not None and not contained and repeats("\n".join(_texts(arguments))):
         raise ChatToolError(NOT_SENT)
 
 
-__all__ = ["NOT_SENT", "keep_the_profile"]
+__all__ = ["NOT_SENT", "keep_private"]

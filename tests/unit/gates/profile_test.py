@@ -12,7 +12,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._person_profile import MOST
 from heinzel.modules.heinzel._profile_operations import _refuse_too_long
 from heinzel.modules.heinzel._profile_talk import ProfileTalk, _Different
-from heinzel.services.session._stays_private import keep_the_profile
+from heinzel.services.session._stays_private import keep_private
 from heinzel.spec._chat_tool_contracts import ChatToolError
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
@@ -72,14 +72,19 @@ GATES = [
         refused=bool,
     ),
     Gate(
-        function=keep_the_profile,
-        ask=lambda evidence, _world: keep_the_profile(
-            SimpleNamespace(repeats=lambda said: "red bicycle" in said),
+        function=keep_private,
+        ask=lambda evidence, _world: keep_private(
+            SimpleNamespace(
+                repeats=lambda said: "red bicycle" in said,
+                keeps_in=lambda: evidence["keeps in"],
+                note_kept_in=lambda: None,
+            ),
             evidence["arguments"],
             contained=evidence["contained"],
         ),
-        good=lambda: Case(arguments={"words": "rain"}, contained=False),
+        good=lambda: Case({"arguments": {"words": "rain"}, "contained": False, "keeps in": False}),
         also={
+            "after private data": (("keeps in",), True),
             "in the words": (("arguments",), {"words": "a red bicycle"}),
             "deep inside": (("arguments",), {"filter": [{"q": "a red bicycle"}]}),
             "in a name": (("arguments",), {"a red bicycle": 1}),

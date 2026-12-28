@@ -12,7 +12,7 @@ export const profile = {
   "mine.undo": "Undo the last change",
   "mine.undone": "It is as it was before.",
   "mine.failed": "That did not work. {reason}",
-  "mine.by": "Last changed by {who}, {when}",
+  "mine.by": "Last change: {who}, {when}",
   "mine.on": "Heinzels go by my profile",
   "mine.off": "No Heinzel hears it now. It stays here.",
   "mine.file": "The file",
@@ -26,7 +26,7 @@ export const profile = {
   "mine.begin.out": "Leave out",
   "mine.begin.out.like": "No emojis, no praise, no “I hope this helps”.",
 
-  "mine.elsewhere": "It was changed meanwhile, by {who}. What you wrote is not saved.",
+  "mine.elsewhere": "It changed meanwhile ({who}). What you wrote is not saved.",
   "mine.elsewhere.take": "Take that text",
   "mine.elsewhere.keep": "Keep mine",
   "mine.keys": "Something in it looks like a password or a key. No Heinzel hears that part.",
@@ -61,8 +61,7 @@ export const profile = {
 
   "mine.facts": "Facts about you",
   "mine.words": "profile taste preferences style tone Profil Geschmack Vorlieben Stil Ton",
-  "mine.only": "Only {name} hears this. What all shall know stands in",
-  "mine.only.link": "your profile",
+  "mine.only": "Only {name} hears this. What all shall know stands in your profile.",
 
   "mine.ask": "Shall this go into your profile?",
   "mine.ask.all": "Every Heinzel goes by your profile, not only this one.",
