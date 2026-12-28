@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._newer_message",
     "heinzel.modules.heinzel._plugin_choice",
+    "heinzel.modules.heinzel._profile_out",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._search_ways",
     "heinzel.modules.heinzel._session_crud",
@@ -80,6 +81,7 @@ from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a publishe
     PluginModels,
     PluginTurnChoice,
 )
+from heinzel.modules.heinzel._profile_out import goes_out
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._search_ways import Answers, search_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -425,6 +427,8 @@ class UserChatService(TurnAccess):
             if job is not None
             else None
         )
+        if rights is not None:
+            rights.repeats = goes_out(self._tools_kernel, self._crud, session)
         toolbox, diagnostics = (
             await prepare_toolbox(
                 # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down:

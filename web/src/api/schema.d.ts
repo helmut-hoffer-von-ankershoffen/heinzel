@@ -2761,6 +2761,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/person-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what you want of every Heinzel: your taste, your tone, what to leave out.
+         * @description Show what you want of every Heinzel: your taste, your tone, what to leave out.
+         */
+        get: operations["heinzel_person_profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/person-profile-found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say whether Claude Code or Codex has a file of what you want of it, without reading one.
+         * @description Say whether Claude Code or Codex has a file of what you want of it, without reading one.
+         */
+        get: operations["heinzel_person_profile_found"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/person-profile-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what your Heinzels noted about you, each on its own page.
+         * @description List what your Heinzels noted about you, each on its own page.
+         */
+        get: operations["heinzel_person_profile_lines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/person-profile-move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move what your Heinzels noted about you into your profile, so that all of them know it.
+         * @description Move what your Heinzels noted about you into your profile, so that all of them know it.
+         */
+        post: operations["heinzel_person_profile_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/person-profile-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write your profile; every Heinzel goes by it from its next answer on.
+         * @description Write your profile; every Heinzel goes by it from its next answer on.
+         */
+        post: operations["heinzel_person_profile_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/person-profile-take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read one of these files for the field of your profile; nothing is saved.
+         * @description Read one of these files for the field of your profile; nothing is saved.
+         */
+        post: operations["heinzel_person_profile_take"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/person-profile-undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take the last change of your profile back.
+         * @description Take the last change of your profile back.
+         */
+        post: operations["heinzel_person_profile_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/personal-artifacts": {
         parameters: {
             query?: never;
@@ -16746,6 +16886,8 @@ export interface components {
              */
             path: string;
         };
+        /** @enum {string} */
+        FileOf: "claude-code" | "codex";
         /**
          * FileView
          * @description One page of a file, for its person.
@@ -17094,6 +17236,30 @@ export interface components {
              * @default
              */
             workspace_name: string;
+        };
+        /**
+         * FoundFile
+         * @description A file in which you may have said the same to another program; hz has not opened it.
+         */
+        FoundFile: {
+            /**
+             * File
+             * @description Where it is.
+             */
+            file: string;
+            /** @description Whose it is. */
+            of: components["schemas"]["FileOf"];
+        };
+        /**
+         * FoundFiles
+         * @description Those that are there.
+         */
+        FoundFiles: {
+            /**
+             * Files
+             * @description The files; none has been read.
+             */
+            files: components["schemas"]["FoundFile"][];
         };
         /**
          * FoundServer
@@ -17928,6 +18094,8 @@ export interface components {
              * @description Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.
              */
             problem?: string | null;
+            /** @description Your profile as it would be, for every Heinzel (ADR 0218); nothing of it is written yet. */
+            profile?: components["schemas"]["ProfileAsk"] | null;
             /** @description What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written. */
             role?: components["schemas"]["HeinzelRole"] | null;
             /**
@@ -19685,6 +19853,64 @@ export interface components {
         };
         /** @enum {string} */
         Kind: "pdf" | "picture" | "text" | "table" | "folder" | "file";
+        /**
+         * KnownLine
+         * @description What one Heinzel noted about you.
+         */
+        KnownLine: {
+            /**
+             * Heinzel
+             * @description Whose page it stands on.
+             */
+            heinzel: string;
+            /**
+             * Line
+             * @description The line, letter for letter as it stands there.
+             */
+            line: string;
+        };
+        /**
+         * KnownLineView
+         * @description The same, for you to look at.
+         */
+        KnownLineView: {
+            /**
+             * Heinzel
+             * @description Whose page it stands on.
+             */
+            heinzel: string;
+            /**
+             * Line
+             * @description The line, letter for letter as it stands there.
+             */
+            line: string;
+            /**
+             * Marked
+             * @description Whether somebody else's words or private data may be on that page.
+             */
+            marked: boolean;
+            /**
+             * Name
+             * @description What the Heinzel is called.
+             */
+            name: string;
+            /**
+             * Words
+             * @description The line without the mark of a list in front of it.
+             */
+            words: string;
+        };
+        /**
+         * KnownLines
+         * @description What the Heinzels that live here noted about you, each on its own page.
+         */
+        KnownLines: {
+            /**
+             * Lines
+             * @description The lines below “What I know about you”.
+             */
+            lines: components["schemas"]["KnownLineView"][];
+        };
         /**
          * LastTest
          * @description The last live check of an option, as `hz ai access test` kept it.
@@ -25223,6 +25449,49 @@ export interface components {
             working_hours_set: boolean;
         };
         /**
+         * ProfileAsk
+         * @description What a Heinzel would write into the profile, for one press.
+         */
+        ProfileAsk: {
+            /**
+             * After
+             * @description The whole text as it would be after a yes, letter for letter.
+             */
+            after: string;
+            /**
+             * Before
+             * @description The whole text as it stands today; empty when there is none.
+             */
+            before: string;
+            /**
+             * Saw
+             * @description The version it was written over.
+             * @default
+             */
+            saw: string;
+        };
+        /**
+         * ProfileBeside
+         * @description A note with the name of the profile that is none, until its person has looked at it and saves it.
+         */
+        ProfileBeside: {
+            /**
+             * Note
+             * @description The note.
+             */
+            note: string;
+            /**
+             * Text
+             * @description What it says.
+             */
+            text: string;
+            /**
+             * Version
+             * @description What a save must name to put a profile in its place.
+             */
+            version: string;
+        };
+        /**
          * ProfileProposal
          * @description Private suggested identity and appearance; applying it requires a separate user save.
          */
@@ -25261,6 +25530,81 @@ export interface components {
              * @constant
              */
             status: "proposed";
+        };
+        /**
+         * ProfileView
+         * @description What you want of every Heinzel, as it stands now.
+         */
+        ProfileView: {
+            /**
+             * At
+             * @description When it was written.
+             */
+            at: string | null;
+            /** @description A note with its name that is no profile yet. */
+            beside: components["schemas"]["ProfileBeside"] | null;
+            /** @description Who wrote it. */
+            by: components["schemas"]["NoteBy"];
+            /**
+             * File
+             * @description Its file on this computer, also while there is none yet.
+             */
+            file: string;
+            /**
+             * Keys
+             * @description Whether something that looks like a key was left out of what a Heinzel hears.
+             */
+            keys: boolean;
+            /**
+             * Letters
+             * @description How many letters it has.
+             */
+            letters: number;
+            /**
+             * Most
+             * @description How many of them a Heinzel hears.
+             */
+            most: number;
+            /**
+             * Note
+             * @description The note it is, with its versions; empty while there is none.
+             */
+            note: string;
+            /**
+             * On
+             * @description Whether the Heinzels go by it.
+             */
+            on: boolean;
+            /**
+             * Other
+             * @description The note with what another Mac wrote at the same time and does not count.
+             */
+            other: string;
+            /**
+             * Over
+             * @description How many letters too many it has; a Heinzel hears only what stands before them.
+             */
+            over: number;
+            /**
+             * Text
+             * @description The whole text in Markdown; empty when there is none.
+             */
+            text: string;
+            /**
+             * Undo
+             * @description Whether its last change can be taken back here.
+             */
+            undo: boolean;
+            /**
+             * Version
+             * @description The text in a few letters; a save must name it.
+             */
+            version: string;
+            /**
+             * Workspace
+             * @description The workspace whose file counts.
+             */
+            workspace: string;
         };
         /**
          * ProgressWidget
@@ -29936,6 +30280,29 @@ export interface components {
             undone: boolean;
         };
         /**
+         * TakenFile
+         * @description One of them, read once and kept nowhere.
+         */
+        TakenFile: {
+            /**
+             * File
+             * @description Where it is.
+             */
+            file: string;
+            /** @description Whose it is. */
+            of: components["schemas"]["FileOf"];
+            /**
+             * Others
+             * @description The files it names with an @, which were not read.
+             */
+            others: string[];
+            /**
+             * Text
+             * @description What it says.
+             */
+            text: string;
+        };
+        /**
          * TalkAsk
          * @description What a Heinzel asks about the talk: another model, or to think harder than High.
          */
@@ -34498,6 +34865,48 @@ export interface components {
              */
             why: string;
         };
+        /** heinzel_person_profile_move_Input */
+        heinzel_person_profile_move_Input: {
+            /**
+             * Lines
+             * @description Those you ticked.
+             */
+            lines: components["schemas"]["KnownLine"][];
+            /**
+             * Version
+             * @description The `version` you saw, empty for none; refused if it changed.
+             * @default
+             */
+            version: string;
+        };
+        /** heinzel_person_profile_save_Input */
+        heinzel_person_profile_save_Input: {
+            /**
+             * Text
+             * @description The whole text in Markdown; empty for none.
+             */
+            text: string;
+            /**
+             * Version
+             * @description The `version` you saw, empty for none; refused if it changed.
+             * @default
+             */
+            version: string;
+        };
+        /** heinzel_person_profile_take_Input */
+        heinzel_person_profile_take_Input: {
+            /** @description Which of the two files. */
+            of: components["schemas"]["FileOf"];
+        };
+        /** heinzel_person_profile_undo_Input */
+        heinzel_person_profile_undo_Input: {
+            /**
+             * Version
+             * @description The `version` you saw, empty for none; refused if it changed.
+             * @default
+             */
+            version: string;
+        };
         /** heinzel_prepare_connected_read_set_review_Input */
         heinzel_prepare_connected_read_set_review_Input: {
             /**
@@ -36565,6 +36974,7 @@ export type SchemaEvent = components['schemas']['Event'];
 export type SchemaExpertMode = components['schemas']['ExpertMode'];
 export type SchemaExtraChange = components['schemas']['ExtraChange'];
 export type SchemaFile = components['schemas']['File'];
+export type SchemaFileOf = components['schemas']['FileOf'];
 export type SchemaFileView = components['schemas']['FileView'];
 export type SchemaFilters = components['schemas']['Filters'];
 export type SchemaFirstAnswer = components['schemas']['FirstAnswer'];
@@ -36576,6 +36986,8 @@ export type SchemaFoldersGiven = components['schemas']['FoldersGiven'];
 export type SchemaFollowed = components['schemas']['Followed'];
 export type SchemaFollowedTopic = components['schemas']['FollowedTopic'];
 export type SchemaFollower = components['schemas']['Follower'];
+export type SchemaFoundFile = components['schemas']['FoundFile'];
+export type SchemaFoundFiles = components['schemas']['FoundFiles'];
 export type SchemaFoundServer = components['schemas']['FoundServer'];
 export type SchemaFoundSkill = components['schemas']['FoundSkill'];
 export type SchemaGivenLine = components['schemas']['GivenLine'];
@@ -36652,6 +37064,9 @@ export type SchemaKeptPlugin = components['schemas']['KeptPlugin'];
 export type SchemaKeptReport = components['schemas']['KeptReport'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaKind = components['schemas']['Kind'];
+export type SchemaKnownLine = components['schemas']['KnownLine'];
+export type SchemaKnownLineView = components['schemas']['KnownLineView'];
+export type SchemaKnownLines = components['schemas']['KnownLines'];
 export type SchemaLastTest = components['schemas']['LastTest'];
 export type SchemaLater = components['schemas']['Later'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
@@ -36804,7 +37219,10 @@ export type SchemaPrice = components['schemas']['Price'];
 export type SchemaProcessActivity = components['schemas']['ProcessActivity'];
 export type SchemaProcessFacts = components['schemas']['ProcessFacts'];
 export type SchemaProfile = components['schemas']['Profile'];
+export type SchemaProfileAsk = components['schemas']['ProfileAsk'];
+export type SchemaProfileBeside = components['schemas']['ProfileBeside'];
 export type SchemaProfileProposal = components['schemas']['ProfileProposal'];
+export type SchemaProfileView = components['schemas']['ProfileView'];
 export type SchemaProgressWidget = components['schemas']['ProgressWidget'];
 export type SchemaPublishStatus = components['schemas']['PublishStatus'];
 export type SchemaPushDeviceView = components['schemas']['PushDeviceView'];
@@ -36935,6 +37353,7 @@ export type SchemaSummaryLine = components['schemas']['SummaryLine'];
 export type SchemaSupervisor = components['schemas']['Supervisor'];
 export type SchemaSystemInfo = components['schemas']['SystemInfo'];
 export type SchemaTagJoin = components['schemas']['TagJoin'];
+export type SchemaTakenFile = components['schemas']['TakenFile'];
 export type SchemaTalkAsk = components['schemas']['TalkAsk'];
 export type SchemaTalkChosen = components['schemas']['TalkChosen'];
 export type SchemaTalkLength = components['schemas']['TalkLength'];
@@ -37083,6 +37502,10 @@ export type SchemaHeinzelNoteUndoInput = components['schemas']['heinzel_note_und
 export type SchemaHeinzelPauseAgentScheduleInput = components['schemas']['heinzel_pause_agent_schedule_Input'];
 export type SchemaHeinzelPauseJobInput = components['schemas']['heinzel_pause_job_Input'];
 export type SchemaHeinzelPauseOwnEntryInput = components['schemas']['heinzel_pause_own_entry_Input'];
+export type SchemaHeinzelPersonProfileMoveInput = components['schemas']['heinzel_person_profile_move_Input'];
+export type SchemaHeinzelPersonProfileSaveInput = components['schemas']['heinzel_person_profile_save_Input'];
+export type SchemaHeinzelPersonProfileTakeInput = components['schemas']['heinzel_person_profile_take_Input'];
+export type SchemaHeinzelPersonProfileUndoInput = components['schemas']['heinzel_person_profile_undo_Input'];
 export type SchemaHeinzelPrepareConnectedReadSetReviewInput = components['schemas']['heinzel_prepare_connected_read_set_review_Input'];
 export type SchemaHeinzelPrepareReleaseDraftShareInput = components['schemas']['heinzel_prepare_release_draft_share_Input'];
 export type SchemaHeinzelPrepareSuggestedSourceInput = components['schemas']['heinzel_prepare_suggested_source_Input'];
@@ -41434,6 +41857,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnTimes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_person_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileView"];
+                };
+            };
+        };
+    };
+    heinzel_person_profile_found: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundFiles"];
+                };
+            };
+        };
+    };
+    heinzel_person_profile_lines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnownLines"];
+                };
+            };
+        };
+    };
+    heinzel_person_profile_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_person_profile_move_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_person_profile_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_person_profile_save_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_person_profile_take: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_person_profile_take_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakenFile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_person_profile_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_person_profile_undo_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileView"];
                 };
             };
             /** @description Validation Error */

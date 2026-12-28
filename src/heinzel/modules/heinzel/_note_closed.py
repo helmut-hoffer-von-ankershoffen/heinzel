@@ -28,9 +28,9 @@ MOST_NAMED: Final = 200
 def closed_notes(kernel: "Kernel") -> tuple[Path, ...]:
     """The files and folders below the notes that a command may see only in a turn that is marked for it.
 
-    Every note with a mark, every file that can't be read as a note, the folders of workspaces
-    that are not trusted, and the trash;
-    absolute, with links followed. Ask right before each command: a note can get its mark at any time.
+    Every note with a mark, the profile of the person, every file that can't be read as a note, the folders of
+    workspaces that are not trusted, and the trash; absolute, with links followed. Ask right before each command: a note
+    can get its mark at any time.
 
     Raises:
         HeinzelError: If the notes can't be read now; then a command must see none of them.

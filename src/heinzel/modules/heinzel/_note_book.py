@@ -129,7 +129,7 @@ def _trusts(kernel: "Kernel") -> Callable[[str], bool]:
     return trusts
 
 
-def _with_more(text: str, add: str) -> str:
+def with_more(text: str, add: str) -> str:
     """The text with something at its end; one more point of a list stands right below the others."""
     text, add = text.rstrip(), add.strip()
     if not text or not add:
@@ -282,8 +282,8 @@ class NoteBook:
             before = self._mine(look, note)
             if seen is not None and seen != before.version:
                 raise ChangedMeanwhileError(before.note)
-            now = _with_changes(before.text if text is None else text, changes)
-            now = _fit(_with_more(now, add), look, before.note.folder)
+            now = with_changes(before.text if text is None else text, changes)
+            now = _fit(with_more(now, add), look, before.note.folder)
             new_title = title_of(title) if title.strip() else before.note.title
             if before.note.about and new_title != before.note.title:
                 if before.note.about == PERSON:
@@ -547,7 +547,7 @@ class NoteBook:
             if not now.head.note or not kept or by_hand(now.head, now.text):
                 msg = f"“{now.note.title}” was written with an editor last; take that back there"
                 raise HeinzelError(msg)
-            stands = _standing(kept)
+            stands = still_standing(kept)
             if len(stands) == 1:
                 did, news = self._away(now, whose), "It was deleted"
             else:
@@ -704,7 +704,7 @@ def _with_source(more: Mapping[str, JsonValue], source: str) -> dict[str, JsonVa
     return {**more, "sources": all_[-_SOURCES:]}
 
 
-def _standing(kept: Sequence[Kept]) -> list[Kept]:
+def still_standing(kept: Sequence[Kept]) -> list[Kept]:
     """The versions that are not taken back: each Undo takes the one it names and itself out."""
     gone = {each.undoes for each in kept if each.undoes is not None}
     return [each for each in kept if each.undoes is None and each.number not in gone]
@@ -734,7 +734,7 @@ def _fit(text: str, look: Look, folder: str) -> str:
     return said
 
 
-def _with_changes(text: str, changes: Sequence[Change]) -> str:
+def with_changes(text: str, changes: Sequence[Change]) -> str:
     """The text with a few places replaced.
 
     Raises:

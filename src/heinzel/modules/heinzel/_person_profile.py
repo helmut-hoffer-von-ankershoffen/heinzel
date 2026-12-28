@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._done_hidden import hidden
-from heinzel.modules.heinzel._note_book import NoteBook, Open
+from heinzel.modules.heinzel._note_book import NoteBook, Open, still_standing
 from heinzel.modules.heinzel._note_folder import ENDING
-from heinzel.modules.heinzel._note_head import Head, taken_off
+from heinzel.modules.heinzel._note_head import Head, by_hand, taken_off
 from heinzel.modules.heinzel._note_index import PERSON
 from heinzel.modules.heinzel._note_models import NO_MARK, NoteBy, Whose, Written
 from heinzel.services.core._error_kind import broke
@@ -234,17 +234,53 @@ def write_profile(book: NoteBook, by: NoteBy, text: str, seen: str, *, undoes: i
     return book.person(Whose(by), TITLE, make, undoes=undoes)
 
 
+@dataclass(frozen=True, slots=True)
+class LastChange:
+    """The change that Undo would take back."""
+
+    number: int
+    by: NoteBy
+    before: str
+    """The text as it was before it; empty when there was none."""
+
+
+def last_change(book: NoteBook) -> LastChange | None:
+    """The last one that is not taken back yet; None for the text of an editor or of another Mac."""
+    with book.looking() as look:
+        found, own = standing(book, look), own_profile(book, look)
+    if own is None or not found or found[0].note.id != own.note.id or by_hand(own.head, own.text):
+        return None
+    if not (stands := still_standing(book.versions.all(own.note.note))):
+        return None
+    return LastChange(stands[-1].number, stands[-1].by, stands[-2].text.strip() if len(stands) > 1 else "")
+
+
+def undo_profile(book: NoteBook, by: NoteBy, seen: str) -> Written:
+    """Take the last change back; taking back the first one leaves an empty profile, whose versions stay.
+
+    Raises:
+        HeinzelError: If there is none, or the text is another one by now.
+    """
+    if (last := last_change(book)) is None:
+        msg = "There is no change of your profile to take back here"
+        raise HeinzelError(msg)
+    return write_profile(book, by, last.before, seen, undoes=last.number)
+
+
 __all__ = [
     "BEGINS",
     "FEATURE",
     "MOST",
     "TITLE",
+    "LastChange",
     "PersonProfile",
     "beside_it",
     "kept_profile_lines",
+    "last_change",
     "own_profile",
     "person_profile",
     "profile_line",
     "standing",
+    "undo_profile",
     "write_profile",
 ]

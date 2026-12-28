@@ -411,7 +411,8 @@ class JobTools:
                 "Change what you are there for: the words you work by, in every answer here and in every run of your "
                 "jobs. Use it when your person tells you how to be from now on, like “always answer in German”, "
                 "“be shorter” or “look after my garden too”; not for a wish about this one answer, nor for a fact to "
-                "remember, which is note_write. What is about one job is job_change. It counts at once.",
+                "remember or for how they want things from every Heinzel, which is note_write. What is about one job "
+                "is job_change. It counts at once.",
                 {"role": works_by, "why": _WHY},
                 ["role"],
             ),

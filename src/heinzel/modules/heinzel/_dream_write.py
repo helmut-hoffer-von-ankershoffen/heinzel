@@ -180,7 +180,7 @@ def _own_page(book: "NoteBook", profiles: Profiles, session: str) -> Sheet:
 
 def _may(note: Indexed, book: "NoteBook") -> bool:
     """Whether a night may touch it: a plain note of this workspace that repeats nothing private and no stranger."""
-    return note.workspace == book.folder.own and note.kind == "Note" and note.mark == NO_MARK
+    return note.workspace == book.folder.own and note.kind == "Note" and not note.about and note.mark == NO_MARK
 
 
 def in_the_way(book: "NoteBook", things: Sequence[Thing]) -> list[Thing]:

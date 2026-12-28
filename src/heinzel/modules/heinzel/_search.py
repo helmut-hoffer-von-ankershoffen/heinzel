@@ -34,6 +34,7 @@ from heinzel.modules.heinzel._page_text import bare
 from heinzel.modules.heinzel._search_models import MOST_READ, MOST_SEARCHES, MOST_WORDS, Searched
 from heinzel.modules.heinzel._search_source import NOTHING_MORE, SearchFailedError, Wish
 from heinzel.modules.heinzel._search_words import says_something
+from heinzel.services.session._stays_private import NOT_SENT
 from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
@@ -102,6 +103,8 @@ class TurnSearch:
     """Whether the person reads along: else the card waits until they come."""
     asks: "Asks | None" = None
     """What needs a press once the turn has read something private; None: every search does."""
+    repeats: Callable[[str], bool] = lambda _: False
+    """Whether words repeat the private profile of the person (`_profile_out`)."""
     see: Callable[[str], Page] = field(default=partial(look, told=True))
     """Looks once: a person waits, and a page that is down is one result less."""
     searched: list[Searched] = field(default_factory=list[Searched], init=False)
@@ -149,8 +152,7 @@ class TurnSearch:
             words = fewer
         if private and (self.asks is None or self.asks.words(words)):
             return self._on_a_card(words)
-        if private and self.count is not None:
-            self.count.search()
+        self._goes_out(words, private=private)
         theirs = not private or (self.asks is not None and self.asks.theirs(words))
         number, found = self._look_up(words, wish)
         with self._lock:
@@ -163,6 +165,17 @@ class TurnSearch:
         if not theirs and more:
             more = f" {self.in_their_words(words) or 'Its pages open only after a press of your person.'}"
         return f"{self._who(number)} searched for “{words}”.{left_out}{more}\n\n{self._listed(number, found)}"
+
+    def _goes_out(self, words: str, *, private: bool) -> None:
+        """Let the words out without a card, and count that.
+
+        Raises:
+            HeinzelError: If they repeat the private profile of the person.
+        """
+        if self.repeats(words):
+            raise HeinzelError(NOT_SENT)
+        if private and self.count is not None:
+            self.count.search()
 
     def _theirs_of(self, words: str) -> tuple[list[str], str]:
         """The words that are not the person's, and the search without them, if that one is theirs."""
