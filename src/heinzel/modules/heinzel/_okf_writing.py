@@ -97,6 +97,16 @@ class New:
     of: Source | None
 
 
+@dataclass(frozen=True, slots=True)
+class Beside:
+    """A list or the log as it shall stand."""
+
+    path: str
+    raw: str
+    what: str
+    of: Source | None
+
+
 def _marked(fields: dict[str, JsonValue] | None) -> bool:
     """Whether a concept has one of these marks: then a list has its title, and none of the words in it."""
     return any((fields or {}).get(f"x-heinzel-{mark}") for mark in ("strangers", "private"))
@@ -260,13 +270,22 @@ class Writing:
         if self.changed(new):
             self._put(new.path, new.raw, new.of, f"{new.what.casefold()} of a concept")
 
+    def save_beside(self, new: Beside) -> None:
+        """Write a list or the log, if it is another one now."""
+        if new.of is None or new.of.raw != new.raw.encode():
+            self._put(new.path, new.raw, new.of, new.what)
+
     def _put(self, path: str, raw: str, of: Source | None, what: str) -> None:
         folder, _, name = path.rpartition("/")
         way = "/".join(filter(None, [self._top or FILES, self._bundle.root, folder]))
         self._places.save(raw.encode(), name, of=of, folder=way, replace=of is not None, what=what)
 
-    def lists(self, news: "Sequence[New]", title: str, about: str) -> None:
-        """Put each new concept into the list of its folder, or into the one at the root; begin that one if need be."""
+    def lists(self, news: "Sequence[New]", title: str, about: str) -> list[Beside]:
+        """The lists with each new concept in that of its folder, or in the one at the root, which begins if need be.
+
+        Raises:
+            HeinzelError: If the head of the one at the root can't be changed.
+        """
         raws = dict[str, tuple[str, Source | None]]()
         _, source, raw = self._before(INDEX)
         name = title or self._bundle.root.rpartition("/")[2] or self._bundle.folder.name
@@ -288,21 +307,19 @@ class Writing:
             old = entry(before.title, before.path, said, at) if before is not None else ""
             raw, source = raws[index]
             raws[index] = with_entry(raw, at, new.path, line, before=old, section=facts.kind), source
-        for path, (raw, source) in raws.items():
-            if source is None or source.raw != raw.encode():
-                self._put(path, raw, source, "the list of a bundle")
+        return [Beside(path, raw, "the list of a bundle", source) for path, (raw, source) in raws.items()]
 
-    def log(self, news: "Sequence[New]") -> None:
-        """Say in the log what changed; a bundle of somebody else's that keeps none gets none."""
+    def log(self, news: "Sequence[New]") -> list[Beside]:
+        """The log with what changed; a bundle of somebody else's that keeps none gets none."""
         page, source, raw = self._before(LOG)
         if not news or (page is None and not self._new):
-            return
+            return []
         lines = [
             f"**{new.what}**: {entry(_facts(new).title or _stem(new.path), new.path, '').removeprefix('* ')}."
             for new in news
         ]
         now = with_log(raw, datetime.now(UTC).astimezone().date(), lines)
-        self._put(LOG, now, source, "the log of a bundle")
+        return [Beside(LOG, now, "the log of a bundle", source)]
 
 
 _ORDER: Final = (

@@ -20,12 +20,13 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._note_folder import ENDING
+from heinzel.modules.heinzel._note_folder import ENDING, is_kept_name
 from heinzel.modules.heinzel._note_head import as_file, by_hand, taken_off
 from heinzel.modules.heinzel._note_models import NoteBy
 
 if TYPE_CHECKING:
-    from heinzel.modules.heinzel._note_book import NoteBook
+    from heinzel.modules.heinzel._note_book import NoteBook, Open
+    from heinzel.modules.heinzel._note_index import Look
 
 
 def number_them(book: "NoteBook", paths: Sequence[str]) -> None:
@@ -59,4 +60,19 @@ def _number(book: "NoteBook", path: str) -> str:
     return to
 
 
-__all__ = ["number_them"]
+def title_again(book: "NoteBook", look: "Look", now: "Open", title: str) -> str:
+    """The title an Undo gives a note back: the old one, with a number behind it if that is the name of a list now."""
+    if not is_kept_name(title) or title == now.note.title:
+        return title
+    stem, _, number = now.note.title.rpartition(" ")
+    if stem == title and number.isdecimal():
+        return now.note.title  # it got its number since then
+    folder, count = now.note.path.rpartition("/")[0], 2
+    while ((there := look.titled(f"{title} {count}")) is not None and there.id != now.note.id) or book.folder.there(
+        f"{folder}/{title} {count}{ENDING}"
+    ):
+        count += 1
+    return f"{title} {count}"
+
+
+__all__ = ["number_them", "title_again"]

@@ -138,6 +138,38 @@ def test_a_note_called_as_a_list_gets_a_number_in_every_folder(book, below, name
     assert f"[{name} 2](" in read(book, "larch/index.md")
 
 
+def called_as_a_list(book, name):  # noqa: F811
+    """A note from before these names were kept: its only version has the title, too."""
+    note = book.make(HELMI, "Where", "Where things are.").note
+    [kept] = book.versions.all(note)
+    book.versions.add(note, kept.model_copy(update={"title": name}))
+    (book.folder.root / "larch" / "Where.md").replace(book.folder.root / "larch" / f"{name}.md")
+    assert page(book, note).row.title == f"{name} 2"
+    return note
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+@pytest.mark.parametrize("name", ["index", "log"])
+def test_a_note_that_was_called_as_a_list_can_be_undone(book, monkeypatch, name, wanted):  # noqa: F811
+    monkeypatch.setattr(_note_book, "lists_wanted", lambda: wanted)
+    note = called_as_a_list(book, name)
+    book.go_on(HELMI, note, add="And more.")
+    assert book.undo(ME, note).did == "undone"
+    now = page(book, note)
+    assert (now.row.title, now.text) == (f"{name} 2", "Where things are.")
+    with book.looking() as look:
+        assert look.titled(name).note == note  # it still goes by the old name
+    assert (book.folder.root / "larch" / f"{name}.md").exists() == wanted
+
+
+def test_an_undo_of_another_title_gives_a_kept_name_its_number_back(book):  # noqa: F811
+    note = called_as_a_list(book, "index")
+    book.go_on(ME, note, title="Places")
+    book.make(HELMI, "index 2", "Something else.")
+    book.undo(ME, note)
+    assert page(book, note).row.title == "index 3"
+
+
 @pytest.mark.parametrize("name", ["index", "log"])
 @pytest.mark.parametrize("below", ["", "Trips/"])
 def test_a_file_by_hand_that_is_called_as_a_list_stays_and_is_named(book, below, name):  # noqa: F811
@@ -263,6 +295,54 @@ def test_another_tag_keeps_the_check_of_the_same_text(book, monkeypatch):  # noq
     book.go_on(ME, note, tags=["choir"])
     assert before.tier == "human-reviewed"
     assert page(book, note).standing == before
+
+
+def test_what_is_right_stays_private(book):  # noqa: F811
+    note = book.make(PRIVATE, "Roof", "Costs 900 euros.").note
+    before, lists = page(book, note), [read(book, f"larch/{name}.md") for name in ("index", "log")]
+    heard = told(book, "What does the roof cost?", "hz-2")
+    book.go_on(ME, note, text=before.text, seen=before.version, checked=True)  # as the button "It is right" does
+    now = page(book, note)
+    assert (now.standing.tier, now.row.mark, len(now.versions)) == ("human-reviewed", PRIVATE.mark, 1)
+    assert [read(book, f"larch/{name}.md") for name in ("index", "log")] == lists
+    assert told(book, "What does the roof cost?", "hz-2") == heard
+    assert "900" not in str(heard)
+
+
+def test_no_word_of_a_stranger_does_not_mean_no_private_data(book):  # noqa: F811
+    note = book.make(Whose(HELMI.by, NoteMark(strangers=True, private=["mail"])), "Roof", "Costs 900 euros.").note
+    book.go_on(ME, note, checked=True)
+    now = page(book, note)
+    assert (now.standing.tier, now.row.mark) == ("human-reviewed", PRIVATE.mark)
+    assert "Roof" not in read(book, "larch/index.md")
+
+
+@pytest.mark.parametrize("change", [{"tags": ["choir"]}, {"title": "Nele Berg"}])
+def test_an_undo_of_a_tag_or_title_leaves_the_text_its_writer_s(book, change):  # noqa: F811
+    note = book.make(HELMI, "Nele", "My sister.").note
+    before = page(book, note)
+    book.go_on(ME, note, **change)
+    book.undo(ME, note)
+    now = page(book, note)
+    assert (now.row.by, now.row.at, now.row.title, now.row.tags) == (before.row.by, before.row.at, "Nele", [])
+    assert now.standing == before.standing
+    assert "human:" not in read(book, "larch/Nele.md")
+
+
+def test_an_undo_of_a_heinzels_tag_leaves_the_text_the_persons(book):  # noqa: F811
+    note = book.make(ME, "Nele", "My sister.").note
+    book.go_on(HELMI, note, tags=["choir"])
+    book.undo(ME, note)
+    assert page(book, note).row.by == ME.by
+
+
+def test_an_undo_takes_back_what_was_confirmed_with_the_change(book):  # noqa: F811
+    note = book.make(MARKED, "Nele", "My sister.").note
+    book.go_on(ME, note, checked=True)
+    assert page(book, note).standing.tier == "human-reviewed"
+    book.undo(ME, note)
+    now = page(book, note)
+    assert (now.standing.tier, now.standing.checks, now.row.by.name) == ("unverified", [], "Helmi")
 
 
 def test_a_check_with_another_tag_counts_and_so_do_new_words(book):  # noqa: F811

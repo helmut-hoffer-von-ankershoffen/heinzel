@@ -46,7 +46,7 @@ from heinzel.modules.heinzel._okf_head import (
 )
 from heinzel.modules.heinzel._okf_links import computation_in, leads
 from heinzel.modules.heinzel._okf_read import About, Bundle, Leads, Page, of_a_place, roots_in, same
-from heinzel.modules.heinzel._okf_writing import Asked, Concept, New, Writing
+from heinzel.modules.heinzel._okf_writing import Asked, Concept, Writing
 from heinzel.modules.heinzel._shared_space import FILES
 from heinzel.modules.heinzel._space_record import GIVEN, STRANGER
 from heinzel.modules.heinzel._thing_mark import mark_of_names
@@ -387,9 +387,14 @@ class BundleTools:
         if len({each.path.casefold() for each in news}) < len(news):
             msg = "Two of these would be the same file. Name each once; of two notes with one title take one"
             raise HeinzelError(msg)
+        beside = [  # before the first file is written, so that a list hz can't change stops all of it
+            *writing.lists(news, asked.title.strip(), asked.about.strip()),
+            *writing.log([each for each in news if writing.changed(each)]),
+        ]
         for new in news:
             writing.save(new)
-        self._rest(writing, news, asked)
+        for each in beside:
+            writing.save_beside(each)
         after = Bundle(folder, bundle.root)
         check = checked(after)
         touched = {each.path for each in news} | {INDEX, LOG}
@@ -421,12 +426,6 @@ class BundleTools:
             msg = f"No note has the tag “{asked.tag[:60]}”"
             raise HeinzelError(msg)
         return found
-
-    @staticmethod
-    def _rest(writing: "Writing", news: "Sequence[New]", asked: _Write) -> None:
-        """Bring the lists and the log up to date once the concepts stand there."""
-        writing.lists(news, asked.title.strip(), asked.about.strip())
-        writing.log([each for each in news if writing.changed(each)])
 
 
 def _lines(check: "BundleCheck", told: "Sequence[BundleFinding]", more: int = 0) -> list[JsonValue]:

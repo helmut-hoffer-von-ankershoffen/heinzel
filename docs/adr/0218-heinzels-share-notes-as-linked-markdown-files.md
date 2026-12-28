@@ -103,7 +103,8 @@ the person corrects by hand is what the Heinzels read next.
     connection counts from the next one on.
 13. **A turn that has read a stranger's words deletes, brings back and joins only what the person named in their
     own message.**
-14. **Only the person takes such a mark off**, after they read the note.
+14. **Only the person takes such a mark off**, after they read the note. “It is fine” and “It is right” take off that it
+    may hold a stranger's words. That it may repeat private data stays, for a text that is right is no less private.
 15. **A command that searches the folder goes past `note_read`.** `closed_notes` names what it must not see in a turn
     that is not marked for it.
 16. **A Heinzel that a message woke may read notes, and writes one only when that passes on the person's own order**
@@ -151,12 +152,14 @@ the person corrects by hand is what the Heinzels read next.
     to another one. The setting `note_lists` takes hz's part out again; a file goes only when every letter in it is hz's.
 26. **`index.md` and `log.md` are never notes**, in no folder. Nobody can give a note such a title. One of hz that had
     it gets a number behind it, in whatever folder it is; it goes by its old name as well, and the links to it follow.
+    An Undo back to such a title leaves the number there.
     A file somebody wrote by hand under such a name stays as it is, for another program may write on in it: it counts as
     no note any more, hz begins no list in it, and the page of the notes names it and says what to do.
 27. **`verified` says `human:` only when the person wrote the text in the app or pressed “It is right”.** Another tag or
     title from the person confirms nothing: the text stays its writer's, with its day and its earlier checks. Who asks a
     Heinzel to say so gets nothing but text. A later change of a Heinzel leaves the entry as what was, and it no longer
-    counts. An Undo confirms nothing.
+    counts. An Undo confirms nothing; where only a tag or the title goes back, the text stays its writer's as well, and
+    what was confirmed together with the change is taken back with it.
 28. **`status`, `superseded_by`, `stale_after`, `sources` and footnotes** are kept, and shown on the page of the note
     where they say something. Of a retired note a turn hears the one that took its place; of a stale one it hears that
     somebody has to look at it again.
@@ -167,7 +170,7 @@ the person corrects by hand is what the Heinzels read next.
 30. **A Heinzel writes one with `bundle_write`**: of notes with a tag, or concept by concept, in a folder of its own in
     `Files` or in one it may change. It goes through the same door as every file a Heinzel makes (ADR 0236), so
     each version is kept and can be undone. Only the keys it names are changed; where another key repeats one of them
-    (an anchor in YAML), hz changes nothing. The answer of the tool says what the
+    (an anchor in YAML), hz changes nothing, in none of the files. The answer of the tool says what the
     check found.
 31. **hz runs no attested computation.** It shows what one lacks and says of all of them that they are not checked.
 32. **`hz heinzel bundle-check` is for the person alone**, for any folder hz opens for them. It is no MCP tool: with it an

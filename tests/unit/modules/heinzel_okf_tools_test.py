@@ -310,6 +310,15 @@ def test_what_can_not_be_is_said_and_nothing_is_written(pip, garden, concept, sa
     assert {each: each.read_bytes() for each in garden.rglob("*") if each.is_file()} == before
 
 
+def test_a_list_that_can_not_be_changed_stops_all_of_it(pip, garden):  # noqa: F811
+    (laid(garden) / "index.md").write_text(INDEX.replace("title: Roses", "title: &t Roses\nx-same: *t"))
+    pip.give(garden)
+    before = {each: each.read_bytes() for each in garden.rglob("*") if each.is_file()}
+    said = write(pip, folder="Garden", title="Tulips", concepts=[{"path": "new.md", "type": "Bed", "text": "x"}])
+    assert "hz leaves it as it is" in str(said)
+    assert {each: each.read_bytes() for each in garden.rglob("*") if each.is_file()} == before
+
+
 def test_a_heinzel_never_says_that_a_person_checked_it(pip):
     said = write(
         pip,

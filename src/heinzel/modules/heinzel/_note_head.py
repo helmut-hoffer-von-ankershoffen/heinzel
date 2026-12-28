@@ -324,6 +324,14 @@ def with_checks(more: Mapping[str, JsonValue], now: datetime, *, person: bool, s
     return {**rest, "verified": kept} if kept else rest
 
 
+def without_check(more: Mapping[str, JsonValue], at: datetime) -> dict[str, JsonValue]:
+    """The same without what the person confirmed with the change of that moment, for it is taken back."""
+    gone = {"by": PERSON, "at": moment_said(at)}
+    kept = [each for each in listed(more.get("verified")) if each != gone]
+    rest = {key: value for key, value in more.items() if key != "verified"}
+    return {**rest, "verified": kept} if kept else rest
+
+
 def said_beside(head: Head) -> dict[str, str]:
     """What else stands in a head, each value as text."""
     return {

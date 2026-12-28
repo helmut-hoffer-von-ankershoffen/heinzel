@@ -34,10 +34,10 @@ from pydantic import JsonValue
 
 from heinzel import CurrentUser, HeinzelError, clean_text
 from heinzel.modules.heinzel._note_folder import ENDING, TRASH, NoteFolder, free_name, is_kept_name
-from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off, with_checks
+from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off, with_checks, without_check
 from heinzel.modules.heinzel._note_index import Indexed, Look, NoteIndex
 from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TEXT, Did, NoteBy, NoteMark, Whose, Written
-from heinzel.modules.heinzel._note_names import number_them
+from heinzel.modules.heinzel._note_names import number_them, title_again
 from heinzel.modules.heinzel._note_text import (
     Link,
     key_of,
@@ -47,7 +47,7 @@ from heinzel.modules.heinzel._note_text import (
     with_new_title,
     with_ways,
 )
-from heinzel.modules.heinzel._note_versions import Kept, Versions, not_taken_back
+from heinzel.modules.heinzel._note_versions import Kept, Versions, not_taken_back, since_when
 from heinzel.modules.heinzel._okf_lists import MOST_LISTED, take_lists_back, write_lists
 from heinzel.modules.heinzel._shared_space import NOTES, lists_wanted, shared_folder
 from heinzel.modules.heinzel._this_workspace import workspace_name
@@ -317,7 +317,8 @@ class NoteBook:
         """Write the next version of a note: its whole text, or a few places of it, or something at its end.
 
         `seen`: the version the writer had before them (`Open.version`); None when they add only. `checked`: a person
-        has read it, so it no longer counts as holding a stranger's words or private data.
+        has read it and stands for it, so it no longer counts as holding a stranger's words. That it may repeat private
+        data stays: a text that is right is no less private.
 
         Raises:
             ChangedMeanwhileError: If the text is another one by now.
@@ -339,12 +340,14 @@ class NoteBook:
                 msg = f"This page is called as its Heinzel; give {before.note.title} another name instead"
                 raise HeinzelError(msg)
             its, new_tags = (before.head.tags, ()) if tags is None else self._meant(tags, look)
+            lifts = checked and before.note.mark.strangers
             if checked:
-                before = replace(before, head=replace(before.head, mark=NoteMark()))
+                mark = NoteMark(private=before.head.mark.private)
+                before = replace(before, head=replace(before.head, mark=mark))
             same = (new_title, now, its) == (before.note.title, before.text, before.head.tags)
-            if same and checked and as_hz_wrote_it and not before.note.mark and not before.note.about:
+            if same and checked and as_hz_wrote_it and not lifts and not before.note.about:
                 return self._confirmed(look, before)
-            if same and not (checked and before.note.mark):
+            if same and not lifts:
                 return self._written(look, before.note.note, new_title, before.note.path, "nothing", now)
             if source:
                 before = replace(before, head=replace(before.head, more=_with_source(before.head.more, source)))
@@ -441,11 +444,16 @@ class NoteBook:
         self.versions.add(head.note, version)
         # Who writes a note themselves stands for it. A press on Undo says nothing about what comes back, and hz writes
         # on the page of a Heinzel without keeping a version, so nobody has confirmed all that is there. Another tag or
-        # title from the person leaves the text its writer's, with its day and its earlier checks.
-        person = whose.by == NoteBy() and undoes is None and head.kind != PAGE_OF
+        # title from the person, or taking one back, leaves the text its writer's, with its day and its earlier checks.
+        person = whose.by == NoteBy() and head.kind != PAGE_OF
         same = person and before is not None and before.text == text and not by_hand(before.head, before.text)
-        more = with_checks(head.more, now, person=person and stands, same_text=same)
         by, at = (head.by, head.at or now) if same else (whose.by, now)
+        more = head.more
+        if undoes is not None:
+            more = without_check(more, next(each.at for each in kept if each.number == undoes))
+            if same and (first := since_when(kept, text)) is not None:
+                by, at = first.by, first.at
+        more = with_checks(more, now, person=person and stands and undoes is None, same_text=same)
         head = replace(head, version=version.number, by=by, at=at, mark=mark, away=None, more=more)
         self.folder.write(path, as_file(title, head, text))
 
@@ -594,10 +602,9 @@ class NoteBook:
                 did, news = self._away(now, whose), "It was deleted"
             else:
                 last, target = stands[-1], stands[-2]
-                again = [name for name in now.head.aliases if key_of(name) != key_of(target.title)]
-                did = self._next(
-                    look, now, whose, target.title, target.text, target.tags, undoes=last.number, aliases=again
-                )
+                title = title_again(self, look, now, target.title)
+                again = [name for name in now.head.aliases if key_of(name) != key_of(title)]
+                did = self._next(look, now, whose, title, target.text, target.tags, undoes=last.number, aliases=again)
                 news = news_in(now.text, target.text) and "Its last change was taken back"
         return self._after(whose, did, news, now.head.tags, now.note.mark)
 

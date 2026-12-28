@@ -87,6 +87,16 @@ class Versions:
         shutil.rmtree(self._folder / note, ignore_errors=True)
 
 
+def since_when(kept: Sequence[Kept], text: str) -> Kept | None:
+    """The version this text is from, if the newest ones all have it and differ only in their title or tags."""
+    first = None
+    for each in reversed(kept):
+        if each.text != text:
+            break
+        first = each
+    return first
+
+
 def not_taken_back(kept: Sequence[Kept]) -> list[Kept]:
     """The versions that are not taken back: each Undo takes the one it names and itself out."""
     gone = {each.undoes for each in kept if each.undoes is not None}
