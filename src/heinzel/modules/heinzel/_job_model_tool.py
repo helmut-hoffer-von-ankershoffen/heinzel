@@ -155,7 +155,7 @@ class JobModelTool:
         one = self._whose(asked)
         job = self._crew.others.which(one, asked.job, whole=False)[0].job
         chat = self._kernel.resolve(UserChatService)
-        choices = JobChoices(chat, self._journal.crud, one.session, self._journal.access(one.session))
+        choices = JobChoices(chat, self._journal.crud, one.session, self._journal.access(one.session), job)
         now = choices.runs(job)
         if (new := self._their_words(choices, choices.chosen(asked.model, asked.effort))) is None:
             there = "; ".join(f"{each.label} ({', '.join(each.efforts) or 'no effort'})" for each in choices.offers)
@@ -170,8 +170,7 @@ class JobModelTool:
                 "yourself take no more than high, and none of the dearest models. Say so if it matters to them"
             )
             raise HeinzelError(msg)
-        then = choices.runs(after)
-        weighed = choices.weigh(now, then)
+        then, weighed = choices.compared(now, after)
         dearest = then is not None and choices.by_hand_only(JobModel(model=then.model, effort=then.effort))
         dear = choices.by_hand_only(wants.said) or (weighed.more and dearest)
         named = self._named(choices, wants.said)
@@ -240,7 +239,7 @@ class JobModelTool:
         if card is not None and fate == "joins":
             chosen = _joined(it, card, wants.said)
         self._ask(it, chosen, theirs=theirs)
-        weighed = it.choices.weigh(it.now, it.choices.runs(it.job.model_copy(update=one_of_both({"runs_on": chosen}))))
+        _, weighed = it.choices.compared(it.now, it.job.model_copy(update=one_of_both({"runs_on": chosen})))
         whose = "your job" if it.one.session == self._session else f"the job of {it.asked.name}"
         would = f"From its next run on {whose} would run on {in_words(chosen)}"
         return f"This stands on a card right below your answer. {one_press(would)}{_cost(weighed)}"

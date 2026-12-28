@@ -38,14 +38,17 @@ ADR 0227.
    Where a version isn't known yet, the AI names no model, or it takes no effort, the words say that. The same holds for
    a Heinzel's own schedule. An AI may answer with another model than it was asked for, without an error. hz keeps for
    each model which one answered (`models-answered.json`, on this machine alone), so `runs_on` names that one with the
-   reason, and the next report says it once. hz goes on asking for the one that was chosen.
+   reason, and the next report says it once. A card names it beside its cost. hz goes on asking for the one that was
+   chosen, or, where that one is gone, for the next one, and then says both. A line or a card about what a job runs on
+   names the job, also the only one of a Heinzel, whose own chat stays on what it has.
 2. **Held to a version.** Claude Code takes a family by its name. The first run that is done writes down the version
    that answered (`job.kept`), and the job stays on it when a newer one appears. A job nobody chose a model for goes on
    as before; when hz's own choice becomes another version, model or effort, the next report says so. An exact model of
    the Heinzel's own counts for its jobs like a choice, also once it is gone; its chat goes on without a stand-in.
 3. **Gone.** Only the AI's own answer that it has no such model, or its list without it, counts. An outage, a limit, a
    missing sign-in and a list that can't be read do not. Nor does a list that is cut, or has a row this hz can't read,
-   where the model is missing on it: such a run fails and says so, as in an outage. hz keeps the answer for a week in
+   where the model is missing on it: such a run fails and says so, as in an outage. With such a list, a model that is
+   gone by the AI's own answer goes up only inside its family, else the run fails, too. hz keeps the answer for a week in
    `models-gone.json`, on this machine alone: another Mac with another list decides for itself, and the job carries only
    the person's choice.
 4. **What takes over.** The next higher version of the family, by numbers (5.10 is above 5.6; a date or a build behind
@@ -54,8 +57,8 @@ ADR 0227.
    the cost. Only with nothing higher does a weaker one do the job, and the report says that nothing higher is there.
    The effort becomes the nearest one offered.
 5. **The same run goes on.** A run that ends because its model is gone, before anything answered, is recorded as begun
-   again, and a new one starts at once on the next model, three times at most. In the chat it leaves one short sentence
-   and no answer of a turn. The report says it once; the page as long as it is so, beside what was chosen. The limit of
+   again, and a new one starts at once on the next model, three times at most. In the chat each leaves one short sentence
+   and no answer of a turn; it says that the next model takes over, which stays true if the job is paused just then. The report says it once; the page as long as it is so, beside what was chosen. The limit of
    the day counts as before (ADR 0203).
 6. **The Heinzel judges.** `heinzel_make`, `heinzel_change` for a new job and `wake_me` need `model`, `version`,
    `effort` and `why_model`. The tool lists what there is and how to judge. One that is missing or not there is refused
@@ -71,7 +74,8 @@ ADR 0227.
 - Bad: Claude Code has no list of versions. hz knows only those that have answered here, so the next higher one it finds
   can be a later one than the next there is.
 - Bad: a model that is offered again counts as gone for up to a week, unless it answers elsewhere before.
-- Bad: where a row of a plugin's list can't be read for long, a job whose model is really gone waits until it can.
+- Bad: where a row of a plugin's list can't be read for long, a job whose model is really gone waits until it can, unless
+  its family has a higher version on the list. The note about such a row doesn't tell which model it is.
 - An older hz passes over what it doesn't know: it runs the job on the choice, and shows no version.
 
 ### Confirmation

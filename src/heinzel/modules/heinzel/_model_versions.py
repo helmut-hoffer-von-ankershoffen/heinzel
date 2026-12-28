@@ -229,13 +229,18 @@ def answers(folder: Path | None, access: str | None) -> dict[str, str]:
     return _kept(folder, _ANSWERED).get(access, {}) if folder is not None and access is not None else {}
 
 
+def untagged(asked: str, answered: str) -> str:
+    """`qwen3:8b` as `qwen3` where the answer has no tag either: a server may leave out which build it is."""
+    return asked if ":" in answered else asked.partition(":")[0]
+
+
 def another(asked: str, answered: str) -> bool:
     """Whether another model answered than was asked for, as far as their names tell.
 
     A family's name alone is answered by any version of it. Of an AI with names of its own hz says nothing where both
     don't begin alike: one may be only what a server calls the other.
     """
-    was, now = version_of(asked), version_of(answered)
+    was, now = version_of(untagged(asked, answered)), version_of(answered)
     if was == now or not now.number:
         return False
     if was.family in FAMILIES:
@@ -315,24 +320,37 @@ def sure_offers(
 ) -> list[ModelOffer]:
     """What a plugin offers for a job, without what is gone; `read` asks for its list.
 
+    With a list that is not whole, only a higher version of its own family takes the place of a model that is gone by
+    the AI's own answer: another family may be dearer than what hz can't see.
+
     Raises:
         HeinzelError: If `held` is not on it, and hz can't be sure that the list is the one of today, and whole.
     """
+    away = gone(folder, access)
     offers, note = read()
     for _ in range(_LOOKS):
-        if held is None or "being read again" not in note or any(each.id == held for each in offers):
+        if held is None or "being read again" not in note or held in {e.id for e in offers} - away:
             break
         time.sleep(_WAIT)
         offers, note = read()
-    missing = held is not None and all(version_of(each.id) != version_of(held) for each in offers)
-    if missing and (not offers or any(each in note for each in _NOT_WHOLE)):
+    there = [each for each in offers if each.id not in away]
+    if held is None or (offers and not any(each in note for each in _NOT_WHOLE)):
+        return there
+    if held in away:
+        found = stands_in(held, None, there)
+        if found is None or found.how not in {"same", "higher"}:
+            msg = (
+                f"{title} is gone, and hz can't read now all the models this AI has, so it doesn't guess which one "
+                "takes over: the next run tries again"
+            )
+            raise HeinzelError(msg)
+    elif all(version_of(each.id) != version_of(held) for each in there):
         msg = (
             f"hz can't read now which models this AI has, so it doesn't guess: the job stays on {title}, and its next "
             "run tries again"
         )
         raise HeinzelError(msg)
-    away = gone(folder, access)
-    return [each for each in offers if each.id not in away]
+    return there
 
 
 def marked_for_jobs(
@@ -368,5 +386,6 @@ __all__ = [
     "says_no_such_model",
     "stands_in",
     "sure_offers",
+    "untagged",
     "version_of",
 ]

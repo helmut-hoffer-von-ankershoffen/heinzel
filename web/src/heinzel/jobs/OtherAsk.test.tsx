@@ -143,6 +143,17 @@ it("names the job where Anton has more than one, before the press and after it",
   expect(await screen.findByRole("region", { name: title })).toHaveTextContent("Saved");
 });
 
+it("names the only job, too, where a yes changes what it runs on: Anton himself stays on his model", async () => {
+  const runs_on = { model: "haiku", effort: "low" as const, access: null, title: "Haiku 5.5", tier: null, why: "" };
+  hz(wish({ job: { ...clock, runs_on }, job_id: clock.job_id }, { was: clock }), did, {
+    "/api/heinzel/job-model": { now: null, warning: "Haiku 5.6 answers when hz asks for Haiku 5.5.", problem: null },
+  });
+  const card = await screen.findByRole("region", { name: "Change Anton, “The time”?" });
+  expect(within(card).getByRole("region", { name: "What it runs on" })).toHaveTextContent("Haiku 5.5 · Low");
+  expect(await within(card).findByText("Haiku 5.6 answers when hz asks for Haiku 5.5.")).toBeVisible();
+  await expectAccessible(card);
+});
+
 it("says what was saved, not what the card asked", async () => {
   hz(slower(), did, {}, "every 3 hours");
   await userEvent.click(await screen.findByRole("button", { name: "Change Anton" }));

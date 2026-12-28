@@ -79,7 +79,7 @@ def test_the_one_line_after_a_change_says_how_hard_it_thinks_now(helga):  # noqa
     tools = helga.tools("turn-1")
     heard = tools.dispatch("job_change", {"thinking": "thorough"})
     said = tools.with_changes("Done.")
-    assert said == "Helga thinks thoroughly now."
+    assert said == f"“{helga.job().title}” thinks thoroughly now."
     assert said in heard
     tools = helga.tools("turn-2")
     tools.dispatch("job_change", {"thinking": "auto"})

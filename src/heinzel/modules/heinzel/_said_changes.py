@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
@@ -22,6 +23,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
+from heinzel.modules.heinzel._about_itself import LEFT_OUT
 from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
@@ -275,8 +277,13 @@ def _how_lines(language: str, who: str, old: "HeinzelJob", new: "HeinzelJob") ->
     return said
 
 
-def _runs_on_line(language: str, who: str, old: "HeinzelJob", new: "HeinzelJob") -> list[str]:
-    """What is different about its model or how hard it thinks; an older hz in memory has no such fields."""
+def _runs_on_line(language: str, name: str, old: "HeinzelJob", new: "HeinzelJob") -> list[str]:
+    """What is different about its model or how hard it thinks; an older hz in memory has no such fields.
+
+    It always names the job, also the only one: the Heinzel itself answers in the chat on what it had before.
+    """
+    whose = f"Der Job von {name}" if language == "German" else f"The job of {name}"
+    who = quoted(new.title, language) if new.title != LEFT_OUT else whose  # its title may not be heard in this chat
     (was, had), (thinks, chosen) = ((getattr(e, "thinking", None), getattr(e, "runs_on", None)) for e in (old, new))
     if chosen is not None and had != chosen:
         return [say(language, "{who} runs on {model} now.", who=who, model=in_words(chosen, language))]

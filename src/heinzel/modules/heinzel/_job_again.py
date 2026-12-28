@@ -23,8 +23,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._turn_use import TurnMeter
 
-_ENGLISH: Final = "is not there any more, so the run began again on the next model"
-_GERMAN: Final = "gibt es nicht mehr, darum hat der Lauf mit dem nächsten neu begonnen"
+_ENGLISH: Final = "is not there any more, so this run did nothing; the next model takes over"
+_GERMAN: Final = "gibt es nicht mehr, darum hat dieser Lauf nichts getan; das nächste Modell übernimmt"
 
 
 def language_for(crud: "SessionCrud", session: str, job: "HeinzelJob") -> str:
@@ -43,7 +43,7 @@ def gone_in(meters: "Sequence[TurnMeter]", before: frozenset[str]) -> str:
 
 
 def again_words(model: str, language: str) -> str:
-    """Why the run ends here and another one begins."""
+    """Why the run ends here; it stays true where its job was paused before the next one could begin."""
     return f"{short(title_of(model))} {_GERMAN if language == 'German' else _ENGLISH}"
 
 

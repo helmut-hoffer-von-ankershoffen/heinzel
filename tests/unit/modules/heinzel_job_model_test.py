@@ -68,7 +68,7 @@ def test_what_the_person_names_counts_at_once_and_undo_takes_it_back(nele):  # n
     heard, line = said(nele, "Do this one with Opus, high effort.", **OPUS_HIGH)
     assert "counts at once" in heard
     assert "clearly more than now" in heard
-    assert line == "Helga runs on Opus, high now."
+    assert line == f"“{BRIEF.title}” runs on Opus, high now."
     assert (chosen(nele), runs(nele), nele("jobs").asks) == (("opus", "high"), ("opus", "high"), [])
     change = nele.changes()[0]
     assert (change.line, change.by) == (f"“{BRIEF.title}”: runs on Opus, high", "heinzel")
@@ -389,7 +389,7 @@ def test_the_job_of_another_heinzel(two, monkeypatch):  # noqa: F811
     monkeypatch.setattr(UserChatService, "plugin_selected", lambda _self, *_a, **_k: None)
     heard, line = said(helga, "Anton can do that with Sonnet.", name="Anton", model="sonnet")
     assert "counts at once" in heard
-    assert line == "Anton runs on Sonnet now."
+    assert line == f"“{two.of(two.anton).job().title}” runs on Sonnet now."
     assert (two.of(two.anton).job().runs_on.model, helga.job().runs_on) == ("sonnet", None)
 
 

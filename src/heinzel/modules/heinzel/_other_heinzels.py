@@ -26,7 +26,7 @@ import contextlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import JsonValue, ValidationError
 
@@ -46,6 +46,9 @@ from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._said_changes import paused_for_the_model
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._task_times import freed
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._job_model import JobModel
 
 _TOO_LONG: Final = "too long to stand here: its words can be changed in its own chat"
 _PAUSED: Final[dict[NewState | None, bool]] = {"pause": True, "resume": False}
@@ -282,6 +285,15 @@ class Others:
             return profile_of(self._crud, other.session_id).name
         return other.name
 
+    def _for_this_ai(self, session: str, chosen: "JobModel | None") -> None:
+        """Refuse a choice that was made for another AI; an older hz in memory can't tell.
+
+        Raises:
+            HeinzelError: If the Heinzel has another AI than the one it was chosen for.
+        """
+        if (fits := getattr(self._crud, "for_this_ai", None)) is not None:
+            fits(session, chosen)
+
     def as_it_stands(self, ask: HeinzelAsk) -> dict[str, Any]:
         """What the card shows beside the question: the other Heinzel today, and the change as it would be made now."""
         other = ask.other
@@ -316,7 +328,7 @@ class Others:
             wanted = changed_in(ask.was or now, other.job)
             try:
                 wanted = self._keeping_the_model(one.session, now, wanted)
-                getattr(self._crud, "for_this_ai", lambda *_: None)(one.session, wanted.get("runs_on"))  # or older hz
+                self._for_this_ai(one.session, wanted.get("runs_on"))
             except HeinzelError as exc:
                 said["problem"] = f"{str(exc).removesuffix('.')}. So nothing would change."
             said |= {"was": now, "other": other.model_copy(update={"job": now.model_copy(update=wanted)})}

@@ -7,15 +7,18 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._chat_access",
     "heinzel.modules.heinzel._job_choice",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._model_versions",
 ]
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._about_itself import withheld, without_words
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
 from heinzel.modules.heinzel._job_choice import JobChoices
 from heinzel.modules.heinzel._job_model import JobModel, JobRunsOn, in_words
@@ -23,6 +26,7 @@ from heinzel.modules.heinzel._model_versions import version_of
 
 if TYPE_CHECKING:
     from heinzel import Kernel
+    from heinzel.modules.heinzel._crew_words import Stand
     from heinzel.modules.heinzel._job_models import Access, HeinzelJob
     from heinzel.modules.heinzel._model_names import RanOn
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -70,4 +74,22 @@ def runs_on_in(
     return RunsOn(kernel.resolve(UserChatService), crud, session, may)
 
 
-__all__ = ["JobRunsOn", "RunsOn", "named_fully", "runs_on_in"]
+def titles_heard(crud: "SessionCrud", session: str, before: "Stand", now: "Stand") -> "tuple[Stand, Stand]":
+    """Both, without the title of an only job that this chat may not hear.
+
+    hz's lines call such a job by its Heinzel, and only what it runs on is said of the job by name.
+    """
+    if len(now.jobs) != 1:
+        return before, now
+    hidden = frozenset(each for each in withheld(crud, session) if each[1] == "title")
+    [(job, stands)] = now.jobs.items()
+    was = before.jobs.get(job)
+    if was is None or was.job.title != stands.job.title:
+        return before, now
+    return (
+        replace(before, jobs={**before.jobs, job: without_words(was, hidden)}),
+        replace(now, jobs={job: without_words(stands, hidden)}),
+    )
+
+
+__all__ = ["JobRunsOn", "RunsOn", "named_fully", "runs_on_in", "titles_heard"]

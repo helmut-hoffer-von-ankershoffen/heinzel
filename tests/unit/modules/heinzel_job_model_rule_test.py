@@ -16,7 +16,7 @@ from heinzel.modules.heinzel._model_names import RanOn
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._talk_model import claude_offers
 from heinzel.modules.heinzel._user_chat import UserChatService
-from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
+from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401
 from tests.unit.modules.heinzel_job_model_test import chosen, runs, said, saves
 from tests.unit.modules.heinzel_other_test import two  # noqa: F401
 from tests.unit.modules.heinzel_talk_model_test import nele  # noqa: F401
@@ -360,7 +360,7 @@ def test_a_card_that_can_not_follow_hides_no_change_that_counts(nele, monkeypatc
 
     monkeypatch.setattr(Others, "propose", refuses)
     heard, line = said(nele, HIGH[0], **HIGH[1])
-    assert (stands(nele), line) == ((None, "high"), "Helga runs on high effort now.")
+    assert (stands(nele), line) == ((None, "high"), f"“{BRIEF.title}” runs on high effort now.")
     assert "The card that waits stays as it was: Too many wait." in heard
 
 
@@ -419,7 +419,7 @@ def test_a_model_they_said_no_to_is_a_suggestion_when_it_comes_again(nele):  # n
 def test_what_the_model_hears_says_what_counts_and_what_waits(nele):  # noqa: F811
     said(nele, THEIR_FABLE[0], **THEIR_FABLE[2])
     heard, line = said(nele, HIGH[0], **HIGH[1])
-    assert (line, "counts at once" in heard) == ("Helga runs on high effort now.", True)
+    assert (line, "counts at once" in heard) == (f"“{BRIEF.title}” runs on high effort now.", True)
     assert "The card for Fable, high still waits for a press" in heard
     heard, line = said(nele, "Take Fable at high effort", model="fable", effort="high")
     assert "stands on a card" in heard
@@ -432,7 +432,7 @@ def test_what_the_model_hears_says_what_counts_and_what_waits(nele):  # noqa: F8
 
 def test_a_simple_choice_is_named_with_its_model_once_only_the_effort_changes(nele):  # noqa: F811
     has(nele, "thorough")
-    assert said(nele, HIGH[0], **HIGH[1])[1] == "Helga runs on Opus, high now."
+    assert said(nele, HIGH[0], **HIGH[1])[1] == f"“{BRIEF.title}” runs on Opus, high now."
 
 
 def test_the_effort_goes_with_what_runs_in_the_place_of_a_model_that_is_gone(nele):  # noqa: F811

@@ -865,6 +865,31 @@ async function chosenBefore(options) {
   await sound("asks");
   assert.deepEqual(errors, []);
   await context.close();
+  await onlyJob(options);
+}
+
+/** A card for the only job of a Heinzel names that job, and the model that answers where hz asks for another one. */
+async function onlyJob(options) {
+  const [job] = kuno.jobs;
+  const runs_on = { model: "claude-opus-5-5", title: "Opus 5.5", effort: "max", access: null, tier: null, why: "" };
+  const anton = { session_id: born, name: "Anton", job_id: job.job_id, several: false, state: null };
+  const wish = asked("g", {
+    ...{ look: kuno.appearance, touches: [job], was: job },
+    other: { ...anton, job: { ...job, runs_on } },
+  });
+  const hz = workspace({ asks: [wish] });
+  const warning =
+    "Opus 5.7 answers when hz asks for Opus 5.5. This job will cost clearly more than now. Opus 5.7 costs clearly more than Haiku 5.5 for the same work.";
+  const would = runsOn("claude-opus-5-7", "Opus 5.7", "max");
+  hz.answers["/api/heinzel/job-model"] = (_, query) => ({ ...jobModel(query), would, costs_more: true, warning });
+  const opening = { ...options, view: "today", name: "ran-on-only", hz };
+  const { page, context, sound, errors } = await opened(options.browser, opening);
+  const card = page.getByRole("region", { name: `Change Anton, “${job.title}”?` });
+  await card.getByText("Opus 5.5 · Max").waitFor();
+  await card.getByText(warning).waitFor();
+  await sound("asks", card);
+  assert.deepEqual(errors, []);
+  await context.close();
 }
 
 /** Pip may use a place by its name: first it only looks, then it also prepares changes, each yes on a card. */

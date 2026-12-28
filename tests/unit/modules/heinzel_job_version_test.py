@@ -2,23 +2,28 @@
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from heinzel import HeinzelError
 from heinzel.kernel import ModelOffer
 from heinzel.modules.heinzel._crew import Crew as Everybody
+from heinzel.modules.heinzel._crew_words import lines
 from heinzel.modules.heinzel._job_choice import JobChoices
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, JobView
 from heinzel.modules.heinzel._job_render import render_jobs, render_run
-from heinzel.modules.heinzel._job_runs_on import RunsOn, named_fully
+from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_runs_on import RunsOn, named_fully, titles_heard
 from heinzel.modules.heinzel._levels import HeinzelIntelligence
 from heinzel.modules.heinzel._model_names import ran_on, remember
-from heinzel.modules.heinzel._model_versions import gone, note_gone
+from heinzel.modules.heinzel._model_versions import gone, note_answer, note_gone
 from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401
+from tests.unit.modules.heinzel_job_model_test import chosen, said, saves
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.heinzel_talk_model_test import nele  # noqa: F401
 from tests.unit.modules.user_chat_plugin_test import Plugin
@@ -126,13 +131,13 @@ def test_a_version_that_is_gone_goes_on_the_next_higher_one_in_the_same_run(home
         [latest, first] = home.journal.runs(home.session, "blog", 2)
         kept = home.journal.jobs(home.session)[0].job
     assert latest.run_id == run.run_id
-    assert (first.outcome, "began again on the next model" in first.reason) == ("skipped", True)
+    assert (first.outcome, "this run did nothing" in first.reason) == ("skipped", True)
     assert kept.runs_on == job.runs_on  # the person's own choice stays
     shown = home.on(kept)
     assert (shown.words, shown.chosen, shown.instead) == ("Sonnet 5.10, medium", "Sonnet 5.5, medium", line)
     assert "Sonnet 5.5" not in home.run().report  # said once
     assert not [each for each in home.notices.sent if "did not get done" in each[0] + each[1]]
-    again = "Sonnet 5.5 is not there any more, so the run began again on the next model."
+    again = "Sonnet 5.5 is not there any more, so this run did nothing; the next model takes over."
     assert (home.said[0], len(home.said)) == (again, 3)  # and the two reports
     assert not [each for each in home.said if "Go on" in each or "Nothing was done" in each]
     assert first.ran_on is None  # nothing answered
@@ -198,7 +203,9 @@ def test_a_german_job_says_all_of_it_in_german(home):
     home.job(runs_on=SONNET, title="Wetter", task="Sag mir, wie das Wetter heute wird.")
     home.claude.has(sonnet="claude-sonnet-5-6")
     home.run()
-    assert home.said[0] == "Sonnet 5.5 gibt es nicht mehr, darum hat der Lauf mit dem nächsten neu begonnen."
+    assert home.said[0] == (
+        "Sonnet 5.5 gibt es nicht mehr, darum hat dieser Lauf nichts getan; das nächste Modell übernimmt."
+    )
     assert "darum läuft dieser Job jetzt mit Sonnet 5.6, medium." in home.said[1]
 
 
@@ -230,6 +237,114 @@ def test_another_model_that_answers_is_named_and_said_once(home, answers, line):
     home.claude.has(sonnet="claude-sonnet-5-5")
     home.run()
     assert (home.on(job).words, home.on(job).instead) == ("Sonnet 5.5, medium", "")  # it answers itself again
+
+
+@pytest.mark.parametrize(
+    ("language", "line"),
+    [
+        (
+            "",
+            (
+                "Sonnet 5.5 is not offered any more. This job asks for Sonnet 5.6 now, but Opus 5.5 answers, so it "
+                "runs on Opus 5.5, medium. That costs clearly more."
+            ),
+        ),
+        (
+            "German",
+            (
+                "Sonnet 5.5 gibt es nicht mehr, darum fragt dieser Job jetzt nach Sonnet 5.6, aber es antwortet Opus "
+                "5.5. Darum läuft er mit Opus 5.5, medium. Das kostet deutlich mehr."
+            ),
+        ),
+    ],
+)
+def test_a_version_that_is_gone_and_another_model_for_the_next_one_are_both_said(home, language, line):
+    job = home.job(runs_on=SONNET)
+    remember(home.state, "claude-sonnet-5-6")
+    home.claude.has(**{"claude-sonnet-5-6": "claude-opus-5-5"})
+    run = home.run()
+    assert run.ran_on.title == "Opus 5.5"
+    with home.user.local("cli"):
+        choices = JobChoices(home.chat, home.crud, home.session, Access(), job)
+        assert choices.instead(job, language) == line
+    assert language or run.report.startswith(line)
+
+
+def test_a_card_names_the_model_that_answers_for_the_one_it_asks_for(nele, tmp_path, monkeypatch):  # noqa: F811
+    """Else it says “Opus 5.5” above and warns of what Opus 5.7 costs below."""
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    for each in ("claude-sonnet-5-6", "claude-opus-5-5"):
+        remember(tmp_path, each)
+    saves(nele, model="sonnet", effort="medium")
+    note_answer(tmp_path, "claude-code", "claude-opus-5-5", "claude-opus-5-7")
+    view = nele("job-model", job_id=nele.job().job_id, model="claude-opus-5-5", effort="max")
+    assert (view.would.title, view.costs_more) == ("Opus 5.7", True)
+    assert view.warning.startswith("Opus 5.7 answers when hz asks for Opus 5.5. This job will cost clearly more")
+    heard, _ = said(nele, "This one is too shallow.", model="claude-opus-5-5", effort="high")
+    assert "Opus 5.7 answers when hz asks for Opus 5.5." in heard
+    assert nele("job-model", job_id=nele.job().job_id).warning == ""
+
+
+@pytest.mark.parametrize("how", ["a word", "its page"])
+def test_an_effort_alone_keeps_the_version_a_job_is_held_to_when_a_newer_one_was_seen(
+    nele,  # noqa: F811
+    tmp_path,
+    monkeypatch,
+    how,
+):
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    remember(tmp_path, "claude-sonnet-5-5")
+    saves(nele, model="sonnet", effort="low")
+    remember(tmp_path, "claude-sonnet-5-6")
+    assert "claude-sonnet-5-5" in [each.model for each in nele("job-model", job_id=nele.job().job_id).models]
+    if how == "a word":
+        said(nele, "Think harder in this one, high effort.", effort="high")
+    else:
+        saves(nele, effort="high")
+    assert chosen(nele) == ("claude-sonnet-5-5", "high")
+
+
+@pytest.mark.parametrize(
+    ("message", "line"),
+    [
+        ("Haiku with low effort is enough for this one.", "“{title}” runs on Haiku 5.5, low now."),
+        ("Mach den Job bitte nur noch mit Haiku und wenig Aufwand.", "„{title}“ läuft ab jetzt mit Haiku 5.5, low."),
+    ],
+)
+def test_the_only_job_is_named_and_not_its_heinzel(nele, tmp_path, monkeypatch, message, line):  # noqa: F811
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    remember(tmp_path, "claude-haiku-5-5")
+    assert len(nele("jobs").jobs) == 1
+    assert said(nele, message, model="haiku", effort="low")[1] == line.format(title=nele.job().title)
+
+
+@pytest.mark.parametrize(("name", "whose"), [("Helga", "The job of Helga runs"), ("de", "Der Job von Helga läuft")])
+def test_a_title_this_chat_may_not_hear_is_not_said(nele, monkeypatch, name, whose):  # noqa: F811
+    saves(nele, model="opus")
+    with nele.user.local("cli"):
+        crew = Everybody(JobJournal(nele.crud), nele.session, kernel=nele.kernel)
+        now = crew.stand(nele.session)
+        hidden = frozenset({(nele.job().job_id, "title"), (nele.job().job_id, "task")})
+        monkeypatch.setattr("heinzel.modules.heinzel._job_runs_on.withheld", lambda *_: hidden)
+        [before] = now.jobs.values()
+        before = replace(before, job=before.job.model_copy(update={"runs_on": None}))
+        both = titles_heard(nele.crud, nele.session, replace(now, jobs={before.job.job_id: before}), now)
+    [line] = lines(*both, "German" if name == "de" else "")
+    assert line.startswith(whose)
+    assert before.job.title not in line
+
+
+def test_a_job_that_is_paused_before_it_can_begin_again_is_not_said_to_have(home, monkeypatch):
+    home.job(runs_on=SONNET)
+    home.claude.has(sonnet="claude-sonnet-5-6")
+
+    def paused(*_):
+        msg = "paused"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(JobRuns, "_begin_again", paused)
+    assert home.run().outcome == "skipped"
+    assert home.said == ["Sonnet 5.5 is not there any more, so this run did nothing; the next model takes over."]
 
 
 def test_an_effort_alone_keeps_the_version_that_is_asked_for(home):

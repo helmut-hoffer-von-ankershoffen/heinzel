@@ -19,7 +19,7 @@ from pydantic import JsonValue, ValidationError
 
 from heinzel.modules.heinzel._job_model import JobModel, runs_words, same_version
 from heinzel.modules.heinzel._model_names import RanOn, short, title_of
-from heinzel.modules.heinzel._model_versions import version_of
+from heinzel.modules.heinzel._model_versions import untagged, version_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -91,7 +91,11 @@ def keep(crud: "SessionCrud", session: str, job: "HeinzelJob", access: str | Non
 
 def another_one(was: RanOn | None, now: RanOn | None, language: str = "") -> str:
     """The sentence for a job nobody chose a model for, when hz's own choice is another one by now; else empty."""
-    if was is None or now is None or (same_version(was.model, now.model) and was.effort == now.effort):
+    if (
+        was is None
+        or now is None
+        or (same_version(was.model, untagged(now.model, was.model)) and was.effort == now.effort)
+    ):
         return ""
     before, after = runs_words(was), runs_words(now)
     return (

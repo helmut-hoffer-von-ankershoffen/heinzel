@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_judged",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_model_tool",
+    "heinzel.modules.heinzel._job_runs_on",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._new_job",
     "heinzel.modules.heinzel._new_self",
@@ -78,6 +79,7 @@ from heinzel.modules.heinzel._job_model import one_of_both
 from heinzel.modules.heinzel._job_model_tool import JobModelTool
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
 from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
+from heinzel.modules.heinzel._job_runs_on import titles_heard
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._new_job import fields_of, new_job
 from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
@@ -520,7 +522,7 @@ class CrewTools(NoteTools):
         if told.before is None:  # made in this very answer: its line is about how it stands
             told.lines = new_lines(Called(now.profile.name, language), now)
         else:
-            told.lines = lines(told.before, now, language, words=words)
+            told.lines = lines(*titles_heard(self._journal.crud, session, told.before, now), language, words=words)
         if now == before:
             raise SoAlreadyError(SO_ALREADY)
         if session != self._session:

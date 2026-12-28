@@ -19,7 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._talk_operations",
 ]
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError
@@ -66,7 +66,7 @@ class Weighed:
     """Whether it costs more at all, as far as hz can tell; also when it can't."""
     clearly: bool
     line: str
-    """What a person reads before they save; empty where it is not more."""
+    """What a person reads before they save; empty where it is not more, and no other model answers."""
 
 
 def turn_of(job: "HeinzelJob", access: "Access", runs_on: JobModel | None) -> JobTurn:
@@ -175,9 +175,11 @@ class JobChoices:
         asked, now = wants[1] if wants is not None else None, self._answering(wants)
         here = chosen is None or chosen.access in {None, self.access}
         as_chosen = chosen is None or chosen.model is None or asked is None or same_version(chosen.model, asked.model)
-        if here and as_chosen and asked is not None and now is not None and now != asked:
-            dearer = (self._times(asked.model, now.model) or 0) >= _CLEARLY
-            return answered_by(asked, now, dearer=dearer, language=language)
+        if here and asked is not None and now is not None and now != asked:
+            was = asked.model if as_chosen or chosen is None else chosen.model or asked.model
+            lost = "" if as_chosen or chosen is None else short(chosen.title or title_of(was))
+            dearer = (self._times(was, now.model) or 0) >= _CLEARLY
+            return answered_by(asked, now, lost=lost, dearer=dearer, language=language)
         if chosen is None or chosen.model is None:
             by_hz = another_one(last(self._events, job, self.access), now, language)
             return by_hz or instead(chosen, self.access, now, language=language)
@@ -245,6 +247,21 @@ class JobChoices:
         return frozenset(version_of(each).family for each in declared_levels(self.offers).values())
 
     # What it costs ----------------------------------------------------------------------------------------------------
+
+    def compared(self, now: RanOn | None, after: "HeinzelJob") -> tuple[RanOn | None, Weighed]:
+        """What the job would run on as `after`, and how that compares with `now`.
+
+        A card names the model that is asked for. Where another one answers for it, the line says so first.
+
+        Raises:
+            HeinzelError: As `runs`.
+        """
+        then, asked = self.runs(after), self.asks(after)
+        weighed = self.weigh(now, then)
+        if then is None or asked is None or not another(asked.model, then.model):
+            return then, weighed
+        answers_it = f"{then.title} answers when hz asks for {asked.title}."
+        return then, replace(weighed, line=" ".join(filter(None, [answers_it, weighed.line])))
 
     def weigh(self, now: RanOn | None, then: RanOn | None) -> Weighed:
         """Whether `then` costs more than `now` for the same work."""

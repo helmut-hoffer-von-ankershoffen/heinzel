@@ -215,6 +215,9 @@ def test_a_model_that_only_does_not_show_is_not_gone(tmp_path, rows):
         ("gpt-5.6-mini", "gpt-5.6", True),
         ("my-server-2", "gpt-5.6", False),
         ("claude-sonnet-5-5", "something", False),
+        ("qwen3:8b", "qwen3", False),
+        ("qwen3:8b", "qwen3:14b", True),
+        ("qwen3:8b", "qwen4", True),
     ],
 )
 def test_another_model_answered_only_where_the_names_tell(asked, answered, differs):
@@ -227,6 +230,19 @@ def test_what_a_family_means_is_what_answered_to_its_name(tmp_path):
     note_answer(tmp_path, "claude-code", "claude-haiku-5-4", "claude-haiku-5-4")
     there = [each for each in claude_job_offers(tmp_path, "claude-code") if version_of(each.id).family == "haiku"]
     assert [(each.id, each.aliases) for each in there] == [("claude-haiku-5-5", ["haiku"]), ("claude-haiku-5-6", [])]
+
+
+@pytest.mark.parametrize("note", ["1 offers skipped: a level", "showing the last list"])
+def test_a_model_that_is_gone_goes_up_only_in_its_family_while_the_list_is_not_whole(tmp_path, note):
+    note_gone(tmp_path, "acme", "claude-opus-5-6")
+    held = ("claude-opus-5-6", "Opus 5.6")
+    higher = offers("claude-fable-5-1", "claude-opus-5-7")
+    assert sure_offers(lambda: (higher, note), tmp_path, "acme", *held) == higher
+    for there in (offers("claude-fable-5-1"), offers("claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5")):
+        with pytest.raises(HeinzelError, match=r"Opus 5\.6 is gone, and hz can't read now all the models"):
+            sure_offers(lambda there=there: (there, note), tmp_path, "acme", *held)
+    whole = offers("claude-fable-5-1", "claude-opus-5-6")
+    assert [each.id for each in sure_offers(lambda: (whole, ""), tmp_path, "acme", *held)] == ["claude-fable-5-1"]
 
 
 def test_a_list_that_is_being_read_is_waited_for(tmp_path, monkeypatch):

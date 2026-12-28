@@ -260,14 +260,25 @@ def instead(  # noqa: PLR0913 - the choice, what came of it, and how that is sai
     return ""
 
 
-def answered_by(asked: RanOn, got: RanOn, *, dearer: bool = False, language: str = "") -> str:
-    """Why a run goes on another model than hz asks for: its AI answers with that one."""
+def answered_by(asked: RanOn, got: RanOn, *, lost: str = "", dearer: bool = False, language: str = "") -> str:
+    """Why a run goes on another model than hz asks for: its AI answers with that one.
+
+    `lost`: the model that was chosen, where that one is gone and hz asks for the next one already.
+    """
     if language == "German":
-        said = (
-            f"Dieser Job fragt nach {asked.title}, aber es antwortet {got.title}. Darum läuft er mit {runs_words(got)}."
+        asks = (
+            f"{lost} gibt es nicht mehr, darum fragt dieser Job jetzt nach {asked.title}"
+            if lost
+            else f"Dieser Job fragt nach {asked.title}"
         )
+        said = f"{asks}, aber es antwortet {got.title}. Darum läuft er mit {runs_words(got)}."
         return f"{said} Das kostet deutlich mehr." if dearer else said
-    said = f"This job asks for {asked.title}, but {got.title} answers, so it runs on {runs_words(got)}."
+    asks = (
+        f"{lost} is not offered any more. This job asks for {asked.title} now"
+        if lost
+        else (f"This job asks for {asked.title}")
+    )
+    said = f"{asks}, but {got.title} answers, so it runs on {runs_words(got)}."
     return f"{said} That costs clearly more." if dearer else said
 
 

@@ -294,7 +294,8 @@ class JobRuns:
 
     def _carry_out(self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool]) -> JobRun:
         """Do the work of a run that has begun; when its model is gone it begins again, on the one that takes over."""
-        for left in range(_MODELS_GONE, -1, -1):
+        left = _MODELS_GONE
+        while True:
             ended = self._one_run(session, job, run, ends, more=left > 0)
             if not begins_again(ended):
                 return ended
@@ -307,8 +308,7 @@ class JobRuns:
                 return ended
             if same is None:
                 return ended
-            job, run = same, following
-        return ended
+            job, run, left = same, following, left - 1
 
     def _begin_again(self, session: str, _run: JobRun, following: JobRun) -> HeinzelJob | None:
         """Record that `following` begins in the place of the run before it.

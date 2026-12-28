@@ -18747,7 +18747,7 @@
             "type": "array"
           },
           "warning": {
-            "description": "What more it costs, in a sentence or two; empty when it is not more.",
+            "description": "What more it costs, and which model answers where hz asks for another one; else empty.",
             "title": "Warning",
             "type": "string"
           },

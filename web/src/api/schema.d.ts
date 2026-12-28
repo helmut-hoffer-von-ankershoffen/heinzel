@@ -19424,7 +19424,7 @@ export interface components {
             simple: components["schemas"]["SimpleRuns"][];
             /**
              * Warning
-             * @description What more it costs, in a sentence or two; empty when it is not more.
+             * @description What more it costs, and which model answers where hz asks for another one; else empty.
              */
             warning: string;
             /** @description What it would run on with this choice. */
