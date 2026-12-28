@@ -298,9 +298,10 @@ class _RoutedHandle:
 
     def _routed(self, method: str, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards the protocol method
         capability = self._capability
-        mode = capability.methods[method]
+        mode = capability.handle_methods[method]
         parameter, _, inner = capability.routes[method].partition(".")
-        bound = inspect.signature(getattr(capability.protocol, method)).bind(None, *args, **kwargs)
+        declared = capability.optional_reads.get(method) or getattr(capability.protocol, method)
+        bound = inspect.signature(declared).bind(None, *args, **kwargs)
         whole = bound.arguments.get(parameter)
         ref: object = getattr(whole, inner, None) if inner else whole
         if inner and ref is None:
@@ -332,8 +333,10 @@ class _RoutedHandle:
         """The adapter `name` as people know its connector, where what it gives names accounts; else its own name."""
         return display_name(name) if self._capability.ids else name
 
-    def _batched(self, method: str, *args: Any, **kwargs: Any) -> list[object]:  # noqa: ANN401 - as the protocol method
+    def _batched(self, method: str, *args: Any, **kwargs: Any) -> object:  # noqa: ANN401 - as the protocol method
         """Ask each adapter for its own of the items at once; what came, in the order asked.
+
+        A list, or where the read answers by the item's id, such as the files of each mail, a dict of that.
 
         Raises:
             NotSupportedError: If one of them has no such read, so the caller reads one after the other.
@@ -341,6 +344,7 @@ class _RoutedHandle:
         """
         capability = self._capability
         parameter = capability.batches[method]
+        kind = dict if get_origin(get_type_hints(capability.optional_reads[method]).get("return")) is dict else list
         bound = inspect.signature(capability.optional_reads[method]).bind(None, *args, **kwargs)
         items: list[str] = bound.arguments[parameter]
         places = [self._capabilities.pick(capability.name, item, self._handles) for item in dict.fromkeys(items)]
@@ -358,9 +362,14 @@ class _RoutedHandle:
         for name, outcome in _gather(calls, timeout, self._capabilities.in_flight):
             if isinstance(outcome, NotSupportedError):
                 raise outcome
-            if isinstance(outcome, BaseException) or not isinstance(outcome, list):
-                why = outcome if isinstance(outcome, BaseException) else _Malformed("answered without a list")
+            if isinstance(outcome, BaseException) or not isinstance(outcome, kind):
+                why = (
+                    outcome if isinstance(outcome, BaseException) else _Malformed(f"answered without a {kind.__name__}")
+                )
                 failed.append(f"{self._title(name)}: {_reason(name, why, method, timeout)}")
+                continue
+            if isinstance(outcome, dict):  # what it holds has ids within the item only, so they stay as they are
+                found.update({f"{name}:{item}": each for item, each in cast("dict[str, object]", outcome).items()})
                 continue
             for each in cast("list[object]", outcome):
                 given = self._given(name, each)
@@ -368,7 +377,8 @@ class _RoutedHandle:
         if failed and not found:
             msg = f"No {capability.name} connector could {method.replace('_', ' ')}: {'; '.join(failed)}."
             raise HeinzelError(msg)
-        return [found[key] for name, local in places if (key := f"{name}:{local}") in found]
+        held = [key for name, local in places if (key := f"{name}:{local}") in found]
+        return {key: found[key] for key in held} if kind is dict else [found[key] for key in held]
 
     def _fan_out(self, method: str, *args: object, **kwargs: object) -> Gathered[object]:
         capability = self._capability

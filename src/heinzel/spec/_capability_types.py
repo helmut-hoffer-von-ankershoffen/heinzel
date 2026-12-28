@@ -103,7 +103,7 @@ class Capability:
     field of a parameter is written `draft.reply_to`; without a value the first adapter that serves the mode does it."""
     batches: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     """With several adapters: each read of several items at once, with the parameter that lists them (ADR 0200): every
-    adapter is asked for its own, and the results stand in the order asked."""
+    adapter is asked for its own, and the results stand in the order asked, as a list or by the item's id."""
     ids: frozenset[str] = frozenset()
     """With several adapters: the fields that hold ids no link leads to, in results and what they contain (ADR 0200).
     They leave as `adapter:id`, so a call that names one finds its adapter in any process."""
@@ -128,7 +128,7 @@ class Capability:
         if any(self.methods.get(name) != "read" for name in self.fan_out):
             msg = f"Capability {self.name!r} fan-out methods must be declared read methods"
             raise ValueError(msg)
-        if not set(self.routes).isdisjoint(self.fan_out) or not set(self.routes) <= set(self.methods):
+        if not set(self.routes).isdisjoint(self.fan_out) or not set(self.routes) <= set(self.handle_methods):
             msg = f"Capability {self.name!r}: routed and fan-out methods must be distinct declared methods"
             raise ValueError(msg)
         for method, keywords in self.grown.items():
@@ -379,9 +379,10 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "create_draft": "draft.reply_to",
                             "send_draft": "draft",
                             "relabel": "thread",
+                            "attachment": "message",
                         }
                     ),
-                    batches=MappingProxyType({"read_several": "messages"}),
+                    batches=MappingProxyType({"read_several": "messages", "attachments": "messages"}),
                     fan_out=frozenset({"messages"}),
                     ids=frozenset({"id", "thread"}),
                     ordered_by="received_at",

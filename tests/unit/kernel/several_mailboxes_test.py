@@ -27,6 +27,7 @@ from heinzel import (
 )
 from heinzel.kernel import CAPABILITIES
 from heinzel.kernel._bindings import CapabilitySettings
+from heinzel.spec._mail_files import MailFile
 
 pytestmark = pytest.mark.unit
 
@@ -187,6 +188,28 @@ def test_several_mails_are_asked_of_their_own_connector_and_stand_in_the_order_a
     found = handle(both, "read").read_several(["post:2", "look:9", "post:1", "post:2", "post:7"], 5.0)
     assert [each.message.id for each in found] == ["post:2", "look:9", "post:1"]
     assert sorted(asked) == [("look", ("9",)), ("post", ("2", "1", "7"))]
+
+
+def test_the_files_of_a_mail_come_from_the_mailbox_that_holds_it(both, asked, monkeypatch):
+    def attachments(self, messages, seconds):
+        self.asked.append((self.name, tuple(messages)))
+        return {each: [MailFile(id="2", name=f"{self.name}.pdf")] for each in messages if each in self.hours}
+
+    def attachment(self, message, attachment, limit):
+        return f"{self.name} {message} {attachment} {limit}".encode()
+
+    monkeypatch.setattr(Box, "attachments", attachments, raising=False)
+    monkeypatch.setattr(Box, "attachment", attachment, raising=False)
+    mail = handle(both, "read")
+    found = mail.attachments(["post:2", "look:9", "post:7"], 5.0)
+    assert {key: [each.name for each in files] for key, files in found.items()} == {
+        "post:2": ["post.pdf"],
+        "look:9": ["look.pdf"],
+    }
+    assert sorted(asked) == [("look", ("9",)), ("post", ("2", "7"))]
+    assert mail.attachment("look:9", found["look:9"][0].id, 100) == b"look 9 2 100"
+    with pytest.raises(HeinzelError):
+        mail.attachment("elsewhere:9", "2", 100)
 
 
 def test_a_connector_that_fails_leaves_the_mails_of_the_others(both):
