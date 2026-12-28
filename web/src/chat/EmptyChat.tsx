@@ -80,7 +80,12 @@ export function EmptyChat({
       data-empty-chat=""
       className="mx-auto flex min-h-[55dvh] w-full max-w-sm flex-col items-center justify-center gap-5 py-4 text-center"
     >
-      <FacePress name={name} onPress={onFace} className="rounded-2xl" pencil="right-0 bottom-0 size-7 [&_svg]:size-4">
+      <FacePress
+        name={name}
+        onPress={onFace}
+        className="rounded-2xl [--face-h:10rem] [--face-w:7rem]"
+        pencil="right-0 bottom-0 size-7 [--face-h:1rem] [--face-w:1rem]"
+      >
         <HeinzelAvatar {...look} alive className="h-40 w-28 rounded-2xl ring-ring group-hover/face:ring-2" />
       </FacePress>
       <div className="space-y-1">

@@ -135,9 +135,9 @@ def changed_setup(before: JobSetup | None, fixed: "Sequence[str] | None", ask_fi
     Raises:
         HeinzelError: If a word is not written like that, or does not fit; the text says which.
     """
-    words = [each.model_dump() for each in before.fixed] if before is not None else []
+    words: list[dict[str, Any]] = [each.model_dump() for each in before.fixed] if before is not None else []
     if fixed is not None:
-        words = []
+        words.clear()
         for each in fixed:
             name, there, value = each.partition("=")
             if not there:
