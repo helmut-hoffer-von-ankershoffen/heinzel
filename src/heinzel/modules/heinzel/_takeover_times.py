@@ -1,7 +1,7 @@
 """The times of a cron line as the times of a job, and whether both are the same (ADR 0250).
 
 A job knows clock times, weekdays, and every so many minutes from one time to another. What fits is not believed: the
-coming times of both are counted for four weeks and compared.
+coming times of both are compared for four weeks.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -21,7 +21,7 @@ from croniter import CroniterError, croniter
 from pydantic import ValidationError
 
 from heinzel.modules.heinzel._job_models import MINUTES_APART, ClockTime, JobWhen, OneDay, Weekday
-from heinzel.modules.heinzel._job_times import times_between, when_in_words
+from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._next_run import next_run
 
 _FIELDS: Final = 5
@@ -123,12 +123,16 @@ def _in_a_row(clocks: list[int], steps: set[int], days: list[Weekday]) -> JobWhe
 
 
 def _same(cron: str, when: JobWhen, now: datetime) -> bool:
-    """Whether both come at the same moments in the next four weeks."""
-    old, at, until = list[datetime](), now, now + _AHEAD
-    while len(old) < _MOST and (slot := next_run(cron, at)) is not None and slot <= until:
-        old.append(slot)
-        at = slot
-    return bool(old) and old == times_between(when, now, until, _MOST)
+    """Whether both come at the same moments in the next four weeks; the first that differs ends the look."""
+    at, until = now, now + _AHEAD
+    for _ in range(_MOST):
+        old, new = next_run(cron, at), next_time(when, at)
+        if old is None or old > until:
+            return at > now and (new is None or new > until)
+        if old != new:
+            return False
+        at = old
+    return True
 
 
 __all__ = ["Times", "times_of"]

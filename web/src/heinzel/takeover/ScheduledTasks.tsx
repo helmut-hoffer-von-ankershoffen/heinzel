@@ -175,11 +175,15 @@ function Compare({ task }: { task: Task }) {
   );
 }
 
+/** Whether the old one and the Heinzel both run for certain; when hz couldn't read one of them, it can't tell. */
+const bothRun = ({ state, on, paused, problem }: Task) => state === "trial" && on && !paused && !problem;
+
 /** Where a task stands, in a sentence. */
-function standing({ state, on, paused, proposed_by, heinzel }: Task): string {
-  const name = seen(heinzel);
+function standing(task: Task): string {
+  const { state, proposed_by } = task;
+  const name = seen(task.heinzel);
   if (state === "proposed") return t("takeover.state.proposed", { agent: seen(proposed_by) });
-  if (state === "trial") return t(on && !paused ? "takeover.state.trial" : "takeover.state.alone", { name });
+  if (state === "trial") return t(bothRun(task) ? "takeover.state.trial" : "takeover.state.alone", { name });
   return state === "moved" ? t("takeover.state.moved", { name }) : t("takeover.state.found");
 }
 
@@ -205,7 +209,7 @@ function Row({ task }: { task: Task }) {
           {task.paused && <p>{t("takeover.paused", { name: seen(task.heinzel) })}</p>}
           {task.changed && <p>{t("takeover.changed")}</p>}
           {task.problem && <p>{seen(task.problem)}</p>}
-          {trial && task.on && (
+          {bothRun(task) && (
             <p className="text-muted-foreground">{t(task.sees ? "takeover.next" : "takeover.nextTold")}</p>
           )}
         </div>

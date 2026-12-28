@@ -27,10 +27,11 @@ _BOTH_RUN: Final = "Both run now. Compare them, then switch the old one off in C
 
 
 def _state(each: "ScheduledTask") -> str:
+    both = each.on and not each.paused and not each.problem  # with a problem hz can't tell
     said: dict[State, str] = {
         "found": "No Heinzel does it.",
         "proposed": f"{each.proposed_by} suggests that a Heinzel takes it over.",
-        "trial": f"On trial with {each.heinzel}. {_BOTH_RUN if each.on else ''}".strip(),
+        "trial": f"On trial with {each.heinzel}. {_BOTH_RUN if both else ''}".strip(),
         "moved": f"{each.heinzel} does it. The old one is off.",
     }
     return said[each.state]

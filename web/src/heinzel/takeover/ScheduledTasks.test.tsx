@@ -132,6 +132,17 @@ it("asks the person where hz can't see that the old one is off", async () => {
   expect(await screen.findByText("Larch watchdog does it. The old one is off.")).toBeVisible();
 });
 
+it.each([
+  ["hz can't read the Heinzel", { problem: "hz can't read the Heinzel that took this over now." }],
+  ["its job is paused", { paused: true }],
+])("doesn't say that both run or that the old one can go while %s", async (_, more) => {
+  mockApi({ "/api/heinzel/claude-tasks": { tasks: [{ ...trial, ...more }], problems: [] } });
+  renderPage(<ScheduledTasks />);
+  expect(await screen.findByText("On trial with Larch watchdog.")).toBeVisible();
+  expect(screen.queryByText(/Both run now/)).toBeNull();
+  expect(screen.queryByText(/Happy with it/)).toBeNull();
+});
+
 it("offers no press for a task that can't be a job, and says when there is none at all", async () => {
   let tasks = [larch];
   mockApi({

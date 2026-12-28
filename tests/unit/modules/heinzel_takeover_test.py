@@ -475,12 +475,16 @@ def test_a_heinzel_that_can_not_be_read_now_still_counts_and_gets_no_second(mac,
         patch.setattr(_takeovers.JobJournal, "_events", broken)
         row = mac.row()
         assert (row.state, row.session_id, "can't read the Heinzel" in row.problem) == ("trial", first.session_id, True)
+        said = render.render_task(row).plain
+        assert "On trial with Larch watchdog." in said
+        assert "Both run now" not in said
         assert mac.them.compared(row.key).heinzel == []
         with pytest.raises(HeinzelError, match="makes no second one"):
             mac.them.take(row.key, plan.digest, mac.runs)
         with pytest.raises(HeinzelError, match="makes no second one"):
             mac.them.propose(row.key, "Birch")
     assert (mac.row().state, mac.row().problem) == ("trial", "")
+    assert "Both run now" in render.render_task(mac.row()).plain
     assert len(mac.crud.repository.heads()) == 1
 
 

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from heinzel.modules.heinzel import _takeover_times
 from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._takeover_times import times_of
 
@@ -53,6 +54,19 @@ def test_more_often_than_a_heinzel_runs_becomes_every_five_minutes_and_is_said()
     times = times_of("*/2 * * * *", None, NOW)
     assert (times.when, times.same) == (JobWhen(every_minutes=5), False)
     assert "every 5 minutes at most" in times.why
+
+
+def test_times_that_differ_are_not_counted_for_four_weeks(monkeypatch):
+    asked = []
+    next_run = _takeover_times.next_run
+    monkeypatch.setattr(_takeover_times, "next_run", lambda cron, at: asked.append(at) or next_run(cron, at))
+    assert not times_of("* * * * *", None, NOW).same
+    assert len(asked) < 5
+
+
+def test_times_that_differ_only_later_are_not_the_same():
+    assert not _takeover_times._same("0 9 * * *", JobWhen(times=["09:00"], days=WEEK), NOW)
+    assert not _takeover_times._same("0 9 * * 1-5", JobWhen(times=["09:00"]), NOW)
 
 
 def test_one_moment_and_no_times():
