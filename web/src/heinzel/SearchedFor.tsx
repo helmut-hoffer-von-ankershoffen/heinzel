@@ -36,7 +36,16 @@ function once(searched: readonly SchemaSearched[]): { one: SchemaSearched; text:
   });
 }
 
-/** `mend`: the search service and the way to its key, for the reason that names it. */
+/** hz's own words for what another key or plan can mend, as `_search_service.py` says them; a limit or a silence is not
+ * among them. */
+const KEY_REASONS = [
+  "it has no key yet",
+  "it did not take your key",
+  "your plan there does not include this search",
+  "it refused this search",
+];
+
+/** `mend`: the search service and the way to its key, below the first reason the key can be the cause of. */
 export function SearchedFor({
   searched,
   read = [],
@@ -48,7 +57,11 @@ export function SearchedFor({
 }) {
   if (searched.length + read.length === 0) return null;
   const lines = once(searched);
-  const mendAt = mend ? lines.findIndex(({ reasons }) => `. ${reasons}`.includes(`. ${mend.service}: `)) : -1;
+  const mendAt = mend
+    ? lines.findIndex(({ reasons }) =>
+        KEY_REASONS.some((each) => `. ${reasons}. `.includes(`. ${mend.service}: ${each}. `)),
+      )
+    : -1;
   return (
     <ul className="mt-1 flex min-w-0 flex-col gap-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
       {lines.map(({ text }, at) => (

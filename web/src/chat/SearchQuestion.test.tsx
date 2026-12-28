@@ -187,6 +187,36 @@ describe("what was searched for", () => {
     ]);
   });
 
+  const mend = { service: "Brave Search", to: "/?settings=web-search" };
+  const below = (instead: string) =>
+    render(
+      <MemoryRouter>
+        <SearchedFor searched={[one({ goes_to: "Anthropic", instead })]} mend={mend} />
+      </MemoryRouter>,
+    );
+
+  it.each([
+    "it has no key yet",
+    "it did not take your key",
+    "your plan there does not include this search",
+    "it refused this search",
+  ])("leads to the key where it can be the cause: %s", (why) => {
+    below(`Brave Search: ${why}`);
+    expect(screen.getByRole("link", { name: "Check the key of Brave Search" })).toBeInTheDocument();
+  });
+
+  it.each([
+    "your 1,000 searches of this month are used up",
+    "all Heinzels together reached your limit of $5.00 a month",
+    "your searches there are used up for this month",
+    "it was asked too often just now",
+    "it does not answer now",
+  ])("does not blame the key for: %s", (why) => {
+    below(`Brave Search: ${why}`);
+    expect(screen.getByRole("listitem")).toHaveTextContent(why);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("leads from the reason to the key's field, once", async () => {
     sessionStorage.setItem("hz.token", "test-token");
     const instead = "Brave Search: your plan there does not include this search";

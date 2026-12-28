@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._search_journal",
     "heinzel.modules.heinzel._search_standing",
+    "heinzel.modules.heinzel._search_try",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -20,8 +21,9 @@ from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.kernel import PRIVATE_WRITE
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._search_journal import DONE, READ, open_question, pages, press, searches
-from heinzel.modules.heinzel._search_models import HeinzelSearches, SearchStanding, SearchTried, TurnSearches
-from heinzel.modules.heinzel._search_standing import set_key, standing, try_key
+from heinzel.modules.heinzel._search_models import HeinzelSearches, SearchStanding, TurnSearches
+from heinzel.modules.heinzel._search_standing import set_key, standing
+from heinzel.modules.heinzel._search_try import SearchTried, try_key
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.spec._model import BaseModel

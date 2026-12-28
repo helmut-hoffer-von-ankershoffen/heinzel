@@ -16,7 +16,7 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 
 from heinzel import CallIdentity, HeinzelError
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel import _search, _search_journal, _search_ways, _web_fetch
+from heinzel.modules.heinzel import _search, _search_journal, _search_try, _search_ways, _web_fetch
 from heinzel.modules.heinzel._data_journal import ASKED as DATA_ASKED
 from heinzel.modules.heinzel._data_journal import note, note_read, turns_that_heard_a_stranger
 from heinzel.modules.heinzel._job_records import open_asks
@@ -352,10 +352,11 @@ def test_only_the_person_s_own_press_in_the_app_sends_the_words(make_kernel, aut
         ("api-bearer", None, False),
     ],
 )
-def test_only_the_person_s_own_press_tries_the_key(make_kernel, authentication, caller, may):
+def test_only_the_person_s_own_press_tries_the_key(make_kernel, monkeypatch, authentication, caller, may):
     from heinzel import CurrentUser
 
     kernel = make_kernel(builtins=True)
+    monkeypatch.setattr(_search_try, "bound", lambda _kernel: None)
     user = kernel.resolve(CurrentUser)
     at = CallIdentity(user.owner(), authentication, "browser", "hz-web", ALL)
     said = "There is no search service to try" if may else "Only you decide|only ever a press"

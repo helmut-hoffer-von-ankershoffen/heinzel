@@ -4,13 +4,15 @@ import asyncio
 import json
 import logging
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args, get_type_hints
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from heinzel import HeinzelError, SearchService, WebResult, WebSearchError
-from heinzel.modules.heinzel import _search, _search_service, _search_standing, _search_ways
+from heinzel.modules.heinzel import _search, _search_service, _search_try, _search_ways
 from heinzel.modules.heinzel._key_bills import billed
 from heinzel.modules.heinzel._key_limit import first_of_month
 from heinzel.modules.heinzel._key_total import KeyTotal
@@ -21,7 +23,8 @@ from heinzel.modules.heinzel._search_render import render_searches
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.services.ai._sign_in import keep_key
-from heinzel.spec._web_search import WebSearchSource
+from heinzel.spec._web_search import SearchFault, WebSearchSource
+from tests.unit.cross_version_imports_test import SOURCE, Published, Tree, swap_problems
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.heinzel_search_test import SITE, Web
 
@@ -71,6 +74,9 @@ def house(tmp_path, monkeypatch):
     made = House(tmp_path)
     made.web, made.service, made.root, made.most = Web(), Service(), tmp_path, 1000
     made.source = WebSearchSource("brave-search", "heinzel-brave", "0.1.0", made.service)
+    # The try takes these two on its first use and keeps them: patched there first, it gets its own ones back.
+    monkeypatch.setattr(_search_try, "bound", lambda _kernel: made.source)
+    monkeypatch.setattr(_search_try, "month_max", lambda: made.most)
     monkeypatch.setattr(_search_ways, "plugin_search", lambda *_: made.web)
     monkeypatch.setattr(_search_ways, "bound", lambda _kernel: made.source)
     monkeypatch.setattr(_search_ways, "month_max", lambda: made.most)
@@ -176,10 +182,8 @@ def test_a_reason_stands_once_below_an_answer_in_a_terminal(house):
 
 
 @pytest.fixture
-def tries(house, monkeypatch):
-    monkeypatch.setattr(_search_standing, "bound", lambda _kernel: house.source)
-    monkeypatch.setattr(_search_standing, "month_max", lambda: house.most)
-    return partial(_search_standing.try_key, None, house.crud)
+def tries(house):
+    return partial(_search_try.try_key, None, house.crud)
 
 
 def all_paid(house) -> float:
@@ -219,6 +223,57 @@ def test_a_try_is_not_made_without_a_key_or_past_the_month(house, tries):
     house.service.key, house.most = KEY, 0
     assert tries().says == "Not tried: your 0 searches of this month are used up."
     assert house.service.asked == []
+
+
+def test_a_try_is_not_made_past_the_limit_in_dollars(house, tries, monkeypatch):
+    assert tries().works
+    spent = all_paid(house)
+    costs = house.crud.costs().model_copy(update={"all_month_max_usd": spent})
+    monkeypatch.setattr(house.crud, "costs", lambda: costs)
+    said = tries()
+    assert (said.works, said.says) == (False, "Not tried: your limit in dollars for this month is reached.")
+    assert len(house.service.asked) == 1
+    assert (used(house), all_paid(house)) == (1, spent)  # the count is given back
+
+
+def test_a_plugin_can_ask_hz_which_reasons_it_knows():
+    # An older hz takes a reason it does not know for no answer, which is billed: Brave Search looks here first.
+    known = get_args(get_type_hints(WebSearchError.__init__)["fault"])
+    assert set(known) == set(get_args(SearchFault)) == set(_search_service._WHY)
+
+
+def test_the_app_knows_the_reasons_the_key_can_mend():
+    app = (Path(__file__).parents[3] / "web/src/heinzel/SearchedFor.tsx").read_text(encoding="utf-8")
+    listed = app.partition("const KEY_REASONS")[2].partition("];")[0]
+    mended = {fault for fault, why in _search_service._WHY.items() if f'"{why}"' in listed}
+    assert mended == {"no-key", "key-refused", "not-in-plan", "refused"}
+    assert listed.count('"') == 2 * len(mended)
+
+
+def test_an_hz_updated_beneath_itself_still_has_its_search_settings():
+    """0.9.99rc92 holds these files from its start or its first search, and loads the others from the new version."""
+    here = "heinzel.modules.heinzel."
+    old = Published(
+        resident={
+            f"{here}_search_models": {
+                *("MOST_SEARCHES", "MOST_READ", "MOST_WORDS", "MOST_ASKED", "Kind", "SearchQuestion", "Searched"),
+                *("PageRead", "TurnSearches", "HeinzelSearches", "SearchStanding"),
+            },
+            f"{here}_search_operations": {"SearchAnswered", "register_search_operations"},
+            f"{here}_search_service": {
+                *("SECONDS", "MOST_TEXT", "MOST_PASSAGES", "MOST_PASSAGE", "standing_of", "taken", "ServiceSearch"),
+            },
+            "heinzel.spec._web_search": {
+                *("BILLED", "SearchFault", "SearchService", "WebResult", "WebSearch", "WebSearchError"),
+                "WebSearchSource",
+            },
+        },
+        lazy=[
+            (f"{here}_search_operations", f"{here}_search_standing", ["set_key", "standing"]),
+            (f"{here}_search_operations", f"{here}_search_render", ["render_searches", "render_standing"]),
+        ],
+    )
+    assert swap_problems(old, Tree(SOURCE)) == {}
 
 
 def test_without_a_key_the_ai_does_it_and_the_service_hears_nothing(house):
