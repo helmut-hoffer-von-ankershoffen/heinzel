@@ -6,7 +6,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_models",
-    "heinzel.modules.heinzel._artifact_tools",
+    "heinzel.modules.heinzel._artifact_said",
+    "heinzel.modules.heinzel._native_tools",
 ]
 
 from collections.abc import Mapping
@@ -21,7 +22,8 @@ from heinzel.modules.heinzel._artifact_journal import (
     write_artifact,
 )
 from heinzel.modules.heinzel._artifact_models import MAX_ARTIFACTS, Artifact
-from heinzel.modules.heinzel._artifact_tools import places_in_words, shows_in_words
+from heinzel.modules.heinzel._artifact_said import places_in_words, shows_in_words
+from heinzel.modules.heinzel._native_tools import native_in_words
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -40,6 +42,7 @@ def words_of_artifact(body: object) -> dict[str, tuple[Any, str]]:
         "size": (made.size, made.size),
         "order": (made.order, f"{made.order:g}"),
         "every": (made.every, f"every {made.every} seconds" if made.every else "as hz decides"),
+        "native": (made.native, native_in_words(made.native) or "as hz draws it"),
     }
 
 

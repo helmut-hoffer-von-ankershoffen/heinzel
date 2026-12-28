@@ -476,7 +476,7 @@ def test_an_hz_from_before_can_read_every_job_that_uses_nothing_new(helga):
 def test_every_field_of_a_job_is_kept_as_a_change():
     """A new field of a job must have its words here, or a change of it would be done and never shown."""
     shown = set(get_args(What)) - {"role", "name", "look", "state", "model", "effort"}
-    shown -= {"called", "shows", "place", "size", "order", "every"}  # of a widget (ADR 0238)
+    shown -= {"called", "shows", "place", "size", "order", "every", "native"}  # of a widget (ADR 0238)
     assert shown == set(HeinzelJob.model_fields) - {"job_id"}
 
 

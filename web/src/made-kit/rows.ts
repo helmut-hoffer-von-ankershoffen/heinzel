@@ -9,12 +9,15 @@ export type Named = Rows & { asOf: string; failed: boolean; why: string };
 
 export const MOST_ROWS = 5000;
 const MOST_COLUMNS = 30;
+/** Of one cell, as hz itself cuts what a service sends. */
+const MOST_LETTERS = 200;
 const EMPTY: Rows = { columns: [], rows: [] };
 
 const cell = (value: unknown): Cell => {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  return typeof value === "string" ? value : typeof value === "boolean" ? String(value) : JSON.stringify(value);
+  const said = typeof value === "object" ? JSON.stringify(value) : String(value);
+  return said.slice(0, MOST_LETTERS);
 };
 
 /** A list of records, as hz and most programs write a table. */
@@ -62,7 +65,7 @@ export function namedOf(given: unknown): Map<string, Named> {
 }
 
 /** A cell as somebody typed it: a dash says that there is no value. */
-const typed = (cell = ""): Cell => (/^(?:[-–—]|n\/a|k\. ?A\.)?$/i.test(cell) ? null : cell);
+const typed = (cell = ""): Cell => (/^(?:[-–—]|n\/a|k\. ?A\.)?$/i.test(cell) ? null : cell.slice(0, MOST_LETTERS));
 
 const lineOf = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -154,14 +157,26 @@ export function listed(said: string | null, rows: Rows = EMPTY): Called[] {
     .split(/[,|]/)
     .map((one) => one.trim())
     .filter(Boolean)
+    .slice(0, MOST_COLUMNS)
     .map((one) => {
       if (placeOf(rows, one) >= 0) return { name: one, title: one };
-      const [name = "", title = ""] = one.split(/\s*[:=]\s*/);
-      return { name, title: title || name };
+      const at = one.search(/[:=]/);
+      const name = at < 0 ? one : one.slice(0, at).trim();
+      return { name, title: (at < 0 ? "" : one.slice(at + 1).trim()) || name };
     });
 }
 
+/** What stands behind the number in a cell somebody typed, such as € or kg. */
+export const unitIn = (value: Cell): string =>
+  typeof value === "string" && Number.isFinite(numberOf(value)) ? (value.split(/[\d\s.,]/).at(-1) ?? "") : "";
+
+/** Whether a column is one of numbers: of one kind, for “250 g” and “2 heads” have no order and no sum. */
 export const numeric = (cells: readonly Cell[]): boolean => {
   const said = cells.filter((value) => value !== null && value !== "");
-  return said.length > 0 && said.every((value) => momentOf(value) === null && Number.isFinite(numberOf(value)));
+  const units = new Set(said.map(unitIn).filter(Boolean));
+  return (
+    said.length > 0 &&
+    units.size < 2 &&
+    said.every((value) => momentOf(value) === null && Number.isFinite(numberOf(value)))
+  );
 };

@@ -55,12 +55,18 @@ def service(make_kernel, tmp_path):
     return make
 
 
+def test_a_core_skill_goes_with_what_its_person_switched_off(service, monkeypatch):
+    assert "make-a-native-widget" in service().chat_allowed()
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    assert "make-a-native-widget" not in service().chat_allowed()
+
+
 def test_the_core_ships_explain_heinzel_and_the_chat_gets_the_core_skills(service):
     svc = service()
     listed = svc.listing()
     core = next(view for view in listed.skills if view.name == "explain-heinzel")
     assert (core.source, core.module, core.plugin, core.chat) == ("core", "system.skill", None, True)
-    assert svc.chat_allowed() == ["explain-heinzel", "make-a-page"]
+    assert svc.chat_allowed() == ["explain-heinzel", "make-a-native-widget", "make-a-page"]
     assert service(chat=["other"]).chat_allowed() == ["other"]
     assert listed.next == ["hz system skill show explain-heinzel", "hz system skill export --name explain-heinzel"]
 
@@ -210,7 +216,7 @@ def test_export_needs_names_or_all_and_all_leaves_personal_skills_out(service, t
     with pytest.raises(HeinzelError, match="only removes stale exports"):
         svc.export(["review-notes"], sync=True)
     exported = {item.name for item in svc.export([], everything=True).items}
-    assert exported == {"explain-heinzel", "make-a-page", "review-notes"}
+    assert exported == {"explain-heinzel", "make-a-native-widget", "make-a-page", "review-notes"}
     assert svc.export(["my-notes"]).items[0].action == "exported"
 
 

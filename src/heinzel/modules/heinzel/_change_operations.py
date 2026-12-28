@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._undo_button",
 ]
 
 from typing import Annotated
@@ -25,6 +26,7 @@ from heinzel.modules.heinzel._crew import done_elsewhere
 from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
 from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._undo_button import UndoButtons
 from heinzel.services.core import _jobs_changed
 
 ChangeId = Annotated[str, Field(pattern=r"^change-[0-9]{1,12}$", description="The change, as `changes` names it.")]
@@ -51,7 +53,10 @@ def _with_the_others(seen: HeinzelChanges, service: SessionCrud, session: str) -
     """Add what its answers did with other Heinzels: their Undo stands below the answer too (ADR 0220)."""
     if "elsewhere" not in HeinzelChanges.model_fields:  # a class from before an update in place
         return seen
-    return seen.model_copy(update={"elsewhere": done_elsewhere(service, session)})
+    more: dict[str, object] = {"elsewhere": done_elsewhere(service, session)}
+    if "offered" in HeinzelChanges.model_fields:
+        more["offered"] = UndoButtons(service, session).seen()
+    return seen.model_copy(update=more)
 
 
 def register_change_operations(module: Module) -> None:
@@ -93,3 +98,18 @@ def register_change_operations(module: Module) -> None:
         brought_back(kernel, service, session_id, pressed=True)
         _jobs_changed.tell(kernel.settings.state_dir)
         return _with_the_others(now, service, session_id)
+
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render)
+    def undo_offered(  # noqa: PLR0913, PLR0917 - the button, as the person saw it
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        session_id: Identity,
+        turn_id: Annotated[str, Field(min_length=1, max_length=128, description="The answer the button is under.")],
+        digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$", description="As `changes` gave it with the button.")],
+    ) -> HeinzelChanges:
+        """Press the Undo button under an answer; refused when it says something else by now."""
+        origin = owner_only(current)
+        UndoButtons(service, session_id).press(kernel, origin, turn_id, digest)
+        _jobs_changed.tell(kernel.settings.state_dir)
+        return _with_the_others(Changes(service, session_id).seen(), service, session_id)

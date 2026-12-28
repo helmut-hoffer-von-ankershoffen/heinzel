@@ -31,7 +31,7 @@ from pydantic import ValidationError
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._shared_space import SKILLS, shared_folder
-from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder
+from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder, away
 from heinzel.modules.heinzel._skill_models import (
     MAX_WHY,
     SkillState,
@@ -279,6 +279,10 @@ class SkillShelf:
             path = self.own / "versions" / skill / f"{number:06d}.json"
             return Kept.model_validate_json(path.read_bytes())
         return None
+
+    def texts(self, known: Known) -> Mapping[str, str] | None:
+        """The files of just this version, whatever its folder holds by now; None if hz can't read them any more."""
+        return kept.files if (kept := self._version(known.id, known.version)) is not None else None
 
     def versions(self, known: Known) -> list[Kept]:
         """Every version of a skill, the newest first; a damaged one is left out."""
@@ -691,7 +695,7 @@ class SkillShelf:
             private_write(stands, "{}")  # when hz ends in the middle of it, all is laid out anew
             for each in list(self.laid.iterdir()):
                 if there.get(each.name) != wanted.get(each.name):
-                    _away(each)
+                    away(each)
             laid = dict[str, str]()
             for row in rows:
                 name = str(row["name"])
@@ -707,10 +711,10 @@ class SkillShelf:
     def _lay(self, name: str, files: Mapping[str, str]) -> None:
         """Make one copy beside and put it in its place whole."""
         beside = SkillFolder(self.own / f".{_LAID}-new")
-        _away(beside.root)
+        away(beside.root)
         beside.write(name, files)
         (beside.root / name).rename(self.laid / name)
-        _away(beside.root)
+        away(beside.root)
 
     # For whom, and how it went ----------------------------------------------------------------------------------------
 
@@ -777,13 +781,6 @@ class SkillShelf:
             if known.state == "on" and len(wrong) >= times:
                 found.append((known, wrong))
         return found
-
-
-def _away(place: Path) -> None:
-    if place.is_symlink() or place.is_file():
-        place.unlink()
-    else:
-        shutil.rmtree(place, ignore_errors=True)
 
 
 __all__ = [

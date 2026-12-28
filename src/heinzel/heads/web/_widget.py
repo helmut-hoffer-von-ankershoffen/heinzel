@@ -36,6 +36,9 @@ from heinzel.modules.system.client import Devices, McpTokens
 
 NO_STORE = {"Cache-Control": "no-store"}
 
+type WidgetDevices = Devices
+"""The paired devices, for the other widget routes: a head names the `client` context in one file."""
+
 
 def _snapshot_operation(kernel: "_head_view.HeadKernel") -> OperationLet | None:
     """Select only the built-in, read-only session operation for the widget identity."""
@@ -69,7 +72,7 @@ def _calendar_heinzel(kernel: "_head_view.HeadKernel") -> str | None:
     return found.session if found else None
 
 
-def _conditional_tag(token: str, representation: str) -> str:
+def conditional_tag(token: str, representation: str) -> str:
     # Each credential sees an independent opaque value, including when a workspace is empty.
     digest = hmac.digest(token.encode(), representation.encode(), "sha256").hex()
     return f'W/"{digest}"'
@@ -116,7 +119,7 @@ def _snapshot_response(
                 next_wake_at=None,
                 artwork=artwork,
             )
-        tag = _conditional_tag(token, json.dumps(projection, sort_keys=True, separators=(",", ":")))
+        tag = conditional_tag(token, json.dumps(projection, sort_keys=True, separators=(",", ":")))
         headers["ETag"] = tag
         candidates = {value.strip().removeprefix("W/") for value in request.headers.get("if-none-match", "").split(",")}
         if "*" in candidates or tag.removeprefix("W/") in candidates:

@@ -19,7 +19,7 @@ in words what a chart shows. Close every part: `<hz-chart …></hz-chart>`.
 
 | Part | What it takes |
 | --- | --- |
-| `<hz-number>` | `label`, `value` or `data` and `column`; `of` = last, first, sum, average, min, max, count; `unit`, `was` (the value before), `good` = up or down, `note` |
+| `<hz-number>` | `label`, `value` or `data` and `column`; `of` = last, first, sum, average, min, max, count; `minus` = a number to take away first, such as a goal, to show how far it is; `unit`, `was` (the value before), `good` = up or down, `note` |
 | `<hz-chart>` | `kind` = line (over time), bar (to compare), area (an amount over time), share (parts of a whole); `title`, `x`, `y` (several with commas), `unit`, `goal` (a line to reach) |
 | `<hz-table>` | `title`, `columns`, `sort` = `Column` or `Column desc`, `filter` = columns to choose from, `sum` = columns to add up, `page` = rows on one page (10), `search` = yes or no |
 | `<hz-tabs>` | one `<section title="…">` for each view; the first is open |
@@ -46,11 +46,29 @@ Trains: 96
 <hz-table title="Every purchase" data="spending" columns="Date, Item, Amount" sort="Date desc" filter="Item" sum="Amount"></hz-table>
 ```
 
+A calculator, with its script:
+
+```html
+<label>Kilometres <input type="number" data-do="km" value="100"></label>
+<label>Litres for 100 km <input type="number" data-do="use" value="6"></label>
+<div id="answer"></div>
+```
+
+```js
+let km = 100, use = 6;
+const work = () => show(`<hz-number label="The trip costs" value="${(km * use / 100 * 1.79).toFixed(2)}" unit="€"></hz-number>`, "answer");
+on("km", v => { km = Number(v); work(); });
+on("use", v => { use = Number(v); work(); });
+work();
+```
+
 ## What makes a good page
 
 - The answer first, as one number or one sentence. Then one chart that shows why. The table last.
 - One chart, one question. Two series at most in one chart, of the same unit.
 - Titles and labels in the person's language, and short.
 - No colours, letters or sizes of your own: hz replaces them by the theme's. No outside pictures, fonts or libraries.
-- A script only when something has to happen on a press, or has to be worked out. It draws with `show(html)`, with the
-  same parts; what the person sorted, searched or opened stays.
+- A script only when something has to happen on a press, or has to be worked out. Put the fields into the HTML with an
+  empty place for the answer, `<div id="answer"></div>`, and fill only that: `show("<hz-number …></hz-number>", "answer")`.
+  `show(html)` without an id draws the whole page anew.
+- What somebody types or ticks is gone when the page is closed. Say so when it matters, as with a list to tick off.

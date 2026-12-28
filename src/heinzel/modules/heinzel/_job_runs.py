@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_known",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_looked",
     "heinzel.modules.heinzel._job_notice",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
@@ -59,6 +60,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_known import Reports, note_only_the_web, with_last_look
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
 from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held, used_by
+from heinzel.modules.heinzel._job_looked import looked_at_by
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_reads import readable
@@ -255,6 +257,7 @@ class JobRuns:
         meters: list[TurnMeter] = []
         outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
         unread, read, left, limit = list[str](), list[DataKind](), list[str](), None
+        tools: JobTools | None = None
 
         def finish() -> JobRun:
             ended = run.model_copy(
@@ -268,6 +271,7 @@ class JobRuns:
                     "seconds": round(time.monotonic() - began, 1),
                     "cost_usd": _worth(meters),
                     "limit": limit,
+                    **looked_at_by(tools),  # also of a run that failed or was stopped
                 }
             )
             self._finish(session, job, ended, notice)

@@ -185,14 +185,19 @@ async def search_for(  # noqa: PLR0913, PLR0917 - whose turn, who answers it, an
 
 
 async def search_in(
-    chat: "UserChatService", meter: "TurnMeter", answers: Answers, rights: "TurnDataRights | None", may: bool
+    chat: "UserChatService",
+    meter: "TurnMeter",
+    answers: Answers,
+    rights: "TurnDataRights | None",
+    may: "bool | JobTurn",
 ) -> TurnSearch | None:
-    """What a turn of `chat` may look up in the web; None when it may not."""
-    if not may:
+    """What a turn of `chat` may look up in the web; None when it may not, as a job that does not say so."""
+    job = None if isinstance(may, bool) else may
+    if not (may if job is None else getattr(job, "searches", False)):
         return None
     kernel, crud = chat._tools_kernel, chat._crud  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
-    asks = asks_in(crud, meter.session)
-    return await search_for(kernel, crud, chat._execute, meter, answers, rights, asks=asks)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
+    asks = asks_in(crud, meter.session) if job is None else None  # in a job's run nobody reads along
+    return await search_for(kernel, crud, chat._execute, meter, answers, rights, job, asks)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
 
 
 def asks_in(crud: "SessionCrud", session: str) -> Asks:

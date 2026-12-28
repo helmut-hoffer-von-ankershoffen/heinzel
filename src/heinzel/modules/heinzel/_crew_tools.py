@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._crew",
     "heinzel.modules.heinzel._crew_beside",
+    "heinzel.modules.heinzel._crew_named",
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_day_tool",
     "heinzel.modules.heinzel._job_journal",
@@ -27,6 +28,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._task_times",
+    "heinzel.modules.heinzel._undo_button",
 ]
 
 import contextlib
@@ -35,7 +37,7 @@ import json
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import cached_property
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, Final, cast, override
 
 from pydantic import ConfigDict, Field, JsonValue, ValidationError
@@ -46,11 +48,22 @@ from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._crew import Crew, Did, Heard
 from heinzel.modules.heinzel._crew_beside import tag
-from heinzel.modules.heinzel._crew_schemas import JOB, MOST, WHEN, change_schema, looking, make_schema, properties
+from heinzel.modules.heinzel._crew_named import job_to_go, own_job, plain
+from heinzel.modules.heinzel._crew_schemas import (
+    CREW_SAYS,
+    JOB,
+    MOST,
+    WHEN,
+    change_schema,
+    looking,
+    make_schema,
+    properties,
+)
 from heinzel.modules.heinzel._crew_undo import TAKEN, Last, Lasts, meant, refused, take_back, unasked, which_one
 from heinzel.modules.heinzel._crew_wish import Wish, fitting
 from heinzel.modules.heinzel._crew_words import (
     Stand,
+    left_to_say,
     lines,
     new_lines,
     once_said,
@@ -71,12 +84,13 @@ from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_it
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._plain_order import PlainOrder
-from heinzel.modules.heinzel._said_changes import SAID, one_press, without_repeating, would
+from heinzel.modules.heinzel._said_changes import SAID, one_press, would
 from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
+from heinzel.modules.heinzel._undo_button import UndoButtons
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -97,25 +111,6 @@ line in their chat elsewhere, like Slack: a yes there is only a message; what it
 (ADR 0160)."""
 _BY_HZ: Final = ("message-run-", "message-data-answer-", "message-search-answer-")
 """How the keys of messages begin that hz writes in the person's place."""
-CREW_SAYS: Final = (
-    "What your person wants to be different about you is heinzel_change without a name: what you are there for and how "
-    "you are, your name, your look, your jobs. About another Heinzel it is heinzel_change with its name; but when "
-    "they say you should tell, ask or write to one or to all, it is message_send with all they said, and each finds "
-    "out itself what fits, so don't ask back for a time. What you yourself shall do later, at times or again and again "
-    "is wake_me. For new Heinzels use heinzel_make, one call for all of them. Do these only when they ask for it, then "
-    "at once and without asking back; an idea of your own you say in words. Who is there, how they are and what they "
-    "did, also in other workspaces, only heinzel_list and heinzel_read know. For other ongoing work propose its "
-    "contract with agent:propose if that is listed, before anything that depends on it. "
-)
-"""Part of what every turn of a chat hears."""
-
-
-def _left_to_say(answer: str, said: list[str]) -> str:
-    """The model's answer without the lines hz has just said above it, for some models write them down once more."""
-    if not said:
-        return answer
-    rest = [line for line in without_repeating(answer).splitlines() if line.strip() not in said]
-    return "\n".join(rest).strip()
 
 
 def own_words(accepted: "SessionEvent", text: str) -> str:
@@ -172,6 +167,9 @@ class CrewTools(NoteTools):
         """Why this message takes back nothing more: one message takes back one thing."""
         self._back = list[str]()
         """hz's line for each thing taken back that a `Stand` does not show, such as a part of its schedule."""
+        self._offered = False
+        self._named_here = set[str]()
+        """The changes hz has named to the model in this turn."""
         self._made = list[str]()
         """What the model hears of each Heinzel made at once, in the order they were made."""
         if self._todo is not None:
@@ -252,13 +250,13 @@ class CrewTools(NoteTools):
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about anybody."""
         said = [*(line for told in self._did.values() for line in told.lines), *self._tagged.values(), *self._back]
-        return "\n\n".join(filter(None, [*said, super().with_changes(_left_to_say(text, said))]))
+        return "\n\n".join(filter(None, [*said, super().with_changes(left_to_say(text, said))]))
 
     def _away(self, name: str) -> dict[str, Any] | None:
         """The one of another workspace that is called so, when nobody here is."""
-        if any(_plain(one.name) == _plain(name) for one in self._crew.others.living()):
+        if any(plain(one.name) == plain(name) for one in self._crew.others.living()):
             return None
-        found = [each for each in elsewhere(self._kernel, "") if _plain(str(each["name"])) == _plain(name)]
+        found = [each for each in elsewhere(self._kernel, "") if plain(str(each["name"])) == plain(name)]
         return found[0] if len(found) == 1 else None
 
     def _at_once(self) -> bool:
@@ -267,7 +265,7 @@ class CrewTools(NoteTools):
 
     def _is_itself(self, name: str) -> bool:
         own = self._crew.others.one(self._session)
-        return not name.strip() or (own is not None and _plain(own.name) == _plain(name))
+        return not name.strip() or (own is not None and plain(own.name) == plain(name))
 
     # One of them, word for word ---------------------------------------------------------------------------------------
 
@@ -373,7 +371,7 @@ class CrewTools(NoteTools):
         if wish.role:
             heard.append(super()._do("role_change", {"role": wish.role, "why": wish.why}))
         if (about_job or wish.state) and wish.job_is is None:
-            jobs = list(now.jobs) if not about_job and not wish.job else [self._own_job(now, wish.job)]
+            jobs = list(now.jobs) if not about_job and not wish.job else [own_job(now, wish.job)]
             paused: dict[str, JsonValue] = {"paused": wish.state == "pause"} if wish.state else {}
             if wish.pause_until:
                 paused["until"] = until_when(wish.pause_until).isoformat()
@@ -405,22 +403,6 @@ class CrewTools(NoteTools):
             if wish.role or ((about_job or wish.state) and wish.job_is is None):
                 return "How you look and what you are called is so already."
             raise
-
-    @staticmethod
-    def _own_job(now: Stand, wanted: str) -> str:
-        """The id of the job of its own that is meant.
-
-        Raises:
-            HeinzelError: If it has none, or hz can't tell which; the text is for the model.
-        """
-        found = [each for each, job in now.jobs.items() if each == wanted or _plain(job.job.title) == _plain(wanted)]
-        if found or (not wanted and len(now.jobs) == 1):
-            return (found or list(now.jobs))[0]
-        if not now.jobs:
-            msg = "You have no job yet. For a new one say job_is new, with title, task and times"
-            raise HeinzelError(msg)
-        msg = f"Your jobs are {', '.join(f'“{job.job.title}”' for job in now.jobs.values())}. Name one in `job`"
-        raise HeinzelError(msg)
 
     def _change_other_now(self, wish: Wish, about_job: dict[str, JsonValue]) -> str:
         one = self._crew.others.named(wish.name, wish.job)
@@ -456,10 +438,10 @@ class CrewTools(NoteTools):
         )
         wears = before.profile.appearance
         look = self._crew.dressed(wears, wish.look)
-        if wish.new_name and _plain(wish.new_name) != _plain(before.profile.name):
+        if wish.new_name and plain(wish.new_name) != plain(before.profile.name):
             self._crew.refuse_taken(wish.new_name, but=session)
         new = self._new_job(before, about_job) if wish.job_is == "new" else None
-        gone = self._gone(before, wish.job) if wish.job_is == "gone" else None
+        gone = job_to_go(before, wish.job) if wish.job_is == "gone" else None
         until = until_when(wish.pause_until) if wish.pause_until else None
         changes = dict[str, tuple[dict[str, Any], bool | None]]()
         if one is not None and (about_job or wish.state) and wish.job_is is None:
@@ -497,22 +479,6 @@ class CrewTools(NoteTools):
             msg = f"A Heinzel can have {MAX_JOBS} jobs; one has to go first"
             raise HeinzelError(msg)
         return job
-
-    @staticmethod
-    def _gone(now: Stand, wanted: str) -> str:
-        """The id of the job that shall go.
-
-        Raises:
-            HeinzelError: If hz can't tell which.
-        """
-        found = [each for each, job in now.jobs.items() if each == wanted or _plain(job.job.title) == _plain(wanted)]
-        if not found and not wanted and len(now.jobs) == 1:
-            found = list(now.jobs)
-        if not found:
-            titles = ", ".join(f"“{job.job.title}”" for job in now.jobs.values()) or "none"
-            msg = f"Its jobs are: {titles}. Name the one that shall go in `job`"
-            raise HeinzelError(msg)
-        return found[0]
 
     def _job_changes(
         self, one: "Living", wish: Wish, about_job: dict[str, JsonValue]
@@ -590,11 +556,11 @@ class CrewTools(NoteTools):
         job = (
             self._new_job(stand, about_job)
             if wish.job_is == "new"
-            else self._gone(stand, wish.job)
+            else job_to_go(stand, wish.job)
             if wish.job_is == "gone"
             else None
         )
-        if wish.new_name and _plain(wish.new_name) != _plain(stand.profile.name):
+        if wish.new_name and plain(wish.new_name) != plain(stand.profile.name):
             self._crew.refuse_taken(wish.new_name, but=one.session)
         asks = list["HeinzelAsk"]()
         if wish.new_name or wish.look or wish.role:
@@ -626,21 +592,24 @@ class CrewTools(NoteTools):
         Raises:
             HeinzelError: If it is not to be, or hz can't tell which change; the text is for the model.
         """
-        if why := refused("" if self._at_once() else self._read(), already=self._taken):
+        if not self._at_once():
+            return self._offer_undo(words)
+        if why := refused("", already=self._taken):
             raise HeinzelError(why)
         lasts, now = Lasts(self._journal.crud, self._session, self._turn), datetime.now(UTC)
-        found = here = lasts.here()
-        asked = lasts.asked(words, [e for e in here if e.session == self._session] if name.strip() else None)
         if name.strip() and not self._is_itself(name):
-            among = [each for each in found if _plain(each.name) == _plain(name)]  # one that is retired is only there
+            found = [each for each in lasts.here() if plain(each.name) == plain(name)]  # a retired one is only there
             with contextlib.suppress(HeinzelError):
-                among += lasts.of(self._crew.others.named(name, "").session)
-            found, asked = among, lasts.asked(words, among)
-        if not (last := meant(found, words, now, whom=found is not here) or asked):
-            raise HeinzelError(which_one(found, self._heard_line))
+                found += lasts.of(self._crew.others.named(name, "").session)
+            last, asked = meant(found, words, now, whom=True), lasts.asked(words, found)
+        else:
+            found, last, asked = lasts.choice(words, now, itself=bool(name.strip()))
+        who = partial(lasts.heard_name, hears_all=self._hears_all)
+        if not (last := last or asked):
+            raise HeinzelError(which_one(found, self._heard_line, who))
         wanted = asked if unasked(last, words, self._message, lasts) else last
         if not wanted:
-            self._taken = lasts.ask_first(last, self._heard_line)
+            self._taken = lasts.ask_first(last, self._heard_line, who)
             raise HeinzelError(self._taken)
         said = list[str]()
         for each in wanted:
@@ -649,8 +618,25 @@ class CrewTools(NoteTools):
             except HeinzelError as exc:
                 if not self._taken:
                     raise
-                said.append(f"{each.name}: {exc}")  # the others are taken back all the same
+                said.append(f"{who(each)}: {exc}")  # the others are taken back all the same
         return once_said(said)
+
+    def _offer_undo(self, words: str) -> str:
+        """Let hz put one button under this answer, where the person wrote something; words alone undo nothing here.
+
+        Raises:
+            HeinzelError: If there is none; the text is for the model.
+        """
+        if self._offered:
+            msg = "hz has put one Undo button below the answer you are writing now, and one is all there can be; say so"
+            raise HeinzelError(msg)
+        if not self._message.strip() or not self._turn:
+            raise HeinzelError(refused(self._read(), already=""))
+        buttons = UndoButtons(self._journal.crud, self._session, hears_all=self._hears_all)
+        language = language_of(self._name())
+        said = buttons.offer(self._turn, words, self._named_here, self._heard_line, language=language)
+        self._offered = True
+        return said
 
     def _heard_line(self, last: Last) -> str:
         """A change in one line; words written after a read may be a stranger's."""
@@ -762,7 +748,7 @@ class CrewTools(NoteTools):
         if sum(told.before is None for told in self._did.values()) >= MOST:
             msg = f"{MOST} new ones in one answer are the most; your person can ask for more in their next message"
             raise HeinzelError(msg)
-        seed = f"{self._session}\0{self._turn}\0{_plain(asked.name)}" if self._turn else secrets.token_hex(16)
+        seed = f"{self._session}\0{self._turn}\0{plain(asked.name)}" if self._turn else secrets.token_hex(16)
         born = f"said-{hashlib.sha256(seed.encode()).hexdigest()[:40]}"
         session = self._journal.make(born, asked, after_reading=False)
         self._crew.note(self._turn, session, "made")
@@ -786,10 +772,6 @@ class CrewTools(NoteTools):
             for job in new.jobs:
                 with contextlib.suppress(HeinzelError):
                     runs.first(session, job.job_id)
-
-
-def _plain(name: str) -> str:
-    return " ".join(name.split()).casefold()
 
 
 def _fields(said: "Mapping[str, JsonValue]") -> dict[str, Any]:

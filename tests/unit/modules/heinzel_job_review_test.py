@@ -118,6 +118,7 @@ def house(tmp_path):
 # What was approved is the list of the tools ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("without_commands")
 def test_a_heinzel_that_may_use_nothing_has_the_tools_of_a_job_alone(pip, did):
     pip.steps = list(CALLS)
     pip.run(THINK)
@@ -126,6 +127,7 @@ def test_a_heinzel_that_may_use_nothing_has_the_tools_of_a_job_alone(pip, did):
     assert all("Unknown tool name" in said for said in pip.said[1 : len(CALLS) + 1])
 
 
+@pytest.mark.usefixtures("without_commands")
 @pytest.mark.parametrize("read_first", [True, False])
 def test_a_heinzel_that_reads_the_calendar_reads_it_and_does_nothing_else(pip, did, read_first):
     day = ("mcp__hz__life_day", {})

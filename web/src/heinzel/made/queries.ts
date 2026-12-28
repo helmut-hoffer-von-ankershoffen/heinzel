@@ -1,5 +1,6 @@
 // What Heinzels made for their person (`hz heinzel artifacts`, ADR 0238), and what the person's hand changes of it.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
@@ -69,6 +70,78 @@ export function useAnswerMade({ session_id, artifact, version }: Made) {
     },
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.artifacts }),
   });
+}
+
+/** How it looks on the person's iPhone, iPad and Mac; hz makes the same tree for them (ADR 0249). */
+export const useDevicePreview = ({ session_id, artifact, saved_at }: Made) =>
+  useQuery({
+    queryKey: keys.heinzel.devicePreview(artifact.artifact_id, saved_at),
+    queryFn: () =>
+      unwrap(
+        api.GET("/heinzel/device-preview", { params: { query: { session_id, artifact_id: artifact.artifact_id } } }),
+      ),
+    placeholderData: keepPreviousData,
+    retry: false,
+    refetchInterval: PAGE_SECONDS * 1000,
+    meta: HEARTBEAT,
+  });
+
+/** The press that puts it on the devices as it was shown, or takes it off them. */
+export function usePutOnDevices({ session_id, artifact, saved_at }: Made) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ design, on }: { design: string; on: boolean }) =>
+      unwrap(
+        api.POST("/heinzel/put-on-devices", {
+          body: { session_id, artifact_id: artifact.artifact_id, design, on },
+        }),
+      ),
+    onSuccess: (now) => {
+      client.setQueryData(keys.heinzel.devicePreview(artifact.artifact_id, saved_at), now);
+      void client.invalidateQueries({ queryKey: keys.heinzel.changes(session_id) });
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.artifacts }),
+  });
+}
+
+/** Ends what hz reads again by itself for a widget on the devices; the widget stays. */
+export function useStopReadings({ session_id, artifact }: Made) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      unwrap(api.POST("/heinzel/stop-device-readings", { body: { session_id, artifact_id: artifact.artifact_id } })),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(session_id) }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.artifacts }),
+  });
+}
+
+type CardsView = {
+  webkit?: { messageHandlers?: { heinzelWidgetCards?: { postMessage: (said: { changed: string[] }) => void } } };
+};
+
+/** Tells the Mac's app which cards on the devices are another now: its widget has no net and waits for the app. */
+export function useTellTheApp() {
+  const known = useRef<Map<string, string> | null>(null);
+  const all = useMade().data;
+  useEffect(() => {
+    const app = (window as unknown as CardsView).webkit?.messageHandlers?.heinzelWidgetCards;
+    if (!app || !all) return;
+    const now = new Map(
+      all
+        .filter(({ artifact }) => artifact.places.includes("device"))
+        .map(({ artifact, saved_at }) => [artifact.artifact_id, saved_at]),
+    );
+    const before = known.current;
+    known.current = now;
+    const changed = [...new Set([...now.keys(), ...(before?.keys() ?? [])])].filter(
+      (id) => now.get(id) !== before?.get(id),
+    );
+    try {
+      if (changed.length) app.postMessage({ changed });
+    } catch {
+      // The window closed while the page still ran; the next one tells it.
+    }
+  }, [all]);
 }
 
 /** A change by hand, or `null` to take it away for good (Undo on the Heinzel's page brings it back). */

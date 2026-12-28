@@ -45,7 +45,9 @@ SHARED = [
     "WidgetSnapshotClient",
     "WidgetFencedEnrollment",
     "WidgetEnrollmentTransport",
+    *(f"HeinzelCard{name}" for name in ("", "Reading", "Colours", "Icons", "Store", "Client", "Press", "Picker")),
 ]
+CARD_WIDGET = [f"HeinzelCard{name}" for name in ("Plan", "View", "ViewParts", "ViewChart", "ViewPage", "Widget")]
 ARTWORK = ROOT / "web/src/sound/album-art/berlin-evening-extended.webp"
 GOLDENS = ROOT / "tests/fixtures/apple-music-chat-goldens.json"
 
@@ -75,6 +77,7 @@ def test_music_and_chat_layout_matches_the_goldens(tmp_path: Path) -> None:
             "-target",
             f"{platform.machine()}-apple-macosx15.0",
             *(str(ROOT / "apple/Shared" / f"{name}.swift") for name in SHARED),
+            *(str(ROOT / "apple/Widgets" / f"{name}.swift") for name in CARD_WIDGET),
             str(source),
             "-o",
             str(binary),

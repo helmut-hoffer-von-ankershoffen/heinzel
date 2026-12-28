@@ -53,7 +53,6 @@ def tried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
             assert isinstance(own, Mapping)
             return Told({act: told.inside[act] for act in acts}, stop=told.stop)
 
-    monkeypatch.setenv("HZ_FEATURES", work.FEATURE)
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(macos, "SANDBOX", str(program))
     monkeypatch.setattr(macos, "VERSION", version)
@@ -61,11 +60,11 @@ def tried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     return told
 
 
-def test_without_the_flag_nothing_is_tried(hz, tried, monkeypatch):
-    monkeypatch.delenv("HZ_FEATURES")
+def test_switched_off_nothing_is_tried(hz, tried, monkeypatch):
+    monkeypatch.setenv(f"HZ_{work.FEATURE.upper()}", "false")
     result = hz("work", "check")
     assert result.exit_code == 1
-    assert "hz system config set hz.features" in (cli_error_message(result) or "")
+    assert "hz system config set hz.work_sessions true" in (cli_error_message(result) or "")
     assert tried.scenes == 0
 
 

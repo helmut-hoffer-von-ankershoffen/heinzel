@@ -1,6 +1,6 @@
 """New mail as people and their Heinzels read it: names and words, no addresses."""
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, PrivateAttr
 
 from heinzel.spec._model import BaseModel
 
@@ -34,6 +34,7 @@ class MailLine(BaseModel):
         default=None, description="Its first words, without what it quotes; none if it was not opened."
     )
     url: str | None = Field(default=None, description="Where you open it; none if it has no web address.")
+    _id_there: str = PrivateAttr(default="")
 
 
 class NewMail(BaseModel):

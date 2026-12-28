@@ -75,6 +75,8 @@ export const useDataRights = (sessionId: string, newest = "") =>
       if (rights.session_id !== sessionId) throw new Error("These answers belong to another Heinzel.");
       return rights;
     },
+    // The closed lines stay while the next message is on its way; a question shows only when it is read anew.
+    placeholderData: (before) => (before?.session_id === sessionId ? { ...before, questions: [] } : undefined),
     retry: false,
   });
 export type DataAnswer = components["schemas"]["heinzel_answer_data_question_Input"]["answer"];

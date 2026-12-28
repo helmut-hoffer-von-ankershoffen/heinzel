@@ -70,6 +70,23 @@ class ProjectMcpClient(StrEnum):
     CURSOR = "cursor"
 
 
+def _serve_crew_if(asked: bool, name: str, err_console: Console, *, alone: bool) -> None:
+    """Serve the small server for outside agents if that is `asked`; it needs no kernel of its own.
+
+    Raises:
+        typer.Exit: Once it is over, with 2 when it is asked for beside something else.
+    """
+    if not asked:
+        return
+    from heinzel.heads._crew_server import serve  # noqa: PLC0415 - heavy import, only when serving
+
+    if not alone:
+        err_console.print(message("Can't serve:", "--crew is a server of its own over stdio, without --chat."))
+        raise typer.Exit(2)
+    _refused_or_served(lambda: serve(name), err_console)
+    raise typer.Exit
+
+
 def serve_group(
     group_cls: type[TyperGroup],
     footer: str | None,
@@ -128,6 +145,15 @@ def serve_group(
             ChatToolSet,
             typer.Option(help="With --chat: the everyday operations as tools (cheaper messages), or all of them."),
         ] = ChatToolSet.EVERYDAY,
+        crew: Annotated[
+            bool,
+            typer.Option(
+                "--crew", help="Only the tools to find Heinzels and give them tasks, over stdio; hz must run here."
+            ),
+        ] = False,
+        named: Annotated[
+            str, typer.Option("--as", help="With --crew: what the agent is called, e.g. `Claude on the Pro`.")
+        ] = "An agent",
         exit_with_stdin: Annotated[bool, typer.Option("--exit-with-stdin", hidden=True)] = False,
     ) -> None:
         """Serve every operation as an MCP tool, e.g. `claude mcp add hz -- hz system serve mcp`.
@@ -137,6 +163,7 @@ def serve_group(
         Raises:
             typer.Exit: With 2 when --chat is given with another transport than stdio, 1 when serving is refused.
         """  # noqa: D301 - Typer ends the help at a real form feed
+        _serve_crew_if(crew, named, err_console, alone=chat is None and transport is Transport.STDIO)
         from heinzel.heads import mcp as head  # noqa: PLC0415 - heavy import, only when serving
 
         if chat is not None and transport is not Transport.STDIO:

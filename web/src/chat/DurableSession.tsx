@@ -59,6 +59,7 @@ import { useLong, useStopTurn } from "@/chat/stopTurn";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
+import { useChangesFollow } from "@/heinzel/jobs/changes";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
@@ -371,6 +372,7 @@ function useDurableChat({
   const room = useRoom(sessionId, query.data?.messages ?? NO_MESSAGES, inside.open, useGrowing(growing, grownTokens));
   const lastMessage = query.data?.messages?.at(-1);
   const newestKey = lastMessage ? `${lastMessage.seq}-${lastMessage.id}-${lastMessage.status}` : "";
+  useChangesFollow(sessionId, newestKey);
   // Opening a conversation or getting a new message shows the newest one, unless the person reads at an older place.
   // A turn of this conversation is on its way: the message was handed over and the reply is awaited.
   const sending = busy && pending !== null;

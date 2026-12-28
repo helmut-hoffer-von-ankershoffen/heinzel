@@ -9,6 +9,7 @@ export const dataRights = (session: string, more: Partial<SchemaDataRights> = {}
     allowed: [],
     hours: [],
     questions: [],
+    closed: [],
     missed: [],
     kept_in: null,
     ...more,

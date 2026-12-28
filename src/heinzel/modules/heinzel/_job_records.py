@@ -37,6 +37,8 @@ TAKEN: Final = "heinzel.access-taken"
 """The person took back all this Heinzel may use."""
 CREW: Final = "crew.did"
 """An answer in this chat made, changed or retired another Heinzel, because its person asked for it here (ADR 0220)."""
+OFFERED: Final = "crew.undo-offered"
+"""An Undo button stands under an answer, for one change hz found itself (ADR 0220)."""
 RETIRED: Final = "heinzel.retired"
 RESTORED: Final = "heinzel.restored"
 
@@ -187,6 +189,7 @@ def _pause(facts: Facts, job: str, event: SessionEvent, *, paused: bool) -> None
 def open_asks(events: Iterable[SessionEvent]) -> int:
     """How many questions wait for the person; none of a retired Heinzel."""
     from heinzel.modules.heinzel._job_limit import day_asked  # noqa: PLC0415 - it reads the kinds of this file
+    from heinzel.modules.heinzel._outside_ask import outside_asked  # noqa: PLC0415 - as above
     from heinzel.modules.heinzel._own_ask import own_asked  # noqa: PLC0415 - as above
     from heinzel.modules.heinzel._search_journal import waiting  # noqa: PLC0415 - it reads the chat, which reads this
     from heinzel.modules.heinzel._talk_ask import talk_asked  # noqa: PLC0415 - as above
@@ -196,7 +199,7 @@ def open_asks(events: Iterable[SessionEvent]) -> int:
         if event.kind in {RETIRED, RESTORED}:
             retired = event.kind == RETIRED
     beside = sum(each(found) is not None for each in (day_asked, talk_asked, waiting))
-    return 0 if retired else len(facts_of(found).open) + len(own_asked(found)) + beside
+    return 0 if retired else len(facts_of(found).open) + len(own_asked(found)) + len(outside_asked(found)) + beside
 
 
 def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime) -> str:
@@ -227,7 +230,7 @@ def with_runs(
 
 
 def _by_the_heinzel(event: SessionEvent) -> bool:
-    return event.kind == CREW or event.data.get("by") == "heinzel"
+    return event.kind in {CREW, OFFERED} or event.data.get("by") == "heinzel"
 
 
 def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:

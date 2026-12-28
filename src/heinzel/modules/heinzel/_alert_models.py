@@ -105,6 +105,11 @@ class AlertView(Alert):
 class AlertsUp(BaseModel):
     """What stands on the one screen for alerts now."""
 
+    hide_titles: bool = Field(
+        default=False,
+        description="Whether the Mac's window says only who has something, as `org.countdown.hide_titles` sets it.",
+    )
+
     up: list[AlertView] = Field(default_factory=list[AlertView], description="The alerts, the newest first.")
     next: AwareDatetime | None = Field(
         default=None, description="When to look again without being told: then one comes back. None: nothing waits."

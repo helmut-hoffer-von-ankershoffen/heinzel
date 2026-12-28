@@ -20,6 +20,7 @@ struct HeinzelWidgets: WidgetBundle {
         #endif
         ActivityWidget()
         PinnedHeinzelWidget()
+        HeinzelCardWidget()
         HeinzelChooserWidget()
         HeinzelRosterWidget()
         WritePromptWidget()

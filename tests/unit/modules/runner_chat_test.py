@@ -24,9 +24,13 @@ from heinzel import (
     ToolProfile,
 )
 from heinzel.modules.system.runner._models import RunnerSettings
-from heinzel.modules.system.runner.chat import ChatMessage, ChatService, ChatSettings, ChatStore
+from heinzel.modules.system.runner.chat import ChatAction, ChatMessage, ChatService, ChatSettings, ChatStore
+from heinzel.modules.system.runner.chat._action_value import ActionValue
+from heinzel.modules.system.runner.chat._answered import FirstAnswer
 from heinzel.modules.system.runner.chat._gate import StoreGate
+from heinzel.modules.system.runner.chat._letter import Letter
 from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
+from heinzel.modules.system.runner.chat._second_look import ActionLook
 from heinzel.modules.system.runner.chat._service import (
     CHAT_TIMEOUT,
     PREAMBLE,
@@ -210,6 +214,41 @@ def test_proposals_get_one_id_each_and_are_bounded(store):
     (store.root / chat.id / "proposals.jsonl").write_text("x\n" * MAX_PROPOSALS, encoding="utf-8")
     with pytest.raises(HeinzelError, match="most it takes"):
         store.propose(replace(call(), session=chat.id))
+
+
+def test_a_card_with_unusual_line_breaks_in_all_its_texts_is_read_back_whole(store):
+    chat, text = store.create(None).id, "One\u2028two\u2029three\u0085four"
+    value = ActionValue(name=text, value=text)
+    letter = Letter(whom=[text], mailbox=text, subject=text, text=text, leaves=text, more=[value])
+    words = [
+        "tool",
+        "module",
+        "operation",
+        "command",
+        "does",
+        "more",
+        "result",
+        "run",
+        "place",
+        "read",
+        "note",
+        "shown",
+    ]
+    card = ChatAction(
+        id="a1",
+        values=[value],
+        letter=letter,
+        stamp=text,
+        instead=text,
+        look=ActionLook(tool=text, arguments={text: text}, sign=text),
+        before=FirstAnswer(at=now(), text=text, sure=True),
+        arguments={text: text},
+        guessed=[text],
+        proposed=now(),
+        **dict.fromkeys(words, text),
+    )
+    (store.root / chat / "proposals.jsonl").write_text(card.model_dump_json() + "\n", encoding="utf-8")
+    assert store.proposals(chat) == [card]
 
 
 def test_context_parses_kinds_and_a_bare_id_is_an_event():

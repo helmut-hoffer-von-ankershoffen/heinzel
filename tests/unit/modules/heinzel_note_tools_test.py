@@ -262,6 +262,7 @@ def test_new_tags_come_with_those_there_are(chats, book):
     assert {each["tag"]: each["notes"] for each in chats.back[1]["tags"]} == {"kids": 1, "children": 1}
 
 
+@pytest.mark.usefixtures("without_commands")
 def test_a_run_reads_notes_and_writes_none(chats, book):
     life = Life(chats.kernel)
     job = HeinzelJob(

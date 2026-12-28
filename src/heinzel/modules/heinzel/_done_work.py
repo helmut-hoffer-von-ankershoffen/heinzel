@@ -51,6 +51,8 @@ _HOW: Final[dict[str, "State"]] = {
     "stopped": "stopped",
     "retired": "stopped",
     "moved": "stopped",
+    "off": "stopped",
+    "offline": "stopped",
     "restarted": "cut-off",
 }
 

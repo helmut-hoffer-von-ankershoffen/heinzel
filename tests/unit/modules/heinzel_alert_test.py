@@ -383,3 +383,13 @@ def test_only_the_person_answers(desk, who):
         pytest.raises(HeinzelError),
     ):
         operations["answer_alerts"][1](desk.house.kernel, desk.house.crud, user, ["alert-1"], "got-it")
+
+
+@pytest.mark.parametrize(("set_to", "served"), [(None, False), ("true", True), ("no such thing", True)])
+def test_the_screen_is_served_with_whether_it_may_show_titles(desk, monkeypatch, set_to, served):
+    if set_to is not None:
+        monkeypatch.setenv("HZ_ORG_COUNTDOWN__HIDE_TITLES", set_to)
+    desk.allow()
+    desk.alert()
+    assert desk.alerts.up().hide_titles is served
+    assert desk.alerts.answer([desk.alerts.up().up[0].alert_id], "later").hide_titles is served

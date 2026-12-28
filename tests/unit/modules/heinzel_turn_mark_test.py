@@ -31,7 +31,7 @@ class Marked:
 
 @pytest.fixture
 def every_flag(monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", "heinzel_things,heinzel_hands")
+    monkeypatch.setenv("HZ_HEINZEL_THINGS", "true")
 
 
 def test_a_tool_nobody_has_named_counts_as_a_stranger():

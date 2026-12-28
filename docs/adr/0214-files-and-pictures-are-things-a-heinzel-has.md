@@ -77,7 +77,8 @@ sent. How does a person give a Heinzel a file, what does the AI get of it, and w
 9. **A picture is not written into the record of a turn.** A word stands in its place, so the photo is gone when its
    file is. The words read from a file stand there like any other result of a tool, for as long as those are kept.
 
-It is behind the flag `heinzel_things`.
+It is on for everybody since 28 December 2026, by the owner's decision, and the switch `heinzel_things` in Settings turns
+it off (ADR 0115). Until then it was behind a flag of that name.
 
 ### Consequences
 

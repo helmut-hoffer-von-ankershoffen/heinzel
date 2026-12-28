@@ -116,6 +116,13 @@ def open_own_asks(crud: "SessionCrud", session: str) -> list[HeinzelAsk]:
     return [_card(crud, session, each) for each in waiting] if waiting else []
 
 
+def asked_entries(crud: "SessionCrud", session: str) -> dict[str, tuple[OwnEntry, str]]:
+    """What the questions that wait would keep, by their id: the entry, and its line on the card."""
+    events = crud.repository.control_read(session).events
+    found = {key: _asked(crud, session, event) for key, event in own_asked(events).items()}
+    return {key: (each.entry, _in_words(each.entry)["line"]) for key, each in found.items() if each is not None}
+
+
 def answer_own(crud: "SessionCrud", session: str, ask_id: str, digest: str, *, yes: bool) -> bool:
     """Keep the person's answer and do what it says; False when this is no question about its schedule.
 
@@ -223,4 +230,4 @@ def _card(crud: "SessionCrud", session: str, asked: _Asked) -> HeinzelAsk:
     )
 
 
-__all__ = ["MOST", "OWN_ASKED", "answer_own", "ask_for_wake", "open_own_asks", "own_asked"]
+__all__ = ["MOST", "OWN_ASKED", "answer_own", "ask_for_wake", "asked_entries", "open_own_asks", "own_asked"]

@@ -58,7 +58,7 @@ _TEXTS: Final = (
     ".txt .md .markdown .csv .tsv .json .yaml .yml .toml .xml .html .css .ini .log .tex .srt .ics "
     ".py .js .ts .tsx .jsx .swift .java .kt .c .h .cpp .cs .go .rs .rb .php .sh .sql .r"
 )
-_OFF: Final = "Files can't be added to a chat here yet"
+_OFF: Final = "Files in a chat are switched off; you switch them on in Settings, Heinzels"
 _NOT_A_MAC: Final = "hz can open photos and PDFs only on a Mac so far; texts and tables work here"
 _CLAUDE: Final = "Claude"
 """Who gets what goes to Claude Code."""
@@ -82,7 +82,7 @@ def _for_its_person(current: CurrentUser) -> None:
     """Hold to the switch, and to the person whose hz it is.
 
     Raises:
-        HeinzelError: If the flag is off, or somebody else asks.
+        HeinzelError: If files are switched off, or somebody else asks.
     """
     if not switched_on():
         raise HeinzelError(_OFF)

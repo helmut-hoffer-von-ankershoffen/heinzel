@@ -619,8 +619,24 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-live": True},
     )
 
+    outside_agents: bool = Field(
+        default=True,
+        title="Agents on this computer may work with your Heinzels",
+        description="A program of yours, such as Claude Code, can find your Heinzels, give them tasks and ask how "
+        "far they are. What a Heinzel would change or send still waits for your own press.",
+        json_schema_extra={"x-hidden": True, "x-live": True},  # its switch is on the MCP page
+    )
+    outside_agents_over_http: bool = Field(
+        default=False,
+        title="Agents that come with a token may do so, too",
+        description="The same for agents that reach hz over the network with a token you made.",
+        json_schema_extra={"x-hidden": True},  # as above; the tools of that server are listed as it starts
+    )
+
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
+            "outside_agents",
+            "outside_agents_over_http",
             "shared_folder",
             "user_dir",
             "schedule_team",

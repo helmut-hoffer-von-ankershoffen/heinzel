@@ -36,6 +36,7 @@ export const DATA = {
       Bemerkung: at % 5 ? null : "erstattet",
     })),
   ),
+  weight: reading([82.1, 81.8, 80.9].map((kg, at) => ({ day: ["Mo", "Di", "Sa"][at], kg }))),
   one: reading([{ start: day(26), merged: 4 }]),
   none: reading([]),
   old: failed(days.slice(0, 5)),
@@ -147,7 +148,24 @@ export const THEMES = {
   },
 };
 
+/** The script of a page, where it has one. */
+export const SCRIPTS = {
+  // Word for word as Haiku wrote it: its own `data`, and the answers as the value of a button.
+  quiz: `const data=[{c:'France',a:'Paris',o:['Lyon','Paris','Marseille']},{c:'Germany',a:'Berlin',o:['Hamburg','Munich','Berlin']},{c:'Spain',a:'Madrid',o:['Barcelona','Madrid','Seville']},{c:'Italy',a:'Rome',o:['Milan','Naples','Rome']},{c:'Poland',a:'Warsaw',o:['Krakow','Warsaw','Gdansk']}]; let score=0; const answered={}; function render(){ return data.map((q,i)=>\`<div class="card"><p>What is the capital of \${q.c}?</p>\${q.o.map(o=>\`<button data-do="pick" value="\${i}|\${o}">\${o}</button>\`).join(' ')}\${answered[i]?\`<p>\${answered[i]}</p>\`:''}</div>\`).join(''); } show(render(),'q'); on('pick', v => { const [i,o]=v.split('|'); if(answered[i]) return; const ok=o===data[i].a; if(ok) score++; answered[i]= ok?'Correct!':'Not quite: '+data[i].a; show(render(),'q'); show(\`Score: \${score} of 5\`,'score'); });`,
+  trip: `const data = { km: 100 }; let km = data.km;
+const work = () => show('<hz-number label="The trip costs" value="' + (km * 0.06 * 1.79).toFixed(2) + '" unit="€"></hz-number>');
+on("pick", (value) => show("<p>You chose " + value + ".</p>", "chosen"));
+on("km", (value) => { km = Number(value); work(); });
+work();`,
+};
+
 export const PAGES = {
+  quiz: `<div class="card"><h3>Capitals of Europe</h3><p>Pick the capital of each country.</p><div id="q"></div><p id="score"></p></div>`,
+  goal: `<hz-number label="Noch bis 80 kg" column="kg" minus="80" unit="kg" data="weight"></hz-number>`,
+  trip: `<div class="card"><label>Kilometres <input type="number" data-do="km" value="100"></label><div id="answer"></div></div>
+<p><button data-do="pick" value="Vienna">Vienna</button> <button data-do="pick" data-with="Graz">Graz</button></p><p id="chosen">Nothing yet.</p>
+<ul><li><label><input type="checkbox"> Passport</label></li><li><label><input type="checkbox"> Kraftfahrzeughaftpflichtversicherungsbescheinigung</label></li></ul>
+<table><tr><th>Day</th><th>Dinner</th></tr><tr><td>Sat 26 Dec</td><td>Mushroom risotto with parmesan and a green salad</td></tr></table>`,
   work: `<h1>Pull requests of hz</h1>
 <div class="row"><hz-number data="days" column="merged" label="Merged today" was="9" good="up"></hz-number><hz-number data="days" column="merged" of="sum" label="In two weeks"></hz-number><hz-number value="2.4" unit="h" label="From opened to merged" was="3.1" good="down"></hz-number></div>
 <hz-chart kind="bar" data="hours" x="start" y="merged" title="Merged by hour today" goal="2"></hz-chart>

@@ -8,6 +8,7 @@ __lazy_modules__ = [
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Final
 
 from heinzel import HeinzelError, Kernel, LayerStack, ModuleRecord, Skill, SkillEntry, SkillLet, Skills
 from heinzel.kernel import (
@@ -27,9 +28,12 @@ from heinzel.modules.system.skill._models import (
     SkillSettings,
     SkillView,
 )
+from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._skill_declarations import SkillFolders
 
 PERSONAL = "personal"
+_BEHIND: Final = {"make-a-native-widget": "native_widgets"}
+"""Core skills about what a person can switch off (ADR 0115): nobody is offered one while it is off."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +105,8 @@ class SkillService(Skills):
             if top in rank:
                 candidates.append(((2, rank[top]), Offered(let.skill, let.directory, "layer", record)))
             elif record.origin.builtin:
+                if (flag := _BEHIND.get(let.skill.name)) is not None and not users_feature_enabled(flag):
+                    continue
                 candidates.append(((1, 0), Offered(let.skill, let.directory, "core", record)))
             else:
                 candidates.append(((0, 0), Offered(let.skill, let.directory, "plugin", record)))
