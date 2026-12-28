@@ -301,6 +301,8 @@ describe("one key on all my Macs", () => {
     await user.click(here.getByRole("button", { name: "Remove the kept key" }));
     expect(here.getByText(/To stop it everywhere at once, delete the key at Example too/)).toBeInTheDocument();
     expect(log).toEqual([]);
+    // Three answers with their words are wider than a phone: they take a second line, so that Cancel stays in reach.
+    expect(here.getByRole("button", { name: "Cancel" }).closest("[data-pane-actions]")).toHaveClass("flex-wrap");
     await user.click(here.getByRole("button", { name: "Remove on all my Macs" }));
     expect(await here.findByText(/Example Pro: still has the key; you took it back today/)).toBeInTheDocument();
     expect(here.getByText(/Example Mini: removed today/)).toBeInTheDocument();

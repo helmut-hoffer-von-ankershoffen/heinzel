@@ -249,7 +249,7 @@ export function TakeBack<Act extends Choice["act"]>({
   return (
     <div data-shared-key="back" className="rounded-md border border-warn/50 bg-warn/5 px-3 py-2 text-sm">
       <p>{text}</p>
-      <PaneActions words="all">
+      <PaneActions words="all" className="flex-wrap">
         {choices.map((choice) => (
           <PaneAction
             key={choice.act}
