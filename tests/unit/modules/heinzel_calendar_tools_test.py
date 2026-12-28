@@ -529,7 +529,7 @@ def test_after_a_strangers_words_what_a_sentence_does_not_say_waits_on_a_card(al
 
 def test_the_day_is_named_by_its_weekday_or_as_today_or_tomorrow():
     monday = date(2027, 1, 4)
-    assert day_said("Setz Tee am Freitag ein", date(2027, 1, 8), monday)
+    assert day_said("Tee am Freitag, bitte", date(2027, 1, 8), monday)
     assert day_said("Tea tomorrow", date(2027, 1, 5), monday)
     assert not day_said("Tea on Friday", date(2027, 1, 7), monday)
     assert not day_said("Tea on Friday", date(2027, 1, 22), monday), "that Friday is weeks away"
