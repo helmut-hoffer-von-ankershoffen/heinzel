@@ -12,6 +12,7 @@ from heinzel.modules.heinzel._job_operations import jobs_view
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._own_view import own_times
+from heinzel.modules.heinzel._rewind_operations import Rewinds
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.modules.heinzel._this_workspace import name_workspace
 from heinzel.modules.heinzel._topics import Topics
@@ -185,6 +186,19 @@ def test_nothing_is_taken_back_for_words_from_there_but_for_an_undo_that_is_type
     assert jobs_view(there.crud, there.kernel, helmi).role == "Watches the garden."
     there.say(helmi, "Undo that.", undo)
     assert jobs_view(there.crud, there.kernel, helmi).role != "Watches the garden."
+
+
+def test_gone_back_to_before_those_words_the_talk_holds_none_of_them(there):
+    there.away = False
+    helmi = there.new("Helmi")
+    there.say(helmi, "Hello.")
+    there.away = True
+    there.say(helmi, "Make Pia at a good morning.")
+    there.away = False
+    [_, *asked] = [event for event in there.events(helmi) if event.kind == "message.accepted"]
+    Rewinds(there.crud, helmi).to(str(asked[0].data["message_id"]), look=False)
+    there.say(helmi, "Good morning", WISHES["a new Heinzel"])
+    assert there.asks(helmi) == [], there.back
 
 
 def test_a_wish_that_went_over_another_heinzel_is_still_one_from_there(there):
