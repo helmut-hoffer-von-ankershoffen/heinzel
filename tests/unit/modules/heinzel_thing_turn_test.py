@@ -19,7 +19,7 @@ from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, t
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._engine import TurnLimits
 from heinzel.modules.heinzel._interactive_turn import InteractiveTurn, interactive_turn_id
-from heinzel.modules.heinzel._own_sums import OWN_SUMS, whose_sums
+from heinzel.modules.heinzel._own_sums import OWN_SUMS
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._thing_journal import ThingJournal
@@ -193,20 +193,45 @@ def test_what_hz_added_up_is_not_said_to_stand_in_the_file(chat):
     assert OWN_SUMS not in words
 
 
-@pytest.mark.parametrize("name", ["Total", "Grand total:", "Summe", "GESAMT"])
+def test_a_total_of_the_file_is_never_denied_and_never_added_in(chat):
+    """hz said that no total stands in the file, for it looked only at the rows with the words."""
+    file = chat.add("costs.csv", b"what,euro\noil a,4\noil b,5\nsoap,5\nTotal EUR,14\n")
+    chat.says("What did the oil cost?", file, calls=[("file_read", {"file": file, "words": ["oil"]})])
+    [read], [thing] = results(chat.asked), prompt(chat.asked)[1]
+    for said, comes_to in ((read, "euro 9 "), (thing["text"], "euro 14 ")):
+        assert comes_to in said
+        assert "row 4 “Total EUR”" in said
+        assert "unless you see that there" in said
+        assert "nowhere" not in said
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *["Total", "Grand total:", "Summe", "GESAMT", "Total EUR", "Total (EUR)", "Total €", "TOTAL 2026"],
+        *["Total cost", "Summe EUR", "Gesamt netto", "Endsumme", "Overall", "Subtotal", "Zwischensumme:"],
+    ],
+)
 def test_the_files_own_total_is_not_added_up_with_the_rows(name):
     table = as_table(f"what,euro\noil,4\nsoap,5\n{name},9\n")
     said = sums(table, table.rows)
     assert said.startswith("hz added up all 2 of these rows")
     assert "euro 9 (from 4 to 5)" in said
-    assert f"The last row, “{name}”, is the file's own total" in said
-    assert whose_sums(table.rows) == ""
+    assert f"the file itself calls them a total: row 3 “{name}”." in said
+    middle = as_table(f"what,euro\noil,4\nsoap,5\n{name},9\npaid by card,2\n")
+    assert "all 3 of these rows, also those not shown here: euro 11 " in sums(middle, middle.rows)
 
 
-def test_a_row_that_only_begins_like_a_total_is_a_row():
-    table = as_table("shop,euro\nAldi,4\nTotal Wine,5\n")
+@pytest.mark.parametrize("name", ["Total Wine", "Summer", "Totally Thai", "Gesamtschule"])
+def test_a_row_that_only_begins_like_a_total_is_a_row(name):
+    table = as_table(f"shop,euro\nAldi,4\n{name},5\n")
     assert "all 2 of these rows" in sums(table, table.rows)
-    assert "own total" not in sums(table, table.rows)
+    assert "a total" not in sums(table, table.rows)
+
+
+def test_a_file_with_many_totals_names_three():
+    table = as_table("what,euro\n" + "oil,4\nsoap,5\nTotal,9\n" * 5)
+    assert "row 3 “Total”, row 6 “Total”, row 9 “Total” and 2 more." in sums(table, table.rows)
 
 
 def test_a_long_table_goes_on_with_the_next_row(chat):

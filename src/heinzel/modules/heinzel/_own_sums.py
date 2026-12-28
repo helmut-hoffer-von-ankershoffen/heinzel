@@ -1,4 +1,4 @@
-"""Whose the sums beside a table are: hz's own, or the file's last row (ADR 0214).
+"""Whose the sums beside a table are: hz's own, or rows of the file that are called a total (ADR 0214).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -8,24 +8,48 @@ from collections.abc import Sequence
 from typing import Final
 
 OWN_SUMS: Final = (
-    "These sums are hz's and stand nowhere in the file: use them, but never say that the file has totals or that "
-    "anything matches them."
+    "hz added these up itself: use them, but don't say that they stand in the file, or match what stands there, "
+    "unless you see that there."
 )
 """Told only what the columns come to, Haiku said “the totals match the file” of one without any."""
-_TOTAL: Final = re.compile(
-    r"(?:grand |sub-?)?totals?|sums?|summe|gesamt(?:summe|betrag)?|insgesamt|zwischensumme", re.IGNORECASE
+_NAMED: Final = 3
+"""So many rows are named; the others are counted."""
+_LONGEST: Final = 60
+"""No name of a total is longer, in characters."""
+_CURRENCY: Final = "eur|euros?|usd|dollars?|gbp|pounds?|chf|franken|francs?|jpy|yen|cny|sek|nok|dkk|pln|czk|huf|cad|aud"
+_MORE: Final = (
+    "amounts?|costs?|expenses?|spent|income|revenue|sales|price|due|net|gross|taxe?s?|vat|incl|including|excl|"
+    "excluding|in|for|per|year|month|week|betrag|kosten|ausgaben|einnahmen|umsatz|preis|netto|brutto|mwst|ust|steuern?|"
+    "inkl|inklusive|exkl|jahr|monat|woche|summe|sum|total"
 )
+"""Words behind “Total” with which it still is one; with any other, as in “Total Wine”, it is a name like the others."""
+_TOTAL: Final = re.compile(
+    r"(?:(?:grand[ -]|sub[ -]?|net[ -]|gross[ -])?totals?|sums?|overall|insgesamt|"
+    r"(?:end|gesamt|zwischen|teil|netto|brutto)?summen?|gesamt(?:betrag|kosten|ausgaben|einnahmen|umsatz|preis)?)"
+    r"(?!\w)",  # “Summer” is no sum
+    re.IGNORECASE,
+)
+_BEHIND: Final = re.compile(rf"(?:{_CURRENCY}|{_MORE}|(?:19|20)\d\d|q[1-4])", re.IGNORECASE)
+_APART: Final = re.compile(r"[\s:;.,()\[\]/*=€$£¥–-]+")  # noqa: RUF001 - a dash between a name and its year
 
 
-def own_total(rows: Sequence[list[str]]) -> str:
-    """What the last row calls itself when it is the file's own total and no row like the others; else empty."""
-    first = next((cell for cell in rows[-1] if cell), "") if rows else ""
-    return first if _TOTAL.fullmatch(first.rstrip(": ")) else ""
+def own_total(row: Sequence[str]) -> str:
+    """What a row of a table calls itself when that is a total, such as “Total EUR”; else empty."""
+    first = next((cell for cell in row if cell), "")
+    if len(first) > _LONGEST or not (begins := _TOTAL.match(first)):
+        return ""
+    behind = _APART.split(first[begins.end() :])
+    return first if all(_BEHIND.fullmatch(word) for word in behind if word) else ""
 
 
-def whose_sums(rows: Sequence[list[str]]) -> str:
-    """What to say behind the sums of these rows: that the file has none, unless its last row is one."""
-    return "" if own_total(rows) else OWN_SUMS
+def totals_said(rows: Sequence[list[str]]) -> str:
+    """Which `rows` of a whole table hz left out of its sums, for they are called a total; empty if none is."""
+    found = [(number, name) for number, row in enumerate(rows, 1) if (name := own_total(row))]
+    if not found:
+        return ""
+    those = ", ".join(f"row {number} “{name}”" for number, name in found[:_NAMED])
+    more = f" and {len(found) - _NAMED} more" if len(found) > _NAMED else ""
+    return f" Not added in, for the file itself calls them a total: {those}{more}."
 
 
-__all__ = ["OWN_SUMS", "own_total", "whose_sums"]
+__all__ = ["OWN_SUMS", "own_total", "totals_said"]

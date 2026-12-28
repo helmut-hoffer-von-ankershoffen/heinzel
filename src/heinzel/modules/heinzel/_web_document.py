@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlsplit
 from heinzel import HeinzelError, clean_text
 from heinzel.modules.heinzel import _page_text
 from heinzel.modules.heinzel import _thing_text as reading
-from heinzel.modules.heinzel._own_sums import whose_sums
+from heinzel.modules.heinzel._own_sums import OWN_SUMS
 from heinzel.modules.heinzel._page_fetch import Brought
 from heinzel.modules.heinzel._thing_journal import Opened, open_file, told_by_its_bytes
 from heinzel.modules.heinzel._thing_models import LARGE
@@ -182,7 +182,7 @@ def _file(raw: bytes, name: str) -> Document:
     if opened.kind == "table":
         table = opened.table()
         added_up = opened.sums(table)
-        whose = f" {whose_sums(table.rows)}" if added_up else ""
+        whose = f" {OWN_SUMS}" if added_up else ""
         says = f"{len(table.rows):,} rows, {len(table.head)} columns. {added_up}{whose}".strip()
         cut = f" Only the first {len(table.rows):,} rows can be read." if table.cut else ""
         return Document("a table", tuple(_rows(table)), says=f"{says}{cut}", opened=opened)
