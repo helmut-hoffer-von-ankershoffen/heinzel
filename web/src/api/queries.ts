@@ -47,6 +47,7 @@ export const useSetHeinzelLevel = (sessionId: string) => {
   const client = useQueryClient();
   return useMutation({
     scope: inTurn(sessionId),
+    networkMode: "always", // hz is on this computer: without the net, too, or every look after it would wait
     mutationFn: async (variables: LevelChange & { expectedRevision: number }) => {
       const view = await unwrap(
         api.POST("/heinzel/set-level", {

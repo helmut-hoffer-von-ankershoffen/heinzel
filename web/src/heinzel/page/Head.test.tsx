@@ -1,6 +1,6 @@
 // The top of a Heinzel's page: its look and its name are saved at once and can be taken back; what it helps with is a
 // sentence one can change.
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
@@ -67,13 +67,14 @@ function oneHeinzel(state = "awake") {
   return hz;
 }
 
-/** `answer`: what hz says to a change instead of saving it; `mood`: how the Heinzel is. */
+/** `answer`: what hz says to a change instead of saving it; `read`: when a read is answered; `mood`: how the Heinzel is. */
 function shown({
   role = "My day.",
   jobs = [view()],
   state = "awake",
   mood = null as HeinzelMood | null,
   answer = undefined as ((sent: Sent, hz: ReturnType<typeof oneHeinzel>) => unknown) | undefined,
+  read = undefined as ((now: typeof snapshot) => unknown) | undefined,
   beside = null as React.ReactNode,
 } = {}) {
   const profiles: Sent[] = [];
@@ -81,7 +82,7 @@ function shown({
   const hz = oneHeinzel(state);
   const now = heinzelJobs({ session_id: sessionId, role, jobs });
   const { calls } = mockApi({
-    "/api/heinzel/session": () => hz.now,
+    "/api/heinzel/session": () => (read ? read(hz.now) : hz.now),
     "/api/heinzel/level": () => ({ session_id: sessionId, level: "auto", profile_revision: hz.now.profile_revision }),
     "/api/heinzel/set-level": async (request: Request) => {
       if ((await request.clone().json()).expected_revision !== hz.now.profile_revision) return CHANGED;
@@ -294,6 +295,39 @@ describe("saving a look", () => {
     expect(hz.now.appearance?.hat).toBe("blue");
     expect(harder).not.toHaveTextContent("refused");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("saves a level and the look after it while the browser has no net: hz is on this computer", async () => {
+    const { hz } = shown({ beside: <Harder /> });
+    const harder = await screen.findByRole("button", { name: /Harder/ });
+    const { panel } = await editor();
+    onlineManager.setOnline(false);
+    try {
+      await user.click(harder);
+      await user.click(panel.getByRole("radio", { name: "Teal" }));
+      await waitFor(() => expect(hz.now.profile_revision).toBe(3));
+      expect(hz.now.appearance?.hat).toBe("teal");
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("keeps the new look when a read that began before the save is answered after it", async () => {
+    const late: (() => void)[] = [];
+    const { client } = shown({
+      // The first read is held, with what hz had when it was asked; the ones after it are answered at once.
+      read: (now) => (late.length ? now : new Promise((go) => late.push(() => go(now)))),
+    });
+    const { panel } = await editor();
+    act(() => void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
+    await waitFor(() => expect(late).toHaveLength(1));
+    await user.click(panel.getByRole("radio", { name: "Teal" }));
+    expect(await screen.findByText("Saved")).toBeVisible();
+    late[0]?.();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    // The held answer has had its time to arrive.
+    await act(() => new Promise((go) => setTimeout(go, 50)));
+    expect(panel.getByRole("radio", { name: "Teal" })).toBeChecked();
   });
 
   it("asks again when an answer was lost, as the same request", async () => {
