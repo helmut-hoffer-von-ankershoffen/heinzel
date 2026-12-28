@@ -95,8 +95,9 @@ const measured = (page) =>
     const box = document.querySelector("[data-chat-field]");
     const field = box.querySelector("textarea");
     const [outer, text] = [box, field].map((part) => part.getBoundingClientRect());
+    // All but the one that takes out a connector, above the text.
     const buttons = [...box.querySelectorAll("button")].filter(
-      (button) => button.getBoundingClientRect().top > text.top,
+      (button) => button.getBoundingClientRect().bottom > text.top + 20,
     );
     const places = buttons.map((button) => button.getBoundingClientRect());
     return {
@@ -108,6 +109,8 @@ const measured = (page) =>
       apart: places.every((place, index) => index === 0 || place.left >= places[index - 1].right - 0.5),
       finger: places.every((place) => place.height >= 41.5 && place.width >= 43.5),
       names: buttons.map((button) => button.ariaLabel),
+      /** Between the plus and the next button. */
+      gap: [(places[0].right + places[1].left) / 2, places[0].top + places[0].height / 2],
       ends: [places[0].left - outer.left, outer.right - places.at(-1).right].map(Math.round),
     };
   });
@@ -173,7 +176,7 @@ async function walk(browser, base, engine, [theme, mode], state) {
     await picture(width, "-empty");
 
     await field.fill(SENTENCE);
-    const { share, height, names, ends, ...sound } = await measured(page);
+    const { share, height, names, ends, gap: _, ...sound } = await measured(page);
     assert.ok(share >= 0.85, `${where}: the text has ${Math.round(share * 100)} % of the box`);
     assert.deepEqual(sound, { under: true, row: true, inside: true, apart: true, finger: true }, `${where}: ${names}`);
     assert.equal(names.length, buttons, `${where}: ${names}`);
@@ -201,14 +204,7 @@ async function walk(browser, base, engine, [theme, mode], state) {
   // middle stays there, and a button keeps its own press.
   await field.fill(SENTENCE);
   await page.getByRole("button", { name: "Add files, photos or connectors" }).focus();
-  const gap = await page.evaluate(() => {
-    const [plus, next] = [...document.querySelectorAll("[data-chat-field] button")]
-      .filter(
-        (button) => button.getBoundingClientRect().top > document.querySelector("textarea").getBoundingClientRect().top,
-      )
-      .map((button) => button.getBoundingClientRect());
-    return [(plus.right + next.left) / 2, plus.top + plus.height / 2];
-  });
+  const { gap } = await measured(page);
   const cursor = () =>
     field.evaluate((node) => (document.activeElement === node ? [node.selectionStart, node.selectionEnd] : null));
   assert.equal(await cursor(), null);
