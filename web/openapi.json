@@ -59499,7 +59499,7 @@
     },
     "/system/changelog/news": {
       "get": {
-        "description": "Show what is new in your version and the ones before it: at most eight plain sentences each, then its changes.\n\nThey are the sentences and titles the pull requests were merged with, not a summary: nothing is asked and nothing\nis made up. A test version has all of its own number before it. `hz system changelog` is the file itself, with\nevery commit.",
+        "description": "Show what is new in your version and the ones before it, in at most eight plain sentences each.\n\nThe changes of each follow below them. Sentences and titles are those the pull requests were merged with, not a\nsummary: nothing is asked and nothing is made up. A test version has all of its own number before it.\n`hz system changelog` is the file itself, with every commit.",
         "operationId": "system_changelog_news",
         "parameters": [
           {
@@ -59541,7 +59541,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what is new in your version and the ones before it: at most eight plain sentences each, then its changes.",
+        "summary": "Show what is new in your version and the ones before it, in at most eight plain sentences each.",
         "tags": [
           "system"
         ]
