@@ -13,8 +13,10 @@ related: 0046, 0180, 0193, 0219, 0224
 Heinzels of connected workspaces stand in the list with the name of their home
 ([0219](0219-two-workspaces-of-one-person-are-connected-directly.md)). A press led to that home, where this browser is
 not signed in. The person wants the normal chat where they sit, with the work and the data staying where the Heinzel
-lives. A connection may hand over messages, ask who is there and fetch notes. Acting as the person is far more than
-that, so this is a decision of its own. It amends points 2 and 8 of 0219.
+lives.
+
+A connection may hand over messages, ask who is there and fetch notes. Acting as the person is far more than that, so
+this is a decision of its own. It amends points 2 and 8 of 0219.
 
 ## Considered Options
 
