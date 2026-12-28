@@ -261,6 +261,8 @@ sign alone in `PaneTitle chrome`.
   inside a pane hands its actions to that row instead of drawing its own (`ContributionToggle frame`: a provider's
   switch gives its Share, Copy link, Open and Retry to the frame); a plugin's status item is data, so Core draws the
   same frame for every plugin pane.
+- A footer pane closes by Escape, a second press and a press beside it, also a finger's tap on a video frame; a scroll
+  closes nothing. For a finger on a small screen its title carries a plain X named "Close"; with a mouse it has none.
 - In development and tests, every open container is checked: a button or link outside the row, content after it, a
   second row, an action that is not a `PaneAction`, one without an icon or a name, words on more than the lead, and
   actions on more than one line fail loudly. An open footer pane also fails on an action row inside its content and
