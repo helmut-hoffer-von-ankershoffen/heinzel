@@ -359,10 +359,10 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
-| List all a Heinzel goes by, in the order it counts: your profile, its rules, its task, its folders' files. | — | — | — | `GET /api/heinzel/goes-by` |  |  |
+| List all a Heinzel goes by, in the order it counts, down to the files in its folders. | — | — | — | `GET /api/heinzel/goes-by` |  |  |
 | Show what an instruction file said when it was taken last, and what it says now. | — | — | — | `GET /api/heinzel/instructions-changes` |  |  |
 | Let a Heinzel go by one instruction file, or not; the file itself stays as it is. | — | — | — | `POST /api/heinzel/instructions-switch` | yes |  |
-| Let the changed text of an instruction file count for a Heinzel: exactly the one you saw, no later one. | — | — | — | `POST /api/heinzel/instructions-yes` | yes |  |
+| Let the changed text of an instruction file count for a Heinzel: exactly the one you saw. | — | — | — | `POST /api/heinzel/instructions-yes` | yes |  |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 

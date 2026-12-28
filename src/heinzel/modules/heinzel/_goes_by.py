@@ -25,7 +25,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_tools",
     "heinzel.modules.heinzel._space_changes",
     "heinzel.modules.heinzel._turn_talk",
-    "heinzel.modules.heinzel._who_it_is",
 ]
 
 import contextlib

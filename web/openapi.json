@@ -54362,7 +54362,7 @@
     },
     "/heinzel/goes-by": {
       "get": {
-        "description": "List all a Heinzel goes by, in the order it counts: your profile, its rules, its task, its folders' files.",
+        "description": "List all a Heinzel goes by, in the order it counts, down to the files in its folders.",
         "operationId": "heinzel_goes_by",
         "parameters": [
           {
@@ -54397,7 +54397,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List all a Heinzel goes by, in the order it counts: your profile, its rules, its task, its folders' files.",
+        "summary": "List all a Heinzel goes by, in the order it counts, down to the files in its folders.",
         "tags": [
           "heinzel"
         ]
@@ -54753,7 +54753,7 @@
     },
     "/heinzel/instructions-yes": {
       "post": {
-        "description": "Let the changed text of an instruction file count for a Heinzel: exactly the one you saw, no later one.",
+        "description": "Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.",
         "operationId": "heinzel_instructions_yes",
         "requestBody": {
           "content": {
@@ -54787,7 +54787,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Let the changed text of an instruction file count for a Heinzel: exactly the one you saw, no later one.",
+        "summary": "Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.",
         "tags": [
           "heinzel"
         ]

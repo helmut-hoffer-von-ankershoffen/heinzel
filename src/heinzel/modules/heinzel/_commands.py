@@ -17,12 +17,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._instruction_place",
-    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
     "heinzel.modules.heinzel._command_room",
     "heinzel.modules.heinzel._command_start",
+    "heinzel.modules.heinzel._instruction_place",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_closed",

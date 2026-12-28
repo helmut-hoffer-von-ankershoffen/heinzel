@@ -45,7 +45,7 @@ def register_goes_by_operations(module: Module) -> None:
 
     @module.operation(private=True, heads=HEADS, audience="everyday")
     def goes_by(kernel: Kernel, current: CurrentUser, service: SessionCrud, session_id: Identity) -> GoesBy:
-        """List all a Heinzel goes by, in the order it counts: your profile, its rules, its task, its folders' files."""
+        """List all a Heinzel goes by, in the order it counts, down to the files in its folders."""
         _person_only(current)
         return GoesByReader(kernel, service, session_id).all()
 
@@ -89,7 +89,7 @@ def register_goes_by_operations(module: Module) -> None:
         path: FilePath,
         digest: Annotated[str, Field(pattern=r"^[0-9a-f]{24}$", description="The text you saw, by its fingerprint.")],
     ) -> GoesBy:
-        """Let the changed text of an instruction file count for a Heinzel: exactly the one you saw, no later one."""
+        """Let the changed text of an instruction file count for a Heinzel: exactly the one you saw."""
         _person_only(current)
         reader = GoesByReader(kernel, service, session_id)
         top, each = reader.one(folder, path)

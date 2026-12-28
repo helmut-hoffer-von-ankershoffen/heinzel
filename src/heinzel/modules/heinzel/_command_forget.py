@@ -9,11 +9,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_keeper",
     "heinzel.modules.heinzel._command_kept",
     "heinzel.modules.heinzel._command_mark",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._space_record",
 ]
 

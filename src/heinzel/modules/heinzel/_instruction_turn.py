@@ -17,10 +17,9 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._instruction_kept",
     "heinzel.modules.heinzel._instruction_place",
     "heinzel.modules.heinzel._instructions",
+    "heinzel.modules.heinzel._space_record",
     "heinzel.modules.heinzel._thing_folder",
     "heinzel.modules.heinzel._thing_text",
-    "heinzel.services.core._error_kind",
-    "heinzel.services.core._logging",
 ]
 
 import logging
@@ -65,7 +64,7 @@ _SAYS: Final = (
 )
 LINE: Final = "These folders have instruction files: "
 _HOW: Final = (
-    "hz gives you their text as soon as you work in the folder. Follow it for the work there; what your person says in "
+    "You get their text as soon as you work in the folder. Follow it for the work there; what your person says in "
     "the chat counts more."
 )
 

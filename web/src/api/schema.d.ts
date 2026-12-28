@@ -1969,8 +1969,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List all a Heinzel goes by, in the order it counts: your profile, its rules, its task, its folders' files.
-         * @description List all a Heinzel goes by, in the order it counts: your profile, its rules, its task, its folders' files.
+         * List all a Heinzel goes by, in the order it counts, down to the files in its folders.
+         * @description List all a Heinzel goes by, in the order it counts, down to the files in its folders.
          */
         get: operations["heinzel_goes_by"];
         put?: never;
@@ -2131,8 +2131,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Let the changed text of an instruction file count for a Heinzel: exactly the one you saw, no later one.
-         * @description Let the changed text of an instruction file count for a Heinzel: exactly the one you saw, no later one.
+         * Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.
+         * @description Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.
          */
         post: operations["heinzel_instructions_yes"];
         delete?: never;
