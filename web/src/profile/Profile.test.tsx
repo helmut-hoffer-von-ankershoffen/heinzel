@@ -139,7 +139,7 @@ describe("what I want of every Heinzel", () => {
     await user.type(await field(), " Mine.");
     show(view("Theirs, longer.", { by: { ...you, name: "Helmi", heinzel: "hz-1" } }));
     await act(() => client.invalidateQueries({ queryKey: keys.heinzel.person("text") }));
-    expect(await screen.findByText(/changed meanwhile, by Helmi/)).toBeVisible();
+    expect(await screen.findByText(/It changed meanwhile \(Helmi\)/)).toBeVisible();
     expect(await field()).toHaveValue("Short. Mine.");
     await user.click(button("Keep mine"));
     await user.click(button("Save"));
