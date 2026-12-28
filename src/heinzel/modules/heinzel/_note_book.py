@@ -31,7 +31,7 @@ from pydantic import JsonValue
 from heinzel import CurrentUser, HeinzelError, clean_text
 from heinzel.modules.heinzel._note_folder import ENDING, TRASH, NoteFolder
 from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off
-from heinzel.modules.heinzel._note_index import Indexed, Look, NoteIndex
+from heinzel.modules.heinzel._note_index import PERSON, Indexed, Look, NoteIndex
 from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TEXT, Did, NoteBy, NoteMark, Whose, Written
 from heinzel.modules.heinzel._note_text import (
     Link,
@@ -105,6 +105,12 @@ class Open:
     def version(self) -> str:
         """The text in a few letters."""
         return print_of(self.text)
+
+    @property
+    def count(self) -> int:
+        """How often the profile of the person was written, on any of their Macs; by hand is once more."""
+        said = self.head.facts.get("count")
+        return (said if isinstance(said, int) and said > 0 else 0) + by_hand(self.head, self.text)
 
 
 def between(kernel: "Kernel") -> Any:  # noqa: ANN401 - the service of ADR 0219, which this branch does not have yet
@@ -280,6 +286,9 @@ class NoteBook:
             now = _fit(_with_more(now, add), look, before.note.folder)
             new_title = title_of(title) if title.strip() else before.note.title
             if before.note.about and new_title != before.note.title:
+                if before.note.about == PERSON:
+                    msg = "Your profile keeps its name: by that hz and your other Macs know it"
+                    raise HeinzelError(msg)
                 msg = f"This page is called as its Heinzel; give {before.note.title} another name instead"
                 raise HeinzelError(msg)
             its, new_tags = (before.head.tags, ()) if tags is None else self._meant(tags, look)
@@ -372,6 +381,10 @@ class NoteBook:
         )
         self.versions.add(head.note, version)
         more = {key: value for key, value in head.more.items() if key != "verified"}  # nobody has seen this text yet
+        if head.facts.get(PERSON) is True:  # whichever Mac wrote it last has the highest count
+            said = head.facts.get("count")
+            known = max(before.count if before is not None else 0, said if isinstance(said, int) else 0)
+            head = replace(head, facts={**head.facts, "count": known + 1})
         head = replace(head, version=version.number, by=whose.by, at=now, mark=mark, away=None, more=more)
         self.folder.write(path, as_file(title, head, text))
 
@@ -460,6 +473,27 @@ class NoteBook:
                 raise HeinzelError(msg)
             return self.opened(now)
 
+    def person(
+        self,
+        whose: Whose,
+        title: str,
+        make: Callable[[Look], tuple[Open | None, Head, str]],
+        *,
+        undoes: int | None = None,
+    ) -> Written:
+        """Write the profile of the person (`_person_profile`); nobody who follows a tag is told.
+
+        `make` gives the file that stands here, the head and the text of the new one, while nobody else writes.
+        """
+        with self.writing(), self.looking() as look:
+            before, head, text = make(look)
+            title = before.note.title if before is not None else title
+            path = before.note.path if before is not None else f"{self.folder.own}/{title}{ENDING}"
+            head = replace(head, note=head.note or (before.note.note if before is not None else _new_id()))
+            self._put(path, title, head, text, whose, before=before, undoes=undoes)
+            did: Did = "undone" if undoes is not None else "changed" if before is not None else "made"
+            return self._written(look, head.note, title, path, did, text)
+
     def _free(self, look: Look, name: str, page: Indexed | None) -> str:
         """The name of a Heinzel as the title of its page; with a number while something else is called so."""
         title, number = title_of(name), 1
@@ -535,7 +569,7 @@ class NoteBook:
         """
         with self.writing(), self.looking() as look:
             found = self._mine(look, note)
-            if found.note.about:
+            if found.note.about not in {"", PERSON}:
                 msg = f"This is the page of {found.note.title}; it goes when {found.note.title} is retired"
                 raise HeinzelError(msg)
             did = self._away(found, whose)

@@ -43,8 +43,10 @@ from heinzel.modules.heinzel._note_text import (
 )
 from heinzel.services.core._private_control import private_write
 
-_VERSION: Final = 4
+_VERSION: Final = 5
 """Another number makes every index anew."""
+PERSON: Final = "person"
+"""What the profile of the person is about (`_person_profile`); its head says it with the same word."""
 _WAIT: Final = 20.0
 """So many seconds a look waits for somebody else who has the index."""
 _SCHEMA: Final = """
@@ -95,7 +97,7 @@ class Indexed:
     begins: str
     kind: str
     about: str = ""
-    """The Heinzel whose page it is."""
+    """The Heinzel whose page it is; `person` for the profile of the person."""
 
     @property
     def folder(self) -> str:
@@ -357,7 +359,7 @@ class NoteIndex:
                 unread,
                 len(text),
                 head.kind,
-                str(head.facts.get("profile") or ""),
+                str(head.facts.get("profile") or (PERSON if head.facts.get(PERSON) is True else "")),
             ),
         ).lastrowid
         db.executemany("INSERT INTO tags VALUES(?, ?)", [(tag, row) for tag in head.tags])
@@ -508,8 +510,13 @@ class Look:
 
     def pages(self) -> list[Indexed]:
         """The pages of all Heinzels, also of those in other workspaces."""
-        asked = "SELECT * FROM notes WHERE about != '' AND NOT unread ORDER BY workspace = ? DESC, path"
-        return list(map(self._row, self._db.execute(asked, (self._own,))))
+        asked = "SELECT * FROM notes WHERE about NOT IN ('', ?) AND NOT unread ORDER BY workspace = ? DESC, path"
+        return list(map(self._row, self._db.execute(asked, (PERSON, self._own))))
+
+    def persons(self) -> list[Indexed]:
+        """The files that say they are the profile of the person: the one written here, and copies of others."""
+        asked = "SELECT * FROM notes WHERE about = ? AND NOT unread ORDER BY workspace = ? DESC, path"
+        return list(map(self._row, self._db.execute(asked, (PERSON, self._own))))
 
     @cached_property
     def kept(self) -> int:

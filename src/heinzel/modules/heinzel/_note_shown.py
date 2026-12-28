@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._note_head import by_hand, said_beside
+from heinzel.modules.heinzel._note_index import PERSON
 from heinzel.modules.heinzel._note_models import (
     Note,
     NoteEdge,
@@ -55,7 +56,7 @@ def row(book: "NoteBook", note: "Indexed", links: int, away: bool = False) -> No
         at=note.at,
         links=links,
         mark=note.mark,
-        heinzel=note.about or None,
+        heinzel=note.about if note.about not in {"", PERSON} else None,
         away=note.at if away else None,
     )
 
@@ -153,7 +154,7 @@ def _whole(book: "NoteBook", look: "Look", opened: "Open", number: int | None, *
         links_to=[_link(each).model_copy(update={"deleted": _deleted(each, gone)}) for each in to],
         linked_from=[_link(each) for each in back],
         versions=[each.seen() for each in reversed(kept)],
-        sections=in_parts(text) if note.about else [],
+        sections=in_parts(text) if note.about not in {"", PERSON} else [],
         can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text),
         shown=number,
     )
