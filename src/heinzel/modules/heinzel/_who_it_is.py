@@ -7,8 +7,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._answer_language",
     "heinzel.modules.heinzel._answer_words",
-    "heinzel.modules.heinzel._said_language",
 ]
 
 import contextlib
@@ -17,8 +17,8 @@ from itertools import islice
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._answer_language import ANOTHER, written_in
 from heinzel.modules.heinzel._answer_words import ANSWERING
-from heinzel.modules.heinzel._said_language import named
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -54,12 +54,12 @@ _FIRST: Final = 5
 
 
 def began_in(crud: "SessionCrud", session: str, events: Sequence[SessionEvent]) -> str:
-    """The language of the oldest message that tells one, by its English name; empty when none does."""
+    """The language of the oldest message that tells one, by its English name; empty for another, or when none does."""
     language = ""
     with contextlib.suppress(HeinzelError, OSError):
         said = islice((event for event in events if event.kind == "message.accepted"), _FIRST)
-        language = next((found for event in said if (found := named(crud.read_message(session, event).text))), "")
-    return language
+        language = next((found for event in said if (found := written_in(crud.read_message(session, event).text))), "")
+    return "" if language == ANOTHER else language
 
 
 def rules_of(crud: "SessionCrud", session: str, events: Sequence[SessionEvent]) -> str:

@@ -7,11 +7,13 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import Module, World, WorldLet
-from heinzel.modules.heinzel import _senses
+from heinzel.modules.heinzel import _senses, _who_made_it
 from heinzel.modules.heinzel._answer_words import ANSWERING
 from heinzel.modules.heinzel._senses import WORLD, Sheet, worlds_told
 from heinzel.modules.heinzel._who_it_is import WHO, rules_of
 from heinzel.modules.heinzel._who_made_it import CREATOR, CREATOR_HERE, creator_here
+from heinzel.modules.system.runner.chat._service import PREAMBLE
+from tests.unit.modules.heinzel_job_runs_test import house  # noqa: F401
 from tests.unit.modules.long_turn_test import desk, size  # noqa: F401
 from tests.unit.modules.turn_summary_test import talk  # noqa: F401
 from tests.unit.modules.turn_talk_test import lines
@@ -72,6 +74,39 @@ def test_the_creator_is_known_by_the_name_in_their_own_settings_and_nobody_else(
 def test_every_talk_hears_the_story_among_its_rules(talk: SimpleNamespace) -> None:  # noqa: F811
     talk.turn(1)
     assert WHO["English"] + ANSWERING in str(talk.asked[-1].instructions)
+    assert CREATOR_HERE["English"] not in str(talk.asked[-1].instructions)
+
+
+@pytest.mark.usefixtures("no_disk_waits")
+def test_the_creator_hears_in_their_own_talk_that_they_are_known(
+    talk: SimpleNamespace,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_who_made_it, "name_of_person", lambda _kernel: CREATOR)
+    talk.chat._playbook_kernel = talk.chat._tools_kernel
+    talk.turn(1)
+    assert WHO["English"] + ANSWERING + CREATOR_HERE["English"] in str(talk.asked[-1].instructions)
+
+
+@pytest.mark.usefixtures("no_disk_waits")
+def test_a_job_hears_the_story_and_not_who_its_person_is(
+    house: SimpleNamespace,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_who_made_it, "name_of_person", lambda _kernel: CREATOR)
+    house.job()
+    house.due()
+    assert WHO["English"].strip() in house.instructions
+    assert CREATOR_HERE["English"].strip() not in house.instructions
+
+
+def test_the_rule_to_say_this_app_leaves_the_names_of_the_story_alone() -> None:
+    assert "never “hz”" in ANSWERING
+    assert "when you tell your own story, name what it names" in ANSWERING
+
+
+def test_the_older_chat_names_the_creator_too() -> None:
+    assert CREATOR in PREAMBLE
 
 
 @pytest.mark.parametrize(
