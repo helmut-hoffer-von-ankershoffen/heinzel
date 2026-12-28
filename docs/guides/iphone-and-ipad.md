@@ -45,8 +45,10 @@ or photos** offers your photo library, the camera and Files. If you said no, all
 - **Quick start:** **Workspace**, **Write a Prompt**
 - **Music:** **Soundscape**, **Music and Chat**
 - **Lock Screen:** **Workspace**, **Connection Help**
+- **From my Heinzels:** a widget you asked a Heinzel for
 
-Open the app once a day. Widgets and the countdown lose their access after 24 hours.
+**From my Heinzels** shows new values for up to two weeks without you opening the app, and keeps the other widgets
+going too. Without it, open the app once a day: the widgets lose their access after 24 hours.
 
 ## Turn on the preview
 
