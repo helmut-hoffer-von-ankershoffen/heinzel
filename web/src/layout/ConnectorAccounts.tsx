@@ -4,12 +4,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useRef, useState, useSyncExternalStore } from "react";
 import { api, authorityMiddleware, unwrap } from "@/api/client";
-import { keys } from "@/api/keys";
 import { useConnectorAccess } from "@/api/queries";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { t } from "@/i18n";
+import { accountsChanged } from "./accountsChanged";
 import { ConnectorSignIn, forgetSignIn } from "./ConnectorSignIn";
 
 /** What is open: the name of an account to come, its sign-in, or one account's new name or sign-in. */
@@ -98,14 +98,7 @@ export function ConnectorAccounts({ name, title }: Readonly<{ name: string; titl
     // Also after a refusal: it may be gone from the list although its sign-in could not be deleted.
     onSettled: () => {
       setRemoving(null);
-      for (const queryKey of [
-        keys.system.connector.accesses,
-        keys.system.connector.list,
-        keys.system.config.show, // the first and the last account change what serves mail
-        ["org", "calendar"],
-        ["org", "agenda"],
-      ])
-        void client.invalidateQueries({ queryKey });
+      accountsChanged(client);
     },
   });
   const accounts = access.data?.accounts ?? [];

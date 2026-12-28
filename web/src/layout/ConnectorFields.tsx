@@ -4,11 +4,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { api, authorityMiddleware, unwrap } from "@/api/client";
-import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { accountsChanged } from "./accountsChanged";
 
 export type Field = components["schemas"]["ConnectorField"];
 
@@ -48,14 +48,7 @@ export function ConnectorFields({
       ),
     gcTime: 0, // the values are not kept for a retry
     onSuccess: () => {
-      for (const queryKey of [
-        keys.system.connector.accesses,
-        keys.system.connector.list,
-        keys.system.config.show, // the first and the last account change what serves mail
-        ["org", "calendar"],
-        ["org", "agenda"],
-      ])
-        void client.invalidateQueries({ queryKey });
+      accountsChanged(client);
       onEntered?.();
     },
   });
