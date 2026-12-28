@@ -36,8 +36,8 @@ Chosen option: **one tool on hz's own engine**, because policy, cards, limits an
 The person's word for a helper is **sub-Heinzel**; `helper` stays in the code.
 
 1. **A task, and if wanted a model, an effort and whether to wait.** The helper gets its task, what the Heinzel
-   passes on and who sent it (point 10), answers once and is gone. Without a word it thinks on the Heinzel's model with low effort; a model is
-   one of the Heinzel's own company.
+   passes on and who sent it (point 10), answers once and is gone. Without a word it thinks on the Heinzel's
+   model with low effort; a model is one of the Heinzel's own company.
    With the model `this-mac` the task goes to the small model on this Mac (ADR 0235), where one answers: no tools, no
    cost, only the task and what was passed on, and the answer says that it is that model's. What it can't do, the
    Heinzel's own AI does, and the answer says so.
@@ -73,4 +73,5 @@ The person's word for a helper is **sub-Heinzel**; `helper` stays in the code.
 ### Confirmation
 
 `tests/unit/modules/heinzel_helper_test.py`, `heinzel_helper_rights_test.py`, `heinzel_helper_marks_test.py`,
-`heinzel_helper_run_test.py`, `heinzel_sub_heinzel_test.py`, `heinzel_sub_heinzel_marks_test.py` and `heinzel_turn_mark_test.py`.
+`heinzel_helper_run_test.py`, `heinzel_sub_heinzel_test.py`, `heinzel_sub_heinzel_marks_test.py` and
+`heinzel_turn_mark_test.py`.
