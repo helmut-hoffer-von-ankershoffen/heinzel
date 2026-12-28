@@ -18,7 +18,7 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from heinzel import CallIdentity, Config, CurrentUser, HeinzelError, JobInactive, Notifications
 from heinzel.kernel import CapabilityView, Progress
-from heinzel.modules.heinzel import _job_runs
+from heinzel.modules.heinzel import _job_runs, _two_places
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_first import sample_line
@@ -37,6 +37,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.spec._ai_model_types import PluginModelError
+from heinzel.spec._place import BothPlaces, Place, Places
 from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings, service
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
@@ -169,6 +170,29 @@ def test_a_due_job_has_its_turn_and_its_report_stands_in_the_chat(house):
     assert "What to do: Say whether the blog is well." in house.prompts[0]
     assert house.prompts[0].endswith("the language of this sentence: “Say whether the blog is well.”")
     assert not list(folder_of(house.kernel.settings.state_dir).glob("*"))
+
+
+def test_a_run_hears_where_its_person_is_and_where_it_is_itself(house, monkeypatch):
+    """Else a brief at seven tells the weather of the wrong place (ADR 0251)."""
+
+    class Known(Places):
+        def both(self) -> BothPlaces:
+            lisbon, porto = (
+                Place(town="Lisbon", latitude=38, longitude=-9),
+                Place(town="Porto", latitude=41, longitude=-8),
+            )
+            return BothPlaces(person=lisbon, workspace=porto)
+
+        def person_clock(self):
+            return UTC
+
+        workspace_clock = person_clock
+
+    monkeypatch.setattr(_two_places, "_known", [Known()])
+    house.job()
+    house.due()
+    assert house.prompts[0].startswith("Right now. YOUR PERSON: in Lisbon. YOU: on a Mac in Porto. It is ")
+    assert "What to do: Say whether the blog is well." in house.prompts[0]
 
 
 def test_a_run_hears_nothing_of_the_chat_and_of_the_runs_before(house):

@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import json
@@ -41,6 +42,7 @@ from heinzel.modules.heinzel._senses import around
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import STOP, stop_wanted
+from heinzel.modules.heinzel._two_places import theirs
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -169,7 +171,7 @@ def mood_in(  # noqa: PLR0913 - whose mood, when, and who asks
 
 def mood_told(crud: "SessionCrud", session: str, now: datetime | None = None) -> str:
     """What it hears of its mood with the last message: few words, and none that may repeat private data."""
-    now = (now or crud.clock()).astimezone()
+    now = theirs(now or crud.clock())
     return _told(crud, session, mood_in(crud, session, now, hears_all=False, asked=True), now)
 
 
@@ -191,7 +193,7 @@ def mood_changed(crud: "SessionCrud", session: str, before: Sequence[str]) -> st
     One that is calm because nothing has happened hears nothing at all: that is how each begins. Nor does one that is
     happy only because of this talk: it knows that by its rules, and each new chat would pay for a line.
     """
-    now = crud.clock().astimezone()
+    now = theirs(crud.clock())
     mood = mood_in(crud, session, now, hears_all=False, asked=True)
     told = _told(crud, session, mood, now)
     if before:
@@ -204,7 +206,7 @@ def mood_changed(crud: "SessionCrud", session: str, before: Sequence[str]) -> st
 
 def mood_words(crud: "SessionCrud", session: str) -> str:
     """How another Heinzel is, for whoever asks: the mood, what led there, and what it says of it itself."""
-    now = crud.clock().astimezone()
+    now = theirs(crud.clock())
     mood = mood_in(crud, session, now, hears_all=False, asked=True, talking=True)
     return in_words(mood, now) + (f". It says: “{mood.said}”" if mood.said else "")
 

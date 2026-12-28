@@ -6729,7 +6729,7 @@ $ hz system place switch [OPTIONS]
 **Options**:
 
 * `--know / --no-know`: Whether hz may know where the device is; off forgets it.
-* `--jobs / --no-jobs`: Whether jobs and alerts use its place and clock.
+* `--jobs / --no-jobs`: Whether jobs and alerts use its place.
 * `--device <str>`: Which device, as `show` lists it; this one when left out.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.

@@ -319,7 +319,8 @@ class InteractiveTurn(TurnRecords):
             if prior := reply_in(events, turn):
                 return self._crud.read_message(session_id, prior)
             # From here on "at 7" and "here" are those of the device it was written on (ADR 0251).
-            hold.enter_context(answering(playbook_kernel, accepted.data if job is None else {}, accepted.ts))
+            beside, outside = accepted.data if job is None else {}, getattr(job, "outside", False) is True
+            hold.enter_context(answering(playbook_kernel, beside, accepted.ts, outside=outside))
             again = begins(events, turn)
             earlier = said_before(self._crud, session_id, events, accepted) if job is None else []
             read = turns_that_read(events)
@@ -354,7 +355,7 @@ class InteractiveTurn(TurnRecords):
                 *before_it_answers(toolbox),
                 *(pages_here(self._crud, session_id, hears_all=hears_all) if wakes else []),
             ]
-            if where := places_line(playbook_kernel) if wakes or job is not None else "":
+            if where := places_line(playbook_kernel, job=job is not None) if wakes or job is not None else "":
                 # Sent once and kept nowhere. The language again behind it: names of zones made an AI answer in German.
                 notes += [{"role": "system", "text": text} for text in (where, things.language()) if text]
             room -= len(json.dumps([*front, *notes], ensure_ascii=True))

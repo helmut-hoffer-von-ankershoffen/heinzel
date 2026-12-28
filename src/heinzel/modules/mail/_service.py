@@ -7,7 +7,7 @@ __lazy_modules__ = [
 import json
 import time
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, cast
 
 from heinzel import HeinzelError, Mail, MailContent, MailMessage, NotSupportedError, Window, clean_text
@@ -158,8 +158,10 @@ def _one_by_one(mail: Mail, wanted: Sequence[str]) -> dict[str, MailContent]:
     return opened
 
 
-def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
+def read_new(mail: Mail, hours: int, now: datetime, zone: tzinfo | None = None) -> NewMail:
     """What came into the inbox within `hours`: every mail counted, the newest listed, the first of these opened.
+
+    `zone`: of the person's clock (ADR 0251); None for that of this computer.
 
     Raises:
         HeinzelError: If the mailbox can't be read.
@@ -176,8 +178,8 @@ def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
             mail=sign_of(message.id),
             sender=_who(message),
             subject=_one_line(message.subject),
-            received_at=message.received_at.astimezone(),
-            day=f"{message.received_at.astimezone():%A, %d %B}",
+            received_at=message.received_at.astimezone(zone),
+            day=f"{message.received_at.astimezone(zone):%A, %d %B}",
             unread=_is_unread(message),
             others=max(0, len(message.recipients) - 1),
             mailing_list=(content := opened.get(message.id)) is not None and "list-id" in content.headers,
@@ -192,9 +194,9 @@ def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
     lines = _that_fit(lines)
     return NewMail(
         warnings=warnings,
-        since=since.astimezone(),
+        since=since.astimezone(zone),
         covers=(
-            f"Your inbox from {since.astimezone():%A, %d %B, %H:%M} to now, {now.astimezone():%A, %H:%M}. "
+            f"Your inbox from {since.astimezone(zone):%A, %d %B, %H:%M} to now, {now.astimezone(zone):%A, %H:%M}. "
             "Whether mail came before is not known."
         ),
         left_out=len(found) - len(lines),

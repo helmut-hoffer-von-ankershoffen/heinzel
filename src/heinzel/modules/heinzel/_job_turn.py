@@ -140,6 +140,11 @@ class JobTurn:
     searches: bool = False
     """Whether it may search the web, not only open an address."""
 
+    @property
+    def outside(self) -> bool:
+        """Whether its answer may go to somebody outside; then it isn't told where its person is (ADR 0251)."""
+        return False
+
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).
 

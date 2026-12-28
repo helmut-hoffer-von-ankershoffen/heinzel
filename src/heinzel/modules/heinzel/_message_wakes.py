@@ -63,7 +63,7 @@ from heinzel.modules.heinzel._taken_up import TakenUp
 from heinzel.modules.heinzel._topics import Topics
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_now import UNSEEN
-from heinzel.modules.heinzel._two_places import outside_a_question
+from heinzel.modules.heinzel._two_places import answering, outside_a_question
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
@@ -232,7 +232,7 @@ class MessageWakes(JobRuns):
             try:
                 if not self._messages.facts().wakes(session, datetime.now(UTC), self._at_once(session)):
                     return
-                with self._messages.waking(session), _places:
+                with self._messages.waking(session), _places, answering(self._kernel, {}, datetime.now(UTC)):
                     if not self._once(session, ends):
                         return
             except HeinzelError as exc:

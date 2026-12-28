@@ -9,7 +9,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +18,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CallIdentity, Config, CurrentUser, HeinzelError, NothingDue, Notifications
 from heinzel.kernel import CapabilityView, Progress
-from heinzel.modules.heinzel import _message_tools, _message_wakes
+from heinzel.modules.heinzel import _message_tools, _message_wakes, _two_places
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_tools import NEW
@@ -42,6 +42,9 @@ from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_progress import own_step
+from heinzel.services.ai._callers import calling
+from heinzel.spec._agent_write_policy import Caller
+from heinzel.spec._place import BothPlaces, Place, Places, who_asks
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_runs_test import ALL, Notices
 from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
@@ -72,6 +75,26 @@ class Heard:
 def framed(text: str) -> list[dict]:
     inside = text.split("<messages-of-heinzels-", 1)[1].split(">", 1)[1]
     return json.loads(inside.split("</messages-of-heinzels-", 1)[0])
+
+
+class AtHome(Places):
+    """The person is in Lisbon, and who answers an outside agent isn't told so."""
+
+    def __init__(self) -> None:
+        self.outside: set[bool] = set()
+
+    def both(self) -> BothPlaces:
+        asker = who_asks()
+        self.outside.add(asker is not None and asker.outside)
+        if asker is not None and asker.outside:
+            return BothPlaces()
+        return BothPlaces(person=Place(town="Lisbon", latitude=38.7, longitude=-9.1))
+
+    def person_clock(self) -> tzinfo:
+        return UTC
+
+    def workspace_clock(self) -> tzinfo:
+        return UTC
 
 
 Mind = Callable[[Heard], tuple[str, dict] | str]
@@ -347,6 +370,25 @@ def test_who_asks_from_outside_gets_nothing_out_of_the_notes_also_through_anothe
     for _, heard in crew.heard:
         assert not heard.tools & {"note_search", "note_read", "tag_list"}
         assert "Tuesdays" not in heard.prompt
+
+
+@pytest.mark.parametrize("kind", ["local-agent", "heinzel"])
+def test_whom_a_message_of_an_outside_agent_reaches_through_another_is_not_told_the_place(crew, monkeypatch, kind):
+    """The rule holds for the whole chain: else the one who is asked could answer with the person's place (ADR 0251)."""
+    places = AtHome()
+    crew.services[Places] = places
+    monkeypatch.setattr(_two_places, "_known", [])
+    crew.make("Nele")
+    crew.minds = {"Helmi": asks(["Nele"], "Where is our person?"), "Nele": answers("I don't know.")}
+    with calling(Caller(kind, "a1", session="a1" if kind == "heinzel" else None)):
+        crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="Where is your person?"))
+    with calling(None):
+        asyncio.run(crew.chat.answer(crew.helmi, "ask-1"))
+        crew.settle()
+    prompts = [heard.prompt for name, heard in crew.heard if name == "Nele"]
+    assert prompts
+    assert places.outside == {kind != "heinzel"}
+    assert all(("Lisbon" in prompt) is (kind == "heinzel") for prompt in prompts)
 
 
 @pytest.mark.parametrize(("shares_all", "goes"), [(True, True), (False, False)])

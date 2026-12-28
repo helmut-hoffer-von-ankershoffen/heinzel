@@ -75,6 +75,8 @@ class Switches(BaseModel):
     jobs: dict[str, bool] = Field(default_factory=dict[str, bool])
     forgotten: dict[str, bool] = Field(default_factory=dict[str, bool])
     """What the person had forgotten: it stays away until they press “Use where I am” again."""
+    workspace_from: str = ""
+    """The device whose app said where the workspace is when that was forgotten: a press there brings it back."""
     tell_others: bool = True
     lost: bool = False
     """The file was there and could not be read: nobody knows what was off, so all counts as off until it is set."""

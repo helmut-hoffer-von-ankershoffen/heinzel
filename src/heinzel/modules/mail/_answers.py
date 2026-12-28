@@ -13,7 +13,7 @@ __lazy_modules__ = [
 
 import re
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import Final
 
 from heinzel import HeinzelError, Mail, MailContent, MailDraft, MailMessage, Window, clean_text
@@ -55,8 +55,8 @@ def _id_of(mail: Mail, sign: str, now: datetime) -> str:
     raise HeinzelError(msg)
 
 
-def show_mail(mail: Mail, sign: str, now: datetime) -> OneMail:
-    """The mail behind `sign` with its whole text.
+def show_mail(mail: Mail, sign: str, now: datetime, zone: tzinfo | None = None) -> OneMail:
+    """The mail behind `sign` with its whole text; its day is on the clock of `zone`, else on this computer's.
 
     Raises:
         HeinzelError: If there is none, or it can't be read.
@@ -67,8 +67,8 @@ def show_mail(mail: Mail, sign: str, now: datetime) -> OneMail:
         mail=sign,
         sender=who(content.message),
         subject=one_line(content.message.subject),
-        received_at=content.message.received_at,
-        day=f"{content.message.received_at.astimezone():%A, %d %B}",
+        received_at=content.message.received_at.astimezone(zone),
+        day=f"{content.message.received_at.astimezone(zone):%A, %d %B}",
         text=text[:_WHOLE],
         cut=len(text) > _WHOLE,
     )
