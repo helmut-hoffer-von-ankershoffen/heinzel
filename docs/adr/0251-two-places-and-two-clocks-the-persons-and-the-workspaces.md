@@ -99,7 +99,7 @@ Chosen option: **both places, each from its own device, the person's bound to th
 14. `system.place.ask_online` is on at first and stands in Settings beside the town. It is read again right before a
     question goes out, as are “Know where I am”, “Forget” and the place itself, so what was switched off meanwhile asks
     nothing. Settings that can't be read count as off. `system.place.town_service` names another Photon.
-15. A point is asked in the background and known with the next look. Who has just typed a name waits up to five seconds
+15. A point is asked in the background and known with the next look. Whoever typed a name waits up to five seconds
     and then reads that there is no such town, or that the map didn't answer (`hz system place look-up` in a terminal).
 16. All hz of a user together ask at most one question a second and one about a point in ten minutes, none for an hour
     after a failure or a try that nobody saw the end of, and none twice: an answer holds for two kilometres around. It

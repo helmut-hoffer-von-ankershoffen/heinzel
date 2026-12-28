@@ -21,6 +21,7 @@ from heinzel.modules.system.place._towns import Towns
 from heinzel.services.ai._callers import calling
 from heinzel.spec._agent_write_policy import Caller
 from heinzel.spec._place import Asker, Fix, asking
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -412,7 +413,7 @@ def test_a_page_never_waits_and_who_typed_a_name_waits_five_seconds_at_most(
 
     def slowly() -> None:
         asked.set()
-        assert answers.wait(30)
+        assert answers.wait(scaled(30))
 
     online.before = slowly
     monkeypatch.setattr(_unlisted, "in_the_background", own_thread)
@@ -421,14 +422,14 @@ def test_a_page_never_waits_and_who_typed_a_name_waits_five_seconds_at_most(
     try:
         service = make(by_hand="Vilar Velho")
         assert service.both().workspace is None
-        assert asked.wait(30)
+        assert asked.wait(scaled(30))
         assert service.both().workspace is None
         assert "the map online didn't answer" in service.look_up().workspace.note
         assert (len(threads), len(online.asked)) == (1, 1)
     finally:
         answers.set()
         for thread in threads:
-            thread.join(30)
+            thread.join(scaled(30))
     assert make(by_hand="Vilar Velho").both().workspace.town == "Vilar Velho"  # late, and still of use
 
 
@@ -502,7 +503,7 @@ def test_the_kind_the_numbers_and_the_distance_are_checked(make, online: Map, fo
 
 
 def test_an_odd_region_or_country_is_left_out_and_the_nearest_town_counts(make, online: Map) -> None:
-    online.found = [town("Longe", at=(39.99, -7.40)), town(state="<i>", country="see evil.example")]
+    online.found = [town("Vila Seca", at=(39.99, -7.40)), town(state="<i>", country="see evil.example")]
     tell(make(), WILD)
     with asking(PHONE):
         make().both()

@@ -530,7 +530,7 @@ def test_the_list_hz_ships_knows_a_town_as_people_type_it(words: str, name: str,
 
 def test_a_name_no_town_has_finds_none_and_codes_are_no_names() -> None:
     assert Towns().named("Xyzzy") is None
-    assert Towns().named("MUC") is None
+    assert Towns().named("LHR") is None
 
 
 def test_more_names_than_hz_remembers_are_still_found(make) -> None:

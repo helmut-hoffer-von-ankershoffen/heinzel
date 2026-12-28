@@ -40,7 +40,7 @@ def plain(name: str) -> str:
 def other_names(row: list[str]) -> str:
     """What else a larger town is called, in Latin letters and folded with `plain`.
 
-    No codes such as MUC, and nothing in small letters alone: so GeoNames spells what stands in another script.
+    No codes such as LHR, and nothing in small letters alone: so GeoNames spells what stands in another script.
     """
     if int(row[14] or 0) < KNOWN or row[7] == QUARTER:
         return ""
