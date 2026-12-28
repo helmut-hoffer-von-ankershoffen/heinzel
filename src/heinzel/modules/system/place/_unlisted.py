@@ -158,6 +158,9 @@ class Unlisted:
                 self._asked.failed(this, service, self._clock())
                 log_event(logger, "place.online.ask", level=logging.WARNING, outcome="error", error=broke(exc))
                 return
+            except Exception:
+                self._asked.failed(this, service, self._clock())
+                raise
             point = None if isinstance(question, str) else question
             answer = Answer(at=self._clock(), point=point, town=town)
             if whose == BY_HAND:

@@ -41,6 +41,7 @@ def looks_like_a_name(text: str) -> bool:
 
 
 def _named(text: str) -> str:
+    text = unicodedata.normalize("NFC", text)  # accents may come as signs of their own
     if not looks_like_a_name(text):
         msg = "no name of a town"
         raise ValueError(msg)
@@ -48,6 +49,7 @@ def _named(text: str) -> str:
 
 
 def _or_nothing(text: str) -> str:
+    text = unicodedata.normalize("NFC", text)
     return text if looks_like_a_name(text) else ""
 
 

@@ -101,12 +101,17 @@ Chosen option: **both places, each from its own device, the person's bound to th
     nothing. Settings that can't be read count as off. `system.place.town_service` names another Photon.
 15. A point is asked in the background and known with the next look. Whoever typed a name waits up to five seconds
     and then reads that there is no such town, or that the map didn't answer (`hz system place look-up` in a terminal).
+    A request ends after four seconds, whatever still comes.
 16. All hz of a user together ask at most one question a second and one about a point in ten minutes, none for an hour
-    after a failure or a try that nobody saw the end of, and none twice: an answer holds for two kilometres around. It
-    lies with the place it is about and goes with it, so there is still no history. Answers to typed names stay in the
-    cache folder, the last fifty. Where hz can't write that down, it asks nothing.
+    after a failure, an answer hz can't read or a try that nobody saw the end of. The answer about a point holds for two
+    kilometres around. It lies with the place it is about and goes with it. So whoever goes back and forth between two
+    villages the list lacks has each asked about again: that is the price of keeping no history. Answers to typed names
+    stay in the cache folder, the last fifty, and none of these is asked twice; a no holds for a month. Where hz can't
+    write that down, it asks nothing.
 17. Anybody may write in that map. A name counts only as a short one in Latin letters without a digit, a link or markup,
-    of a town, with numbers that fit, at most 20 km away; a typed name also has to be the one found. The AI hears it in
+    of a town, with numbers that fit, at most 20 km away; a typed name also has to be the one found, with all
+    its words. One exception: a name typed without any Latin letter gets the first town the service finds, for it has
+    translated the name and hz can't compare the two. Settings show at once which town that is. The AI hears the name in
     quotation marks, which it can't hold itself, as a name and never an instruction. `Place.credit` tells everybody else
     whose it is, and “© OpenStreetMap contributors” stands where hz shows it.
 

@@ -10,21 +10,26 @@ __lazy_modules__ = ["heinzel.modules.system.place._towns"]
 import http.client
 import json
 import re
+import socket
+import threading
+import time
+import unicodedata
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any, Final, cast, override
+from contextlib import suppress
+from typing import Any, Final, Self, cast, override
 from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
 from heinzel import __version__
-from heinzel.modules.system.place._answer import OnlineTown, Question, looks_like_a_name
+from heinzel.modules.system.place._answer import OnlineTown, Question
 from heinzel.modules.system.place._towns import REACH_KM, plain
 from heinzel.spec._place import kilometres
 
 SECONDS: Final = 4.0
-"""How long one step of a request may take; less than a person waits who has typed a name."""
+"""How long a whole request may take, whatever still comes; less than a person waits who has typed a name."""
 _WHO: Final = f"heinzel/{__version__} (+https://heinzel.team/)"
 _MOST: Final = 256 * 1024
 _ANSWERS: Final = 10
@@ -68,17 +73,96 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         """Another address would hear what was meant for this one."""
 
 
+class _Clock:
+    """One time for a whole request: when it is over, the socket is shut under whoever still reads from it."""
+
+    def __init__(self, seconds: float) -> None:
+        self._until, self._timer = time.monotonic() + seconds, threading.Timer(0, lambda: None)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._timer.cancel()
+
+    def left(self) -> float:
+        """The seconds that are left.
+
+        Raises:
+            TimeoutError: If the time is over.
+        """
+        if (left := self._until - time.monotonic()) <= 0:
+            raise TimeoutError
+        return left
+
+    def watch(self, opened: socket.socket) -> None:
+        """Shut this one when the time is over."""
+
+        def shut() -> None:
+            with suppress(OSError):  # past the encryption: that one belongs to the thread that reads
+                socket.socket.shutdown(opened, socket.SHUT_RDWR)
+
+        self._timer = threading.Timer(self.left(), shut)
+        self._timer.daemon = True
+        self._timer.start()
+
+
+class _Timed(http.client.HTTPConnection):
+    """A connection on the clock of its request."""
+
+    clock: _Clock
+
+    @override
+    def connect(self) -> None:
+        super().connect()
+        self.sock.settimeout(self.clock.left())  # for the handshake too, which comes next
+
+    @override
+    def getresponse(self) -> http.client.HTTPResponse:
+        self.clock.watch(self.sock)
+        return super().getresponse()
+
+
+class _TimedTLS(http.client.HTTPSConnection, _Timed):
+    """The same with encryption: its handshake begins where `_Timed.connect` ends."""
+
+
+class _OnTheClock(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
+    def __init__(self, clock: _Clock) -> None:
+        super().__init__()
+        self._clock = clock
+
+    def _open(self, kind: type[_Timed], req: urllib.request.Request) -> http.client.HTTPResponse:
+        def connection(host: str, timeout: float) -> _Timed:
+            made = kind(host, timeout=timeout)
+            made.clock = self._clock
+            return made
+
+        return self.do_open(cast("Any", connection), req)
+
+    @override
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self._open(_Timed, req)
+
+    @override
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self._open(_TimedTLS, req)
+
+
 def _get(url: str, seconds: float) -> bytes:
     """The answer to one request; the seam tests fake, for no test asks the real service.
 
     Raises:
-        NoAnswerError: If it can't be reached, answers with an error or another address, or says too much.
+        NoAnswerError: If it can't be reached, answers with an error or another address, says too much or takes longer.
     """
     headers = {"Accept": "application/json", "User-Agent": _WHO}
     try:
         request = urllib.request.Request(url, headers=headers)  # noqa: S310 - the setting takes https alone
-        with urllib.request.build_opener(_NoRedirects).open(request, timeout=seconds) as response:
-            body: bytes = response.read(_MOST + 1)
+        with _Clock(seconds) as clock:
+            opener = urllib.request.build_opener(_NoRedirects, _OnTheClock(clock))
+            with opener.open(request, timeout=seconds) as response:
+                body: bytes = response.read(_MOST + 1)
+            clock.left()  # a socket that was shut looks like the end of an answer
     except urllib.error.HTTPError as error:
         error.close()
         raise NoAnswerError from error
@@ -123,8 +207,10 @@ def _table(value: object) -> Mapping[str, Any]:
 
 
 def _is_a_town(about: Mapping[str, Any]) -> bool:
-    kind = about.get("osm_key"), about.get("osm_value")
-    return kind == ("boundary", "administrative") or (kind[0] == "place" and kind[1] in _KINDS)
+    key, value = about.get("osm_key"), about.get("osm_value")
+    if not isinstance(key, str) or not isinstance(value, str):
+        return False
+    return (key, value) == ("boundary", "administrative") or (key == "place" and value in _KINDS)
 
 
 def _words(text: str) -> list[str]:
@@ -136,9 +222,10 @@ def _meant(question: str, found: list[tuple[OnlineTown, str]], knows: Callable[[
     typed, _, where = (part.strip() for part in question.partition(","))
     if where and knows(where):
         found = [(town, lies) for town, lies in found if set(_words(where)) <= set(_words(lies))]
-    if not looks_like_a_name(typed):  # in other letters: the service has translated it
+    if not (asked := _words(typed)):
+        return None
+    if not any("LATIN" in unicodedata.name(sign, "") for sign in typed):  # another script: the service translated it
         return found[0][0] if found else None
-    asked = _words(typed)
     same = [town for town, _ in found if _words(town.name) == asked]
     alike = [town for town, _ in found if set(asked) <= set(_words(town.name))]
     return next(iter([*same, *alike]), None)

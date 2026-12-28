@@ -487,9 +487,11 @@ def test_whatever_breaks_leaves_the_place_without_a_name_and_no_more(make, onlin
         raise RuntimeError(msg)
 
     online.before = breaks
-    assert not make(by_hand="Vilar Velho").look_up().workspace.known
+    assert "the map online didn't answer" in make(by_hand="Vilar Velho").look_up().workspace.note
     assert "place.online.broke" in caplog.text
     assert "Vilar Velho" not in caplog.text
+    make(NOW + timedelta(minutes=59), by_hand="Vilar Seco").look_up()
+    assert len(online.asked) == 1  # it counts as a failure
 
 
 # What is taken of an answer -----------------------------------------------------------------------------------------
@@ -542,6 +544,18 @@ def test_the_kind_the_numbers_and_the_distance_are_checked(make, online: Map, fo
         assert make().both().person.town == ""
 
 
+@pytest.mark.parametrize("odd", [[], {}, 7, None])
+def test_an_odd_kind_leaves_out_that_one_town(make, online: Map, odd: object) -> None:
+    online.found = [town("Vilar", osm_value=odd), town("Vilar", osm_key=odd), town()]
+    assert make(by_hand="Vilar").look_up().workspace.place.town == "Vilar Velho"
+
+
+def test_accents_that_come_as_signs_of_their_own_are_put_together(make, online: Map) -> None:
+    online.found = [town("Pio\u0301da\u0303o", state="E\u0301vora")]
+    place = make(by_hand="Piodao").look_up().workspace.place
+    assert (place.town, place.region) == ("Pi\u00f3d\u00e3o", "\u00c9vora")
+
+
 def test_an_odd_region_or_country_is_left_out_and_the_nearest_town_counts(make, online: Map) -> None:
     online.found = [town("Vila Seca", at=(39.99, -7.40)), town(state="<i>", country="see evil.example")]
     tell(make(), WILD)
@@ -568,6 +582,11 @@ def test_what_is_no_answer_counts_as_a_failure(monkeypatch: pytest.MonkeyPatch, 
         ("Vilar, Portugal", ["Vilar"], "Vilar"),
         ("Vilar, Porto", ["Vilar"], None),  # Porto is a region of the list, and this one lies elsewhere
         ("Вилар", ["Vilar"], "Vilar"),
+        ("Вилар!", ["Vilar"], "Vilar"),
+        # A sign no name has makes no other script of it.
+        *((typed, ["Vilar"], None) for typed in ("Vilra/Xyz", "Vilra!", "Vilra & Umgebung", "me@example.org")),
+        *((typed, ["Vilar"], None) for typed in ("Вилар Xyz", ", Spain", "?!, Spain")),
+        ("Frankfurt/Oder", ["Frankfurt", "Frankfurt (Oder)"], "Frankfurt (Oder)"),
     ],
 )
 def test_the_town_that_was_meant(make, online: Map, typed: str, found: list[str], name: str | None) -> None:
