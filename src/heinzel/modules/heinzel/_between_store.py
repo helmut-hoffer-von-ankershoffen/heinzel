@@ -11,13 +11,13 @@ import contextlib
 import json
 import os
 import sqlite3
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._between_models import Handed, NoteName, Person, Shares, Stand
+from heinzel.modules.heinzel._between_models import Handed, NoteName, Person, Shares, Stand, Together
 from heinzel.services.core._private_control import private_directory
 
 FOLDER: Final = Path("heinzel") / "between"
@@ -56,6 +56,12 @@ CREATE TABLE IF NOT EXISTS erased (connection TEXT NOT NULL, note TEXT NOT NULL,
   PRIMARY KEY (connection, note)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS had_notes (connection TEXT NOT NULL PRIMARY KEY) STRICT;
+CREATE TABLE IF NOT EXISTS switched_off (connection TEXT NOT NULL, what TEXT NOT NULL,
+  PRIMARY KEY (connection, what)
+) STRICT;
+CREATE TABLE IF NOT EXISTS skills_with (connection TEXT NOT NULL, mac TEXT NOT NULL,
+  PRIMARY KEY (connection, mac)
+) STRICT;
 CREATE TABLE IF NOT EXISTS parted (name TEXT NOT NULL, address TEXT NOT NULL, at REAL NOT NULL,
   PRIMARY KEY (name, address)
 ) STRICT
@@ -238,7 +244,8 @@ class Store:
     def forget(self, connection: str) -> None:
         """Drop a connection and all that belongs to it, also what the person handed over to it."""
         with self._open() as db:
-            for table in ("nonce", "handed", "copy", "refused", "nameless", "erased", "had_notes"):
+            beside = ("nameless", "erased", "had_notes", "switched_off", "skills_with")
+            for table in ("nonce", "handed", "copy", "refused", *beside):
                 db.execute(f"DELETE FROM {table} WHERE connection=?", (connection,))  # noqa: S608 - fixed names
             db.execute("DELETE FROM connection WHERE id=?", (connection,))
 
@@ -356,6 +363,37 @@ class Store:
         """This note is not here any more."""
         with self._open() as db:
             db.execute("DELETE FROM copy WHERE connection=? AND path=?", (connection, path))
+
+    # Skills -----------------------------------------------------------------------------------------------------------
+
+    def shares_skills(self, connection: Connection) -> bool:
+        """Whether the skills go there."""
+        return self.allows(connection, "skills")
+
+    def allows(self, connection: Connection, what: Together) -> bool:
+        """Whether the person lets this go there and come here: yes where all is shared, until they switch it off."""
+        if not connection.joined or connection.shares != "everything":
+            return False
+        with self._open() as db:
+            words = "SELECT 1 FROM switched_off WHERE connection=? AND what=?"
+            return db.execute(words, (connection.id, what)).fetchone() is None
+
+    def allow(self, connection: str, what: Together, *, on: bool) -> None:
+        """Switch it on or off; nothing for a connection that is not there any more."""
+        put = "INSERT INTO switched_off SELECT id, ?2 FROM connection WHERE id=?1 ON CONFLICT DO NOTHING"
+        drop = "DELETE FROM switched_off WHERE connection=?1 AND what=?2"
+        with self._open() as db:
+            db.execute(drop if on else put, (connection, what))
+
+    def new_macs(self, connection: str, names: Iterable[str]) -> list[str]:
+        """Note who gets the skills by way of this connection, and say which of them are new."""
+        with self._open() as db:
+            words = "SELECT mac FROM skills_with WHERE connection=?"
+            known = {row["mac"] for row in db.execute(words, (connection,))}
+            new = sorted({*names} - known)
+            put = "INSERT INTO skills_with SELECT id, ? FROM connection WHERE id=? ON CONFLICT DO NOTHING"
+            db.executemany(put, [(name, connection) for name in new])
+        return new
 
     # What the person hands over ---------------------------------------------------------------------------------------
 

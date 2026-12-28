@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable, Generator, Sequence
 from http import HTTPStatus
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Final, Literal, Protocol
 
 from packaging.version import InvalidVersion, Version
 from pydantic import ValidationError
@@ -33,6 +33,9 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel._between_call import Carrier, NotThereError
 from heinzel.modules.heinzel._between_keys import Keys, Signer, answer_fits, sign_request
 from heinzel.modules.heinzel._between_models import (
+    FARTHEST,
+    MOST_BEHIND,
+    Behind,
     Hello,
     NoteName,
     NoteNames,
@@ -45,9 +48,12 @@ from heinzel.modules.heinzel._between_models import (
     Wire,
 )
 from heinzel.modules.heinzel._between_notes import Copies, digest, usable
+from heinzel.modules.heinzel._between_skills import LinkedSkills, SkillPart, SkillStates, WantSkill
 from heinzel.modules.heinzel._between_store import Connection, Store
 from heinzel.modules.heinzel._move_between import Moving
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
+from heinzel.modules.heinzel._skill_between import MOST, Facts
+from heinzel.modules.heinzel._skill_records import ChangedMeanwhileError
 from heinzel.services.core._private_control import private_directory
 
 _EVENTS = get_logger("heinzel.between")
@@ -195,12 +201,16 @@ class Visits:
         *,
         notes: Callable[[Connection], str | None],
         copies: Callable[[Connection], Copies],
+        skills: LinkedSkills,
         moves: Moving | None = None,
+        news: "Callable[[Connection, list[str]], None] | None" = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """`notes`: all notes this side shares with a connection in one hash; `copies`: where that one's notes go.
 
-        `moves`: goes on with the Heinzels that move there or come from there.
+        `skills`: those of this side, for each connection that shares them; `moves`: goes on with the Heinzels that
+        move there or come from there; `news`: hears which Macs get the skills by a connection for the first
+        time.
         """
         self._moves = moves
         self.take_heinzels = set[str]()
@@ -211,10 +221,21 @@ class Visits:
         """What each workspace said last that its notes are, in one hash."""
         self._told = dict[str, str | None]()
         """What this one said last that its own are."""
+        self._skills = skills
+        self.skills_there = dict[str, str | None]()
+        """What each said last that its skills are; None while it does not share them."""
+        self.behind = dict[str, dict[str, int]]()
+        """The Macs that get the skills by way of each one, and how far they are."""
+        self._news = news
+        self._took = dict[str, str]()
+        """Of that, what was taken to the end."""
+        self._told_skills = dict[str, str | None]()
         self.problems = dict[str, str]()
         """What is wrong with a workspace that answers, for the person."""
         self._unknown = dict[str, float]()
         """Since when nothing but strangers answers where a workspace was."""
+        self.skill_problems = dict[str, str]()
+        """Which skills of it can't be brought here, and why."""
 
     @contextlib.contextmanager
     def _alone(self, connection: str) -> Generator[None]:
@@ -248,6 +269,7 @@ class Visits:
                 self._hand_over(greeted)
                 self._move(greeted)
                 self._fetch(greeted)
+                self._fetch_skills(greeted)
             except NotThereError as nobody:
                 self.problems.pop(connection, None)
                 if not now.joined or not isinstance(nobody, NotKnownThereError):
@@ -277,7 +299,11 @@ class Visits:
         """Say how it stands here and hear how it stands there; None while a press is missing."""
         mine = self._digest(now) if now.joined else None
         self._told[now.id] = mine
-        hello = Hello(state="joined" if now.joined else "asked", notes=mine, hz=__version__ if now.joined else "")
+        skills = self._told_skills[now.id] = self._skills.digest(now) if now.joined else None
+        version = __version__ if now.joined else ""
+        state: Literal["asked", "joined"] = "joined" if now.joined else "asked"
+        behind = self.told_behind(now)
+        hello = Hello(state=state, notes=mine, hz=version, skills=skills, behind=behind)
         who = self._asking.ask(now, "who", hello, Who)
         if who.state != "joined":
             return None
@@ -288,7 +314,35 @@ class Visits:
         greeted = self._store.connection(now.id)
         if greeted is not None and who.notes is not None:
             self._announced[now.id] = who.notes
+        self.skills_there[now.id] = who.skills
+        self._hears_behind(now.id, who.behind)
         return greeted
+
+    def told_behind(self, to: Connection) -> list[Behind]:
+        """The Macs that get the skills of this one, beside the one that hears it."""
+        if not self._store.shares_skills(to):
+            return []
+        found = dict[str, int]()
+        for each in self._store.connections():
+            if each.id != to.id and self._goes_both_ways(each):
+                farther = {name: away + 1 for name, away in self.behind.get(each.id, {}).items()}
+                for name, away in {**farther, each.name: 1}.items():
+                    found[name] = min(away, found.get(name, away))
+        found.pop(to.name, None)
+        near = [Behind(name=name, away=away) for name, away in sorted(found.items()) if away <= FARTHEST]
+        return near[:MOST_BEHIND]
+
+    def _goes_both_ways(self, connection: Connection) -> bool:
+        return self._store.shares_skills(connection) and self.skills_there.get(connection.id) is not None
+
+    def _hears_behind(self, connection: str, told: Sequence[Behind]) -> None:
+        """Keep who is behind that one, and let the person hear of each that is new."""
+        self.behind[connection] = {each.name: each.away for each in told}
+        now = self._store.connection(connection)
+        if now is None or not self._goes_both_ways(now):
+            self.behind.pop(connection, None)
+        elif (new := self._store.new_macs(now.id, [now.name, *self.behind[connection]])) and self._news is not None:
+            self._news(now, new)
 
     def _move(self, connection: Connection) -> None:
         """Go on with who moves. If something came of it, greet the other side again, so that it goes on, too."""
@@ -296,8 +350,11 @@ class Visits:
             return
 
         def ask(asked: MoveAsk) -> MoveWord:
+            # Only the first question is held back: what began goes on until it lives in one place.
+            if asked.step == "offer" and not self._store.allows(connection, "heinzels"):
+                return MoveWord(word="never", why=f"It is switched off here that Heinzels move to {connection.name}")
             if asked.step == "offer" and connection.id not in self.take_heinzels:
-                return MoveWord(word="never", why=f"Update hz on {connection.name}; no Heinzel can move there yet")
+                return MoveWord(word="never", why=f"{connection.name} takes no Heinzels now")
             return self._asking.ask(connection, "move", asked, MoveWord)
 
         if self._moves.visit(connection, ask):
@@ -307,15 +364,19 @@ class Visits:
         """Whether a Heinzel is on its way to there or from there: then hz looks after it every few seconds."""
         return self._moves is not None and self._moves.on_the_way(connection)
 
-    def announce(self, connection: str, notes: str | None) -> None:
-        """That workspace said by itself what its notes are now."""
-        if notes is not None:
-            self._announced[connection] = notes
+    def announce(self, connection: str, hello: Hello) -> None:
+        """That workspace said by itself what its notes and skills are now."""
+        if hello.notes is not None:
+            self._announced[connection] = hello.notes
+        self.skills_there[connection] = hello.skills
+        self._hears_behind(connection, hello.behind)
 
     def changed(self, connection: Connection) -> bool:
-        """Whether that workspace does not know yet what the notes here are."""
-        mine = self._digest(connection)
-        return mine is not None and mine != self._told.get(connection.id)
+        """Whether that workspace does not know yet what the notes and skills here are."""
+        mine, skills = self._digest(connection), self._skills.digest(connection)
+        return (mine is not None and mine != self._told.get(connection.id)) or (
+            skills != self._told_skills.get(connection.id)
+        )
 
     def _hand_over(self, connection: Connection) -> None:
         aside = self._store.aside(connection.id)
@@ -368,6 +429,54 @@ class Visits:
             if not known:
                 return False  # they were changed there meanwhile: the next visit hears of it
         return True
+
+    def _fetch_skills(self, connection: Connection) -> None:
+        """Take what is new of the skills there, while both sides share them. It holds up nothing else.
+
+        Raises:
+            NotThereError: If that workspace went away meanwhile.
+        """
+        said = self.skills_there.get(connection.id)
+        if said is None or self._skills.digest(connection) is None:
+            self.skill_problems.pop(connection.id, None)
+            return
+        if said == self._took.get(connection.id):
+            return
+        try:
+            told = self._asking.ask(connection, "skills", Nothing(), SkillStates).skills
+            took = self._skills.take(connection, told, lambda line: self._skill(connection, line.name, line.stamp))
+        except NotThereError:
+            raise
+        except HeinzelError as exc:
+            self.skill_problems[connection.id] = f"Its skills can't be brought here now: {exc}"
+            return
+        self.skill_problems[connection.id] = took.problem
+        if took.whole:
+            self._took[connection.id] = said
+
+    def _skill(self, connection: Connection, name: str, stamp: str) -> tuple[bytes | None, Facts]:
+        """All parts of one skill, and what goes beside it.
+
+        Raises:
+            ChangedMeanwhileError: If it is not like that there any more; the next visit hears of it.
+            NotThereError: If that workspace went away meanwhile.
+        """
+        text = ""
+        while True:
+            try:
+                part = self._asking.ask(
+                    connection, "skill", WantSkill(name=name, stamp=stamp, start=len(text)), SkillPart
+                )
+                facts = Facts.model_validate_json(part.facts)
+            except (SaidNoError, ValidationError):
+                raise ChangedMeanwhileError(name) from None
+            if part.text is None:
+                return None, facts
+            text += part.text
+            if not part.more:
+                return text.encode(errors="replace"), facts
+            if not part.text or len(text) > MOST:
+                raise ChangedMeanwhileError(name)
 
 
 class Rounds:
@@ -440,9 +549,13 @@ class Rounds:
                 os.close(opened)
         self._wake.set()
 
-    def heard(self, connection: str, notes: str | None) -> None:
-        """A workspace spoke by itself: hand over what waits for it, and fetch what is new there."""
-        self._visits.announce(connection, notes)
+    def heard(self, connection: str, hello: Hello | None) -> None:
+        """A workspace spoke by itself: hand over what waits for it, and fetch what is new there.
+
+        `hello`: how it stands there, if it said so.
+        """
+        if hello is not None:
+            self._visits.announce(connection, hello)
         with self._lock:
             self._heard.add(connection)
         self._wake.set()

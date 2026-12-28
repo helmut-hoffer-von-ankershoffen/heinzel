@@ -19,6 +19,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._own_journal import OwnJournal
+from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.modules.heinzel._skill_models import HeinzelSkills, SkillRow, SkillShown, SkillUse, SkillUser
 from heinzel.modules.heinzel._skill_shelf import IN_TRASH, Known, SkillShelf
 from heinzel.modules.heinzel._skill_text import needs_in, taken_apart, title_of
@@ -75,6 +76,7 @@ def _row(known: Known, uses: Sequence[SkillUse], off: set[str], living: "Sequenc
         description=known.description,
         state=known.state,
         source=known.source,
+        workspace=known.came,
         after_reading=known.after_reading,
         by=known.by,
         at=known.at,
@@ -101,6 +103,9 @@ def listed(kernel: "Kernel", crud: "SessionCrud", shelf: SkillShelf, *, away: bo
         rows += _comes_with(kernel.resolve(Skills), {each.name for each in rows})
     if heinzel:
         rows = [each for each in rows if each.state == "on"]
+    if not away and (leaving := SkillsBetween(kernel).leaving()):
+        macs = {each.name: leaving[each.id] for each in every if each.id in leaving}
+        rows = [each.model_copy(update={"leaving": macs.get(each.name, "")}) for each in rows]
     rows.sort(key=lambda each: (each.state != "waits", each.name))
     return HeinzelSkills(skills=rows, folder=str(shelf.folder.root), problems=[] if away else shelf.problems())
 

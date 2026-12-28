@@ -65,6 +65,23 @@ the person takes it out.
 **How it went.** Each use is kept with its version. A run that was done went well, one that failed or was partly done
 did not, and a chat says nothing. A version that went wrong twice is what the night may suggest to mend (ADR 0223).
 
+**Each Mac has its own yes.** Skills go by themselves only between Macs of one person that share everything, on the way
+that shared files take (ADR 0246). What is decided here is what happens when one arrives:
+
+- It comes whole, and it waits. A line tells the person its name and the Mac. The page shows who wrote it, where it comes
+  from, all of its text and what it asks for.
+- A later version keeps the yes if its text is the one that had it, or if the person alone wrote every version since, in
+  hz, and nothing but the words of `SKILL.md` is different. It asks again after a Heinzel's change, a stranger's words,
+  a change by hand in the folder, another file, or another wish for data. The marks of what was read before never go.
+- The list says "waits" before a byte is written. If hz ends halfway, nothing is on without a yes.
+- One that hz itself put in the trash there goes into the trash here, for 30 days, and the person gets a line. More than
+  three in a day wait for a press, however they come, and so does one that a Heinzel deleted. A folder that is only missing or can't be read is never taken for deleted.
+- Each Mac keeps which text it last had in common with each other Mac. What stands here and is not that text is another
+  skill: one that comes takes another name, and a deletion doesn't mean it. When both changed the same skill, the first
+  change keeps the name, and the text of this Mac goes on under a second one, with the yes it had.
+- Nothing is written over a change made here meanwhile. The other Mac's word for who wrote a version is believed, for it
+  is the person's own.
+
 ### Consequences
 
 - What one Heinzel writes down, all others can use. A person switches one off for one Heinzel on its page.
@@ -76,7 +93,7 @@ did not, and a chat says nothing. A version that went wrong twice is what the ni
   wrote never takes the place of a skill of hz, a plugin or a team.
 - hz's own skills (ADR 0061) are for an AI that runs hz's commands. They are not in a Heinzel's list.
 - The older tool that suggested a draft of a skill is offered to no Heinzel any more. Its drafts stay.
-- Other connected Macs do not have the skills yet.
+- A skill that was renamed is a new one on the other Mac and asks there. With three Macs one may ask once more than needed.
 
 ### Confirmation
 

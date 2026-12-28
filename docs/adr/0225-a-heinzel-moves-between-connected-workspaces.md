@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-12-26
-implementation: partial
+implementation: built
 decision-makers: owner (behaviour), architect (shape)
 related: 0043, 0180, 0193, 0194, 0206, 0218, 0219, 0220
 ---
@@ -37,7 +37,7 @@ Chosen option: **one side decides at any time**. "Never two" is the rule that ev
    then the old home keeps what it packed. What was said never changes, however often it is asked for.
 2. **When something is lost.** Before the decision passes over, the old home can let it go on by itself: at once at the
    person's word, or after ten minutes without an answer. After that only the word counts. Until it comes the Heinzel
-   works nowhere and the old home asks again and again. If the connection is cut just then, nobody but the person can
+   works nowhere and the old home asks again and again. If the connection is cut right then, nobody but the person can
    tell, so the page asks them to look there before they take it back here. One that could not begin by then never will.
 3. **It keeps its id and its record.** The new home goes on with the same entries, numbers and times in a chain of its
    own, and keeps the one that arrived byte for byte beside it. A run is known by the Heinzel, the job and the time, so
@@ -52,7 +52,9 @@ Chosen option: **one side decides at any time**. "Never two" is the rule that ev
    ADR 0194 stay paused until the person resumes them.
 6. **Who can move it.** The person, by a press or by their own word in its chat, under the rules of
    [0220](0220-one-heinzel-knows-changes-and-makes-heinzels-at-its-persons-word.md). A connected workspace can offer one
-   that lives there and can't ask for one that lives here. Both have to share everything.
+   that lives there and can't ask for one that lives here. Both have to share everything. It is on at first, with a
+   switch for each connection in Settings, Workspaces; off on one side, none moves either way. One already on its way
+   then ends in one of the two places.
 7. **What stays behind.** The old home keeps the record as it was, retired by the move, so that an hz of before lets it
    do nothing either. It can't be restored there. Its page and diary, which live on
    at the new home, are deleted with every version: a copy here would outlast being deleted for good there. What somebody wrote into

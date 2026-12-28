@@ -79,6 +79,8 @@ COMES: Final = frozenset(
         "own.switched",
         "mood.said",
         "mood.thanked",
+        "alert.allowed",
+        "alert.ended",
         "data.answered",
         "data.asked",
         "data.kept-in",
@@ -115,7 +117,7 @@ COMES: Final = frozenset(
 """The records that come along. Any other leaves an empty line: a kind this list doesn't know may be a yes."""
 STAYS: Final = {
     "a yes, a proposal for one, or what was done with it": """
-        agent.proposed alert.* agent.schedule-declined agent.schedule-paused agent.schedule-proposed approval.issued
+        agent.proposed agent.schedule-declined agent.schedule-paused agent.schedule-proposed approval.issued
         check-in.declined connected.proposed connected.revoked connected-set.proposed connected-set.reviewed
         connected-set.revoked contract.proposed draft.* interactive.proposed model.grant-proposed notification.*
         playbook.draft-requested playbook.previewed profile.proposed schedule.* schedule-suggestion.proposed

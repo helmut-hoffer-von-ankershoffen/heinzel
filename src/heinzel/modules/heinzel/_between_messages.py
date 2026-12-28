@@ -22,8 +22,9 @@ from typing import Annotated, Final, Literal, Protocol, Self, override
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._between import Between, only_a_name
+from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_models import MOST_PEOPLE, MOST_TAGS, Record, Tag, Taken, Wire
+from heinzel.modules.heinzel._between_neighbours import only_a_name
 from heinzel.modules.heinzel._between_store import Connection
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import MAX_TEXT, Address, HeinzelMessage, Mark, MessageChain, Reached

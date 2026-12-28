@@ -92,6 +92,16 @@ export function useDropSkill() {
   });
 }
 
+/** Skills that were deleted on another Mac together with others: they go here too, or stay on all. */
+export function useDecideLeaving() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { names: string[]; keep: boolean }) =>
+      unwrap(api.POST("/heinzel/skill-deleted-there", { body })),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.skills.all }),
+  });
+}
+
 export type Found = { place?: string; files?: Record<string, string> };
 /** What it is called here, and the text a person has read. */
 export type Yes = { name: string; seen: string };

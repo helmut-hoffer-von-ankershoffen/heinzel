@@ -33060,6 +33060,12 @@
             ],
             "description": "The last time it was used."
           },
+          "leaving": {
+            "default": "",
+            "description": "Your other Mac where it was deleted; here it waits for a press.",
+            "title": "Leaving",
+            "type": "string"
+          },
           "name": {
             "description": "Its name, which is also the name of its folder.",
             "title": "Name",
@@ -33130,7 +33136,7 @@
           },
           "workspace": {
             "default": "",
-            "description": "The other workspace it was written in; empty for this one.",
+            "description": "Your other Mac it came from; empty for one of this Mac.",
             "title": "Workspace",
             "type": "string"
           },
@@ -33334,6 +33340,12 @@
             ],
             "description": "The last time it was used."
           },
+          "leaving": {
+            "default": "",
+            "description": "Your other Mac where it was deleted; here it waits for a press.",
+            "title": "Leaving",
+            "type": "string"
+          },
           "left_out": {
             "description": "What hz does not use of its folder, and why.",
             "items": {
@@ -33446,7 +33458,7 @@
           },
           "workspace": {
             "default": "",
-            "description": "The other workspace it was written in; empty for this one.",
+            "description": "Your other Mac it came from; empty for one of this Mac.",
             "title": "Workspace",
             "type": "string"
           },
@@ -33628,7 +33640,7 @@
             "title": "Undoes"
           },
           "what": {
-            "description": "`made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.",
+            "description": "`made`, `changed`, `by-hand`, `undone`, `brought-in`, `back` or `came`.",
             "title": "What",
             "type": "string"
           },
@@ -38024,6 +38036,13 @@
         ],
         "type": "string"
       },
+      "Together": {
+        "enum": [
+          "skills",
+          "heinzels"
+        ],
+        "type": "string"
+      },
       "ToggleControl": {
         "additionalProperties": false,
         "description": "A provider-owned toggle whose deliberate change authorizes exactly one server-resolved operation.",
@@ -41307,6 +41326,11 @@
             "title": "Id",
             "type": "string"
           },
+          "moves_heinzels": {
+            "description": "Whether a Heinzel can move there and come from there.",
+            "title": "Moves Heinzels",
+            "type": "boolean"
+          },
           "name": {
             "description": "What the other workspace is called.",
             "title": "Name",
@@ -41326,10 +41350,28 @@
             "$ref": "#/components/schemas/Shares",
             "description": "What both sides share."
           },
+          "shares_skills": {
+            "description": "Whether you share your skills with it.",
+            "title": "Shares Skills",
+            "type": "boolean"
+          },
           "shown": {
             "description": "Names what this says, for the press on it.",
             "title": "Shown",
             "type": "string"
+          },
+          "skills_also": {
+            "description": "The Macs behind it that get them, too.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills Also",
+            "type": "array"
+          },
+          "skills_there": {
+            "description": "Whether it shares its skills with this one, as heard last.",
+            "title": "Skills There",
+            "type": "boolean"
           },
           "state": {
             "$ref": "#/components/schemas/Stand",
@@ -41374,6 +41416,10 @@
           "problem",
           "handed_heinzels",
           "handed_notes",
+          "moves_heinzels",
+          "shares_skills",
+          "skills_there",
+          "skills_also",
           "shown"
         ],
         "title": "WorkspaceView",
@@ -45734,6 +45780,32 @@
         "title": "heinzel_skill_bring_in_Input",
         "type": "object"
       },
+      "heinzel_skill_deleted_there_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "description": "Keep them, here and on your other Macs; else they go here too.",
+            "title": "Keep",
+            "type": "boolean"
+          },
+          "names": {
+            "description": "The skills with `leaving`, as you saw them.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names",
+          "keep"
+        ],
+        "title": "heinzel_skill_deleted_there_Input",
+        "type": "object"
+      },
       "heinzel_skill_drop_Input": {
         "additionalProperties": false,
         "properties": {
@@ -46390,6 +46462,33 @@
           "shown"
         ],
         "title": "heinzel_workspace_accept_Input",
+        "type": "object"
+      },
+      "heinzel_workspace_allow_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "on": {
+            "description": "false: stop it; what has arrived there stays there.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "what": {
+            "$ref": "#/components/schemas/Together",
+            "description": "The same skills on both, or Heinzels that move."
+          }
+        },
+        "required": [
+          "connection",
+          "what",
+          "on"
+        ],
+        "title": "heinzel_workspace_allow_Input",
         "type": "object"
       },
       "heinzel_workspace_code_read_Input": {
@@ -56467,6 +56566,48 @@
         ]
       }
     },
+    "/heinzel/skill-deleted-there": {
+      "post": {
+        "description": "Say what happens here with skills that were deleted on another of your Macs.",
+        "operationId": "heinzel_skill_deleted_there",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_skill_deleted_there_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelSkills"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say what happens here with skills that were deleted on another of your Macs.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/skill-draft": {
       "get": {
         "description": "Read exact private skill draft files and requested sharing scope.",
@@ -58073,6 +58214,48 @@
           }
         },
         "summary": "Say yes to the workspace that used your code.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/workspace-allow": {
+      "post": {
+        "description": "Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.\n\nRaises:\n    HeinzelError: If it isn't your press, or that workspace gets only what you hand over.",
+        "operationId": "heinzel_workspace_allow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_workspace_allow_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.",
         "tags": [
           "heinzel"
         ]

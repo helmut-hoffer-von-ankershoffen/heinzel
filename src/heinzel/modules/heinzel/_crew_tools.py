@@ -39,13 +39,14 @@ from datetime import UTC, datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, cast, override
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import LEFT_OUT
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._crew import Crew, Did, Heard
+from heinzel.modules.heinzel._crew_asked import CREW_SAYS, About, Whom, Words
 from heinzel.modules.heinzel._crew_beside import tag
 from heinzel.modules.heinzel._crew_schemas import JOB, MOST, WHEN, change_schema, looking, make_schema, properties
 from heinzel.modules.heinzel._crew_undo import TAKEN, Last, Lasts, meant, refused, take_back, unasked, which_one
@@ -79,7 +80,6 @@ from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
-from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -99,17 +99,6 @@ line in their chat elsewhere, like Slack: a yes there is only a message; what it
 (ADR 0160)."""
 _BY_HZ: Final = ("message-run-", "message-data-answer-", "message-search-answer-")
 """How the keys of messages begin that hz writes in the person's place."""
-CREW_SAYS: Final = (
-    "What your person wants to be different about you is heinzel_change without a name: what you are there for and how "
-    "you are, your name, your look, your jobs. About another Heinzel it is heinzel_change with its name; but when "
-    "they say you should tell, ask or write to one or to all, it is message_send with all they said, and each finds "
-    "out itself what fits, so don't ask back for a time. What you yourself shall do later, at times or again and again "
-    "is wake_me. For new Heinzels use heinzel_make, one call for all of them. Do these only when they ask for it, then "
-    "at once and without asking back; an idea of your own you say in words. Who is there, how they are and what they "
-    "did, also in other workspaces, only heinzel_list and heinzel_read know. For other ongoing work propose its "
-    "contract with agent:propose if that is listed, before anything that depends on it. "
-)
-"""Part of what every turn of a chat hears."""
 
 
 def _left_to_say(answer: str, said: list[str]) -> str:
@@ -130,20 +119,7 @@ def own_words(accepted: "SessionEvent", text: str) -> str:
     return text if theirs and not key.startswith(_BY_HZ) and not passed_on(accepted) else ""
 
 
-class _Words(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class Whom(_Words):
-    name: str = Field(default="", max_length=100)
-    when: str = Field(default="", max_length=40)
-
-
-class About(_Words):
-    about: str = Field(default="", max_length=100)
-
-
-class _New(_Words):
+class _New(Words):
     heinzels: list[dict[str, JsonValue]] = Field(min_length=1, max_length=MOST)
 
 

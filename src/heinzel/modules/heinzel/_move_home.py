@@ -194,10 +194,15 @@ class Leaving(_Home, Goes):
                     if (each.kind == ANSWERED and each.data.get("made") == heinzel) or (
                         each.kind == CREW and each.data.get("other") == heinzel and each.data.get("did") == "made"
                     ):
-                        hidden = ("", "name") in withheld(self._crud, head.session)
-                        name = "" if hidden else profile_of(self._crud, head.session).name
-                        return Maker(heinzel=head.session, name=name)
+                        return Maker(heinzel=head.session, name=self._name_told(head.session))
         return None
+
+    def _name_told(self, heinzel: str) -> str:
+        """Its name, unless that may repeat what it had read, or can't be read now."""
+        with contextlib.suppress(HeinzelError, OSError):
+            if ("", "name") not in withheld(self._crud, heinzel):
+                return profile_of(self._crud, heinzel).name
+        return ""
 
     @override
     def piece(self, move: str, at: int, most: int) -> bytes:

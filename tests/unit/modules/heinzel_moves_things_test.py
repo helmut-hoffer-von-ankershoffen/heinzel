@@ -158,20 +158,20 @@ def test_a_given_folder_stays_and_stands_in_the_list(person: Removal, tmp_path, 
     assert view(person.larch, person.helmi).moved_in.again == []
 
 
-def test_an_alert_needs_the_persons_word_anew_and_stands_in_the_list(helmi: Removal):  # noqa: F811
-    with helmi.larch.user.local("cli"):
-        Alerts(helmi.larch.kernel, helmi.larch.sessions).allow(
-            helmi.helmi, "topic:mood", "New in #mood", watched=True, stranger=False
+def test_an_alert_needs_the_persons_word_anew_and_stands_in_the_list(person: Removal):  # noqa: F811
+    with person.larch.user.local("cli"):
+        Alerts(person.larch.kernel, person.larch.sessions).allow(
+            person.helmi, "topic:mood", "New in #mood", watched=True, stranger=False
         )
-    helmi.go()
-    with helmi.birch.user.local("cli"):
-        there = Alerts(helmi.birch.kernel, helmi.birch.sessions)
-        assert there.allowed(helmi.helmi) == []
-        [listed] = view(helmi.birch, helmi.helmi).moved_in.again
+    person.go()
+    with person.birch.user.local("cli"):
+        there = Alerts(person.birch.kernel, person.birch.sessions)
+        assert there.allowed(person.helmi) == []
+        [listed] = view(person.birch, person.helmi).moved_in.again
         assert (listed.says, bool(listed.needs)) == ("Alert you: New in #mood", True)
-    helmi.go(helmi.birch)
-    with helmi.larch.user.local("cli"):  # the old yes stands in the record it goes on below, and holds no more
-        assert Alerts(helmi.larch.kernel, helmi.larch.sessions).allowed(helmi.helmi) == []
+    person.go(person.birch)
+    with person.larch.user.local("cli"):  # the old yes stands in the record it goes on below, and holds no more
+        assert Alerts(person.larch.kernel, person.larch.sessions).allowed(person.helmi) == []
 
 
 def test_its_widgets_and_the_files_it_made_come_along_and_undo_stays(helmi: Removal):  # noqa: F811

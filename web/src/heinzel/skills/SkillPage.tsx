@@ -241,6 +241,11 @@ function One({
         <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
           {skill.by.heinzel ? t("skills.by", { ...written, name: seen(skill.by.name) }) : t("skills.byYou", written)}
         </p>
+        {skill.workspace && (
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {t("skills.came", { mac: seen(skill.workspace) })}
+          </p>
+        )}
         {skill.source && (
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
             {t("skills.source", { source: seen(skill.source) })}
@@ -250,7 +255,7 @@ function One({
       </header>
       {skill.state === "waits" && (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-4 text-sm">
-          <p>{t("skills.waitsHelp")}</p>
+          <p>{skill.workspace ? t("skills.cameHelp", { mac: seen(skill.workspace) }) : t("skills.waitsHelp")}</p>
           <Button
             type="button"
             variant="solid"

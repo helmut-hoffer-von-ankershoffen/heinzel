@@ -54,12 +54,14 @@ class Removals:
             return "These two workspaces are not connected"
         if one.shares != "everything":
             return f"You and {one.name} share only what is handed over, so no Heinzel moves there"
+        if not self._between.lets_move(one):
+            return f"You switched off that Heinzels move to {one.name}: Settings, Workspaces"
         if not one.there:
             return f"{one.name} is not there now"
         return (
             ""
             if self._between.can_move_to(connection)
-            else f"Update hz on {one.name} first; no Heinzel can move there yet"
+            else f"{one.name} takes no Heinzels: update hz there, or switch it on there in Settings, Workspaces"
         )
 
     def start(self, heinzel: str, connection: str) -> str:

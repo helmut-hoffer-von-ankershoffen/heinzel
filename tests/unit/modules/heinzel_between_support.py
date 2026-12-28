@@ -11,16 +11,18 @@ from heinzel import CallIdentity, CurrentUser
 from heinzel.kernel import LocalWebRuntime
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._between import Between, Crew, Page
+from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_call import Answered, NotThereError
 from heinzel.modules.heinzel._between_erased import NotesErasing
 from heinzel.modules.heinzel._between_keys import Keys
 from heinzel.modules.heinzel._between_models import Record, Taken
+from heinzel.modules.heinzel._between_neighbours import Crew, Page
 from heinzel.modules.heinzel._between_store import Connection
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.modules.heinzel._this_workspace import name_workspace
 
 if TYPE_CHECKING:
@@ -146,7 +148,7 @@ class Side:
         name_workspace(self.state_dir, name)
         self.user = kernel.resolve(CurrentUser)
         self.sessions = kernel.resolve(SessionCrud)
-        self.crate, self.crew = Crate(), Notes()
+        self.crate, self.crew, self.told = Crate(), Notes(), list[tuple[str, str, str]]()
         self.root = kernel.settings.data_dir / "Heinzel" / "Notes"
         (self.root / name).mkdir(parents=True)
         self.runtime: LocalWebRuntime | None = LocalWebRuntime(8957, frozenset({address}))
@@ -165,9 +167,11 @@ class Side:
             notes=lambda: self.root,
             web=lambda: self.runtime,
             crew=self.crew,
+            skills=lambda: SkillsBetween(self.kernel),
             erasing=NotesErasing(self.kernel),
             carrier=self.cable,
             moves=self.moves,
+            tell=lambda *said: self.told.append(said),
             clock=self.clock,
         )
         self.cable.at[self.address] = self.between
@@ -209,12 +213,16 @@ class Two:
     def __init__(self, larch: Side, birch: Side) -> None:
         self.larch, self.birch, self.cable, self.clock = larch, birch, larch.cable, larch.clock
 
-    def connect(self, shares: str = "everything", also: str = "everything") -> None:
-        """Both presses."""
+    def connect(
+        self, shares: str = "everything", also: str = "everything", *, skills: tuple[bool, bool] = (True, True)
+    ) -> None:
+        """Both presses; `skills`: which of the two leaves the switch for them on, from the first moment."""
         code = self.larch.between.invite(shares).code
         self.birch.between.join(code, also)
         asks = self.larch.connection
         [shown] = self.larch.between.view().connections
+        for side, on in zip((self.larch, self.birch), skills, strict=True):
+            side.between.store.allow(side.connection.id, "skills", on=on)
         self.larch.between.accept(asks.id, shown.shown)
         self.rounds()
 

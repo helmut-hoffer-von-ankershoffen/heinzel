@@ -333,7 +333,9 @@ def test_another_ones_words_are_found_by_its_name_and_are_foreign(talk, anton):
     assert "Anton: I will say so." in said
     assert heard
     assert rights.heard_a_stranger()
-    assert "Nothing." in talk(words=["garden"])
+    nothing = talk(words=["garden"])
+    assert "Nothing." in nothing
+    assert "note_search, and file_find" in nothing  # what was written down is not looked into here
 
 
 def test_everyone_is_asked_at_once(talk, anton):

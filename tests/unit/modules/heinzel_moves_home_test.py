@@ -343,6 +343,40 @@ def test_it_moves_to_none_that_is_off_or_shares_less(two: Two):  # noqa: F811
         side.removals.start(helmi.helmi, side.connection.id)
 
 
+@pytest.mark.parametrize("off", ["larch", "birch"])
+def test_the_switch_on_either_side_keeps_every_heinzel_where_it_is(person: Removal, off):
+    side = getattr(person, off)
+    side.between.allow(side.connection.id, "heinzels", on=False)
+    person.two.rounds(2)
+    for old in (person.larch, person.birch):
+        [home] = old.removals.homes()
+        assert "switch" in home.problem
+    with person.larch.user.local("cli"), pytest.raises(HeinzelError, match="switch"):
+        person.larch.removals.start(person.helmi, person.larch.connection.id)
+    person.go()  # also one that began just before the press
+    assert person.places() == ["larch"]
+    side.between.allow(side.connection.id, "heinzels", on=True)
+    person.two.rounds(2)
+    person.go()
+    assert person.places() == ["birch"]
+
+
+@pytest.mark.parametrize("off", ["larch", "birch"])
+@pytest.mark.parametrize("step", range(1, 7))
+def test_switched_off_at_any_step_of_a_move_it_lives_in_one_place(person: Removal, step, off):
+    side, sides = getattr(person, off), [person.larch, person.birch]
+    person.go(rounds=0)
+    for number in range(step):
+        sides[number % 2].round()
+    side.between.allow(side.connection.id, "heinzels", on=False)
+    for _ in range(6):
+        assert len(person.places()) <= 1
+        person.two.rounds(1)
+    person.two.clock.later(timedelta(minutes=20).total_seconds())
+    person.two.rounds(6)
+    assert len(person.places()) == 1
+
+
 def test_one_press_gives_again_what_it_was_allowed_and_only_what_was_shown(person: Removal, monkeypatch):
     monkeypatch.setattr(_move_views, "_missing", lambda _kernel, may: "" if may.data == "calendar" else "Sign in first")
     access = Access(may=[MayRead(data="calendar"), MayRead(data="mail")])
@@ -400,7 +434,7 @@ def test_nobody_can_fetch_one_that_lives_here(helmi: Removal):
     assert helmi.places() == ["larch"]
 
 
-@pytest.mark.parametrize("hidden", [False, True])
+@pytest.mark.parametrize("hidden", [False, True, "unreadable"])
 def test_it_says_there_in_whose_chat_it_was_made_but_no_name_that_was_written_after_a_read(
     helmi: Removal, monkeypatch, hidden
 ):
@@ -410,10 +444,14 @@ def test_it_says_there_in_whose_chat_it_was_made_but_no_name_that_was_written_af
         helmi.larch.sessions.repository.control_writer(nele) as writer,
     ):
         writer.append("crew.did", data={"did": "made", "other": helmi.helmi})
-    monkeypatch.setattr(
-        "heinzel.modules.heinzel._move_home.withheld",
-        lambda _, session: {("", "name")} if hidden and session == nele else frozenset(),
-    )
+
+    def withheld(_, session):
+        if hidden == "unreadable" and session == nele:
+            msg = "no"
+            raise HeinzelError(msg)
+        return {("", "name")} if hidden and session == nele else frozenset()
+
+    monkeypatch.setattr("heinzel.modules.heinzel._move_home.withheld", withheld)
     helmi.go()
     [moved] = [each for each in helmi.events(helmi.birch) if each.kind == MOVED]
     assert moved.data["made_by"] == {"heinzel": nele, "name": "" if hidden else "Nele"}

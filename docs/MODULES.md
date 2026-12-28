@@ -231,6 +231,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Put a skill away: no Heinzel finds it any more, and it stays in the trash for 30 days. | `hz heinzel skill-retire` | — | — | `POST /api/heinzel/skill-retire` | yes |  |
 | Take a skill out of the trash. | `hz heinzel skill-bring-back` | — | — | `POST /api/heinzel/skill-bring-back` | yes |  |
 | Delete a skill in the trash for good, with all its versions; this can't be taken back. | `hz heinzel skill-drop` | — | — | `POST /api/heinzel/skill-drop` | yes |  |
+| Say what happens here with skills that were deleted on another of your Macs. | `hz heinzel skill-deleted-there` | — | — | `POST /api/heinzel/skill-deleted-there` | yes |  |
 | List the files a Heinzel made, changed and removed, the newest first: who, when and how often. | `hz heinzel done-files` | — | — | `GET /api/heinzel/done-files` |  |  |
 | List the commands and sub-Heinzels of a Heinzel: how each ended, how long it took and what it cost. | `hz heinzel done-work` | — | — | `GET /api/heinzel/done-work` |  |  |
 | List every call a Heinzel made of a tool, under the answer it was for, the newest first. | `hz heinzel done-calls` | — | — | `GET /api/heinzel/done-calls` |  |  |
@@ -337,6 +338,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
+| Switch on or off that a workspace has the same skills as this one, or that Heinzels move there. | — | — | — | `POST /api/heinzel/workspace-allow` | yes |  |
 | Show where a Heinzel lives and how far its move is. | — | — | — | `GET /api/heinzel/heinzel-move` |  |  |
 | Let a Heinzel move to another of your workspaces, with its chats, jobs and notes. | — | — | — | `POST /api/heinzel/heinzel-move-start` | yes |  |
 | Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet. | — | — | — | `POST /api/heinzel/heinzel-move-stop` | yes |  |

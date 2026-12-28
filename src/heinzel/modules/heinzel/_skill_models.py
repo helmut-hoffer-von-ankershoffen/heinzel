@@ -57,7 +57,8 @@ class SkillRow(BaseModel):
     title: str = Field(description="The name as people write it.")
     description: str = Field(description="What it is for and when to use it, in one line.")
     state: SkillState = Field(description="`on`; `waits` for your yes; or `retired`, in the trash.")
-    workspace: str = Field(default="", description="The other workspace it was written in; empty for this one.")
+    workspace: str = Field(default="", description="Your other Mac it came from; empty for one of this Mac.")
+    leaving: str = Field(default="", description="Your other Mac where it was deleted; here it waits for a press.")
     comes_with: str = Field(default="", description="What brings it: `hz`, or a plugin's name. It is only read here.")
     source: str = Field(default="", description="Where it was brought in from; empty when it was written here.")
     after_reading: bool = Field(
@@ -86,7 +87,7 @@ class SkillVersion(BaseModel):
     number: int = Field(description="Its number.")
     by: NoteBy = Field(description="Who wrote it.")
     at: AwareDatetime = Field(description="When.")
-    what: str = Field(description="`made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.")
+    what: str = Field(description="`made`, `changed`, `by-hand`, `undone`, `brought-in`, `back` or `came`.")
     why: str = Field(default="", description="Why, in the writer's words.")
     undoes: int | None = Field(default=None, description="The version it took back.")
     after_reading: bool = Field(

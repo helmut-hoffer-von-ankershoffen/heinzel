@@ -198,6 +198,7 @@ PRESSES = [
     ("workspace-accept", {"connection": "ws-" + "0" * 32, "shown": "0" * 32}),
     ("workspace-cut", {"connection": "ws-" + "0" * 32}),
     ("workspace-hand-over", {"connection": "ws-" + "0" * 32, "kind": "note", "what": "Garden.md"}),
+    ("workspace-allow", {"connection": "ws-" + "0" * 32, "what": "heinzels", "on": True}),
 ]
 
 

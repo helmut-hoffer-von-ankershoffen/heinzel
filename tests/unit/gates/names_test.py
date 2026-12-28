@@ -36,6 +36,7 @@ from heinzel.modules import org, suggest, telemetry
 from heinzel.modules.ai.access import _configured
 from heinzel.modules.heinzel import (
     _about_a_card,
+    _between_store,
     _claude_subscription_model,
     _claude_verifier,
     _connected_read_set_inputs,
@@ -269,6 +270,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _action_port.DeviceActionPort.trust_paired,
         Notifications.trust_paired,
         _push.Pusher.allow,
+        _between_store.Store.allow,
         _writes.WriteLog._ready,
         _uninstall_recovery.publish_gate,
         _removal_journal.RemovalJournal._gate,

@@ -32,7 +32,7 @@ export const workspaces = {
   "workspaces.shares": "Shares",
   "workspaces.everything": "Everything",
   "workspaces.everythingHint":
-    "Messages, who lives in it and when each one wakes, and all notes. Heinzels here trust what comes from there like their own words. For your own computers.",
+    "Messages, who lives in it and when each one wakes, all notes, and skills. A Heinzel can move there. Heinzels here trust what comes from there like their own words. For your own computers.",
   "workspaces.handedOver": "Only what I hand over",
   "workspaces.handedOverHint": "Messages to Heinzels you name, and notes you pick. For a workspace at work.",
   "workspaces.yes": "Connect to {name}",
@@ -44,6 +44,12 @@ export const workspaces = {
   "workspaces.keep": "Keep",
   "workspaces.remove": "Remove",
   "workspaces.handHeinzels": "Heinzels that {name} may write to",
+  "workspaces.moves": "Heinzels can move to and from {name}",
+  "workspaces.skills": "Share skills with {name}",
+  "workspaces.skillsHint":
+    "Skills you make, change or delete here go there, and those from there come here. One that arrives is off until you have read it and say yes.",
+  "workspaces.skillsAlso": "By way of {name} they also go to {others}.",
+  "workspaces.skillsOther": "Nothing goes over yet. Switch it on in {name} too: Settings, Workspaces.",
   "workspaces.another": "Connect another workspace",
   "workspaces.share": "What they share",
   "workspaces.make": "Make a code",

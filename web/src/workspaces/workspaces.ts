@@ -81,6 +81,18 @@ export function useRename() {
   });
 }
 
+export type Together = "skills" | "heinzels";
+
+/** It holds only while both sides have it on; hz refuses it for a workspace that gets only what is handed over. */
+export function useAllow(connection: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (now: { what: Together; on: boolean }) =>
+      unwrap(api.POST("/heinzel/workspace-allow", { body: { connection, ...now } })),
+    onSettled: () => again(client),
+  });
+}
+
 /** Hand a note or a Heinzel over to a workspace that gets only what is handed over, or stop doing so. */
 export function useHandOver(connection: string) {
   const client = useQueryClient();

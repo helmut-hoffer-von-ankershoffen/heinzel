@@ -81,6 +81,9 @@ class Job(Wire):
 
 
 Tag = Annotated[str, Field(min_length=1, max_length=100)]
+MOST_BEHIND: Final = 50
+FARTHEST: Final = 6
+"""Connections in a row that a skill can go; nobody has so many Macs."""
 MOST_TAGS: Final = 100
 
 
@@ -102,6 +105,14 @@ class Person(Wire):
     """When it wakes itself, a line for each entry of its own schedule."""
 
 
+class Behind(Wire):
+    """A Mac that gets the skills by way of the one that says so."""
+
+    name: Name
+    away: Annotated[int, Field(ge=1, le=FARTHEST)]
+    """How many connections it is away from there; what nobody confirms any more counts up to the end and is gone."""
+
+
 class Who(Wire):
     """Who is there: every Heinzel, or by name alone those the person handed over. None while a press is missing."""
 
@@ -116,6 +127,11 @@ class Who(Wire):
     nameless: Annotated[list[SessionId], Field(max_length=MOST_PEOPLE)] = Field(default_factory=list[str])
     """Who lives there, too, but its name was written after a read and is not told here: whoever heard it from that
     Heinzel itself can still answer it."""
+    skills: Hash | None = None
+    """What its skills are now, in one hash; None while the person does not share them with the one who asks. An hz from
+    before says nothing, so nobody knocks at a door it does not have."""
+    behind: Annotated[list[Behind], Field(max_length=MOST_BEHIND)] = Field(default_factory=list[Behind])
+    """The other Macs that get the skills, too."""
 
 
 class Record(Wire):
@@ -177,6 +193,10 @@ class Hello(Wire):
     notes: Hash | None = None
     """What its notes are now, in one hash, so the other side knows whether to ask for them."""
     hz: Version = ""
+    skills: Hash | None = None
+    """The same of its skills."""
+    behind: Annotated[list[Behind], Field(max_length=MOST_BEHIND)] = Field(default_factory=list[Behind])
+    """The other Macs that get the skills, too."""
 
 
 class Nothing(Wire):
@@ -219,6 +239,10 @@ class Neighbours(BaseModel):
     heinzels: list[Neighbour] = Field(description="Each with the workspace it lives in.")
 
 
+type Together = Literal["skills", "heinzels"]
+"""What a person can switch off for a workspace that shares everything: the same skills, and Heinzels that move."""
+
+
 class WorkspaceView(BaseModel):
     """A connection as the person sees it."""
 
@@ -236,6 +260,10 @@ class WorkspaceView(BaseModel):
     problem: str = Field(description="What is wrong though it answers, such as an hz that needs an update; else empty.")
     handed_heinzels: list[str] = Field(description="The Heinzels of this workspace you handed over to it.")
     handed_notes: list[str] = Field(description="The notes of this workspace you handed over to it.")
+    moves_heinzels: bool = Field(description="Whether a Heinzel can move there and come from there.")
+    shares_skills: bool = Field(description="Whether you share your skills with it.")
+    skills_there: bool = Field(description="Whether it shares its skills with this one, as heard last.")
+    skills_also: list[str] = Field(description="The Macs behind it that get them, too.")
     shown: str = Field(description="Names what this says, for the press on it.")
 
 

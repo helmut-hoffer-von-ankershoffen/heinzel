@@ -440,7 +440,11 @@ class NoteKit:
                     else f"no note yet{'' if page else '; say so'}"
                 )
                 if words:
-                    said["not_looked_in"] = "the shared files: file_find with file `files`, if you have it"
+                    said["not_looked_in"] = (
+                        "the shared files. If you have file_find, look there with file `files` and these words, in "
+                        "English and also in your person's language if that is another one, before you say that there "
+                        "is nothing"
+                    )
             elif asked.page * SHOWN < found:
                 said["more"] = f"page {asked.page + 1} goes on"
             elif not hits:
