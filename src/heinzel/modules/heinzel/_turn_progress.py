@@ -94,6 +94,7 @@ _WORDS: Mapping[str, str] = {
     "tag:list": "Look at the tags",
     "todo": "See to its checklist",
     "wake:me": "See to its own schedule",
+    "deeds:list": "Look up what it did",
     "transcript:read": "Read what was said there",
     "transcript:search": "Look up what was said",
     "transcript:timeline": "Look back on its life",

@@ -73,6 +73,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "hz:text-rewrite": ("Wrote a text anew", "Write a text anew"),
     "web:fetch": ("Read a page in the web", "Read a page in the web"),
     "widget": ("Made or changed a widget", "Make or change a widget"),
+    "deeds:list": ("Looked up what it did", "Look up what it did"),
     "transcript:read": ("Read what was said there", "Read what was said there"),
     "transcript:search": ("Looked up what was said", "Look up what was said"),
     "transcript:timeline": ("Looked back on its life", "Look back on its life"),

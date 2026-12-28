@@ -10,8 +10,12 @@ from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
 from heinzel.modules.heinzel import _data_operations, _message_told, _told_note
 from heinzel.modules.heinzel._data_hour import HOUR, Around
-from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK
+from heinzel.modules.heinzel._data_journal import ANSWERED, READ, TAKEN_BACK
+from heinzel.modules.heinzel._data_journal import STRANGER as HEARD
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._job_records import SAVED, STARTED
+from heinzel.modules.heinzel._own_deeds import Clean
+from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.services.core._identity import Principal
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
@@ -127,6 +131,20 @@ def ask_note(evidence, _world):
     return _told_note.why_not(news if evidence["there"] else [])
 
 
+def ask_deed(evidence, _world):
+    """Whether a Heinzel is told the name of what a sub-Heinzel did in a run (ADR 0259)."""
+    turn = interactive_turn_id("run-1")
+    events = [
+        event(1, SAVED, {"job_id": "job-1", "after_reading": evidence["written_after"]}, None),
+        event(2, STARTED, {"job_id": "job-1"}, "run-1"),
+        *([event(3, "interactive.started", {}, turn)] if evidence["began"] else []),
+        event(4, "helper.started", {"id": "h-1"}, turn),
+        event(5, "helper.ended", {"id": "h-1", "private": evidence["private"], "outside": evidence["outside"]}, turn),
+        *([event(6, evidence["mark"], {}, turn + evidence["marked"])] if evidence["mark"] else []),
+    ]
+    return Clean(SimpleNamespace(), "hz-1", give(evidence["journal"]) or events)(turn + evidence["whose"])
+
+
 COMMON = {
     "it was taken back": (("taken",), True),
     "it is about other data": (("said", "kind"), "mail"),
@@ -213,6 +231,32 @@ GATES = [
             "nothing woke it": (("there",), False),
         },
         refused=bool,
+    ),
+    Gate(
+        function=Clean.__call__,
+        ask=ask_deed,
+        good=lambda: Case(
+            written_after=None,
+            began=True,
+            private=None,
+            outside=None,
+            mark="",
+            marked="",
+            whose=".h-1",
+            journal=None,
+        ),
+        also={
+            "its turn had read private data": (("mark",), READ),
+            "its turn had heard a stranger": (("mark",), HEARD),
+            "it had read private data itself": (("private",), True),
+            "it had heard a stranger itself": (("outside",), True),
+            "hz doesn't know the turn": (("began",), False),
+            "hz doesn't know the sub-Heinzel": (("whose",), ".h-2"),
+            "the job was written after a read": (("written_after",), True),
+            "the mark of the job says something odd": (("written_after",), "no"),
+            "the journal can't be read": (("journal",), HeinzelError("needs repair")),
+        },
+        refusal=HeinzelError,
     ),
 ]
 

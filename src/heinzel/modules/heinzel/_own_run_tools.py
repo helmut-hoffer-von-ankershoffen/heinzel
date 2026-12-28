@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_tools",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_tools",
+    "heinzel.modules.heinzel._own_deeds",
 ]
 
 import json
@@ -24,6 +25,8 @@ from heinzel.modules.heinzel._crew import Crew
 from heinzel.modules.heinzel._crew_tools import About, Whom, elsewhere, looking
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NOT_IN_A_RUN, or_none
+from heinzel.modules.heinzel._own_deeds import NAME as DEEDS
+from heinzel.modules.heinzel._own_deeds import DeedsTool
 from heinzel.modules.heinzel._skill_tools import RunSkillTools
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
@@ -49,6 +52,13 @@ class OwnRunTools(RunSkillTools):
         )
         return or_none(lambda: TodoTool(kernel, turn))
 
+    @cached_property
+    def _deeds(self) -> DeedsTool | None:
+        """What it did, for a look back on a day or a week; without private names also here."""
+        if (kernel := self._kernel) is None:
+            return None
+        return DeedsTool(kernel, self._journal.crud, self._session, talks=False)
+
     @override
     def notes_for(self, said: str) -> str:
         """What it hears as it wakes: first its checklist, which it looks at before anything else."""
@@ -59,17 +69,21 @@ class OwnRunTools(RunSkillTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        return super().names | _LOOKS | ({TODO} if self._todo is not None else frozenset[str]())
+        own = {TODO} if self._todo is not None else frozenset[str]()
+        return super().names | _LOOKS | own | ({DEEDS} if self._deeds is not None else frozenset[str]())
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
-        return [*super().schemas(), *looking(), *([self._todo.schema()] if self._todo is not None else [])]
+        own = [each.schema() for each in (self._todo, self._deeds) if each is not None]
+        return [*super().schemas(), *looking(), *own]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if name == TODO and self._todo is not None:
             return self._todo.do(arguments)
+        if name == DEEDS and self._deeds is not None:
+            return self._deeds.do(arguments)
         if name not in _LOOKS:
             return super()._do(name, arguments)
         crew = Crew(self._journal, self._session, hears_all=False)
