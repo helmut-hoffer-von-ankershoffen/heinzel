@@ -13,6 +13,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_progress import Titles, seconds_since
+from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_words import closing_text
 from heinzel.testing._timing import scaled
 from tests.unit.modules.long_turn_test import desk, look, say, size  # noqa: F401 - fixtures
@@ -48,6 +49,17 @@ def test_a_running_turn_says_what_it_does_which_step_it_is_at_and_how_long(desk,
         (1, "Look at one page on the desk", "completed"),
         (2, "Look at one page on the desk", "completed"),
     ]
+
+
+def test_with_several_steps_at_once_it_is_at_the_newest_that_still_runs():
+    told: list[tuple[int, str]] = []
+    work = TurnWork(tell=lambda step, name, _writes: told.append((step, name)))
+    first, second = work.step("web:fetch", writes=False), work.step("web:search", writes=False)
+    first.__enter__()
+    second.__enter__()
+    second.__exit__(None, None, None)
+    first.__exit__(None, None, None)
+    assert told == [(1, "web:fetch"), (2, "web:search"), (1, "web:fetch"), (2, "")]
 
 
 def test_a_stopped_turn_that_still_waits_for_a_change_says_so(desk, run, hammer):  # noqa: F811

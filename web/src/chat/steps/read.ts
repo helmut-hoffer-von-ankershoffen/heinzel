@@ -46,18 +46,18 @@ export function useSoFar(sessionId: string, work: Work): SoFar {
 /** Looks at once when the stream has said something new of the steps, or took words back. */
 export function useLooksAtOnce(sessionId: string, work: Work, writes: boolean) {
   const client = useQueryClient();
-  const { requestId, step, title } = work;
-  const now = `${step}.${title}.${writes}`;
-  const last = useRef(now);
+  const { requestId } = work;
+  const told = work.did === undefined ? work : null; // each event of the stream makes a new one
+  const last = useRef({ told, writes });
   useEffect(() => {
-    if (last.current === now) return;
-    last.current = now;
+    if (!told || (last.current.told === told && last.current.writes === writes)) return;
+    last.current = { told, writes };
     const timer = window.setTimeout(
       () => void client.invalidateQueries({ queryKey: [...turnStateKey(sessionId, requestId), "so far"] }),
       SOON_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [client, sessionId, requestId, now]);
+  }, [client, sessionId, requestId, told, writes]);
 }
 
 /** The language of a talk: that of the answer so far, else of the last one that has steps. */

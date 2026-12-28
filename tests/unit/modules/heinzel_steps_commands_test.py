@@ -29,6 +29,11 @@ def group(pip):  # noqa: F811
     return {each.kind: each.count for each in piece.steps}, piece.failed
 
 
+def opened(pip, command):  # noqa: F811
+    """What the page reads of a command, each time anew."""
+    return Works(pip.crud, pip.session, pip.kernel.settings.state_dir, pip.commands).opened(command)
+
+
 def test_a_call_with_a_command_that_failed_says_so_and_counts_each_of_them(pip):  # noqa: F811
     pip.run(one("echo rain"), one("exit 3"))
     assert group(pip) == ({"command": 2}, 1)
@@ -48,10 +53,9 @@ def test_a_command_that_waits_for_a_yes_is_a_question_and_not_a_failure(pip):  #
 def test_what_a_command_prints_can_be_read_while_it_prints_it(pip):  # noqa: F811
     [command] = ids(pip.run(one("echo first; sleep 60", "Count the words", background=True)))
     with pip.user.local("web-session"):
-        works = Works(pip.crud, pip.session, pip.kernel.settings.state_dir, pip.commands)
         until = time.monotonic() + SOON
-        while not (opened := works.opened(command)).text and time.monotonic() < until:
+        while not (seen := opened(pip, command)).text and time.monotonic() < until:
             time.sleep(scaled(0.05))
-        assert (opened.name, opened.running, opened.text.strip()) == ("Count the words", True, "first")
+        assert (seen.name, seen.running, seen.text.strip()) == ("Count the words", True, "first")
         pip.commands.stop(command)
-        assert not works.opened(command).running
+        assert not opened(pip, command).running
