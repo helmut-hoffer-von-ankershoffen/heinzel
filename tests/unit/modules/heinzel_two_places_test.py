@@ -11,7 +11,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _two_places
 from heinzel.modules.heinzel._artifact_models import Countdown
-from heinzel.modules.heinzel._artifact_tools import shows_in_words
+from heinzel.modules.heinzel._artifact_said import shows_in_words
 from heinzel.modules.heinzel._crew_words import past, until_when
 from heinzel.modules.heinzel._data_hour import clock_words
 from heinzel.modules.heinzel._job_first import sample_line

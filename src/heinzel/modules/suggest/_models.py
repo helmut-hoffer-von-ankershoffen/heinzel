@@ -122,7 +122,8 @@ class Readiness(BaseModel):
         "off. With one, the app offers Suggest a change all the same and asks who gets it.",
     )
     choices: list[TrackerChoice] = Field(
-        default_factory=list, description="While it is not ready: the trackers to choose from, none of them chosen."
+        default_factory=list[TrackerChoice],
+        description="While it is not ready: the trackers to choose from, none of them chosen.",
     )
     unusable: str | None = Field(
         default=None, description="Why the tracker chosen before can't take it, in one sentence; none if none was."

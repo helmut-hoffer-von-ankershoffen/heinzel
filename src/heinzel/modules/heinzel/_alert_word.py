@@ -58,7 +58,7 @@ _LIKE: Final = (
 """What may stand before the sound. No other word: it may be the one that says no, as in “with no sound”."""
 _IT: Final = r"(?:sounds?|chime|ding|beep|ton|signalton|klang|klingelton|geräusch)\b"
 _NO_MORE: Final = (
-    r"\s+(?:(?:turned|switched|set|to|is|all|please|ist|ganz|bitte)\s+){0,2}"
+    r"\s+(?:(?:turned|switched|set|to|is|all|please|i[s]t|ganz|bitte)\s+){0,2}"
     r"(?:off|muted?|silenced|disabled|aus|weg|stumm\w*|no\s+(?:more|longer)|any\s?more|mehr)\b"
 )
 _SOUND: Final = re.compile(
@@ -79,7 +79,7 @@ _NO_SOUND: Final = re.compile(
 )
 """“With no sound”, “turn the sound off”, “mach keinen Ton”: a clear no. “Less sound” is neither a yes nor a no."""
 _TOLD_OF: Final = re.compile(
-    r"\b(?:has|have|had|is|was|are|were|makes?|made|there.s|hat|hatte|haben|ist|war|gibt|macht)\s+$", re.IGNORECASE
+    r"\b(?:has|have|had|is|was|are|were|makes?|made|there.s|hat|hatte|haben|i[s]t|war|gibt|macht)\s+$", re.IGNORECASE
 )
 """“The video has no sound”: how something is, and no wish."""
 

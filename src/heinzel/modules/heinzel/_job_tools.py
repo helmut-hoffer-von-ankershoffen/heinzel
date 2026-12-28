@@ -110,7 +110,7 @@ from heinzel.modules.heinzel._with_sound import SOUND, hearable, refuse_unheard
 from heinzel.services.core import _jobs_changed
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from pydantic_ai import Tool
 
@@ -228,12 +228,6 @@ def short(
 def job_id_for(title: str) -> str:
     """The id of a new job, the same for the same name."""
     return f"job-{hashlib.sha256(title.strip().casefold().encode()).hexdigest()[:16]}"
-
-
-def no_such_tool(offered: "Iterable[Mapping[str, object]]") -> str:
-    """What the model hears when `use_tool` names something that is not there: the turn goes on, nothing was done."""
-    names = ", ".join(str(each["name"]) for each in offered)
-    return f"Nothing was done: there is no such tool. use_tool takes these: {names or 'none'}."
 
 
 class JobTools:
