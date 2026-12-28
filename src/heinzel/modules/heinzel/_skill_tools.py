@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_pages",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._named_wish",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
@@ -27,6 +28,7 @@ from pydantic import JsonValue
 from heinzel.modules.heinzel._artifact_pages import Word
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from heinzel.modules.heinzel._data_journal import note_stranger
+from heinzel.modules.heinzel._named_wish import names_the_wish
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_tools import RunNoteTools, or_none
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, without_repeating
@@ -108,6 +110,8 @@ class SkillTools(CrewTools):
 
     _elsewhere = False
     """Whether its person wrote at another computer: what would stay waits for their press here (ADR 0243)."""
+    _names_it = False
+    """Whether the message typed here names itself what is being done now (`_named_wish.py`)."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - what `CrewTools` takes
         """No skill is open yet."""
@@ -122,6 +126,20 @@ class SkillTools(CrewTools):
         """No commands, and nothing that stays counts at once: it is a card, whose yes is pressed here."""
         super().written_elsewhere()
         self._elsewhere = True
+
+    @property
+    def _maybe_from_there(self) -> bool:
+        """Whether this may be the wish of words from another computer: those answered now, or those in the talk."""
+        return self._elsewhere or (self.from_elsewhere and not self._names_it)
+
+    @override
+    def dispatch(self, name: str, arguments: dict[str, JsonValue]) -> str:
+        """Do what one of `names` says."""
+        self._names_it = self.from_elsewhere and names_the_wish(self._message, name.replace(":", "_"), arguments)
+        try:
+            return super().dispatch(name, arguments)
+        finally:
+            self._names_it = False
 
     @cached_property
     def _skills(self) -> SkillKit | None:
@@ -148,7 +166,7 @@ class SkillTools(CrewTools):
 
     def _counts_now(self, known: "Known | None") -> bool:
         """Whether the person asked for this here, with nobody else's words in the turn but those of this very skill."""
-        if self._elsewhere or not self._message.strip():
+        if self._maybe_from_there or not self._message.strip():
             return False
         if not self._from_elsewhere:
             return not super()._heard_a_stranger()
@@ -163,7 +181,7 @@ class SkillTools(CrewTools):
 
     @override
     def _heard_a_stranger(self) -> bool:
-        return super()._heard_a_stranger() or self._elsewhere
+        return super()._heard_a_stranger() or self._maybe_from_there
 
     @override
     def _heard_others(self) -> bool:
@@ -171,7 +189,7 @@ class SkillTools(CrewTools):
 
     @override
     def _may_ask(self) -> bool:
-        return not self._steered() and not self._elsewhere
+        return not self._steered() and not self._maybe_from_there
 
     @override
     def _steered(self) -> bool:
@@ -187,7 +205,7 @@ class SkillTools(CrewTools):
 
     @override
     def _own_word(self) -> bool:
-        return super()._own_word() and not self._elsewhere
+        return super()._own_word() and not self._maybe_from_there
 
     @override
     def _read(self) -> str:

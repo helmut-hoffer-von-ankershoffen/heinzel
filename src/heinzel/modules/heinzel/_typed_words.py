@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._job_records",
 ]
 
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import ValidationError
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._came_through import came_through
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, ROLE, SAVED
 
 if TYPE_CHECKING:
@@ -28,10 +30,11 @@ _NEWEST: Final = 2_000
 """How many of their messages count, the newest."""
 
 
-def typed_here(crud: "SessionCrud", session: str, before: int | None = None) -> list[str]:
+def typed_here(crud: "SessionCrud", session: str, before: int | None = None, *, anywhere: bool = False) -> list[str]:
     """The person's own messages in this talk, the newest first; those hz no longer keeps are not among them.
 
-    `before`: only what stands in the journal before this place.
+    `before`: only what stands in the journal before this place. `anywhere`: also what they typed at another computer of
+    theirs, for what gives nobody anything: when something ends, or what a number was meant for.
     """
     from heinzel.modules.heinzel._crew_tools import own_words  # noqa: PLC0415 - it holds the tools of a whole chat
     from heinzel.modules.heinzel._search_journal import BY_PRESS  # noqa: PLC0415 - as above
@@ -41,6 +44,8 @@ def typed_here(crud: "SessionCrud", session: str, before: int | None = None) -> 
         if before is not None and event.seq >= before:
             continue
         if event.kind != "message.accepted" or (event.key or "").startswith(BY_PRESS):
+            continue
+        if came_through(event) and not anywhere:
             continue
         with suppress(HeinzelError, OSError, ValidationError):
             if text := own_words(event, read_own(crud, session, event)):

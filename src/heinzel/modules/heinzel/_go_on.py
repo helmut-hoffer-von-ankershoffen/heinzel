@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._left_turns",
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._came_through import is_from_elsewhere
 from heinzel.modules.heinzel._data_journal import READ, STRANGER
 from heinzel.modules.heinzel._engine import WITHOUT_PICTURE, EngineCheckpoint
 from heinzel.modules.heinzel._left_turns import tools_called
@@ -137,7 +139,7 @@ def know_again(rights: "TurnDataRights", events: Sequence[SessionEvent], turn: s
     for event in (event for event in events if event.turn == turn):
         if event.kind == READ:
             rights.note_read(cast("DataRead", event.data["kind"]))
-        elif event.kind == STRANGER:
+        elif event.kind == STRANGER and not is_from_elsewhere(event):  # the turn finds that in its talk again
             rights.note_stranger(str(event.data["where"]))
 
 

@@ -73,7 +73,7 @@ def named_end(crud: "SessionCrud", session: str, said: str) -> str | None:
     """
     if not (words := _plain(said)):
         return None
-    if not any(words in _plain(each) for each in typed_here(crud, session)[:_RECENT]):
+    if not any(words in _plain(each) for each in typed_here(crud, session, anywhere=True)[:_RECENT]):
         msg = (
             "Not kept: ends_when is only for the end your person named, in the very words they typed in this chat. "
             "Repeat those, or leave ends_when out: then it goes on until they stop it"

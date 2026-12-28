@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._message_journal",
     "heinzel.modules.heinzel._message_told",
@@ -28,12 +29,22 @@ from pydantic import BeforeValidator, ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
+from heinzel.modules.heinzel._came_through import ELSEWHERE
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._message_journal import MessageFacts, MessageJournal, Written
 from heinzel.modules.heinzel._message_models import A_TURN, MAX_TEXT, STEPS, WAIT, Address, HeinzelMessage
 from heinzel.modules.heinzel._message_names import Names, and_so_on
-from heinzel.modules.heinzel._message_told import before_it, heard_outside, mark_of, may_read, row, told, when
+from heinzel.modules.heinzel._message_told import (
+    before_it,
+    heard_outside,
+    mark_of,
+    may_read,
+    row,
+    told,
+    told_there,
+    when,
+)
 from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._said_language import called, named, say
 from heinzel.modules.heinzel._session_models import RequestId
@@ -190,6 +201,9 @@ class TalkTools(JobTools):
     _whose: Literal["everybody", "mine"] = "everybody"
     """Whose messages it lists when nobody says."""
 
+    from_elsewhere = False
+    """Whether words are in this turn that its person wrote at another computer (`_came_through.py`)."""
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - what `JobTools` takes
         super().__init__(*args, **kwargs)
         self._crud = self._journal.crud
@@ -211,6 +225,12 @@ class TalkTools(JobTools):
         if self._others is None:
             self._others = Names(self._crud, self._session, self._kernel, hears_all=self._hears_all)
         return self._others
+
+    def hears_elsewhere(self) -> None:
+        """Count that, and write it down: whoever hears this answer later hears those words too."""
+        self.from_elsewhere = True
+        if self._turn:
+            note_stranger(self._crud.repository, self._session, self._turn, ELSEWHERE)
 
     def _talks(self) -> bool:
         """Whether there is somebody to write to, and somebody who wakes them."""
@@ -505,6 +525,8 @@ class TalkTools(JobTools):
     def _note(self, messages: list[HeinzelMessage]) -> None:
         """What was written after something from outside counts as from outside here, too; private data stays marked."""
         rights, repository, turn = self._rights, self._crud.repository, self._turn or ""
+        if not self.from_elsewhere and told_there(self._crud, self._messages.facts(), messages):
+            self.hears_elsewhere()
         if any(each.chain.outside for each in messages):
             self.hears_a_stranger()
             if rights is not None:

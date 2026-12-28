@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._command_kept",
     "heinzel.modules.heinzel._command_others",
     "heinzel.modules.heinzel._command_start",
@@ -29,6 +30,7 @@ from pydantic import Field, JsonValue
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _command_card as card
 from heinzel.modules.heinzel import _command_words as words
+from heinzel.modules.heinzel._came_through import is_from_elsewhere
 from heinzel.modules.heinzel._command_kept import is_packed
 from heinzel.modules.heinzel._command_models import (
     AT_ONCE,
@@ -176,7 +178,7 @@ class HandTools(TalkTools):
     def _as_it_stands(self) -> Turn:
         watched = not self._run and self._rights is not None and self._rights.attended
         heard = 0 if not self._heard_others() else GIVEN if self._only_what_was_given() else STRANGER
-        return Turn(self._turn or "", watched=watched, heard=heard, read=self._read_data())
+        return Turn(self._turn or "", watched=watched, heard=heard, read=self._read_data(), waits=self.from_elsewhere)
 
     def _only_what_was_given(self) -> bool:
         """Whether every foreign word of this chat came in a file or folder its person gave it."""
@@ -185,7 +187,9 @@ class HandTools(TalkTools):
         except (HeinzelError, OSError):
             return False
         read = {str(event.data.get("kind")) for event in events if event.kind == READ}
-        heard = {str(event.data.get("where")) for event in events if event.kind == OUTSIDE}
+        heard = {
+            str(event.data.get("where")) for event in events if event.kind == OUTSIDE and not is_from_elsewhere(event)
+        }
         return bool(read | heard) and read <= {"documents", "heard"} and heard <= {FROM_FILES, "heard"}
 
     def _mark(self, ended: "list[Running] | list[Known]") -> None:
