@@ -17,7 +17,9 @@ __lazy_modules__ = [
 import contextlib
 import os
 import secrets
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 from heinzel import CurrentUser, Event, HeinzelError, Kernel
@@ -27,7 +29,7 @@ from heinzel.modules.org._attention_choosing import day_of
 from heinzel.modules.org._attention_service import countdown_enabled
 from heinzel.modules.org._attention_store import opened
 from heinzel.modules.org._reminder_service import Profile
-from heinzel.services.core._attention import CalendarEvents, State, end_key, going, same_next
+from heinzel.services.core._attention import CalendarEvents, State, counted, end_key, going, same_next
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._meeting_events import is_meeting, title_of, titled
 from heinzel.services.core._meeting_words import PRIVATE_TITLE
@@ -95,7 +97,7 @@ def to_remind(agenda: Agenda) -> Agenda:
     """`agenda` as the reminders go by it: without what the person already answered on a meeting card.
 
     On my way, Join, Hide and a decline are said once and hold for the notices too. Of several meetings at once the
-    chosen one counts, and all are named while none is chosen.
+    chosen one counts, and all are named while none is chosen; their notice is one, whichever is chosen after it.
     """
     around = agenda.around
     if agenda.problem is not None or around is None or not countdown_enabled():
@@ -112,27 +114,47 @@ def to_remind(agenda: Agenda) -> Agenda:
     current = agenda.current
     if current is not None and _left(current, day.states, around.provider):
         current = None
-    return agenda.model_copy(
+    provider, going_to = around.provider, {event.id for event in mine}
+    settled = frozenset(
+        e.id
+        for e in around.events
+        if e.id not in going_to or _heard(e, day.states, provider) or _left(e, day.states, provider)
+    )
+    known = {event.id for event in counted(day)}
+    together = _first_of_each_start(e for e in day.events if e.id in known and titled(e))
+    reminded = agenda.model_copy(
         update={
             "current": current,
-            "asked": None if _heard(asked, day.states, around.provider) else asked,
-            "next": None if not ahead or _heard(ahead[0], day.states, around.provider) else _together(ahead),
+            "asked": None if _heard(asked, day.states, provider) else asked,
+            "next": None if not ahead or _heard(ahead[0], day.states, provider) else _together(ahead),
         }
     )
+    return reminded.beside(replace(around, settled=settled, together=together))
+
+
+def _first_of_each_start(accepted: Iterable[Event]) -> dict[str, str]:
+    """For each meeting the first one that starts with it, by id; also one set aside, so a choice changes nothing."""
+    first: dict[datetime, str] = {}
+    found = sorted(accepted, key=lambda event: event.id)
+    return {event.id: first.setdefault(event.start.astimezone(UTC), event.id) for event in found}
+
+
+def _answered(state: State) -> bool:
+    """Whether the person joined, declined, ended or hid it; that hz marks a card as missed is no answer."""
+    return state.skip or (state.done is not None and state.done.kind != "missed")
 
 
 def _heard(event: Event | None, states: Sequence[State], provider: str) -> bool:
     """Whether the person set out for `event`, joined it or hid its countdown."""
     return event is not None and any(
-        same_next(event, state, provider) and (state.mode == "going" or state.skip or state.done is not None)
-        for state in states
+        same_next(event, state, provider) and (state.mode == "going" or _answered(state)) for state in states
     )
 
 
 def _left(event: Event, states: Sequence[State], provider: str) -> bool:
     """Whether the person said that the running `event` is over for them, or hid its countdown."""
     key = end_key(event, provider)
-    return any(state.id == key and (state.mode is not None or state.skip or state.done is not None) for state in states)
+    return any(state.id == key and (state.mode is not None or _answered(state)) for state in states)
 
 
 def _together(ahead: list[Event]) -> Event:

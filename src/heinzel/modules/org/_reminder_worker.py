@@ -18,16 +18,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class WorkerReads:
+    """What one run needs. An hz before an update gives them by their place (ADR 0180): a new one goes last."""
+
     read: Callable[[], Agenda]
     guard: Callable[[], AbstractContextManager[None]]
     replaced: Callable[[], bool] = lambda: False
     """While true an app shows the meeting countdown: no calendar notice is recorded or kept pending."""
     countdown: Callable[[], timedelta] | None = None
     """Push the countdown's due step; answers when to ask again. None: nothing pushes it."""
-    pushes: Callable[[], bool] = lambda: False
-    """While true the phones get the countdown's steps as pushes: a notice beside them stays on this computer."""
     looks: Looks | None = None
     """Where the last look at the calendar is kept."""
+    pushes: Callable[[], bool] = lambda: False
+    """While true the phones get the countdown's steps as pushes: a notice beside them stays on this computer."""
 
 
 def _countdown(push: Callable[[], timedelta]) -> timedelta:
