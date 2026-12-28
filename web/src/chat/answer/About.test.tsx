@@ -124,7 +124,7 @@ it("says when, how long, by whom, what it did, changed and used, in that order",
   expect(screen.getByText("A note")).toHaveTextContent("A note · in the trash");
   expect(row("What it changed")).toHaveTextContent("Wrote a note.");
   expect(row("What it used")).toHaveTextContent("50K tokens read, 9.6K of them from its AI’s memory. 1.3K written.");
-  expect(row("What it used")).toHaveTextContent("Cost about $0.42");
+  expect(row("What it used")).toHaveTextContent("Cost about 42 cents");
   expect(row("What it used")).toHaveTextContent("its AI had to read 40K tokens into its memory anew");
   expect(row("hz version")).toHaveTextContent("0.9.99");
   await expectAccessible(container);

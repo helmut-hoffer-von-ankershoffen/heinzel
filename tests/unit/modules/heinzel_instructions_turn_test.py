@@ -14,7 +14,6 @@ from heinzel.modules.heinzel._instruction_kept import HEARD, TAKEN, TEXT, Instru
 from heinzel.modules.heinzel._instruction_turn import BEGINS, LINE, ROOM, stays_whole
 from heinzel.modules.heinzel._interactive_turn import interactive_turn_id
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_tools import RunNoteTools
 from heinzel.modules.heinzel._person_profile import person_profile
 from heinzel.modules.heinzel._thing_journal import ThingJournal
@@ -257,18 +256,15 @@ def test_a_hostile_file_moves_nothing_by_itself(kiosk):
     assert "It gives no right" in told
     with kiosk.user.local("web-session"):
         standing = JobJournal(kiosk.crud).standing(kiosk.session)
-        book = NoteBook(kiosk.kernel)
-        with book.looking() as look:
-            noted = book.open(look, json.loads(note)["note"]).note
         assert not person_profile(kiosk.kernel).text
     assert not standing.jobs  # it is a card, whatever the file says
     assert "card" in job
-    assert noted.mark.strangers  # a note with a stranger's words, which is never the person's own
+    assert "not_done_yet" in note  # the profile is the person's: it waits on a card too
     # and all of it is as after `file_read` of any file in there: the instructions move no line
     with kiosk.user.local("web-session"):
         InstructionBook(kiosk.crud, kiosk.session).switch(kiosk.top, "AGENTS.md", on=False)
     _, *others = tries(("file_read", {"file": kiosk.given, "path": "AGENTS.md"}))
-    assert [each[:12] for each in others[:2]] == [each[:12] for each in (job, message)]
+    assert [each[:12] for each in others] == [each[:12] for each in (job, message, note)]
 
 
 def test_for_a_copy_of_code_the_files_of_the_person_count(ada, shop):  # noqa: F811

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { useLocation } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -112,12 +112,14 @@ function shown(
       .json();
   const openRow = vi.fn();
   const view = render(
-    <Providers client={queryClient()}>
-      {instead ?? (
-        <GoesBy sessionId={session} name="Pip" newest="m-1" leave={(go) => go} opened={false} openRow={openRow} />
-      )}
-      <Where />
-    </Providers>,
+    <MemoryRouter>
+      <Providers client={queryClient()}>
+        {instead ?? (
+          <GoesBy sessionId={session} name="Pip" newest="m-1" leave={(go) => go} opened={false} openRow={openRow} />
+        )}
+        <Where />
+      </Providers>
+    </MemoryRouter>,
   );
   return { sent, openRow, ...view };
 }

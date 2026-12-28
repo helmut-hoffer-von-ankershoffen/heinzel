@@ -33,15 +33,19 @@ export function FileRow({ row, name, zone, busy, onRead, onPress }: Readonly<Pro
   const says = [sizeWords(row.letters), changedWords(row, zone), standsWords(row)].filter(Boolean).join(" · ");
   return (
     <li className="flex flex-col px-3 py-1">
-      <NavRow data-ref={row.ref ?? undefined} onClick={() => onRead(false)} className="-mx-2 py-1.5">
-        <Sheet aria-hidden className="ml-2 size-4 shrink-0 text-icon" />
+      <NavRow
+        data-ref={row.ref ?? undefined}
+        onClick={() => onRead(false)}
+        className="-mx-2 w-[calc(100%+1rem)] py-1.5"
+      >
+        <Sheet aria-hidden className="size-4 shrink-0 text-icon" />
         <span className="min-w-0 flex-1">
           <span id={`${id}file`} className="block [overflow-wrap:anywhere]">
             {path}
           </span>
           <span className="block text-muted-foreground text-xs [overflow-wrap:anywhere]">{says}</span>
         </span>
-        <ChevronRight aria-hidden className="mr-2 size-4 shrink-0 text-icon" />
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-icon" />
       </NavRow>
       {row.state === "waits" && (
         <div className="mb-1 ml-7 flex flex-col gap-2 rounded-lg bg-muted px-3 py-2">

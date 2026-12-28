@@ -381,7 +381,10 @@ const goesBy = (now, empty) => ({
     goesByRow("profile", empty ? { state: "none" } : { letters: 310, at: at(3000), by: "you", ref: "profile" }),
     goesByRow("rules", { by: "hz", ref: "rules" }),
     goesByRow("role", empty ? { state: "none" } : { letters: 60, at: at(9000), by: "you", ref: "role" }),
-    goesByRow("learned", empty ? { state: "none", number: 0 } : { number: 4, letters: 400, at: at(700), by: "hz" }),
+    goesByRow(
+      "learned",
+      empty ? { state: "none", number: 0 } : { number: 4, letters: 400, at: at(700), by: "hz", ref: "note:learned" },
+    ),
     goesByRow("skills", { number: 0, state: "none" }),
     ...(empty
       ? []
@@ -1498,15 +1501,24 @@ async function goes(browser, options) {
   await tab(page, "Customize").click();
   const part = page.getByRole("region", { name: "What Helmi goes by", exact: true });
   await part.getByText("What you say in the chat comes before all of this.").waitFor();
-  const show = () => part.evaluate((node) => node.scrollIntoView({ block: "start" }));
-  await show();
+  /** Only the list moves, not the page around it. */
+  const show = (at) =>
+    at.evaluate((node) => {
+      let box = node.parentElement;
+      while (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(getComputedStyle(box).overflowY))
+        box = box.parentElement;
+      box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    });
+  await show(part);
   await picture("goes-1-first");
-  await part.getByRole("heading", { name: "In the folder bakery-shop" }).evaluate((node) => node.scrollIntoView());
+  await show(part.getByRole("heading", { name: "In the folder bakery-shop" }));
   await picture("goes-2-files");
   await sound("what it goes by", PANEL);
   await part.getByRole("button", { name: /^AGENTS\.md/ }).click();
   const text = part.locator("[data-reading]");
-  await text.getByRole("heading", { name: "How work is done here" }).waitFor();
+  await text.getByText("How work is done here", { exact: true }).waitFor();
+  assert.equal(await text.getByText("Never write to the real list of orders.").isVisible(), true);
+  await show(text);
   await picture("goes-3-read");
   await sound("an instruction file", PANEL);
   await page.keyboard.press("Escape");
