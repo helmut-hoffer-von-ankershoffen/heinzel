@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { api } from "@/api/client";
 import { heardOf, livesThere } from "@/api/there";
 import { base } from "@/test/chat";
-import { ask, heinzelJobs, suggest } from "@/test/jobs";
+import { ask, heinzelJobs, kuno, suggest } from "@/test/jobs";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import type { Neighbour } from "@/workspaces/workspaces";
@@ -236,7 +236,7 @@ describe("a chat with a Heinzel on another computer", () => {
 
   it("offers only a no to what would stay and to a command, and says where the yes is pressed", async () => {
     const user = userEvent.setup();
-    const { problem: _, ...standing } = heinzelJobs({ asks: [ask(), suggest()] });
+    const standing = heinzelJobs({ asks: [ask(), suggest(kuno, { ask_id: "ask-kuno-0001" })] });
     const card = (id: string, module: string, does: string) => ({
       ...{ id, tool: "t", module, operation: "o", status: "pending", command: "hz", does, more: "" },
       ...{ values: [{ name: "What", value: id, own: false }], arguments: {}, shown: "s" },

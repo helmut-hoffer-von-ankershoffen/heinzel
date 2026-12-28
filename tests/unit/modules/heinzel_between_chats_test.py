@@ -29,6 +29,7 @@ class Post:
         self.two, self.asked = two, list[tuple[dict[str, str], bytes]]()
         self.makes = lambda sign: [sign(0, BEGINS), sign(1, SAID), sign(2, b"", last=True)]
         self.closed = 0
+        self.reads = 0
 
     def open(self, address: str, door: str, headers, body: bytes) -> Opened:
         assert (address, door) == (self.two.birch.address, "chat")
@@ -42,6 +43,7 @@ class Post:
 
         def read(size: int) -> bytes:
             nonlocal told
+            self.reads += 1
             if len(told) < size:
                 raise NotThereError
             some, told = told[:size], told[size:]
@@ -275,7 +277,7 @@ def test_an_answer_that_does_not_begin_is_not_waited_for_without_end(talks, monk
     talks.post.makes = lambda sign: [sign(number, b"") for number in range(50)]
     monkeypatch.setattr(_between_chats, "BEGINS_WITHIN", 0.0)
     assert json.loads(talks.ask()[1])["code"] == "away"
-    assert talks.post.closed
+    assert (talks.post.reads, talks.post.closed) == (1, 1)
 
 
 def test_switched_off_here_nobody_waits_for_the_beginning_of_an_answer(talks, monkeypatch):
@@ -291,7 +293,7 @@ def test_switched_off_here_nobody_waits_for_the_beginning_of_an_answer(talks, mo
     talks.post.makes = lambda sign: [sign(number, b"") for number in range(50)]
     monkeypatch.setattr(_between_chats, "LOOKS", 0.0)
     assert talks.says() == (400, "chats-closed")
-    assert talks.post.closed
+    assert (talks.post.reads, talks.post.closed) == (1, 1)
     assert larch.between.store.kept(larch.connection.id) == [], "and nothing waits for a door that was shut"
 
 
