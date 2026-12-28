@@ -36,7 +36,7 @@ def another(pip, name: str) -> None:  # noqa: F811
 
 
 def wait_for(place) -> None:
-    until = time.monotonic() + 15
+    until = time.monotonic() + scaled(15)
     while not (place.exists() and place.stat().st_size):
         assert time.monotonic() < until
         time.sleep(scaled(0.05))
@@ -372,7 +372,7 @@ def test_one_that_was_taken_for_dead_ends_when_it_starts_after_all(pip, monkeypa
     monkeypatch.setattr(_commands, "private_write", late)
     with pip.user.local("web-session"):
         [started] = pip.commands.start([Asked(name="a", command="sleep 60", background=True)], Turn("t", watched=True))
-    until = time.monotonic() + 15
+    until = time.monotonic() + scaled(15)
     while (pip.commands._mine / started.about.id / "home").exists() and time.monotonic() < until:  # it tidies up last
         time.sleep(scaled(0.05))
     assert inside(started.about.id) == []

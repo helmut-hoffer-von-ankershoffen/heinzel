@@ -81,8 +81,10 @@ def test_a_typed_wish_for_a_device_keeps_the_widget_up_to_date(talk):
     assert talk.look()["values"] == 1
 
 
-def test_switched_off_a_widget_reads_nothing_and_goes_on_once_it_is_on_again(talk, monkeypatch):
-    talk.say(WISH, stranger=True, **MAKE, data=[PRS])
+@pytest.mark.parametrize("wish", [WISH, f"{WISH}, and keep it up to date every hour"])
+@pytest.mark.parametrize("stranger", [True, False])
+def test_switched_off_a_widget_reads_nothing_and_goes_on_once_it_is_on_again(talk, monkeypatch, stranger, wish):
+    talk.say(wish, stranger=stranger, **MAKE, data=[PRS])
     monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
     talk.at += timedelta(hours=1)
     made = len(talk.calls)
@@ -93,6 +95,24 @@ def test_switched_off_a_widget_reads_nothing_and_goes_on_once_it_is_on_again(tal
     assert len(talk.lets()) == 1
     talk.at += timedelta(hours=1)
     assert talk.look()["values"] == 1
+
+
+def test_switched_off_a_page_that_was_in_the_chat_first_goes_on_there(talk, monkeypatch):
+    talk.say(
+        "Make a page with my merged PRs per day, every hour",
+        do="make",
+        shows="page",
+        title="Merged",
+        html='<hz-chart data="prs" x="start" y="merged"></hz-chart>',
+        data=[PRS],
+        every=3600,
+        place="chat",
+    )
+    talk.at += timedelta(minutes=5)
+    talk.say("Put it on my iPhone, too", do="change", place="device")
+    assert "device" in talk.page().artifact.places
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    assert len(talk.lets()) == 1
 
 
 def test_switched_off_no_widget_comes_onto_a_device_but_one_can_be_taken_off(talk, monkeypatch):
