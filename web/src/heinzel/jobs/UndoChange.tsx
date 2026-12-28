@@ -3,6 +3,7 @@
 // second one: the later changes are named, and what will stand then.
 import { Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { useThere } from "@/api/there";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { t } from "@/i18n";
@@ -14,6 +15,7 @@ import { lines, seen } from "./words";
 export function UndoChange({ sessionId, change }: { sessionId: string; change: HeinzelChange }) {
   const undo = useUndoChange(sessionId);
   const [asking, setAsking] = useState(false);
+  const place = useThere(sessionId)?.workspace;
   const back = useRef<HTMLElement>(null);
   const done = useRef<HTMLParagraphElement>(null);
   const press = () =>
@@ -28,6 +30,7 @@ export function UndoChange({ sessionId, change }: { sessionId: string; change: H
         {t("changes.undone")}
       </p>
     );
+  if (place) return <p className="text-xs text-muted-foreground">{t("there.undo", { place })}</p>;
   if (!change.undo)
     return change.no_undo ? (
       <p className="text-xs text-muted-foreground">{t("changes.no", { reason: change.no_undo })}</p>

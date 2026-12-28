@@ -23,6 +23,10 @@ const other: Workspace = {
   handed_heinzels: [],
   handed_notes: [],
   shown: "a".repeat(32),
+  lets_chats: false,
+  chats_used: null,
+  chats: "closed",
+  kept: 0,
 };
 const larch: Workspaces = {
   name: "larch",
@@ -130,4 +134,59 @@ it("says why no connection can be made, and what hz answered to a press", async 
   const box = within(await page());
   expect(await box.findByText("hz has no keychain here.")).toBeInTheDocument();
   expect(box.queryByRole("button", { name: "Make a code" })).not.toBeInTheDocument();
+});
+
+it("opens the chats of this workspace to another one only by its switch, and names what was shown", async () => {
+  const user = userEvent.setup();
+  const { now, body, calls } = open(
+    { ...larch, connections: [other] },
+    {
+      "/api/heinzel/workspace-chats-let": () => {
+        now.connections = [{ ...other, lets_chats: true, chats_used: "2026-12-26T11:00:00Z" }];
+        return now.connections[0];
+      },
+    },
+  );
+  const card = within(within(await page()).getByRole("article", { name: "birch" }));
+  const chats = card.getByRole("switch", { name: "Open my chats from birch" });
+  expect(chats).toHaveAttribute("aria-checked", "false");
+  expect(chats).toHaveAccessibleDescription(/Whoever uses birch can then read and write your chats here/);
+  expect(card.getByText(/switch on “Open my chats from larch”/)).toBeInTheDocument();
+  expect(calls.some((call) => call.url.includes("workspace-chats"))).toBe(false);
+  await user.click(chats);
+  expect(await body("/api/heinzel/workspace-chats-let")).toEqual({
+    connection: other.id,
+    shown: other.shown,
+    on: true,
+  });
+  await waitFor(() => expect(chats).toHaveAttribute("aria-checked", "true"));
+  expect(card.getByText(/Last used from there/)).toBeInTheDocument();
+  await expectAccessible(document.body);
+});
+
+it("switches off here what the other one lets in, and says what still waits", async () => {
+  const user = userEvent.setup();
+  const { now, body } = open(
+    { ...larch, connections: [{ ...other, chats: "open", kept: 2 }] },
+    {
+      "/api/heinzel/workspace-chats-show": () => {
+        now.connections = [{ ...other, chats: "shut" }];
+        return now.connections[0];
+      },
+    },
+  );
+  const card = within(within(await page()).getByRole("article", { name: "birch" }));
+  expect(card.getByText("2 messages of yours to its Heinzels wait here.")).toBeInTheDocument();
+  await user.click(card.getByRole("switch", { name: "Open the chats of birch here" }));
+  expect(await body("/api/heinzel/workspace-chats-show")).toEqual({ connection: other.id, on: false });
+  await waitFor(() =>
+    expect(card.getByRole("switch", { name: "Open the chats of birch here" })).toHaveAttribute("aria-checked", "false"),
+  );
+  expect(card.queryByText(/wait here/)).not.toBeInTheDocument();
+});
+
+it("offers no chats to a workspace that gets only what is handed over", async () => {
+  open({ ...larch, connections: [{ ...other, shares: "handed-over" }] });
+  const card = within(within(await page()).getByRole("article", { name: "birch" }));
+  expect(card.queryByRole("switch", { name: /chats/ })).not.toBeInTheDocument();
 });

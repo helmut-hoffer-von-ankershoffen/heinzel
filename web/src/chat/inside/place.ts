@@ -13,6 +13,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { useThere } from "@/api/there";
 import { type InsideTab, openBeside, type Part, useBeside } from "./parts";
 
 export type ChatPlace = {
@@ -130,17 +131,20 @@ export function useInside(sessionId = ""): InsideControl {
   const { panel, width, large } = useContext(ChatPlaceContext);
   const shown = useSyncExternalStore(subscribe, isOpen);
   const isLarge = large !== null && large === sessionId;
-  const small = shown && large === null;
+  /** On another computer: one looks inside where it lives (ADR 0243), and the view waits for one that lives here. */
+  const elsewhere = useThere(sessionId) !== undefined;
+  const small = shown && large === null && !elsewhere;
   const tab = useBeside();
   const close = useCallback(() => setInside(false), []);
   useLayoutEffect(() => {
+    if (elsewhere) return;
     chats += 1;
     changed();
     return () => {
       chats -= 1;
       changed();
     };
-  }, []);
+  }, [elsewhere]);
   const opener = useMemo<RefObject<HTMLElement | null>>(
     () => ({
       get current() {
@@ -153,6 +157,7 @@ export function useInside(sessionId = ""): InsideControl {
     [],
   );
   const press = (to: InsideTab, part: Part, from?: HTMLElement | null) => {
+    if (elsewhere) return;
     pressed = from ?? picture.current;
     if (isLarge) return largeOne?.go(to, part);
     // Of the picture the whole tab is what it opens; the gauge leads to one part among others.

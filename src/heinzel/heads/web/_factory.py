@@ -20,6 +20,7 @@ from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._between import add_between
+from heinzel.heads.web._between_chats import add_chat_door, add_chats_there
 from heinzel.heads.web._browser_bridge import BridgeSlots  # noqa: TC001 - get_type_hints resolves the string annotation
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
@@ -356,6 +357,8 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_widget_cards(app, endpoints, paired, kernel)
     web.add_device_actions(app, lambda: kernel.resolve(Notifications) if kernel.provides(Notifications) else None)
     web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
+    add_chat_door(app, endpoints, kernel, port)  # and a chat with a Heinzel here, once the person let it in (ADR 0243)
+    add_chats_there(endpoints, kernel)  # the chats of this person's other workspaces, behind the API's token
     add_between(app, kernel)  # what another workspace of the person may ask, each request signed (ADR 0219)
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     kernel.bind(UpdaterLooks, UpdaterLooks(app.state.auto_update.plugin_looks))  # this server's own, asked directly

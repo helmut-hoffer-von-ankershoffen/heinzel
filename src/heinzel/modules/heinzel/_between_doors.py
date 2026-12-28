@@ -56,7 +56,7 @@ from heinzel.modules.heinzel._between_models import (
     Who,
     Wire,
 )
-from heinzel.modules.heinzel._between_store import Connection, Store
+from heinzel.modules.heinzel._between_store import Connection, Store, lets_chats
 from heinzel.modules.heinzel._this_workspace import as_folder
 from heinzel.spec._between import DoorAnswer
 
@@ -224,8 +224,8 @@ class Doors:
 
     # Whoever is connected ---------------------------------------------------------------------------------------------
 
-    def _known(self, door: str, headers: Mapping[str, str], body: bytes) -> DoorAnswer:
-        """One request of a connection.
+    def _signer(self, door: str, headers: Mapping[str, str], body: bytes) -> tuple[Connection, Signer]:
+        """The connection that signed a request, and the key its answer is signed with.
 
         Raises:
             _TurnedAwayError: If it is not signed with the key of one.
@@ -239,6 +239,31 @@ class Doors:
             raise _TurnedAwayError(_Why.SIGNATURE)
         if (key := self._keys.get(connection.id)) is None:
             raise _TurnedAwayError(_Why.NO_KEY)
+        return connection, key
+
+    def visitor(self, door: str, headers: Mapping[str, str], body: bytes) -> tuple[Connection, Signer] | DoorAnswer:
+        """Who knocks at a door that answers by itself, once it is sure who that is; else what goes back at once."""
+        try:
+            _well_formed(headers)
+            connection, key = self._signer(door, headers, body)
+            try:
+                self._let_in(connection, door, headers)
+            except _SaidNoError as no:
+                return self._signed(key, headers, door, no.status, _json({"error": no.why}))
+        except _TurnedAwayError as refused:
+            self._log.turned_away(str(refused))
+            return DoorAnswer(HTTPStatus.UNAUTHORIZED, _json({"error": REFUSED}))
+        except Exception as exc:  # noqa: BLE001 - fail closed: what can't be checked is not answered
+            self._log.turned_away(type(exc).__name__)
+            return DoorAnswer(HTTPStatus.SERVICE_UNAVAILABLE, _json({"error": "Not now"}))
+        return connection, key
+
+    def no(self, key: Signer, headers: Mapping[str, str], door: str, status: HTTPStatus, why: str) -> DoorAnswer:
+        """A signed no to somebody who was let in."""
+        return self._signed(key, headers, door, status, _json({"error": why}))
+
+    def _known(self, door: str, headers: Mapping[str, str], body: bytes) -> DoorAnswer:
+        connection, key = self._signer(door, headers, body)
         try:
             self._let_in(connection, door, headers)
             told, status = _json(self._doors[door](connection, body).model_dump(mode="json")), HTTPStatus.OK
@@ -281,6 +306,7 @@ class Doors:
         now = self._store.connection(connection.id) or connection
         if not now.joined:
             return Who(name=self._inside.name, state="waits", shares=now.shares)
+        self._store.set_chats(now.id, there=hello.chats)
         self._inside.visited(now, hello.notes)
         return Who(
             name=self._inside.name,
@@ -290,6 +316,7 @@ class Doors:
             nameless=self._inside.nameless(now),
             notes=self._inside.all_notes(now),
             hz=__version__,
+            chats=lets_chats(now, self._store.chats(now.id)),
         )
 
     def _message(self, connection: Connection, body: bytes) -> Taken:

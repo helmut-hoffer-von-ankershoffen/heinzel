@@ -71,7 +71,7 @@ export function EmptyChat({
   /** It can't answer now, which is said above the field: then there is nothing to press here. */
   waits?: boolean;
   /** Its picture leads to what can be changed about it. */
-  onFace: () => void;
+  onFace?: () => void;
 }) {
   const { examples, role } = useExamples(sessionId);
   return (

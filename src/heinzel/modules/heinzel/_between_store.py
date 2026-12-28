@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS erased (connection TEXT NOT NULL, note TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS had_notes (connection TEXT NOT NULL PRIMARY KEY) STRICT;
 CREATE TABLE IF NOT EXISTS parted (name TEXT NOT NULL, address TEXT NOT NULL, at REAL NOT NULL,
   PRIMARY KEY (name, address)
+) STRICT;
+CREATE TABLE IF NOT EXISTS chats (connection TEXT NOT NULL PRIMARY KEY, lets INTEGER NOT NULL DEFAULT 0,
+  shut INTEGER NOT NULL DEFAULT 0, there INTEGER NOT NULL DEFAULT 0, used REAL
+) STRICT;
+CREATE TABLE IF NOT EXISTS kept (n INTEGER PRIMARY KEY AUTOINCREMENT, connection TEXT NOT NULL, heinzel TEXT NOT NULL,
+  request TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL, why TEXT NOT NULL DEFAULT '',
+  UNIQUE (connection, request)
 ) STRICT
 """
 """Beside the first tables, also in a file an hz from before made; that one leaves them alone."""
@@ -96,12 +103,49 @@ class Connection:
         return self.state == "joined"
 
 
+@dataclass(frozen=True, slots=True)
+class ChatsStand:
+    """How the chats of a connection stand (ADR 0243). Nothing is written before a press, so without a row it is off."""
+
+    lets: bool = False
+    """The person's press here: that workspace may open the chats of this one."""
+    shut: bool = False
+    """The person switched off here that the chats of that one open in this one."""
+    there: bool = False
+    """That workspace said last that its chats may be opened from here."""
+    used: float | None = None
+    """When a chat here was last used from there."""
+
+
+@dataclass(frozen=True, slots=True)
+class Kept:
+    """A message for a Heinzel of another workspace that waits here until that one is there."""
+
+    heinzel: str
+    request: str
+    body: str
+    """What the page asked, word for word: sent as often as it takes, it can only ever count once."""
+    at: float
+    why: str
+    """Why it will not go; empty while it waits."""
+
+
 def _connection(row: sqlite3.Row) -> Connection:
     values = dict(row)
     people = values["people"]
     values["people"] = None if people is None else [Person.model_validate_json(each) for each in json.loads(people)]
     values["there"] = bool(values["there"])
     return Connection(**values)
+
+
+def lets_chats(connection: Connection, chats: ChatsStand) -> bool:
+    """Whether chats here may be opened from there: its person pressed so, and the two share everything."""
+    return connection.joined and connection.shares == "everything" and chats.lets
+
+
+def opens_chats(connection: Connection, chats: ChatsStand) -> bool:
+    """Whether the chats of that workspace open here: it said so, and its person did not switch that off here."""
+    return connection.joined and connection.shares == "everything" and chats.there and not chats.shut
 
 
 class Store:
@@ -238,7 +282,7 @@ class Store:
     def forget(self, connection: str) -> None:
         """Drop a connection and all that belongs to it, also what the person handed over to it."""
         with self._open() as db:
-            for table in ("nonce", "handed", "copy", "refused", "nameless", "erased", "had_notes"):
+            for table in ("nonce", "handed", "copy", "refused", "nameless", "erased", "had_notes", "chats", "kept"):
                 db.execute(f"DELETE FROM {table} WHERE connection=?", (connection,))  # noqa: S608 - fixed names
             db.execute("DELETE FROM connection WHERE id=?", (connection,))
 
@@ -334,6 +378,73 @@ class Store:
                 " WHERE now.state='joined' AND now.name=cut.name AND now.address=cut.address) ORDER BY name"
             )
             return [row["name"] for row in db.execute(words)]
+
+    # Chats ------------------------------------------------------------------------------------------------------------
+
+    def chats(self, connection: str) -> ChatsStand:
+        """How the chats of a connection stand; all off for one that is not there."""
+        if not self.begun:
+            return ChatsStand()
+        with self._open() as db:
+            row = db.execute("SELECT * FROM chats WHERE connection=?", (connection,)).fetchone()
+        if row is None:
+            return ChatsStand()
+        return ChatsStand(bool(row["lets"]), bool(row["shut"]), bool(row["there"]), row["used"])
+
+    def any_lets(self) -> bool:
+        """Whether any workspace may open chats here."""
+        if not self.begun:
+            return False
+        with self._open() as db:
+            return db.execute("SELECT 1 FROM chats WHERE lets=1").fetchone() is not None
+
+    def set_chats(
+        self,
+        connection: str,
+        *,
+        lets: bool | None = None,
+        shut: bool | None = None,
+        there: bool | None = None,
+        used: float | None = None,
+    ) -> None:
+        """Change what is given of it, for a connection that both sides said yes to."""
+        given = {"lets": lets, "shut": shut, "there": there, "used": used}
+        values = {name: value for name, value in given.items() if value is not None}
+        columns = ", ".join(f"{name}=?" for name in values)  # the names above, never from outside
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO chats (connection) SELECT id FROM connection WHERE id=? AND state='joined'"
+                " ON CONFLICT DO NOTHING",
+                (connection,),
+            )
+            db.execute(f"UPDATE chats SET {columns} WHERE connection=?", (*values.values(), connection))  # noqa: S608 - see above
+
+    def keep(self, connection: str, kept: Kept) -> None:
+        """Keep a message for a workspace that is not there; the same one is kept once."""
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO kept (connection, heinzel, request, body, at) SELECT id,?,?,?,? FROM connection"
+                " WHERE id=? AND state='joined' ON CONFLICT DO NOTHING",
+                (kept.heinzel, kept.request, kept.body, kept.at, connection),
+            )
+
+    def kept(self, connection: str) -> list[Kept]:
+        """What waits here for the Heinzels of a workspace, the oldest first."""
+        if not self.begun:
+            return []
+        with self._open() as db:
+            rows = db.execute("SELECT * FROM kept WHERE connection=? ORDER BY n", (connection,))
+            return [Kept(row["heinzel"], row["request"], row["body"], row["at"], row["why"]) for row in rows]
+
+    def kept_no_more(self, connection: str, request: str | None = None) -> None:
+        """It is there, or its person took it back; without a `request` everything that waits for that workspace."""
+        with self._open() as db:
+            db.execute("DELETE FROM kept WHERE connection=? AND request=coalesce(?, request)", (connection, request))
+
+    def kept_for_nothing(self, connection: str, request: str, why: str) -> None:
+        """It will never go; its person reads why."""
+        with self._open() as db:
+            db.execute("UPDATE kept SET why=? WHERE connection=? AND request=?", (why, connection, request))
 
     # Notes ------------------------------------------------------------------------------------------------------------
 

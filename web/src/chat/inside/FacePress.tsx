@@ -1,6 +1,6 @@
 // The Heinzel's picture as the way to what can be changed about it. In the chat's head it is a button for everybody;
 // beside the answers and in an empty chat the same press is there for a pointer and a finger alone, for the keyboard and
-// a screen reader have it once, in the head.
+// a screen reader have it once, in the head. Of a Heinzel on another computer it is a picture alone: it is changed there.
 import { PencilLine } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
@@ -25,10 +25,17 @@ export function FacePress({
   className?: string;
   /** How large the sign that says it can be changed is, and where. */
   pencil?: string;
-  onPress: () => void;
+  /** Absent where nothing can be changed about it from here. */
+  onPress?: () => void;
   children: ReactNode;
 }>) {
   const words = t("customize.open", { name });
+  if (!onPress)
+    return (
+      <span className={cn("relative flex shrink-0 items-center justify-center rounded-full", className)}>
+        {children}
+      </span>
+    );
   return (
     <Button
       ref={button}

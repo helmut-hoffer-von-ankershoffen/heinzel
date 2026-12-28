@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._goes_to",
 ]
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import JsonValue
 
 from heinzel import SessionEvent
+from heinzel.modules.heinzel._came_through import came_through
 from heinzel.modules.heinzel._connected_heard import passed_on
 from heinzel.modules.heinzel._goes_to import company
 from heinzel.spec._private_data import DATA_KINDS, DataKind
@@ -118,11 +120,11 @@ def hours(events: Iterable[SessionEvent], now: datetime) -> dict[DataKind, Sessi
 
 
 def _typed(events: Sequence[SessionEvent], turn: str) -> bool:
-    """Whether `turn` answers what its person wrote here, and no page or text that was passed on to it."""
+    """Whether `turn` answers what its person wrote here: no page or text that was passed on, nothing from elsewhere."""
     start = next((each for each in events if each.kind == "interactive.started" and each.key == turn), None)
     key = f"message-{start.data.get('message_id')}" if start is not None else ""
     said = next((each for each in events if each.kind == "message.accepted" and each.key == key), None)
-    return said is not None and not passed_on(said)
+    return said is not None and not passed_on(said) and not came_through(said)
 
 
 def covers(events: Sequence[SessionEvent], turn: str, kind: DataKind, about: Around | None, now: datetime) -> bool:

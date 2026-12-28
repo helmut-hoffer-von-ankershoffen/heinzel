@@ -3,6 +3,7 @@ import { Fragment, useState } from "react";
 import type { SchemaPointed } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useDataRights } from "@/api/queries";
+import { useThere } from "@/api/there";
 import { SentThings } from "@/chat/add/SentThings";
 import { sameThings, thingsOf } from "@/chat/add/things";
 import type { Thing } from "@/chat/add/types";
@@ -31,6 +32,7 @@ import { useSettledRows } from "@/chat/settledRows";
 import { CONVERSATION } from "@/chat/showInChat";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { nothingBeforeStop, TurnEnding } from "@/chat/TurnEnding";
+import { standsIn } from "@/chat/there/readThere";
 import { UncertainTurnRecovery } from "@/chat/UncertainTurnRecovery";
 import { useRewind } from "@/chat/useRewind";
 import { WorkingLine } from "@/chat/WorkingLine";
@@ -236,7 +238,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     updateComposer,
     cardsBelow,
   } = chat;
-  const customize = () => inside.go("customize", "who");
+  // One that lives on another computer is changed there, and only what stands in this chat is read from here (ADR 0243).
+  const elsewhere = useThere(sessionId) !== undefined;
+  const customize = elsewhere ? undefined : () => inside.go("customize", "who");
   const crew = useCrew(chat);
   const keep = useSettledRows();
   // Read here, not in a row: a kept row would go on asking for the message that was newest when it was drawn.
@@ -278,7 +282,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             {t("durable.older")}
           </PageButton>
         )}
-        {query.data && !pages.messages.length && !busy && !onWay && (
+        {query.data && !standsIn(query.data) && !pages.messages.length && !busy && !onWay && (
           <EmptyChat sessionId={sessionId} name={heinzelName} look={look} waits={wrongAi !== null} onFace={customize} />
         )}
         {crew.rows((message, index) => {
@@ -445,7 +449,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   zone={zone}
                   shown={shown}
                   text={shared ? "" : message.text}
-                  onRewind={() => rewind.press(message)}
+                  onRewind={elsewhere ? undefined : () => rewind.press(message)}
                   onChange={
                     changes
                       ? () => {
@@ -571,6 +575,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   heinzelName,
                   zone,
                   dated,
+                  elsewhere,
                   index === newestTimed,
                   crew.words(message, index),
                   closed.map((question) => question.id).join(),
@@ -592,7 +597,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             {t("durable.newer")}
           </PageButton>
         )}
-        {rewind.last && !sending && !onWay && !working && (
+        {rewind.last && !elsewhere && !sending && !onWay && !working && (
           <RewoundLine
             messages={rewind.messages}
             busy={rewind.busy}

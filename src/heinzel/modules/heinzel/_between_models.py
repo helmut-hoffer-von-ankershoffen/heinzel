@@ -114,6 +114,8 @@ class Who(Wire):
     nameless: Annotated[list[SessionId], Field(max_length=MOST_PEOPLE)] = Field(default_factory=list[str])
     """Who lives there, too, but its name was written after a read and is not told here: whoever heard it from that
     Heinzel itself can still answer it."""
+    chats: bool = False
+    """Whether its chats may be opened from here (ADR 0243); an hz that does not know of it says nothing, so no."""
 
 
 class Record(Wire):
@@ -175,6 +177,27 @@ class Hello(Wire):
     notes: Hash | None = None
     """What its notes are now, in one hash, so the other side knows whether to ask for them."""
     hz: Version = ""
+    chats: bool = False
+    """Whether its chats may be opened from there (ADR 0243)."""
+
+
+class Does(Wire):
+    """One thing the person does in the chat of a Heinzel that lives there (ADR 0243)."""
+
+    heinzel: SessionId
+    method: Literal["GET", "POST"]
+    path: Annotated[str, Field(pattern=r"^[a-z][a-z/-]{1,99}$")]
+    query: Annotated[dict[str, Annotated[str, Field(max_length=2_000)]], Field(max_length=10)] = Field(
+        default_factory=dict[str, str]
+    )
+    body: Annotated[str, Field(max_length=MOST_BODY)] = ""
+
+
+class Begins(Wire):
+    """The first part of the answer to it: how it went and what kind of text follows."""
+
+    status: Annotated[int, Field(ge=200, le=599)]
+    media: Literal["application/json", "text/event-stream"]
 
 
 class Nothing(Wire):
@@ -209,6 +232,7 @@ class Neighbour(BaseModel):
     as_of: datetime = Field(description="When that workspace said so, in UTC.")
     there: bool = Field(description="Whether that workspace answered when it was asked last.")
     heard: datetime | None = Field(default=None, description="When that workspace was last heard, in UTC.")
+    chats: bool = Field(default=False, description="Whether its chat opens here, answered by its own workspace.")
 
 
 class Neighbours(BaseModel):
@@ -235,6 +259,29 @@ class WorkspaceView(BaseModel):
     handed_heinzels: list[str] = Field(description="The Heinzels of this workspace you handed over to it.")
     handed_notes: list[str] = Field(description="The notes of this workspace you handed over to it.")
     shown: str = Field(description="Names what this says, for the press on it.")
+    lets_chats: bool = Field(
+        description="Whether you may open the chats of this workspace from there; only you say so."
+    )
+    chats_used: datetime | None = Field(description="When a chat here was last used from there, in UTC.")
+    chats: Literal["closed", "open", "shut"] = Field(
+        description="The chats of that workspace here: `closed` there, `open`, or `shut` by you here."
+    )
+    kept: int = Field(description="How many messages of yours for its Heinzels wait here.")
+
+
+class KeptMessage(BaseModel):
+    """A message of yours for a Heinzel of another workspace that waits here (ADR 0243)."""
+
+    request_id: str = Field(description="The message.")
+    text: str = Field(description="What you wrote.")
+    at: datetime = Field(description="When you wrote it, in UTC.")
+    why: str = Field(description="Why it will not go; empty while it waits.")
+
+
+class KeptMessages(BaseModel):
+    """What waits here for one Heinzel of another workspace."""
+
+    messages: list[KeptMessage] = Field(description="The messages, the oldest first.")
 
 
 class Workspaces(BaseModel):

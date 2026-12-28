@@ -578,7 +578,7 @@ class SessionCrud(ApprovalIssuer):
             origin = _ORIGIN.validate_python(self.repository.authentication, strict=True)
             require_somebody_answers(origin)
             along = ThingJournal(self, session_id).to_send(request.attachment_ids, request.pointed) | request.steers()
-            along |= {"message_id": request.request_id, "request_hash": digest, "origin": origin, **sent_by()}
+            along |= {"message_id": request.request_id, "request_hash": digest, "origin": origin, **sent_by(self)}
             body = immutable_body(writer, "inbox", request.model_dump(mode="json"), control=True)
             said = along | marked(body.model_dump(mode="json"))
             event = writer.append("message.accepted", key=f"message-{request.request_id}", data=said)

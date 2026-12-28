@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PanelsTopLeft } from "lucide-react";
 import { useEffect } from "react";
 import { keys } from "@/api/keys";
+import { useThere } from "@/api/there";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { MadeBy } from "./MadeCards";
@@ -18,6 +19,7 @@ function InChat({ made }: { made: Made }) {
   const { artifact } = made;
   const { shows } = artifact;
   const drawn = shows.kind === "page" && (shows.html || shows.script);
+  const elsewhere = useThere(made.session_id) !== undefined;
   return (
     <section
       data-made={artifact.artifact_id}
@@ -30,8 +32,8 @@ function InChat({ made }: { made: Made }) {
       </div>
       {drawn && <MadePage key={made.saved_at} made={made} whole />}
       {artifact.native && <NativeLook made={made} />}
-      <MadeGoesOn made={made} />
-      {drawn && !artifact.places.includes("today") && (
+      {!elsewhere && <MadeGoesOn made={made} />}
+      {!elsewhere && drawn && !artifact.places.includes("today") && (
         <PaneActions>
           <PaneAction
             icon={PanelsTopLeft}
@@ -48,11 +50,12 @@ function InChat({ made }: { made: Made }) {
 
 export function MadeInTurn({ sessionId, turnId, newest }: { sessionId: string; turnId: string; newest: boolean }) {
   const client = useQueryClient();
-  const all = useMade().data;
+  const elsewhere = useThere(sessionId) !== undefined;
+  const all = useMade(elsewhere ? sessionId : undefined).data;
   // The answer is there before the list knows what was made in it.
   useEffect(() => {
-    if (newest && turnId) void client.invalidateQueries({ queryKey: keys.heinzel.artifacts, exact: true });
-  }, [client, newest, turnId]);
+    if (newest && turnId) void client.invalidateQueries({ queryKey: keys.heinzel.artifacts, exact: !elsewhere });
+  }, [client, elsewhere, newest, turnId]);
   const mine = (all ?? []).filter(
     ({ session_id, turns, artifact }) =>
       session_id === sessionId && (artifact.shows.kind === "page" || artifact.native) && turns?.includes(turnId),

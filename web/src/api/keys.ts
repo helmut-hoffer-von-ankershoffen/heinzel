@@ -56,6 +56,8 @@ export const keys = {
     },
     /** What Heinzels made: widgets on Today and in the top bar. */
     artifacts: ["heinzel", "artifacts"],
+    /** Only what one of them made; without one it is the key above. */
+    artifactsOf: (session?: string) => ["heinzel", "artifacts", ...(session ? ["of", session] : [])],
     artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
     devicePreview: (artifact: string, version: string) =>
       ["heinzel", "artifacts", artifact, version, "devices"] as const,
@@ -217,6 +219,9 @@ export const keys = {
     session: (session: string, ...page: string[]) => ["heinzel", "session", session, ...page] as const,
     sessions: ["heinzel", "sessions"],
     neighbours: ["heinzel", "neighbours"],
+    /** Every message that waits for another workspace. */
+    allKept: ["heinzel", "kept"],
+    kept: (connection: string, heinzel: string) => ["heinzel", "kept", connection, heinzel] as const,
     workspaces: ["heinzel", "workspaces"],
     show: (name: string) => ["heinzel", "show", name] as const,
     toolActivity: {

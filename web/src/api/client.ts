@@ -5,6 +5,7 @@ import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
 import type { paths } from "./schema";
 import { screen } from "./screen";
+import { sendWhereItBelongs } from "./there";
 import { authorityEpoch, deviceToken, sessionToken, token } from "./token";
 
 export type * from "./schema";
@@ -53,14 +54,14 @@ export async function fetchWorkspace(request: Request): Promise<Response> {
   const paired = ordinaryRead && sent && sent === sessionToken() ? deviceToken() : null;
   try {
     const deadline = ordinaryRead ? { signal: readDeadline(request.signal) } : undefined;
-    let response = await globalThis.fetch(request, deadline);
+    let response = await sendWhereItBelongs(request, deadline);
     if (response.status === 401) {
       await dropRefusedDevice(401, sent);
       if (paired && !sessionToken() && token() === paired && !request.signal.aborted) {
         const revision = authorityEpoch();
         const headers = new Headers(request.headers);
         headers.set("Authorization", `Bearer ${paired}`);
-        response = await globalThis.fetch(
+        response = await sendWhereItBelongs(
           new Request(request, { headers, mode: "same-origin", redirect: "error", cache: "no-store" }),
         );
         if (revision !== authorityEpoch()) throw new Error("Browser authority changed");

@@ -43,6 +43,31 @@ export const workspaces = {
     "From then on nothing goes over, and messages that still wait do not go. The copies of its notes stay here. To connect again you need a new code.",
   "workspaces.keep": "Keep",
   "workspaces.remove": "Remove",
+  "workspaces.chats": "Chats",
+  "workspaces.chatsLet": "Open my chats from {name}",
+  "workspaces.chatsLetHint":
+    "Whoever uses {name} can then read and write your chats here, press the cards in them, and ask your Heinzels here for everything they may read. Commands, settings, jobs, new Heinzels and rights that last wait for a press here. Off, it ends at once.",
+  "workspaces.chatsUsed": "Last used from there: {when}",
+  "workspaces.chatsShow": "Open the chats of {name} here",
+  "workspaces.chatsShowHint":
+    "Its Heinzels stand in your list, and a press opens the chat. The work and the data stay on {name}.",
+  "workspaces.chatsClosed":
+    "To talk to the Heinzels of {name} here, open Settings, Workspaces on {name} and switch on “Open my chats from {here}”.",
+  "workspaces.keptOne": "One message of yours to its Heinzels waits here.",
+  "workspaces.kept": "{count} messages of yours to its Heinzels wait here.",
+  "there.title": "On {name}",
+  "there.away":
+    "{place} is not there now. What you write to {name} waits here and goes there once, when {place} is back.",
+  "there.waits": "Goes to {place} when it is back",
+  "there.notGone": "This did not go: {why}",
+  "there.takeBack": "Take this message back",
+  "there.closed": "The chats of {place} don’t open here now.",
+  "there.closedHow":
+    "Settings, Workspaces has the switch, on both computers. Whoever opens chats from elsewhere is let in on {place}.",
+  "there.toMine": "To my Heinzels here",
+  "there.onceMeans": "“This time” holds for the next answer. What holds for longer you say on {place}.",
+  "there.pressedThere": "A yes to this is pressed on {place}. Here you can only say no.",
+  "there.undo": "Undo is on {place}.",
   "workspaces.handHeinzels": "Heinzels that {name} may write to",
   "workspaces.another": "Connect another workspace",
   "workspaces.share": "What they share",

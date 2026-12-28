@@ -89,6 +89,8 @@ class Card:
     """Whether that look answered something else than the one before the change; None when it failed or was cut."""
     looked_with: str = ""
     """The tool it looked with, as its place names it."""
+    module: str = ""
+    """Whose operation a press runs: a module of hz or of a plugin, or `mcp:` and a server."""
 
 
 @dataclass(frozen=True, slots=True)

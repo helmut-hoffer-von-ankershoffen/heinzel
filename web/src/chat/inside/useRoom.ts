@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaSessionMessage } from "@/api/schema";
+import { useThere } from "@/api/there";
 import { showInChat } from "@/chat/showInChat";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { useChangePlaces, useToolPlaces } from "@/heinzel/places/places";
@@ -37,10 +38,11 @@ export function useRoom(sessionId: string, messages: readonly SchemaSessionMessa
   const now = useRef(newest);
   now.current = newest;
   const answered = messages.some(({ role }) => role === "assistant");
+  const there = useThere(sessionId);
   const read = useQuery({
     queryKey: keys.heinzel.room.of(sessionId, newest),
     queryFn: () => unwrap(api.GET("/heinzel/chat-context", { params: { query: { session_id: sessionId } } })),
-    enabled: answered || ask,
+    enabled: !there && (answered || ask),
     placeholderData: (previous) => (previous?.session_id === sessionId ? previous : undefined),
     retry: false,
   });

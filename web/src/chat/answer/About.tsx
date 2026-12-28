@@ -7,6 +7,7 @@ import { useNavigate } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaChatAction, SchemaSessionMessage } from "@/api/schema";
+import { useThere } from "@/api/there";
 import { MadeFiles } from "@/chat/at/MadeFiles";
 import { readActions } from "@/chat/HeinzelActions";
 import { kilo } from "@/chat/inside/room";
@@ -58,6 +59,8 @@ const shortly = (seconds: number) => (seconds < 60 ? `${seconds.toFixed(seconds 
 
 function Rows({ sessionId, message, record }: Readonly<Props>) {
   const { turn_id: turn, steps, seconds, first_word_seconds: first, used, hz_version: version, at } = message;
+  /** What its AI had before it is read only where the Heinzel lives (ADR 0243). */
+  const elsewhere = useThere(sessionId) !== undefined;
   return (
     <dl className="@container flex flex-col gap-2">
       {at && (
@@ -107,7 +110,7 @@ function Rows({ sessionId, message, record }: Readonly<Props>) {
         <Cost message={message} />
       </Row>
       {version && <Row title={t("about.hz")}>{version}</Row>}
-      {turn && (
+      {turn && !elsewhere && (
         <Row title={t("about.had")}>
           <Had sessionId={sessionId} turnId={turn} at={at} />
         </Row>
@@ -171,7 +174,7 @@ function Changed({ sessionId, message }: { sessionId: string; message: SchemaSes
   const navigate = useNavigate();
   const changes = useHeinzelChanges(sessionId);
   const chats = useQuery(readActions(sessionId, message.id));
-  const pages = useMade();
+  const pages = useMade(useThere(sessionId) === undefined ? undefined : sessionId);
   const done = useQuery({
     queryKey: keys.heinzel.room.done(sessionId, turn ?? ""),
     queryFn: () =>

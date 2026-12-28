@@ -50,6 +50,7 @@ export function NewHeinzelCard({
   afterReading = false,
   wantedBy = null,
   heard,
+  place: elsewhere,
   onAnswer,
 }: {
   heinzel: NewHeinzel;
@@ -65,6 +66,8 @@ export function NewHeinzelCard({
   wantedBy?: string | null;
   /** Where the words came from that it had read. */
   heard?: HeinzelAsk["heard"];
+  /** The other computer where its yes is pressed; here there is only the no. */
+  place?: string;
   onAnswer: (yes: boolean) => void;
 }) {
   const title = useId();
@@ -123,14 +126,17 @@ export function NewHeinzelCard({
         <Fact icon={CirclePause}>{t("jobs.new.end", { name })}</Fact>
       </ul>
       {problem && <p role="alert">{problem}</p>}
+      {elsewhere && <p>{t("there.pressedThere", { place: elsewhere })}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="solid" data-pane-action disabled={busy} onClick={() => onAnswer(true)}>
-          {t("jobs.new.create", { name })}
-        </Button>
+        {!elsewhere && (
+          <Button type="button" variant="solid" data-pane-action disabled={busy} onClick={() => onAnswer(true)}>
+            {t("jobs.new.create", { name })}
+          </Button>
+        )}
         <Button type="button" data-pane-action disabled={busy} onClick={() => onAnswer(false)}>
           {t("jobs.new.notNow")}
         </Button>
-        <ConnectButton may={access.may} sources={sources} />
+        {!elsewhere && <ConnectButton may={access.may} sources={sources} />}
       </div>
     </section>
   );

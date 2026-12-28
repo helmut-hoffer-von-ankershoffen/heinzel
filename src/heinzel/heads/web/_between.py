@@ -42,7 +42,13 @@ def _no(status: HTTPStatus, why: str) -> JSONResponse:
     return JSONResponse({"error": why}, status_code=status, headers=NO_STORE)
 
 
-async def _body(request: Request) -> bytes | None:
+def well_formed(request: Request) -> bool:
+    """Whether a request has no query and each of hz's own headers at most once."""
+    names = [name.lower() for name in request.headers]
+    return not request.url.query and all(names.count(name) == 1 for name in names if name.startswith("heinzel-"))
+
+
+async def read_body(request: Request) -> bytes | None:
     """The body; None when it is longer than it may be, and then the rest is never read."""
     read = bytearray()
     async for chunk in request.stream():
@@ -61,10 +67,9 @@ def add_between(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
             doors = _doors(kernel)
             if doors is None or not await asyncio.to_thread(doors.has, door):
                 return _no(HTTPStatus.NOT_FOUND, "Not found")
-            names = [name.lower() for name in request.headers]
-            if request.url.query or any(names.count(name) > 1 for name in names if name.startswith("heinzel-")):
+            if not well_formed(request):
                 return _no(HTTPStatus.BAD_REQUEST, "Refused")
-            if (body := await _body(request)) is None:
+            if (body := await read_body(request)) is None:
                 return _no(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "The request is too large")
             headers = {name.lower(): value for name, value in request.headers.items()}
             answer = await asyncio.to_thread(doors.knock, door, headers, body)
@@ -105,4 +110,4 @@ def visiting(kernel: "_head_view.HeadKernel", started: Callable[[], bool]) -> Ge
         thread.join(_STOP_WAIT)
 
 
-__all__ = ["add_between", "visiting"]
+__all__ = ["MAX_BODY", "NO_STORE", "add_between", "read_body", "visiting", "well_formed"]

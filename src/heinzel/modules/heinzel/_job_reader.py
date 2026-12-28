@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._chat_answered",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._made_files",
@@ -16,6 +17,7 @@ __lazy_modules__ = [
 
 from typing import TYPE_CHECKING, Final
 
+from heinzel.modules.heinzel._came_through import said_through
 from heinzel.modules.heinzel._chat_answered import answered
 from heinzel.modules.heinzel._job_records import READERS, with_runs
 from heinzel.modules.heinzel._made_files import with_made
@@ -39,10 +41,13 @@ def is_the_person(authentication: str) -> bool:
     return authentication in READERS and (caller is None or caller.kind == "person")
 
 
-def sent_by() -> dict[str, str]:
-    """What the record of a message says of an agent that sent it in its person's place; for the person, the screen."""
-    caller = caller_or_none()
-    return {"sent_by": caller.kind} if caller is not None and caller.agent else writes_from()
+def sent_by(crud: "SessionCrud | None" = None) -> dict[str, str]:
+    """What the record of a message says of an agent that sent it in its person's place; for the person, the screen.
+
+    With `crud` also of the other workspace it was written in (ADR 0243).
+    """
+    caller, through = caller_or_none(), said_through(crud.repository) if crud is not None else {}
+    return through | ({"sent_by": caller.kind} if caller is not None and caller.agent else writes_from())
 
 
 def is_the_owner(current: "CurrentUser") -> bool:

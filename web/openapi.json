@@ -19734,6 +19734,58 @@
         "title": "Keeping",
         "type": "object"
       },
+      "KeptMessage": {
+        "description": "A message of yours for a Heinzel of another workspace that waits here (ADR 0243).",
+        "properties": {
+          "at": {
+            "description": "When you wrote it, in UTC.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "The message.",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "What you wrote.",
+            "title": "Text",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it will not go; empty while it waits.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "text",
+          "at",
+          "why"
+        ],
+        "title": "KeptMessage",
+        "type": "object"
+      },
+      "KeptMessages": {
+        "description": "What waits here for one Heinzel of another workspace.",
+        "properties": {
+          "messages": {
+            "description": "The messages, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/KeptMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "KeptMessages",
+        "type": "object"
+      },
       "KeptPlugin": {
         "description": "A plugin held at its installed version: kept by choice, or skipped.",
         "properties": {
@@ -23079,6 +23131,12 @@
             "description": "Why it is so, in its own words.",
             "title": "Because",
             "type": "string"
+          },
+          "chats": {
+            "default": false,
+            "description": "Whether its chat opens here, answered by its own workspace.",
+            "title": "Chats",
+            "type": "boolean"
           },
           "connection": {
             "description": "The connection to that workspace.",
@@ -42841,6 +42899,29 @@
             "title": "Address",
             "type": "string"
           },
+          "chats": {
+            "description": "The chats of that workspace here: `closed` there, `open`, or `shut` by you here.",
+            "enum": [
+              "closed",
+              "open",
+              "shut"
+            ],
+            "title": "Chats",
+            "type": "string"
+          },
+          "chats_used": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a chat here was last used from there, in UTC.",
+            "title": "Chats Used"
+          },
           "handed_heinzels": {
             "description": "The Heinzels of this workspace you handed over to it.",
             "items": {
@@ -42880,6 +42961,16 @@
             "pattern": "^ws-[0-9a-f]{32}$",
             "title": "Id",
             "type": "string"
+          },
+          "kept": {
+            "description": "How many messages of yours for its Heinzels wait here.",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "lets_chats": {
+            "description": "Whether you may open the chats of this workspace from there; only you say so.",
+            "title": "Lets Chats",
+            "type": "boolean"
           },
           "name": {
             "description": "What the other workspace is called.",
@@ -42948,7 +43039,11 @@
           "problem",
           "handed_heinzels",
           "handed_notes",
-          "shown"
+          "shown",
+          "lets_chats",
+          "chats_used",
+          "chats",
+          "kept"
         ],
         "title": "WorkspaceView",
         "type": "object"
@@ -45035,6 +45130,29 @@
           "request"
         ],
         "title": "heinzel_indexed_conversation_search_Input",
+        "type": "object"
+      },
+      "heinzel_kept_message_drop_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "The message.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "request_id"
+        ],
+        "title": "heinzel_kept_message_drop_Input",
         "type": "object"
       },
       "heinzel_let_agent_in_Input": {
@@ -48138,6 +48256,57 @@
         "title": "heinzel_workspace_accept_Input",
         "type": "object"
       },
+      "heinzel_workspace_chats_let_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "on": {
+            "description": "true: from now on; false: that ends at once.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "shown": {
+            "description": "`shown` of what you saw.",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "on",
+          "shown"
+        ],
+        "title": "heinzel_workspace_chats_let_Input",
+        "type": "object"
+      },
+      "heinzel_workspace_chats_show_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "on": {
+            "description": "true: from now on; false: that ends at once.",
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connection",
+          "on"
+        ],
+        "title": "heinzel_workspace_chats_show_Input",
+        "type": "object"
+      },
       "heinzel_workspace_code_read_Input": {
         "additionalProperties": false,
         "properties": {
@@ -50931,6 +51100,28 @@
       "get": {
         "description": "List what your Heinzels made for you, such as widgets on Today, with what each shows now.\n\nRaises:\n    HeinzelError: If an agent asks.",
         "operationId": "heinzel_artifacts",
+        "parameters": [
+          {
+            "description": "Only what this Heinzel made; without it all.",
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "The stable personal session id returned by new-chat or sessions.",
+                  "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only what this Heinzel made; without it all.",
+              "title": "Session Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -50941,6 +51132,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List what your Heinzels made for you, such as widgets on Today, with what each shows now.",
@@ -54089,6 +54290,98 @@
           }
         },
         "summary": "Show a Heinzel's jobs with their times, what it may use, and what it asks you now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/kept-message-drop": {
+      "post": {
+        "description": "Take back a message that waits here; one that got through already stands in the chat all the same.\n\nRaises:\n    HeinzelError: If it isn't your press.",
+        "operationId": "heinzel_kept_message_drop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_kept_message_drop_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take back a message that waits here; one that got through already stands in the chat all the same.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/kept-messages": {
+      "get": {
+        "description": "Show what you wrote to a Heinzel of another workspace that waits here until that one is there.\n\nRaises:\n    HeinzelError: If it isn't you.",
+        "operationId": "heinzel_kept_messages",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "connection",
+            "required": true,
+            "schema": {
+              "title": "Connection",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lives",
+            "required": true,
+            "schema": {
+              "title": "Lives",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptMessages"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what you wrote to a Heinzel of another workspace that waits here until that one is there.",
         "tags": [
           "heinzel"
         ]
@@ -60375,6 +60668,90 @@
           }
         },
         "summary": "Say yes to the workspace that used your code.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/workspace-chats-let": {
+      "post": {
+        "description": "Let another workspace of yours open the chats of this one without a sign-in, or end that.\n\nRaises:\n    HeinzelError: If it isn't your press here, or it is not what you were shown.",
+        "operationId": "heinzel_workspace_chats_let",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_workspace_chats_let_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let another workspace of yours open the chats of this one without a sign-in, or end that.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/workspace-chats-show": {
+      "post": {
+        "description": "Open the chats of another workspace here, or not; then what waits for it never goes.\n\nRaises:\n    HeinzelError: If it isn't your press, or there is no such connection.",
+        "operationId": "heinzel_workspace_chats_show",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_workspace_chats_show_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open the chats of another workspace here, or not; then what waits for it never goes.",
         "tags": [
           "heinzel"
         ]

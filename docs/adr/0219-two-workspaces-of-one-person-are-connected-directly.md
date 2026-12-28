@@ -34,7 +34,8 @@ kind: it only signs, for named acts, on a route of its own.
    presses, and a press counts only for what was shown. Only the signed-in app connects, hands over or cuts. No tool,
    command, MCP or token does, and no Heinzel can ask for it.
 2. **A handful of doors**, `POST /api/_web/between/{door}`: `who`, `message`, `notes`, `note`, and for the ends
-   `connect` and `cut`. Any other name is 404. None takes an operation, a path or a query.
+   `connect` and `cut`. Any other name is 404. None takes an operation, a path or a query; `chat`, which is there only
+   after a press of its own, takes those of a short list ([0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md)).
 3. **Every request and answer is signed** (Ed25519) over connection, door, time, nonce and body. A request counts once
    and for five minutes. So a program at the address of a workspace that is off can't say "arrived" or "it is gone".
 4. **One choice when connecting.** *Everything*: messages, the list, all notes. *Only what is handed over*: messages to
@@ -60,7 +61,8 @@ kind: it only signs, for named acts, on a route of its own.
    them beside their own, each with its home, and since when a home is off. A press opens the chat at its home: the
    Apple app goes there in the same window, only from a page of the person's own and only to a workspace it is signed in
    to; the Electron app shows its list of workspaces, a browser follows the link. That click gets a page of a few words that leads on
-   without what stands behind the `#`: the app acts on that part, so a link of another site must not bring one. No word of a chat goes over, and none
+   without what stands behind the `#`: the app acts on that part, so a link of another site must not bring one. No word of a chat goes over, unless
+   the person opened chats from there ([0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md)), and none
    written after a read ([0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md)).
    Of a Heinzel whose name was, the id alone is told. Whoever got a message from it knows its name and can answer.
 9. **On the private network** ([0084](0084-explicit-https-origins-for-private-web-sharing.md)), or on one

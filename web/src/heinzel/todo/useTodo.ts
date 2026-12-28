@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { useThere } from "@/api/there";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 type Listed = components["schemas"]["TodoItem"];
@@ -15,9 +16,11 @@ const WORKING_MS = 2_000;
 /** `works`: the Heinzel is at it, so the list is read again and again. */
 export function useTodo(sessionId: string, works = false) {
   const client = useQueryClient();
+  const there = useThere(sessionId);
   const read = useQuery({
     queryKey: keys.heinzel.todo(sessionId),
     queryFn: () => unwrap(api.GET("/heinzel/todo", { params: { query: { session_id: sessionId } } })),
+    enabled: !there,
     retry: false,
     refetchInterval: ({ state }) => (works && !state.error ? WORKING_MS : false),
     meta: HEARTBEAT,

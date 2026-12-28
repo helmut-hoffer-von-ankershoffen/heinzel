@@ -81,6 +81,29 @@ class Answered:
     body: bytes
 
 
+@dataclass(frozen=True, slots=True)
+class Opened:
+    """An answer that comes bit by bit; who gives it is for the caller to check, part by part."""
+
+    status: int
+    signature: str
+    read: Callable[[int], bytes]
+    """Exactly so many bytes."""
+    close: Callable[[], None]
+
+
+class Opener(Protocol):
+    """What opens an answer that comes bit by bit."""
+
+    def open(self, address: str, door: str, headers: Mapping[str, str], body: bytes) -> Opened:
+        """Send one signed request to a door and bring back the beginning of its answer.
+
+        Raises:
+            NotThereError: If nobody answers.
+        """
+        ...
+
+
 class Carrier(Protocol):
     """What takes a request to another workspace. The seam for a second way, such as a private repository."""
 
@@ -213,3 +236,35 @@ class Direct:
         finally:
             call.close()
         return Answered(answer.status, signature, told)
+
+    def open(self, address: str, door: str, headers: Mapping[str, str], body: bytes) -> Opened:
+        """Send one signed request to a door and bring back the beginning of its answer.
+
+        Raises:
+            NotThereError: If nobody answers.
+        """
+        where = place(address)
+        call = (_Secure if where.secure else _Plain)(where, checked(where, self._lookup))
+        try:
+            call.request(
+                "POST", PREFIX + door, body, {**headers, "Host": where.named, "Content-Type": "application/json"}
+            )
+            answer = call.getresponse()
+        except (OSError, http.client.HTTPException) as exc:
+            call.close()
+            raise NotThereError from exc
+
+        def read(size: int) -> bytes:
+            try:
+                told = answer.read(size)
+            except (OSError, ValueError, http.client.HTTPException) as exc:
+                raise NotThereError from exc
+            if len(told) != size:
+                raise NotThereError
+            return told
+
+        def close() -> None:
+            answer.close()
+            call.close()
+
+        return Opened(answer.status, answer.getheader("Heinzel-Signature") or "", read, close)

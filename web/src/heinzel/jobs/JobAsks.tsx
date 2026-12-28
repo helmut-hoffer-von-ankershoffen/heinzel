@@ -2,6 +2,7 @@
 // text on the screen and nothing else; after a yes the card says what came of it, after a no it is gone.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
+import { useThere } from "@/api/there";
 import { useSteadyCards } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
 import { appearanceLook } from "@/heinzel/look";
@@ -102,6 +103,7 @@ export const JobAsks = (props: AsksProps) => (
 function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
   const query = useHeinzelJobs(sessionId);
   const answer = useAnswerAsk(sessionId);
+  const elsewhere = useThere(sessionId)?.workspace;
   const box = useRef<HTMLElement>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [refused, setRefused] = useState<Refused | null>(null);
@@ -162,6 +164,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
               // A refused text is not sent again before hz has said what stands now.
               busy: answer.isPending || (last !== null && query.isFetching),
               problem: last && last.digest === ask.digest ? last.reason : null,
+              place: elsewhere,
             };
             return (
               <Waiting key={place(ask)}>

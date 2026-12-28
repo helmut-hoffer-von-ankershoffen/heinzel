@@ -2,6 +2,7 @@
 // runs (`text`, `tool`, `task`), then `result` or `error`. Read with fetch, not EventSource: only fetch sends the
 // session token as a header (ADR 0039). One reader for every stream the app gets; notifications should use it too.
 import { problem } from "./client";
+import { sendWhereItBelongs } from "./there";
 import { token } from "./token";
 
 export type StreamEvent = { event: string; data: Record<string, unknown> };
@@ -52,22 +53,20 @@ export async function stream<T>(
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     const response = await Promise.race([
-      globalThis
-        .fetch(
-          new Request(`${window.location.origin}/api/stream${path}?${params}`, {
-            method: "POST",
-            headers,
-            signal,
-            ...(body !== undefined && body !== null ? { body: JSON.stringify(body) } : {}),
-          }),
-        )
-        .then((response) => {
-          if (signal?.aborted) {
-            void response.body?.cancel().catch(() => {});
-            throw signal.reason;
-          }
-          return response;
+      sendWhereItBelongs(
+        new Request(`${window.location.origin}/api/stream${path}?${params}`, {
+          method: "POST",
+          headers,
+          signal,
+          ...(body !== undefined && body !== null ? { body: JSON.stringify(body) } : {}),
         }),
+      ).then((response) => {
+        if (signal?.aborted) {
+          void response.body?.cancel().catch(() => {});
+          throw signal.reason;
+        }
+        return response;
+      }),
       interrupted,
     ]);
     if (!response.ok || !response.body) {

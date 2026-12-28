@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_told",
     "heinzel.modules.heinzel._budget_reservation",
     "heinzel.modules.heinzel._call_groups",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._chat_rules",
     "heinzel.modules.heinzel._claude_subscription_model",
     "heinzel.modules.heinzel._connected_heard",
@@ -66,6 +67,7 @@ from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._artifact_told import pages_here
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._call_groups import group_of
+from heinzel.modules.heinzel._came_through import came_through
 from heinzel.modules.heinzel._chat_rules import PROPOSES
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
@@ -420,6 +422,8 @@ class InteractiveTurn(TurnRecords):
             tell_of_strangers(things, job_tools, heard_from, repo, turn)
             if passed_on(accepted):
                 heard_from("")
+            if job is None and isinstance(job_tools, SkillTools) and came_through(accepted):
+                job_tools.without_commands()
 
             deps = TurnDeps(
                 session_id,

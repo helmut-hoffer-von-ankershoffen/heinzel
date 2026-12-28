@@ -136,6 +136,7 @@ export function ActionCard({
   proposalTitle,
   reviewDetails,
   reads,
+  place,
 }: {
   action: SchemaChatAction;
   busy: boolean;
@@ -150,6 +151,8 @@ export function ActionCard({
   reviewDetails?: ReactNode;
   /** What this review was read from; required, so that no card forgets it. */
   reads: readonly ReviewRead[];
+  /** The other computer where its yes is pressed; here there is only the no. */
+  place?: string;
 }) {
   const titleId = useId();
   const who = name ?? t("chat.yourHeinzel");
@@ -181,9 +184,10 @@ export function ActionCard({
           />
         )}
         <ReviewDecision reads={reads}>
+          {place && <p>{t("there.pressedThere", { place })}</p>}
           {nobody ? <p>{t("chat.card.noAddress")}</p> : final && <p>{final}</p>}
           <div className="flex flex-wrap items-center gap-2">
-            {!nobody && (
+            {!nobody && !place && (
               <Button
                 type="button"
                 variant="solid"

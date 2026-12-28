@@ -19,6 +19,7 @@ import { useDaemonStatus } from "@/api/daemon";
 import { keys } from "@/api/keys";
 import { standing } from "@/api/standing";
 import { type StreamEvent, stream } from "@/api/stream";
+import { useThere } from "@/api/there";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { setFirst, thingIds, thingsOf, useThings } from "@/chat/add/things";
 import type { Thing } from "@/chat/add/types";
@@ -37,7 +38,7 @@ import {
   useDurableDraft,
   withoutWords,
 } from "@/chat/durableDraft";
-import { type Asked, withTurn } from "@/chat/endedTurn";
+import { type Asked, withAsked, withTurn } from "@/chat/endedTurn";
 import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, inShort, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { growingAnswer, useGrowing } from "@/chat/growingAnswer";
@@ -56,9 +57,11 @@ import { SessionCards } from "@/chat/SessionCards";
 import { SessionField } from "@/chat/SessionField";
 import { SessionHead } from "@/chat/SessionHead";
 import { SessionList } from "@/chat/SessionList";
-import { readSession, result, sharedSession } from "@/chat/sessionQuery";
+import { result, sharedSession } from "@/chat/sessionQuery";
 import { showInChat } from "@/chat/showInChat";
 import { useLong, useStopTurn } from "@/chat/stopTurn";
+import { isAway, isKept, readChat, standsIn } from "@/chat/there/readThere";
+import { useThereNow } from "@/chat/there/ThereFoot";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
@@ -223,6 +226,11 @@ export function DurableSession({ sessionId, onClose }: { sessionId: string; onCl
 
 const NO_MESSAGES: SchemaSessionMessage[] = [];
 
+/** How often a chat is read whose Heinzel lives on another computer: that one can't say by itself that it has news. */
+const THERE_MS = 5_000;
+/** The way to the other computer broke off while it answered: it works on, and its record says how that ends. */
+const cutOnTheWay = (reason: unknown) => isAway(reason) || (reason instanceof ApiError && reason.status === 502);
+
 /** What a chat knows and does; its four parts, each in a file of its own, draw it. */
 function useDurableChat({
   authority,
@@ -234,6 +242,8 @@ function useDurableChat({
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  /** Set when its Heinzel lives on another computer (ADR 0243). */
+  const there = useThere(sessionId);
   const shareDecision = useRef<AbortController | null>(null);
   useEffect(() => () => shareDecision.current?.abort(), []);
   const [params, setParams] = useSearchParams();
@@ -340,13 +350,14 @@ function useDurableChat({
   const behindRun = useRef(false);
   const query = useQuery({
     queryKey: keys.heinzel.session(sessionId),
-    queryFn: () => readSession(sessionId),
+    queryFn: () => readChat(client, sessionId),
     structuralSharing: sharedSession,
     retry: false,
     placeholderData: (previous) => previous,
     // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
     // until its reply lands, so opening the chat mid-turn shows it without a manual check.
-    refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
+    refetchInterval: (current) =>
+      answeringElsewhere(current.state.data?.queue_head, pending?.request_id) || (there ? THERE_MS : false),
   });
   const reading = standing(query);
   useChatFollowsRuns(sessionId);
@@ -907,6 +918,25 @@ function useDurableChat({
       if (behindRun.current && acceptedConfirmed) {
         // Only the wait for a run came to an end, for example because hz restarts: nothing was wrong with the message.
         // hz has it and answers it by itself, and this page looks for that as after a reload.
+        await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+        return;
+      }
+      if (there && isKept(reason)) {
+        // It waits in this hz, which sends it once: it stands above the field until then (`ThereFoot`).
+        dropPending(request.request_id);
+        void client.invalidateQueries({ queryKey: keys.heinzel.kept(there.connection, sessionId) });
+        void client.invalidateQueries({ queryKey: keys.heinzel.neighbours });
+        return;
+      }
+      if (there && acceptedConfirmed && cutOnTheWay(reason)) {
+        // The other computer has the message and answers it by itself, seen or not: its record is all there is to know.
+        const { seq } = sent.asked;
+        if (seq !== undefined)
+          client.setQueryData<SchemaSessionSnapshot>(
+            keys.heinzel.session(sessionId),
+            (now) => now && withAsked(now, { ...sent.asked, seq }),
+          );
+        dropPending(request.request_id);
         await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
         return;
       }
@@ -1595,12 +1625,14 @@ export type DurableChat = ReturnType<typeof useDurableChat>;
 
 function DurableSessionView(props: Parameters<typeof useDurableChat>[0]) {
   const chat = useDurableChat(props);
+  // Its cards are pressed where they are kept: while that computer is away there is nothing to press and to read.
+  const away = useThereNow(props.sessionId)?.there === false || standsIn(chat.query.data);
   return (
     <div data-chat="" className="relative flex h-full flex-col" style={chat.inside.room}>
       <SessionHead chat={chat} />
       <SessionList chat={chat}>
         <FromHereOn of={chat.model} />
-        <SessionCards chat={chat} />
+        {!away && <SessionCards chat={chat} />}
       </SessionList>
       {/* One edge under the conversation, whichever sits below it: the composer, or a retired Heinzel's line. */}
       <SessionField chat={chat} />

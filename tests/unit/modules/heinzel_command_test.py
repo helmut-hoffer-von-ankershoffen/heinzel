@@ -32,6 +32,7 @@ from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.heinzel._turn_stop import ask_to_stop
 from heinzel.services.core._guarded_settings import SettingNames, setting_refusal
 from heinzel.testing import scaled
+from tests.unit.modules.heinzel_between_support import elsewhere
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 from tests.unit.modules.heinzel_thing_turn_test import Chat, results
 
@@ -620,6 +621,21 @@ def test_without_the_flag_or_the_fence_there_is_no_such_tool(pip, monkeypatch):
     monkeypatch.setattr(_commands, "users_feature_enabled", lambda _name: False)
     pip.says("Hello")
     assert not {"run", "processes"} & pip.tools
+
+
+def test_a_message_from_another_computer_gets_no_commands(pip, monkeypatch):
+    accept = pip.crud.accept
+
+    def from_there(*about):
+        with elsewhere(pip.user):
+            return accept(*about)
+
+    with monkeypatch.context() as there:
+        there.setattr(pip.crud, "accept", from_there)
+        pip.says("List my files")
+        assert not {"run", "processes"} & pip.tools
+    pip.says("List my files")
+    assert {"run", "processes"} <= pip.tools
 
 
 def test_no_command_starts_when_the_fence_does_not_hold(pip, monkeypatch):

@@ -16,10 +16,13 @@ export type Change = { title?: string; place?: "today" | "top" | "both"; size?: 
 
 const RESTING_MS = 30_000;
 
-export const useMade = () =>
+/** `of`: only what this Heinzel made, for one that lives on another computer. */
+export const useMade = (of?: string) =>
   useQuery({
-    queryKey: keys.heinzel.artifacts,
-    queryFn: async () => (await unwrap(api.GET("/heinzel/artifacts"))).artifacts as Made[],
+    queryKey: keys.heinzel.artifactsOf(of),
+    queryFn: async () =>
+      (await unwrap(api.GET("/heinzel/artifacts", of ? { params: { query: { session_id: of } } } : {})))
+        .artifacts as Made[],
     retry: false,
     refetchInterval: ({ state }) => (state.error ? false : RESTING_MS),
     meta: HEARTBEAT,

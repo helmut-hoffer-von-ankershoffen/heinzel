@@ -1,9 +1,11 @@
+import { useThere } from "@/api/there";
 import { ChatField } from "@/chat/add/ChatField";
 import type { DurableChat } from "@/chat/DurableSession";
 import { COMPOSER_LENGTH } from "@/chat/durableDraft";
 import { openPath } from "@/chat/inside/parts";
 import { RoomSign } from "@/chat/inside/RoomSign";
 import { ModelButton } from "@/chat/model/ModelButton";
+import { ThereFoot } from "@/chat/there/ThereFoot";
 import { WrongAiLine } from "@/chat/WrongAiLine";
 import { Button } from "@/components/ui/button";
 import { AtWork } from "@/crew/AtWork";
@@ -58,8 +60,10 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     waitingLine,
     wrongAi,
   } = chat;
+  const there = useThere(sessionId) !== undefined;
   return (
     <div data-chat-foot="" className="flex max-h-[60%] shrink-0 flex-col border-t border-border">
+      <ThereFoot sessionId={sessionId} name={heinzelName} />
       <TodoLine sessionId={sessionId} name={heinzelName} newest={newestKey} answering={!!answering} />
       <AtWork
         sessionId={sessionId}
@@ -94,7 +98,8 @@ export function SessionField({ chat }: { chat: DurableChat }) {
           {/* It may come while somebody writes, with the keyboard open: where both don't fit, this gets shorter and
               scrolls, never the field below it. The margin leaves its buttons' focus rings whole. */}
           <div className="-m-1 min-h-0 shrink-[999] space-y-2 overflow-y-auto p-1 empty:hidden">
-            {wrongAi && (
+            {wrongAi && there && <p role="status" className="text-sm">{`${heinzelName}: ${wrongAi.says}`}</p>}
+            {wrongAi && !there && (
               <WrongAiLine
                 wrong={wrongAi}
                 settings={aiSettings}
@@ -132,6 +137,7 @@ export function SessionField({ chat }: { chat: DurableChat }) {
             sessionId={sessionId}
             name={heinzelName}
             things={things}
+            wordsOnly={there}
             input={composerInput}
             id={composerId}
             label={t("oneChat.message", { name: heinzelName })}
@@ -157,14 +163,14 @@ export function SessionField({ chat }: { chat: DurableChat }) {
             }}
             sign={
               <>
-                {room.shown && room.room && (
+                {!there && room.shown && room.room && (
                   <RoomSign
                     name={heinzelName}
                     room={room.room}
                     onPress={(button) => inside.go("now", "mind", button)}
                   />
                 )}
-                {model.offers && <ModelButton of={model} name={heinzelName} />}
+                {!there && model.offers && <ModelButton of={model} name={heinzelName} />}
               </>
             }
             stop={stoppable && !stopping ? stop : null}
