@@ -6,6 +6,7 @@ in your user configuration, `[org]`, never in a repository. Other modules ask fo
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._calendar_round",
     "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
@@ -22,7 +23,7 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import Field, ValidationError
 from rich.console import RenderableType
@@ -60,23 +61,28 @@ from heinzel.modules.org._agenda import (
     CalendarSelection,
     CalendarWeek,
     CalendarWeekSelection,
+    agenda_window,
     local_now,
     location_editable,
     read_agenda,
     read_week,
+    reading,
     status_item,
+    week_window,
 )
 from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._attention_service import (
     Via,
     answer_invitation,
     countdown_enabled,
+    countdown_soon,
     push_due,
     read_events,
     serve_act,
     serve_read,
 )
 from heinzel.modules.org._calendar_answered import CalendarAnswered
+from heinzel.modules.org._calendar_round import CalendarRound
 from heinzel.modules.org._coming import register as register_coming
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
@@ -570,11 +576,14 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     counting, known = countdown_enabled(), going_on(kernel)
     adapter = view.serves(CALENDAR)[0]
     key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, known)
+    # The three read side by side what one connector gives: it is asked once for all of them, and only in this round.
+    beside = countdown_soon() if known else agenda_window(now)
+    once = cast("Calendar", CalendarRound(calendar, [week_window(now), beside], reading))
     loaders = Loaders(
-        agenda=lambda: kernel.call(reminder_agenda if known else agenda),
-        week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
+        agenda=lambda: kernel.call(reminder_agenda if known else agenda, calendar=once),
+        week=lambda: read_week(once, view, local_now(settings.timezone), 0, None, choice),
         # The countdown's own read, with your zone and address: else a card's revision is not the one an act needs.
-        events=(lambda: kernel.call(attention_events)) if counting else None,
+        events=(lambda: kernel.call(attention_events, calendar=once)) if counting else None,
         speaker=lambda: speaker(kernel),
     )
     reads = cache.reads(key, loaders)
