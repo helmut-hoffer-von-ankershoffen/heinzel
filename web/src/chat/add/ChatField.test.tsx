@@ -330,3 +330,29 @@ it("keeps the name of a thing that was taken away, with nothing to open", () => 
   expect(screen.getByRole("list", { name: "Sent with this message" })).toHaveTextContent("Lease.pdfTaken away");
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
+
+it("takes a press beside the words into them, and keeps the presses of its buttons", async () => {
+  mockApi({ "/api/heinzel/adding": adding, ...list });
+  shown();
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Pip" });
+  const plus = screen.getByRole("button", { name: "Add files, photos or connectors" });
+  // A screen reader and the Tab key meet the words first, as the eye does.
+  expect(field.compareDocumentPosition(plus)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await userEvent.type(field, "Good morning");
+  field.setSelectionRange(4, 4);
+  field.blur();
+  const beside = plus.parentElement as HTMLElement;
+  await userEvent.click(beside);
+  expect(field).toHaveFocus();
+  expect(field.selectionStart).toBe("Good morning".length);
+  // Whoever writes in the middle stays there, and a phone's keyboard with them.
+  field.setSelectionRange(4, 4);
+  const left = vi.fn();
+  field.addEventListener("blur", left);
+  await userEvent.click(beside);
+  expect([field.selectionStart, field.selectionEnd]).toEqual([4, 4]);
+  expect(left).not.toHaveBeenCalled();
+  await userEvent.click(plus);
+  expect(await screen.findByRole("menu", { name: "Add to your message" })).toBeInTheDocument();
+  expect(field).not.toHaveFocus();
+});
