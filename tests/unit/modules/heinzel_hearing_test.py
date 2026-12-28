@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 ALL = frozenset({"private:read", "private:write"})
 SECOND = b"\x01\x00" * RATE
-SECRET = "Der Schlüssel liegt unter der Birke"
+SECRET = "Der Schlüssel liegt neben der Birke"
 
 
 @pytest.fixture
