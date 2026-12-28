@@ -3965,7 +3965,7 @@ $ hz heinzel task-say [OPTIONS] {task} {text}
 
 ### `hz heinzel task-wait`
 
-(expert) Wait until a task of an outside agent is over or wants something; exit 0 done, 1 not, 2 asks, 75 time over.
+(expert) Wait until a task of an outside agent is over or wants something.
 
 **Usage**:
 
