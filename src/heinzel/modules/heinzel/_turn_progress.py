@@ -32,6 +32,7 @@ from heinzel.modules.heinzel._turn_now import SAY
 from heinzel.modules.heinzel._turn_stop import stop_wanted
 from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.spec._model import BaseModel
+from heinzel.spec._own_turns import OWN_TURN
 
 MOST_STEPS = 200
 """How many steps one answer lists; a chat turn makes 160 calls at most, unless the person set more requests."""
@@ -63,6 +64,12 @@ _WORDS: Mapping[str, str] = {
     "hz:place-change": "Prepare a change for you",
     "hz:place-look": "Look something up",
     "hz:place-tools": "Look what a place can do",
+    "hz:stop-reading": "Stop reading a kind of your data",
+    "hz:text-rewrite": "Write a text anew",
+    "hz:texts-waiting": "Read the texts that wait for you",
+    "hz:web-fetch": "Read a page in the web",
+    "hz:web-read": "Open a page it found",
+    "hz:web-search": "Search the web",
     "hz:tool-search": "Look for a tool",
     "job:change": "Change one of its jobs",
     "job:list": "Look at its jobs",
@@ -178,7 +185,8 @@ class Titles:
                 with contextlib.suppress(HeinzelError):  # words are never worth a failed turn
                     self._operations = {
                         activity_name(f"mcp__hz__{item.name}"): item.operation.summary.rstrip(". ")
-                        for item in exposed(self._kernel, "mcp-stdio")
+                        for head in ("mcp-stdio", "mcp", OWN_TURN)  # a turn's toolbox takes from the last two
+                        for item in exposed(self._kernel, head)
                     }
         return self._operations
 

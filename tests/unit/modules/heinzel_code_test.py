@@ -185,6 +185,7 @@ def test_a_press_on_a_card_sends_nothing_once_commands_are_switched_off(ada, mon
     pressed = press(ada, cards(ada)[0])
     assert pressed.status == "failed", pressed.result
     assert "you switch them on in Settings, Heinzels" in pressed.result
+    assert "ask your Heinzel for this anew" in pressed.result
     assert git(ada.away, "branch", "--list", "heinzel/*") == ""
 
 

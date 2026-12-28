@@ -23,6 +23,8 @@ from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_tools import NEW
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger, turns_that_heard_a_stranger, turns_that_read
+from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._direct_tools import turn_toolbox
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
 from heinzel.modules.heinzel._job_runs import JobRuns
@@ -1056,6 +1058,29 @@ def test_a_tool_that_is_there_is_never_shown_as_one_that_is_not(name):
     recorded = activity_name(name) if name in DIRECT else name if name == "text.word_count" else own_step(name)
     assert recorded != "unavailable"
     assert Titles(None)(recorded) != "Use a tool hz does not know"
+
+
+def test_every_tool_of_the_toolbox_has_words(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_HEINZEL_THINGS", "true")
+    kernel = make_kernel(builtins=True)
+    user = kernel.resolve(CurrentUser)
+    with user.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        session = crud.new_chat("new", "Pip").session_id
+        rights = TurnDataRights(user, crud.repository, session, "one", attended=True)
+        box = turn_toolbox(kernel, session, crud.repository.principal_id, attended=True, rights=rights)
+        names = [tool.name for tool in box.pydantic_tools(pictures=True, record=lambda *_: None)]
+        titles = Titles(kernel)
+        shown = {name: titles(activity_name(name)) for name in names}
+    assert len(names) > 30
+    assert not [name for name, words in shown.items() if words == "Use a tool hz does not know"]
+
+
+@pytest.mark.parametrize(
+    "name", ["hz:web-search", "hz:web-fetch", "hz:web-read", "hz:stop-reading", "hz:texts-waiting"]
+)
+def test_a_step_of_a_sub_heinzel_or_of_the_waiting_texts_has_words(name):
+    assert Titles(None)(name) != "Use a tool hz does not know"
 
 
 def test_one_of_another_workspace_has_an_address_and_waits_in_the_outbox(crew):
