@@ -4,6 +4,8 @@ What stands in it and what it means is for `_skill_shelf`. A file of its own, wh
 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._skill_lock"]
+
 import contextlib
 import sqlite3
 from collections.abc import Callable, Generator

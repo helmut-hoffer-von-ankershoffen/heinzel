@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._note_fit",
     "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._shared_space",
@@ -29,24 +30,22 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import JsonValue
 
 from heinzel import CurrentUser, HeinzelError, clean_text
+from heinzel.modules.heinzel._note_fit import fit
 from heinzel.modules.heinzel._note_folder import ENDING, TRASH, NoteFolder
 from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off
 from heinzel.modules.heinzel._note_index import PERSON, Indexed, Look, NoteIndex
-from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TEXT, Did, NoteBy, NoteMark, Whose, Written
+from heinzel.modules.heinzel._note_models import MAX_TAGS, Did, NoteBy, NoteMark, Whose, Written
 from heinzel.modules.heinzel._note_text import (
-    Link,
     key_of,
     links_in,
     news_in,
     title_of,
     with_new_title,
-    with_ways,
 )
 from heinzel.modules.heinzel._note_versions import Kept, Versions
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
 from heinzel.modules.heinzel._this_workspace import workspace_name
 from heinzel.services.core._private_control import private_directory
-from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -239,7 +238,7 @@ class NoteBook:
         """
         title = title_of(title)
         with self.writing(), self.looking() as look:
-            text = _fit(text, look, self.folder.own)
+            text = fit(text, look, self.folder.own)
             there = look.titled(title)
             if there is not None and there.workspace == self.folder.own and key_of(there.title) == key_of(title):
                 raise ThereAlreadyError(there)
@@ -283,7 +282,7 @@ class NoteBook:
             if seen is not None and seen != before.version:
                 raise ChangedMeanwhileError(before.note)
             now = with_changes(before.text if text is None else text, changes)
-            now = _fit(with_more(now, add), look, before.note.folder)
+            now = fit(with_more(now, add), look, before.note.folder)
             new_title = title_of(title) if title.strip() else before.note.title
             if before.note.about and new_title != before.note.title:
                 if before.note.about == PERSON:
@@ -480,7 +479,7 @@ class NoteBook:
             old = before.head if before is not None else Head(note=_new_id(), kind=PAGE_OF, facts={"profile": session})
             head, text = make(old, before.text if before is not None else "")
             path = found.path if found is not None else f"{self.folder.own}/{PAGES}/{title}{ENDING}"
-            text = _fit(text, look, path.rpartition("/")[0])
+            text = fit(text, look, path.rpartition("/")[0])
             head = replace(head, mark=head.mark.with_(whose.mark))
             if before is not None and (title, text, head) == (before.note.title, before.text, before.head):
                 return before  # nearly always: it is asked for at the beginning of each answer
@@ -776,30 +775,6 @@ def still_standing(kept: Sequence[Kept]) -> list[Kept]:
     """The versions that are not taken back: each Undo takes the one it names and itself out."""
     gone = {each.undoes for each in kept if each.undoes is not None}
     return [each for each in kept if each.undoes is None and each.number not in gone]
-
-
-def _fit(text: str, look: Look, folder: str) -> str:
-    """A text as it is kept in a note of `folder`, with links every editor can follow.
-
-    Raises:
-        HeinzelError: If there is none, or too much.
-    """
-
-    def lead(link: Link) -> str:
-        whole = f"{link.folder} {link.title}" if link.folder and not link.way else link.title  # as in “AC/DC”
-        found = look.titled(link.title, folder=link.folder or folder) or look.titled(whole, folder=folder)
-        if found is not None:
-            return found.path
-        return f"{link.folder if link.way else folder}/{title_of(whole)}{ENDING}"
-
-    said = with_ways(str(without_unseen(taken_off(text)[1])), folder, lead).strip("\n")
-    if not said.strip():
-        msg = "A note needs a text"
-        raise HeinzelError(msg)
-    if len(said) > MAX_TEXT:
-        msg = f"A note has {MAX_TEXT:,} characters at most; make two of it and link them"
-        raise HeinzelError(msg)
-    return said
 
 
 def with_changes(text: str, changes: Sequence[Change]) -> str:
