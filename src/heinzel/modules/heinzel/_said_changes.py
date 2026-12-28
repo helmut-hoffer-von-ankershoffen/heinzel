@@ -38,7 +38,7 @@ from heinzel.modules.heinzel._two_places import by_whose_clock, clock_of, theirs
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_journal import StandingJob
-    from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob
+    from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
     from heinzel.modules.heinzel._other_models import OtherHeinzel
 
 _FEW: Final = 3
@@ -197,6 +197,11 @@ def soon(moment: datetime, now: datetime) -> str:
     return f"{day} at {clock_of(moment)}"
 
 
+def runs_when(when: "JobWhen") -> str:
+    """When a job runs, and whose clock that is on if yours and the workspace's differ (ADR 0251)."""
+    return by_whose_clock(when_in_words(when))
+
+
 def day_or_time(moment: datetime, now: datetime | None = None) -> str:
     """Until when: “14:00”, “tomorrow” or “Monday” where the day begins, else “Monday at 14:00”."""
     said = soon(moment, now or datetime.now(UTC))
@@ -290,7 +295,7 @@ def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool
     old, new, moment, language = before.job, now.job, datetime.now(UTC), language_of(name)
     who, runs = (
         unmarked(name) if only else quoted(new.title, language),
-        times(language, by_whose_clock(when_in_words(new.when))),
+        times(language, runs_when(new.when)),
     )
     said = list[str]()
     if (before.paused, _later(before, "until")) != (now.paused, _later(now, "until")):
@@ -299,7 +304,7 @@ def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool
         line = "Its times once it is on again: {runs}." if now.paused else "{who} runs {runs} now."
         said.append(say(language, line, who=who, runs=runs))
     if old.when != new.when:  # the person sees what is gone, and “undo that” in the next message finds it
-        said.append(say(language, "Before: {runs}.", runs=times(language, by_whose_clock(when_in_words(old.when)))))
+        said.append(say(language, "Before: {runs}.", runs=times(language, runs_when(old.when))))
         said += [say(language, "Nothing comes today any more.")] if _today_is_over(before, now, moment) else []
     if said and not now.paused and (due := next_time(new.when, moment)) is not None:
         said.append(say(language, "Next: {soon}.", soon=times(language, soon(due, moment))))
