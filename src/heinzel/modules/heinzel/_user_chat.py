@@ -99,7 +99,7 @@ from heinzel.modules.heinzel._stop_now import (
 )
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._talk_length import as_chosen
-from heinzel.modules.heinzel._this_mac import look_ahead
+from heinzel.modules.heinzel._this_mac import UNHURRIED, look_ahead
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
 from heinzel.modules.heinzel._turn_ahead import turn_begins
@@ -358,7 +358,7 @@ class UserChatService(TurnAccess):
         """
         started = turn_begins()
         verify()
-        look_ahead()
+        await asyncio.to_thread(look_ahead, UNHURRIED) if job is not None else look_ahead()
         turn = interactive_turn_id(request)
         events = read_for_attempt(self._crud.repository, session, turn)
         if prior := reply_in(events, turn):

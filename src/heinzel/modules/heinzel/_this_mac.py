@@ -45,6 +45,10 @@ FRESH: Final = 30.0
 """Seconds after which the next turn has the slow facts read again, in the background."""
 CHARGES: Final = 120.0
 """Seconds after which nobody says any more whether the battery charges, how the Mac is connected, or how warm it is."""
+UNHURRIED: Final = 2.0
+"""Seconds that a run of a job, for which nobody waits, can spare to know its Mac as it is now."""
+_MOMENT: Final = 0.004
+"""Seconds an answer waits at most for how warm it is, and only while nobody knows it."""
 STAYS: Final = 3600.0
 """Seconds after which the screens are counted anew: that takes a third of a second. The degrees are asked for again."""
 _MINUTE, _HOUR, _DAY = 60, 3600, 86400
@@ -222,15 +226,23 @@ def _known(most: float) -> Slow | None:
     return slow if slow is not None and time.monotonic() - slow.at < most else None
 
 
-def look_ahead() -> None:
-    """Have the slow facts read again when they aren't fresh. This returns at once and never raises."""
+def look_ahead(wait: float = 0.0) -> None:
+    """Have the slow facts read again when they aren't fresh, in the background; this never raises.
+
+    `wait`: how many seconds this one can spare for them. An answer spares none, but for the moment it takes to read how
+    warm it is when nobody knows that yet: otherwise the first answer after a pause would often go without it.
+    """
     warm = _heat is not None and _mac_heat.clock() - _heat.at < FRESH  # counts sleep too, so a Mac that woke is asked
     if sys.platform != "darwin" or (warm and _known(FRESH) is not None) or not _reading.acquire(blocking=False):
         return
+    look = threading.Thread(target=_look, name="heinzel-this-mac", daemon=True)
     try:
-        threading.Thread(target=_look, name="heinzel-this-mac", daemon=True).start()
+        look.start()
     except RuntimeError:  # the process ends, and starts no thread any more
         _reading.release()
+        return
+    if wait := wait or (_MOMENT if warmth() is None else 0.0):
+        look.join(wait)
 
 
 def _look() -> None:
@@ -334,6 +346,7 @@ def _screens() -> int | None:
 
 
 __all__ = [
+    "UNHURRIED",
     "Slow",
     "all_of_it",
     "in_a_line",

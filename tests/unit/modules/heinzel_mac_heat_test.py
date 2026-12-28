@@ -7,6 +7,7 @@ import struct
 import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -320,7 +321,7 @@ def test_the_clock_of_a_reading_counts_the_sleep_of_a_mac():
 @pytest.fixture
 def looks(monkeypatch):
     """Whether hz looks again, without a thread and without a program of macOS."""
-    begun = []
+    begun, waited = [], []
 
     class Now:
         def __init__(self, target, **_named) -> None:
@@ -330,6 +331,9 @@ def looks(monkeypatch):
             begun.append(1)
             self.target()
 
+        def join(self, most) -> None:
+            waited.append(most)
+
     monkeypatch.setattr(_this_mac.sys, "platform", "darwin")
     monkeypatch.setattr(_this_mac.threading, "Thread", Now)
     monkeypatch.setattr(_this_mac, "_look", LOOK)
@@ -338,7 +342,7 @@ def looks(monkeypatch):
     for name in ("_slow", "_heat", "_fahrenheit"):
         monkeypatch.setattr(_this_mac, name, None)
     _this_mac._sensors.cache_clear()
-    yield begun
+    yield SimpleNamespace(begun=begun, waited=waited)
     _this_mac._sensors.cache_clear()
 
 
@@ -348,11 +352,26 @@ def test_it_is_read_in_the_background_and_again_only_when_it_is_no_longer_fresh(
     assert _this_mac.warmth().processor == 65.5
     asked = len(mac.asked)
     _this_mac.look_ahead()
-    assert (len(looks), len(mac.asked)) == (1, asked)
+    assert (len(looks.begun), len(mac.asked)) == (1, asked)
     slept = _this_mac._heat
     monkeypatch.setattr(_this_mac, "_heat", Heat(slept.at - 7 * 3600, slept.processor))  # the Mac slept, hz too
     _this_mac.look_ahead()
-    assert (len(looks), _this_mac.warmth().processor) == (2, 65.5)
+    assert (len(looks.begun), _this_mac.warmth().processor) == (2, 65.5)
+
+
+def test_an_answer_waits_a_moment_only_while_nobody_knows_and_a_job_until_it_is_known(on, looks, monkeypatch):
+    on(Mac(**M4))
+    monkeypatch.setattr(_this_mac, "warmth", lambda: None)
+    _this_mac.look_ahead()
+    assert len(looks.waited) == 1
+    assert looks.waited[0] < 0.005
+    monkeypatch.setattr(_this_mac, "warmth", lambda: Heat(0))
+    monkeypatch.setattr(_this_mac, "_heat", None)
+    _this_mac.look_ahead()
+    assert len(looks.waited) == 1
+    monkeypatch.setattr(_this_mac, "_heat", None)
+    _this_mac.look_ahead(_this_mac.UNHURRIED)
+    assert looks.waited[1:] == [_this_mac.UNHURRIED]
 
 
 def test_telling_it_asks_nobody_and_takes_no_time(on, warm):
@@ -478,7 +497,7 @@ def test_a_look_that_began_a_moment_ago_is_not_begun_twice(on, looks):
     on(Mac(**M4))
     assert _this_mac._reading.acquire(blocking=False)
     _this_mac.look_ahead()
-    assert not looks
+    assert not looks.begun
     _this_mac._reading.release()
 
 
