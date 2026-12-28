@@ -4,6 +4,8 @@ import Foundation
 #if os(macOS)
 import AppKit
 import Network
+#else
+import UIKit
 #endif
 
 /// What the system allows this app.
@@ -178,7 +180,17 @@ enum PlaceConsent: String { case mine, guest, never }
 
     /// What goes along with what the app itself sends (`web/src/place/device.ts`); the person has just pressed there.
     func headers(for workspace: String) -> [String: String] {
-        ["X-Heinzel-Device": id(for: workspace), "X-Heinzel-Clock": TimeZone.current.identifier, "X-Heinzel-Touched": "1"]
+        ["X-Heinzel-Device": id(for: workspace), "X-Heinzel-Clock": TimeZone.current.identifier,
+         "X-Heinzel-Screen": Self.screen, "X-Heinzel-Touched": "1"]
+    }
+
+    /// As the page names it (`web/src/api/screen.ts`).
+    private static var screen: String {
+        #if os(macOS)
+        "mac-app"
+        #else
+        UIDevice.current.userInterfaceIdiom == .phone ? "iphone-app" : "ipad-app"
+        #endif
     }
 }
 

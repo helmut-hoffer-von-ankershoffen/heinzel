@@ -1,5 +1,7 @@
 // What a request says of the device it comes from (ADR 0251): a random id this page made for itself, its time zone, and
 // that somebody is at it. hz tells "at 7" and "here" by them. The id is no fingerprint: signing out throws it away.
+import { screen } from "@/api/screen";
+
 const OWN = "hz.device-id";
 const OFF = "hz.place-off";
 const GAVE = "hz.place-given";
@@ -96,6 +98,7 @@ export function deviceHeaders(now: number = Date.now()): Record<string, string> 
   return {
     "X-Heinzel-Device": ownId(),
     "X-Heinzel-Clock": zone(),
+    "X-Heinzel-Screen": screen(),
     ...(now - touchedAt < AT_IT_MS ? { "X-Heinzel-Touched": "1" } : {}),
   };
 }

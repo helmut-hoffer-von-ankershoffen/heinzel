@@ -153,6 +153,7 @@ import Foundation
         check(one == desk.mine.id(for: "https://one.example") && one.count == 32, "the same each time")
         check(one != desk.mine.id(for: "https://two.example"), "another at another workspace")
         check(desk.mine.headers(for: "https://one.example")["X-Heinzel-Device"] == one, "the app sends the page's name")
+        check(desk.mine.headers(for: "https://one.example")["X-Heinzel-Screen"] == "mac-app", "and what kind of device it is")
     }
 
     @MainActor static func thisMacsOwnHz() async {

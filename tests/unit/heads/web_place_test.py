@@ -100,6 +100,13 @@ def test_a_device_is_known_by_its_credential_and_its_own_id_never_by_the_body() 
     assert (fix.latitude, fix.longitude) == (38.72, -9.14)
 
 
+def test_who_presses_for_it_uses_that_device_from_then_on() -> None:
+    kept = Kept()
+    assert client(kept).post(MINE, json=GIVEN, headers={**PHONE, TOUCHED: "1"}).status_code == 200
+    assert [each[0] for each in kept.said] == ["mine", "heard"]
+    assert kept.said[1][3] is True
+
+
 def test_every_request_knows_its_device_and_its_message_keeps_only_the_minutes() -> None:
     kept = Kept()
     said = client(kept).post("/say", headers={**PHONE, CLOCK: "Asia/Kolkata", TOUCHED: "1"}).json()

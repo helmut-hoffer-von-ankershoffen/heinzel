@@ -24,6 +24,8 @@ describe("what a request says of its device", () => {
   it("takes the app's own id, so that the app and its page are one device", () => {
     (window as AppWindow).heinzelDesktop = { clientFlavor: "native", place: { id: "from-the-app-0001" } };
     expect(deviceHeaders()["X-Heinzel-Device"]).toBe("from-the-app-0001");
+    // Without it hz would take the app for a browser, whose place no job goes by.
+    expect(deviceHeaders()["X-Heinzel-Screen"]).toBe("mac-app");
     expect(localStorage.length).toBe(0);
   });
 
@@ -41,6 +43,7 @@ describe("what a request says of its device", () => {
     noteTouch(1_000_000);
     expect(deviceHeaders(1_030_000)["X-Heinzel-Touched"]).toBe("1");
     expect(deviceHeaders(1_060_000)["X-Heinzel-Touched"]).toBeUndefined();
+    expect(deviceHeaders()["X-Heinzel-Screen"]).toBe("browser");
     expect(deviceHeaders()["X-Heinzel-Clock"]).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 });

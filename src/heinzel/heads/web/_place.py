@@ -156,6 +156,8 @@ def add_place(app: FastAPI, kernel: "HeadKernel", secret: Callable[[], str | Non
             return _answer(422, error="This is no place.")
         tell = partial(service.tell, guest=said.guest)
         know = await run_in_threadpool(tell, asker, _credential(request), said.word, said.place)
+        if request.headers.get(TOUCHED) == "1":  # who presses “Use where I am” uses this device
+            await run_in_threadpool(partial(service.heard, asker, _credential(request), touched=True))
         return _answer(200, know=know)
 
     @app.post(WORKSPACE, include_in_schema=False)
