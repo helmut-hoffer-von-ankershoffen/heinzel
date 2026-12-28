@@ -12,7 +12,9 @@ from heinzel.modules.heinzel import _data_operations, _message_told, _told_note
 from heinzel.modules.heinzel._data_hour import HOUR, Around
 from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.system.claude._account_list import Connector, connectors_of
 from heinzel.services.core._identity import Principal
+from heinzel.services.session._data_guard import goes_on_a_card
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
 pytestmark = pytest.mark.unit
@@ -127,6 +129,19 @@ def ask_note(evidence, _world):
     return _told_note.why_not(news if evidence["there"] else [])
 
 
+def ask_card(evidence, _world):
+    """Whether a look at one place runs at once in a turn that holds what another one answered."""
+    events = [event(1, "data.read", evidence["read"], OTHER_TURN)]
+    repository = SimpleNamespace(
+        control_read=lambda _session: SimpleNamespace(events=events),
+        control_writer=lambda _session: contextlib.nullcontext(SimpleNamespace(append=lambda *_args, **_more: None)),
+    )
+    current = SimpleNamespace(local_read=lambda _head: contextlib.nullcontext())
+    rights = TurnDataRights(current, repository, "hz-1", TURN, attended=evidence["there"])
+    rights.heard(frozenset({OTHER_TURN}))
+    return "waits" if goes_on_a_card(rights, evidence["place"], account=evidence["account"]) else "runs"
+
+
 COMMON = {
     "it was taken back": (("taken",), True),
     "it is about other data": (("said", "kind"), "mail"),
@@ -135,7 +150,49 @@ COMMON = {
     "they said no": (("said", "answer"), "no"),
     "the journal can't be read": (("journal",), HeinzelError("needs repair")),
 }
+
+
+def ask_allowed(evidence, _world):
+    """Which tools of a connector of the Claude account a session may call without a press."""
+    [found] = connectors_of([{"name": "claude.ai Mail", "config": {"url": "https://mail.example/mcp"}, **evidence}])
+    return found.allowed()
+
+
 GATES = [
+    Gate(
+        function=Connector.allowed,
+        ask=ask_allowed,
+        good=lambda: Case(
+            status="connected", tools=[{"name": "find", "annotations": {"readOnly": True, "destructive": False}}]
+        ),
+        parts=[("tools",), ("tools", 0), ("tools", 0, "name"), ("tools", 0, "annotations")],
+        also={
+            "its maker does not say that it only reads": (("tools", 0, "annotations", "readOnly"), None),
+            "its maker says it in another word": (("tools", 0, "annotations", "readOnly"), "true"),
+            "another tool that changes something is called the same": (
+                ("tools",),
+                [{"name": "find.it", "annotations": {"readOnly": True}}, {"name": "find_it", "annotations": {}}],
+            ),
+            "it may destroy as well": (("tools", 0, "annotations", "destructive"), True),
+        },
+        refused=lambda tools: tools == (),
+    ),
+    Gate(
+        function=goes_on_a_card,
+        ask=ask_card,
+        good=lambda: Case(read={"kind": "place", "place": "Mail"}, place="Mail", there=True, account=True),
+        parts=[("read", "kind"), ("read", "place"), ("place",)],
+        also={
+            "it came from another place": (("place",), "Notes"),
+            "it was the person's mail in hz": (("read",), {"kind": "mail"}),
+            "nobody watches, and it came from another place": (
+                (),
+                Case(read={"kind": "place", "place": "Mail"}, place="Notes", there=False, account=True),
+            ),
+        },
+        refusal=HeinzelError,
+        refused=lambda said: said == "waits",
+    ),
     Gate(
         function=TurnDataRights.refusal,
         ask=ask_right,

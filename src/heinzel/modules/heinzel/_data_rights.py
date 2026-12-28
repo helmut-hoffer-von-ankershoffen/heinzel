@@ -32,6 +32,7 @@ from heinzel.modules.heinzel._data_journal import (
     note_read,
     note_stranger,
     questions,
+    read_in,
     standing,
     turns_that_heard_a_stranger,
     turns_that_read,
@@ -84,6 +85,10 @@ class TurnDataRights:
         self._about, self._clock = about, clock
         self._lock = threading.Lock()
         self._has_read = False
+        self._read_other = False
+        """Whether anything private in this turn came from elsewhere than a connector."""
+        self._read_at = set[str]()
+        """The connectors whose private answers are in this turn."""
         self._strangers = set[str]()
         self._reads_now = False
 
@@ -152,10 +157,29 @@ class TurnDataRights:
     def note_read(self, what: DataRead) -> None:
         """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it."""
         with self._lock:
-            self._has_read = True
+            self._has_read = self._read_other = True
             self._reads_now |= what != "heard"
         with self._current.local_read(READS):
             note_read(self._repository, self._session, self._turn, what)
+
+    def note_place(self, place: str, *, now: bool = True) -> None:
+        """Remember that a connector of the person's Claude account answered; not `now`: in an earlier turn.
+
+        That may hold their own data, as mail does: from then on no other place hears of it without a press.
+        """
+        with self._lock:
+            self._reads_now |= now
+            if place in self._read_at:
+                return
+            self._has_read = True
+            self._read_at.add(place)
+        with self._current.local_read(READS):
+            note_read(self._repository, self._session, self._turn, "place", place)
+
+    def read_elsewhere(self, place: str, *, only_places: bool = False) -> bool:
+        """Whether this turn holds private data of another place than `place`; `only_places`: of a connector."""
+        with self._lock:
+            return any(each != place for each in self._read_at) or (self._read_other and not only_places)
 
     def hears_what_was_read(self) -> bool:
         """Whether answers that may repeat the person's data are in the turn's history.
@@ -181,7 +205,11 @@ class TurnDataRights:
         """
         events = self._events()
         if turns & turns_that_read(events):
-            self.note_read("heard")
+            places, other = read_in(events, turns)
+            for place in sorted(places):
+                self.note_place(place, now=False)
+            if other:
+                self.note_read("heard")
         if turns & turns_that_heard_a_stranger(events):
             self.note_stranger("heard")
 

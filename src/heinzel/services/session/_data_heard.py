@@ -58,6 +58,14 @@ def note_stranger(rights: object, where: str) -> None:
         note(where)
 
 
+def note_place(rights: object, place: str) -> None:
+    """Tell `rights` that a place answered with what may be the person's own; rights that know no places keep all in."""
+    if (note := getattr(rights, "note_place", None)) is not None:
+        note(place)
+    elif (read := getattr(rights, "note_read", None)) is not None:
+        read("place")
+
+
 def note_failure(rights: object, call: str, kinds: Iterable[DataKind], why: str) -> None:
     """Tell `rights` that `call` read nothing, and why."""
     if (note := getattr(rights, "note_answer", None)) is not None:

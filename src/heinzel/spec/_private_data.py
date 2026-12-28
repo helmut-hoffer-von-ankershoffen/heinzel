@@ -15,8 +15,9 @@ from typing import Final, Literal, Protocol, cast, get_args
 DataKind = Literal["work-items", "mail", "calendar", "documents"]
 """A kind of the person's data, as one question asks about it."""
 DATA_KINDS: Final[tuple[DataKind, ...]] = get_args(DataKind)
-DataRead = DataKind | Literal["drafts", "heard"]
-"""What lets a turn's answer repeat such data: it read a kind or a draft made from it, or it heard such an answer."""
+DataRead = DataKind | Literal["drafts", "heard", "place"]
+"""What lets a turn's answer repeat such data: it read a kind or a draft made from it, it heard such an answer, or a
+connector of the person's Claude account answered (ADR 0216)."""
 KIND_OF_CAPABILITY: Final[Mapping[str, DataKind]] = MappingProxyType(
     {"tracker": "work-items", "mail": "mail", "calendar": "calendar", "documents": "documents"}
 )

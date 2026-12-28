@@ -14,6 +14,7 @@ const plain: ToolPlace = {
   ...{ place: "known:alphaxiv", name: "alphaXiv", about: "Finds scientific papers.", letter: "aX", picture: null },
   ...{ tools: null, state: "sign-in", why: "", account: "", since: null, signing_in: null },
   ...{ by_itself: "no", yes_as: null, last_used: null, last_fault: null, off_here: false, source: "known" },
+  ...{ link: "", needs_files: false },
 };
 const flow = {
   ...{ id: "f1", connector: plain.place, state: "waiting", opened: true, message: "", account: "" },
@@ -40,6 +41,7 @@ const shown = (here = true, session?: string) => {
       return now;
     },
     "/api/heinzel/switch-place": () => ({ places: [place], hidden: [], machine: "Mac mini", here }),
+    "/api/heinzel/open-file-access": () => ({ places: [place], hidden: [], machine: "Mac mini", here }),
     "/api/heinzel/refresh-place": () => ({
       ...{ places: [place], hidden: [], machine: "Mac mini", here },
       ...{ said: "2 tools are new.", came: [], went: [], waits: [] },
@@ -214,4 +216,44 @@ it("switches on one that is off everywhere for every Heinzel, also from a chat",
   await waitFor(() => expect(calls.some((call) => call.url.endsWith("/switch-place"))).toBe(true));
   const sent = calls.find((call) => call.url.endsWith("/switch-place"));
   expect(await sent?.clone().json()).toEqual({ place: plain.place, on: true });
+});
+
+it("connects in Claude what only Claude may connect, and looks there again when the person says so", async () => {
+  const link = "https://claude.ai/customize/connectors";
+  place = { ...plain, name: "Slack", state: "in-claude", why: "Works through your Claude account.", link };
+  const { calls } = shown();
+  const go = await screen.findByRole("link", { name: "Connect Slack in Claude" });
+  expect(go).toHaveAttribute("href", link);
+  expect(screen.getByText("Works through your Claude account.")).toBeInTheDocument();
+  await expectAccessible(document.body);
+  go.addEventListener("click", (event) => event.preventDefault());
+  await userEvent.click(go);
+  await userEvent.click(await screen.findByRole("button", { name: "I’ve connected it" }));
+  await waitFor(() => expect(calls.some((call) => call.url.endsWith("/refresh-place"))).toBe(true));
+});
+
+it("says at once what to do about one that needs another way, without a button that does nothing", async () => {
+  place = {
+    ...plain,
+    name: "Uber",
+    state: "not-possible",
+    why: "Works through your Claude account. Sign in to Claude.",
+  };
+  shown();
+  expect(await screen.findByText(/Sign in to Claude\.$/)).toBeInTheDocument();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.queryByText(/Not possible/)).not.toBeInTheDocument();
+});
+
+it("opens Full Disk Access for one that macOS keeps from its files, on that Mac only", async () => {
+  const text = "macOS doesn't let it read your messages. Allow Heinzelmännchen Full Disk Access.";
+  const last_fault = { text, at: "2026-12-28T09:00:00Z" };
+  place = { ...plain, name: "iMessage", state: "ready", last_fault, needs_files: true };
+  const { calls, unmount } = shown();
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
+  await waitFor(() => expect(calls.some((call) => call.url.endsWith("/open-file-access"))).toBe(true));
+  unmount();
+  shown(false);
+  expect(await screen.findByText("Allow it in System Settings on Mac mini.")).toBeInTheDocument();
 });

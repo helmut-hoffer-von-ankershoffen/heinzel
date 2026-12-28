@@ -28,6 +28,9 @@ FEATURES: dict[str, str] = {
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
     "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
     "for that device (bead qb6uo); the Mac app's end of it is not built yet.",
+    "claude_connectors": "Heinzels use the connectors of your Claude account (Gmail, Slack, GitHub and others) through "
+    "Claude Code on this Mac, without a second sign-in (ADR 0216). Off, hz never asks that account; a project's "
+    "hz.toml can't switch it.",
     "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
     "issue with a picture in the tracker you choose for it in `suggest.tracker` (ADR 0141); a project's hz.toml can't "
     "switch it.",

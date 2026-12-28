@@ -52,7 +52,8 @@ def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | N
     for event in events:
         if event.key == ask_id:
             break
-        if event.kind in {READ, STRANGER}:
+        # What a connector answered is marked as a server's words beside it.
+        if event.kind in {READ, STRANGER} and event.data.get("kind") != "place":
             marks.append((event.kind, str(event.data.get("kind" if event.kind == READ else "where")), event.turn))
     else:
         return None  # the question is not in this journal

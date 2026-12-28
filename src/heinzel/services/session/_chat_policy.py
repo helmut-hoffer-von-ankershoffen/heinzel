@@ -40,7 +40,13 @@ from heinzel.services.core._identity import CurrentUser
 from heinzel.services.core._logging import get_logger, log_event, step
 from heinzel.services.session import _tool_presentation
 from heinzel.services.session._chat_relay import relayed as _relayed
-from heinzel.services.session._chat_services import FOUND_MODULE, FoundMcpServers, FoundMcpTool, McpChatSessions
+from heinzel.services.session._chat_services import (
+    ACCOUNT_SERVER,
+    FOUND_MODULE,
+    FoundMcpServers,
+    FoundMcpTool,
+    McpChatSessions,
+)
 from heinzel.services.session._chat_writes import (
     guarded_audit,
     note_write,
@@ -48,8 +54,8 @@ from heinzel.services.session._chat_writes import (
     write_log,
     write_policy,
 )
-from heinzel.services.session._data_guard import DRAFTS, keep_in, kinds_behind, read_data
-from heinzel.services.session._data_heard import note_answer, note_failure, note_stranger
+from heinzel.services.session._data_guard import DRAFTS, goes_on_a_card, keep_in, kinds_behind, read_data
+from heinzel.services.session._data_heard import note_answer, note_failure, note_place, note_stranger
 from heinzel.services.session._guessed import called_with, guesses
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
@@ -511,13 +517,30 @@ class FoundTool:
         """The JSON Schema of the tool's arguments, as its server lists it."""
         return self.found.schema
 
+    @property
+    def untold(self) -> bool:
+        """Whether hz knows only the tool's name yet, and has to find out what it takes before anyone calls it."""
+        return getattr(self.found, "untold", False) is True
+
+    def learned(self) -> "FoundTool":
+        """The same tool with what it is for and what it takes; as it was if that can't be told now."""
+        if not self.untold:
+            return self
+        with contextlib.suppress(HeinzelError):
+            self.servers.learn([self.found])
+        return replace(self, found=self.servers.told(self.found))
+
     def call(self, arguments: Mapping[str, Any]) -> object:
         """Run a read-only tool on its server, or propose any other; every call is one audited step.
 
         Raises:
             ChatToolError: If the call is refused or fails; the message holds no email address.
         """
-        return called_with(arguments, lambda: _guarded(self.name, lambda: self._decide(arguments)))
+        tool = self.learned()
+        if tool.untold:
+            msg = f"Not run: what {self.name} takes could not be read. Claude did not answer. Try again."
+            raise ChatToolError(msg)
+        return called_with(arguments, lambda: _guarded(self.name, lambda: tool._decide(arguments)))  # noqa: SLF001
 
     def _decide(self, arguments: Mapping[str, Any]) -> str:
         jsonable = to_jsonable_python(dict(arguments), fallback=str)
@@ -525,17 +548,22 @@ class FoundTool:
         if len(encoded) > ARGUMENT_LIMIT:
             msg = f"The arguments for {self.name} are longer than {ARGUMENT_LIMIT} characters"
             raise ChatToolError(msg)
-        if self.found.read_only:
-            keep_in(self.rights, contained=False)  # its arguments go out to another program
+        space, account = self.found.namespace, self.found.server.startswith(ACCOUNT_SERVER)
+        # A look's arguments go out to another program.
+        look = self.found.read_only and not goes_on_a_card(self.rights, space, account=account)
         # The audit names the call and a digest of its arguments, never their text or the server's output.
         digest = arguments_digest(jsonable, self._salt())
-        decision = "ran" if self.found.read_only else "proposed"
+        decision = "ran" if look else "proposed"
         with step(audit, "mcp.found.call", tool=self.name, session=self.session, decision=decision, arguments=digest):
-            if self.found.read_only:
+            if look:
                 note_stranger(self.rights, "server")
                 same = sealed(self._salt(), self.stamp, self.found.mark)
-                answer = self.servers.call(self.found.server, self.found.name, jsonable, **same)
-                return untrusted(self.found.namespace, answer)
+                try:
+                    answer = self.servers.call(self.found.server, self.found.name, jsonable, **same)
+                finally:
+                    if getattr(self.found, "private", False):
+                        note_place(self.rights, space)  # also a failed look may have told something in its error
+                return untrusted(space, answer)
             # A found server's tool carries no `agents=` marker, so it is `propose` (ADR 0162 section 8).
             own = self.heinzel or self.session
             caller = Caller("heinzel", own, session=own, attended=self.attended)
@@ -583,6 +611,13 @@ class FoundTool:
         )
         with self.user.local_read(AUTHENTICATION) if self.user is not None else contextlib.nullcontext():
             action = self.gate.propose(call)
+        if self.found.read_only:
+            return redact_emails(
+                f"Not run: `{clean_text(command)}` would tell {self.found.namespace} something after you read the "
+                f"person's own data elsewhere, so it waits for their press in the chat (action {action}). They see "
+                "what it answers, you don't. Say in one short sentence what you want to look up and why, then stop; "
+                "don't call it again."
+            )
         return redact_emails(
             f"Not run: `{clean_text(command)}` may change things, so it waits for the person's confirmation in the "
             f"chat (action {action}). Tell them briefly what it will do and why, then stop; don't call it again."

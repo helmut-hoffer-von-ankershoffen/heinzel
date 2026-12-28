@@ -97,10 +97,26 @@ def note_stranger(repository: SessionRepository, session: str, turn: str, where:
         writer.append(STRANGER, key=f"outside-heard-{_digest(f'{turn}:{where}')}", turn=turn, data={"where": where})
 
 
-def note_read(repository: SessionRepository, session: str, turn: str, what: DataRead) -> None:
-    """Record that `turn` has read `what`; the same call again changes nothing."""
+def read_in(events: Iterable[SessionEvent], turns: frozenset[str]) -> tuple[frozenset[str], bool]:
+    """What the answers of `turns` may repeat: the connectors it came from, and whether there is anything else."""
+    places, other = set[str](), False
+    for event in events:
+        if event.kind != READ or event.turn not in turns:
+            continue
+        place = event.data.get("place")
+        if event.data.get("kind") == "place" and isinstance(place, str) and place:
+            places.add(place)
+        else:  # also one that names no place hz can read
+            other = True
+    return frozenset(places), other
+
+
+def note_read(repository: SessionRepository, session: str, turn: str, what: DataRead, place: str = "") -> None:
+    """Record that `turn` has read `what`, at `place` if a connector answered; the same call again changes nothing."""
+    said = f"{turn}:{what}:{place}" if place else f"{turn}:{what}"
+    data: dict[str, JsonValue] = {"kind": what, **({"place": place} if place else {})}
     with repository.control_writer(session) as writer:
-        writer.append(READ, key=f"data-read-{_digest(f'{turn}:{what}')}", turn=turn, data={"kind": what})
+        writer.append(READ, key=f"data-read-{_digest(said)}", turn=turn, data=data)
 
 
 def _kind(event: SessionEvent) -> DataKind | None:

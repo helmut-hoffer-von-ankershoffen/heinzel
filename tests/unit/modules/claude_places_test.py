@@ -78,10 +78,13 @@ def test_the_places_hz_knows_are_listed_and_none_is_asked(desk, asked):
     assert {each.name for each in rows} == KNOWN
     assert {each.name: each.state for each in rows if each.name in {"PubMed", "Strava", "Slack"}} == {
         "PubMed": "off",
-        "Strava": "sign-in",
+        "Strava": "not-possible",
         "Slack": "not-possible",
     }
-    assert row(places, "Slack").why == "Slack lets in only apps it knows; hz isn't one yet."
+    assert row(places, "Strava").why == "Strava lets in only apps it knows; hz isn't one yet."
+    assert row(places, "Slack").why == (
+        "Slack lets in only apps it knows; hz isn't one yet. Add the Slack plugin in Settings with an app of your own."
+    )
     assert {each.namespace for each in rows} == {""}
     assert asked == []
     order = [each.state for each in rows]

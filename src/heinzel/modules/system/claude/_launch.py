@@ -49,12 +49,14 @@ class NotUsableError(HeinzelError):
 class Launch:
     """Everything needed to start or reach one server; it holds secrets, so it is never logged or stored."""
 
-    transport: Literal["stdio", "http"]
+    transport: Literal["stdio", "http", "account"]
     command: list[str] = field(default_factory=list[str])
     env: dict[str, str] = field(default_factory=dict[str, str], repr=False)
     cwd: Path = Path()
     url: str = field(default="", repr=False)
     headers: dict[str, str] = field(default_factory=dict[str, str], repr=False)
+    connector: str = ""
+    """What Claude Code calls it, for a connector of the person's Claude account."""
     shape: str = field(default="", repr=False)
     """What its entry says it is, for its stamp; the values that prove who asks are not in it."""
     keys: tuple[str, ...] = field(default=(), repr=False)
@@ -64,6 +66,7 @@ class Launch:
     def digest(self) -> str:
         """A hash of everything, kept in memory to notice a changed entry; it reveals no value."""
         parts = [self.transport, self.command, sorted(self.env.items()), str(self.cwd), self.url, self.headers]
+        parts += [self.connector] if self.connector else []
         return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
@@ -81,6 +84,8 @@ def launch(home: Path, server: FoundServer, captured: Captured, environ: Mapping
     if not captured.approved:
         msg = f"{server.name} is {NOT_USABLE}: it is not approved in Claude Code for its project"
         raise NotUsableError(msg)
+    if server.transport == "account":
+        return Launch(transport="account", connector=str(captured.entry.get("connector", "")))
     expand = _Expander(server, outside_environment(os.environ if environ is None else environ), captured.path.parent)
     if server.transport == "stdio":
         return _stdio(home, server, captured, expand)
@@ -114,6 +119,7 @@ def shape_of(server: FoundServer, captured: Captured) -> str:
         captured.origin,
         named(entry.get("env")),
         named(entry.get("headers")),
+        *([entry.get("connector"), entry.get("place")] if server.source == "account" else []),
     ]
     return json.dumps([server.id, server.fingerprint, *said], sort_keys=True, default=str)
 

@@ -2589,6 +2589,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/open-file-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Full Disk Access in System Settings, where you allow hz to read what a connector needs.
+         * @description Open Full Disk Access in System Settings, where you allow hz to read what a connector needs.
+         */
+        post: operations["heinzel_open_file_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/own-schedule": {
         parameters: {
             query?: never;
@@ -4483,6 +4503,26 @@ export interface paths {
          * @description Take back one thing a night did; the note is as it was, and what went into it is back.
          */
         post: operations["heinzel_undo_dream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/use-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch on every connector that works in your Claude account; each can be switched off again.
+         * @description Switch on every connector that works in your Claude account; each can be switched off again.
+         */
+        post: operations["heinzel_use_account"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12473,13 +12513,34 @@ export interface components {
             supported: boolean;
         };
         /**
+         * ClaudeAccount
+         * @description How the person's Claude account stands as a source of connectors.
+         */
+        ClaudeAccount: {
+            /**
+             * Asking
+             * @description Whether hz is asking it right now; look again in a second.
+             */
+            asking: boolean;
+            /**
+             * Could
+             * @description How many of its connectors work and are off here; `use-account` switches them on.
+             */
+            could: number;
+            /**
+             * Says
+             * @description What keeps hz from using it, in one line; empty if nothing does.
+             */
+            says: string;
+        };
+        /**
          * ClaudeScan
          * @description `hz system claude list`: what Claude has configured on this computer. Nothing here is started.
          */
         ClaudeScan: {
             /**
              * Connectors
-             * @description claude.ai connectors you have connected: reachable only through Claude Code, so only counted.
+             * @description Connectors Claude Code has met in your Claude account; Connectors in Settings lists them.
              */
             connectors: number;
             /**
@@ -16728,10 +16789,10 @@ export interface components {
             scope: "user" | "project" | "plugin";
             /**
              * Source
-             * @description Where it was found: in Claude's settings, in Codex's, or on your own list in hz.
+             * @description Where it was found: in Claude's settings, in Codex's, on your own list in hz, or in your Claude account.
              * @enum {string}
              */
-            source: "desktop" | "desktop-extension" | "code-user" | "code-local" | "code-project" | "code-plugin" | "codex" | "hz";
+            source: "desktop" | "desktop-extension" | "code-user" | "code-local" | "code-project" | "code-plugin" | "codex" | "hz" | "account";
             /**
              * Status
              * @description `self` is Heinzelmännchen's own server, which is never offered back to itself.
@@ -16740,10 +16801,10 @@ export interface components {
             status: "found" | "self";
             /**
              * Transport
-             * @description How it is reached: a local process (stdio) or a URL (http, sse).
+             * @description How it is reached: a local process (stdio), a URL (http, sse) or your Claude account.
              * @enum {string}
              */
-            transport: "stdio" | "http" | "sse" | "unknown";
+            transport: "stdio" | "http" | "sse" | "account" | "unknown";
         };
         /**
          * FoundSkill
@@ -22860,6 +22921,8 @@ export interface components {
          * @description The list after one place was asked again what it offers.
          */
         PlaceRefreshed: {
+            /** @description The person's Claude account; none where hz does not use it. */
+            account?: components["schemas"]["ClaudeAccount"] | null;
             /**
              * Came
              * @description The tools that are new, as words.
@@ -30736,10 +30799,22 @@ export interface components {
              */
             letter: string;
             /**
+             * Link
+             * @description The page in Claude where the person connects it; else empty.
+             * @default
+             */
+            link: string;
+            /**
              * Name
              * @description What people call it.
              */
             name: string;
+            /**
+             * Needs Files
+             * @description Whether macOS keeps it from what it reads until the person allows Full Disk Access (`open-file-access`).
+             * @default false
+             */
+            needs_files: boolean;
             /**
              * Off Here
              * @description Whether the person switched it off for this Heinzel's chat; `state` says how the place itself is.
@@ -30768,16 +30843,16 @@ export interface components {
             since: string | null;
             /**
              * Source
-             * @description Whether hz knows it by itself, Claude's or Codex's settings have it, or the person added it.
+             * @description Whether hz knows it by itself, Claude's or Codex's settings have it, the person added it, or it is connected in their Claude `account`.
              * @enum {string}
              */
-            source: "known" | "claude" | "codex" | "added";
+            source: "known" | "claude" | "codex" | "added" | "account";
             /**
              * State
-             * @description `ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` for another one, `off` is not switched on, `not-possible` can't be used from hz. `unknown` never answered hz: it is asked right now, unless `last_fault` says why not; look again in a second.
+             * @description `ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` for another one, `in-claude` for the person to connect it in Claude at `link`, `off` is not switched on, `not-possible` can't be used from hz, and `why` says what the person can do. `unknown` never answered hz: it is asked right now, unless `last_fault` says why not; look again in a second.
              * @enum {string}
              */
-            state: "ready" | "signed-in" | "unknown" | "sign-in" | "expired" | "off" | "not-possible";
+            state: "ready" | "signed-in" | "unknown" | "sign-in" | "expired" | "in-claude" | "off" | "not-possible";
             /**
              * Tools
              * @description How many tools it has; none while hz has not asked.
@@ -30799,6 +30874,8 @@ export interface components {
          * @description The places whose tools Heinzels can use here, or could.
          */
         ToolPlaces: {
+            /** @description The person's Claude account; none where hz does not use it. */
+            account?: components["schemas"]["ClaudeAccount"] | null;
             /**
              * Here
              * @description Whether the page that asks runs on that computer.
@@ -33729,6 +33806,8 @@ export interface components {
              */
             note: string;
         };
+        /** heinzel_open_file_access_Input */
+        heinzel_open_file_access_Input: Record<string, never>;
         /** heinzel_pause_agent_schedule_Input */
         heinzel_pause_agent_schedule_Input: {
             /**
@@ -35085,6 +35164,8 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_use_account_Input */
+        heinzel_use_account_Input: Record<string, never>;
         /** heinzel_workspace_accept_Input */
         heinzel_workspace_accept_Input: {
             /**
@@ -35655,6 +35736,7 @@ export type SchemaChoice = components['schemas']['Choice'];
 export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo'];
 export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaChromeStatus = components['schemas']['ChromeStatus'];
+export type SchemaClaudeAccount = components['schemas']['ClaudeAccount'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaCleared = components['schemas']['Cleared'];
@@ -36271,6 +36353,7 @@ export type SchemaHeinzelNoteSectionSaveInput = components['schemas']['heinzel_n
 export type SchemaHeinzelNoteTagJoinInput = components['schemas']['heinzel_note_tag_join_Input'];
 export type SchemaHeinzelNoteTagUndoInput = components['schemas']['heinzel_note_tag_undo_Input'];
 export type SchemaHeinzelNoteUndoInput = components['schemas']['heinzel_note_undo_Input'];
+export type SchemaHeinzelOpenFileAccessInput = components['schemas']['heinzel_open_file_access_Input'];
 export type SchemaHeinzelPauseAgentScheduleInput = components['schemas']['heinzel_pause_agent_schedule_Input'];
 export type SchemaHeinzelPauseJobInput = components['schemas']['heinzel_pause_job_Input'];
 export type SchemaHeinzelPauseOwnEntryInput = components['schemas']['heinzel_pause_own_entry_Input'];
@@ -36340,6 +36423,7 @@ export type SchemaHeinzelTopicFollowInput = components['schemas']['heinzel_topic
 export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_write_Input'];
 export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
+export type SchemaHeinzelUseAccountInput = components['schemas']['heinzel_use_account_Input'];
 export type SchemaHeinzelWorkspaceAcceptInput = components['schemas']['heinzel_workspace_accept_Input'];
 export type SchemaHeinzelWorkspaceCodeReadInput = components['schemas']['heinzel_workspace_code_read_Input'];
 export type SchemaHeinzelWorkspaceCutInput = components['schemas']['heinzel_workspace_cut_Input'];
@@ -40385,6 +40469,39 @@ export interface operations {
             };
         };
     };
+    heinzel_open_file_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["heinzel_open_file_access_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolPlaces"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_own_schedule: {
         parameters: {
             query: {
@@ -43408,6 +43525,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DreamNights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_use_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["heinzel_use_account_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolPlaces"];
                 };
             };
             /** @description Validation Error */

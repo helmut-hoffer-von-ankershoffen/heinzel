@@ -988,6 +988,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `note-tag-undo`: Bring two tags back that were made one.
 * `note-undo`: Take the last change of a note back;...
 * `notes`: List or search the notes your Heinzels...
+* `open-file-access`: Open Full Disk Access in System Settings,...
 * `own-schedule`: Show when a Heinzel wakes itself and with...
 * `pause-job`: Pause a job; it runs at none of its times...
 * `pause-own-entry`: Pause one entry of a Heinzel&#x27;s own...
@@ -1056,6 +1057,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `topics-of`: List the topics a Heinzel follows and...
 * `undo-change`: Take one change back; the old words, times...
 * `undo-dream`: Take back one thing a night did; the note...
+* `use-account`: Switch on every connector that works in...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 * `web-search-standing`: Show who searches the web for your...
 * `web-searches`: Show what this Heinzel looked up in the...
@@ -2467,6 +2469,22 @@ $ hz heinzel notes [OPTIONS]
 * `--away / --no-away`: What is in the trash instead; it stays there for 30 days.  [default: no-away]
 * `--offset <int>`: How many to pass over.  [default: 0]
 * `--limit <int>`: How many at most.  [default: 50]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel open-file-access`
+
+Open Full Disk Access in System Settings, where you allow hz to read what a connector needs.
+
+**Usage**:
+
+```console
+$ hz heinzel open-file-access [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3924,6 +3942,22 @@ $ hz heinzel undo-dream [OPTIONS] {session_id} {night} {number}
 * `session_id <str>`: [required]
 * `night <str>`: The night, as `dreams` names it.  [required]
 * `number <int>`: The change, as `dreams` numbers it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel use-account`
+
+Switch on every connector that works in your Claude account; each can be switched off again.
+
+**Usage**:
+
+```console
+$ hz heinzel use-account [OPTIONS]
+```
 
 **Options**:
 

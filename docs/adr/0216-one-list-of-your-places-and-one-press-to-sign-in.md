@@ -56,12 +56,13 @@ person and hands no token to anybody new.
 
 **The list**
 
-1. **Four sources**: what Claude's settings have (ADR 0146), what Codex's have, what the person added by its address,
+1. **Five sources**: the person's Claude account (see "Your Claude account" below), what Claude's settings have (ADR 0146), what Codex's have, what the person added by its address,
    and a small list of known places inside hz. The same server in two of them is one place. A place has a name that says
    nothing: a digest of its address, or of its entry for a program. No row has a program, an address or a key.
-2. **Seven states**: ready, signed in, one press to sign in, the sign-in has ended, off, not possible, and unknown. Not
-   possible says why in one honest sentence, such as "Slack lets in only apps it knows; hz isn't one yet." Unknown is a
-   place that never answered hz, for "ready" would be a guess.
+2. **Eight states**: ready, signed in, one press to sign in, the sign-in has ended, one press in Claude, off, not
+   possible, and unknown. Not possible says at once why, and what the person can do instead, such as "Slack lets in only
+   apps it knows; hz isn't one yet. Add the Slack plugin in Settings with an app of your own." Unknown is a place that
+   never answered hz, for "ready" would be a guess.
 3. **Reading the list asks no server that is off, and none a second time.** A known place is asked nothing before a
    press. One that is on and never answered is asked once, beside the list, so that its row is right a moment later.
    What a place offers comes from the lists hz remembers (ADR 0197).
@@ -105,12 +106,66 @@ person and hands no token to anybody new.
     **Remove** disconnects first. A sign-in that a new one takes the place of, or that the keychain did not take, is
     ended at the maker, too.
 
+**Your Claude account** (28 December 2026, behind the flag `claude_connectors`)
+
+Many makers let in only the apps they know, and Claude is one of them. A person who has connected Gmail or Slack in Claude
+has done the work already. hz asks their own Claude Code, unchanged and signed in by them, for it.
+
+17. **How.** hz starts Claude Code with its control protocol and asks for two things: which connectors there are
+    (`mcp_status`) and one call of one tool (`mcp_call`). No model runs for either. hz never sees a token: the sign-ins stay
+    in the Claude account. Without Claude Code, a sign-in there or a version that checks permissions at each call, one
+    plain line says so.
+18. **What hz remembers** is one private file: name, host, digest of the address, whether it works, and the names of the
+    tools with their makers' marks. It is read when the person opens the list, every five minutes at most, and once a day.
+19. **Off until the person says yes**: one press for all that work, or one switch each.
+20. **What a session may do is fixed before it starts**, in a private settings file that is gone with it: only the hosts of
+    the places that are on, and only their tools that are marked as reading. One session stays warm for the looks and ends
+    when no Heinzel has used it for a while. Claude Code refuses everything else, and hz refuses a name that is not on the
+    list before it asks.
+21. **A change** waits on a card. The press starts a session of its own that may call that one tool, once. It is never sent
+    again, also when no answer came back.
+22. **What a tool is for** Claude Code tells only its model. Google's six tell everybody, so hz asks them. Any other is
+    written down once by a small model in the person's Claude plan, which hears only the tools' names, when a Heinzel's
+    search finds the tool, two at a time. Until then the search goes by the place, the tool's name and hz's own line. What
+    the person says yes to is the name and the mark, not these words.
+23. **What such a place answers is private**, except from PubMed, bioRxiv, ChEMBL, Clinical Trials, the Anthropic Economic
+    Index, Audible and Booking.com. From then on a look at another server waits on a card in the chat and is refused in a
+    job; the same place may be asked again. What hz's own connectors read goes to no connector of the account without that
+    press either. A failed look counts, for its error may tell something.
+24. **One row for each address.** Where hz reaches a place itself, because it is open or the person signed in with hz, it
+    does. hz itself and what Codex sets up for itself are no connectors.
+
+| Place | Its way |
+| --- | --- |
+| Gmail, Google Calendar, Docs, Drive, Sheets, Slides | Claude account; else the Google plugin with the person's own key |
+| GitHub | Claude account; else the GitHub plugin |
+| Slack | Claude account; else the Slack plugin with the person's own app |
+| Zoom | Claude account; else the Zoom plugin, which reads the summaries Zoom mails |
+| Docusign, Audible, Booking.com, Uber, Strava | Claude account only |
+| Suno, Wispr Flow, Linear, Notion, Miro, Canva | Claude account where it is connected there; else hz's own sign-in |
+
+Strava's registration answered hz with HTTP 400 on 28 December 2026. Why is not known, so its Connect is gone.
+
+No registration of hz is needed for any of these. Only if a place has to work without Claude would the owner register hz
+there: GitHub (github.com/settings/developers), Zoom (App Marketplace, General app), Docusign (Admin, Apps and Keys; going
+live needs their approval), Slack (api.slack.com/apps, with a Marketplace listing).
+
+The flag stays off until Anthropic has said that an app may use a person's connectors this way: its terms bar other
+apps from sending requests through a person's Claude plan.
+
 ### Consequences
 
-- Good: alphaXiv, Brevo, Strava and Zapier become usable with one press, and so does every server that lets an app
+- Good: with the flag on, everything a person connected in Claude works in hz without a second sign-in.
+- Bad: with it, opening the list lets Claude Code connect to all of the account's connectors, so their makers hear of it.
+  That is the one exception to "no server hears of it that the person has not switched on".
+- Bad: what a Heinzel looks up there passes through Anthropic, also when the Heinzel's own AI is another company's.
+- Bad: the first use of a tool takes ten to fifteen seconds longer, while its form is written down.
+- Bad: the control protocol is Claude Code's own and may change; then the line is "Update Claude Code".
+- Good: alphaXiv, Brevo and Zapier become usable with one press, and so does every server that lets an app
   register itself.
 - Good: a person sees in one place what their Heinzels can reach, and why something can't be reached.
-- Bad: GitHub, Slack, Zoom, Docusign and Google's servers stay closed until "hz" is an app of each maker.
+- Bad: without a Claude account GitHub, Slack, Zoom, Docusign and Google's servers stay closed until "hz" is an app of
+  each maker.
 - Bad: the known places are a list somebody has to keep. An address that moves shows as a fault on its row.
 - Bad: the sign-in is finished on the computer hz runs on. From a phone the person sees the row change, but says yes at
   that computer.

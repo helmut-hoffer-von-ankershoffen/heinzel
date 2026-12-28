@@ -14,6 +14,7 @@ const FROM = {
   claude: "connectors.from.claude",
   codex: "connectors.from.codex",
   added: "connectors.from.added",
+  account: "connectors.from.account",
 } as const;
 
 /** "Today, 08:41". */
@@ -49,7 +50,7 @@ export function PlaceDetails({ place, already }: Readonly<{ place: ToolPlace; al
   const { last_fault: fault, last_used: used, since, account, name } = place;
   return (
     <div className="flex flex-col gap-1 pr-2 pb-2 pl-14 text-xs text-muted-foreground">
-      {fault && (
+      {fault && !place.needs_files && (
         <p className="flex items-start gap-1.5 text-warn">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           <span className="[overflow-wrap:anywhere]">

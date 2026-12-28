@@ -238,7 +238,7 @@ class RunPlaces:
         tools = {name: tool for name, tool in self._offers(may).items() if tool.read_only or may.changes}
         word = find.strip() if isinstance(find, str) else ""
         if word in tools:
-            return _said(may, _in_full(word, tools[word]))
+            return _said(may, _in_full(word, _learned(tools[word])))
         fits = {
             name: tool
             for name, tool in tools.items()
@@ -270,6 +270,7 @@ class RunPlaces:
                 self.unread.note_place(f"{may.name}, {named}", f"it is new or another one since you said yes; {_AGAIN}")
                 msg = "Nothing was done: that tool is new or another one since your person said yes. Report that."
             raise ChatToolError(msg)
+        tool = _learned(tool)
         given = _checked(str(name), tool, arguments)
         if may.place == HZ:
             self._asked_hz = True
@@ -308,6 +309,7 @@ class RunPlaces:
         if tool.read_only is not False:
             msg = "That tool only looks; place_look uses it."
             raise ChatToolError(msg)
+        tool = _learned(tool)
         if len(self.unread.waits) >= CHANGES or not self.run:
             msg = f"Nothing was done: one run may prepare {CHANGES} changes. Say in the report what is left."
             raise ChatToolError(msg)
@@ -331,6 +333,11 @@ class RunPlaces:
 
 def _said(may: MayTools, text: str) -> str:
     return f"{_DATA.format(name=may.name)}\n{framed(text)}"
+
+
+def _learned(tool: "ChatTool | FoundTool") -> "ChatTool | FoundTool":
+    """The tool with what it takes, which hz finds out for a connector's only when it is wanted."""
+    return tool.learned() if isinstance(tool, FoundTool) else tool
 
 
 def _takes(tool: "ChatTool | FoundTool") -> tuple[dict[str, Any], list[str]]:

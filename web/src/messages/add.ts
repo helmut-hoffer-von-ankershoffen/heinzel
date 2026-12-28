@@ -53,7 +53,7 @@ export const add = {
   "add.con.search": "Find a connector",
   "add.con.none": "None is called that.",
   "add.con.open": "Can be connected",
-  "add.con.rest": "Not possible yet ({count})",
+  "add.con.rest": "Need another way ({count})",
   "add.con.another": "Add another by its address",
   "add.con.key": "Put in the key for {service}",
   "add.con.look": "Look for it in Settings",

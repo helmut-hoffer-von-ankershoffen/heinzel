@@ -227,6 +227,12 @@ class JobRights(TurnDataRights):
         if self._unread is not None:
             self._unread.knows.add(WORDS.get(cast("DataKind", what), "data"))
 
+    def note_place(self, place: str, *, now: bool = True) -> None:
+        """Remember that a connector answered, also for the cards the run writes afterwards."""
+        super().note_place(place, now=now)
+        if self._unread is not None:
+            self._unread.knows.add("data")
+
     def note_answer(
         self,
         call: str,

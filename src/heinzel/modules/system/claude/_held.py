@@ -45,6 +45,8 @@ class Connection:
     digest: str
     shape: str = field(default="", repr=False)
     keys: tuple[str, ...] = field(default=(), repr=False)
+    connector: str = ""
+    """What Claude Code calls it, for a connector of the person's Claude account."""
     client: "Client | None" = None
     known: "Known | None" = None
     heard: "Client | None" = None

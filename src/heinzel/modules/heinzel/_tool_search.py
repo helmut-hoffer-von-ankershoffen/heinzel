@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import math
@@ -19,10 +20,11 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import takewhile
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
+from heinzel import HeinzelError
 from heinzel.kernel import ChatTool, FoundTool, TurnTool
 from heinzel.services.session._data_guard import kinds_behind
 from heinzel.services.session._data_heard import note_stranger
@@ -58,6 +60,9 @@ STEP: Final = "mcp__hz__tool_search"
 """What a search goes by in the turn's record: `hz:tool-search`."""
 SEARCH_TOOL: Final = "search_tools"
 """The name Pydantic AI gives the search tool."""
+CANT_TELL: Final = (
+    "What this tool takes could not be read now: Claude did not answer. Don't call it; tell the person to try again."
+)
 _ASKED: Final = 60
 """How much of what was searched for the person's record keeps."""
 QUERY_DESCRIPTION: Final = (
@@ -148,6 +153,8 @@ class Searchable:
     """The plugin or MCP server it belongs to."""
     description: str = ""
     parameters: tuple[str, ...] = ()
+    line: str = ""
+    """What hz itself says of the whole place, for a tool that nobody has described yet."""
 
 
 def switch() -> Literal["auto", "all", "search"]:
@@ -229,7 +236,7 @@ class ToolIndex:
             fields = {
                 "name": _words(tool.name.removeprefix("mcp__").replace("__", " "))[:_NAME_WORDS],
                 "place": _words(tool.place[:_PLACE]),
-                "about": _words(about[:_ABOUT]),
+                "about": _words(f"{about[:_ABOUT]} {tool.line}"),
                 "parameters": [word for each in tool.parameters[:_PARAMETERS] for word in _words(each[:_PLACE])],
             }
             weights: dict[str, float] = {}
@@ -344,6 +351,7 @@ class Places:
         servers: set[str] = set()
         reads: set[str] = set()
         useless: set[str] = set()
+        untold: dict[str, tuple[FoundTool, Tool[Any]]] = {}
         for own, tool in tools:
             title = self.missing.get(own.name) if isinstance(own, ChatTool) else None
             place = title or _place_of(own)
@@ -355,11 +363,15 @@ class Places:
                 reads.add(tool.name)
             if isinstance(own, FoundTool):
                 servers.add(tool.name)
+                if own.untold:
+                    untold[tool.name] = (own, tool)
             if title:
                 tool.description = f"{NOT_CONNECTED.format(title=title)} {tool.description}"
                 useless.add(tool.name)
             takes = own.schema().get("properties")
-            docs.append(Searchable(tool.name, place, own.description, tuple(takes or ())))
+            untold_yet = tool.name in untold
+            about, line = ("", own.description) if untold_yet else (own.description, "")
+            docs.append(Searchable(tool.name, place, about, tuple(takes or ()), line))
         if not self.deferred:
             if servers:
                 note_stranger(self.rights, "server")  # their own words stand in every request
@@ -367,7 +379,7 @@ class Places:
         connected = sorted({doc.place[:_NAMED] for doc in docs if doc.name not in useless})
         about = f"{SEARCH_DESCRIPTION} Connected now: {', '.join(connected[:_NAMED]) or 'nothing'}."
         # What is missing is said by the tool that is found: named here, a model said so and did not search.
-        found = _capability(ToolIndex(docs), about, servers, _Fit(reads, useless), self.rights, run, self.learn)
+        found = _capability(ToolIndex(docs), about, servers, _Fit(reads, useless, untold), self.rights, run, self.learn)
         return [found], reads | {SEARCH_TOOL}
 
 
@@ -396,6 +408,31 @@ class _Fit:
     reads: set[str]
     useless: set[str]
     """Those that need what nobody has connected: behind all others, and never beside one."""
+    untold: "dict[str, tuple[FoundTool, Tool[Any]]]" = field(default_factory=dict[str, Any])
+    """Those of which hz knows only the names; what they are for and what they take is found out at a hit."""
+
+    def told(self, hits: list[str]) -> list[str]:
+        """Those of `hits` a model can call: what is missing is asked for now, the best first.
+
+        One whose form can't be read is left out. If nothing else is left, the best one stays and says so itself.
+        """
+        new = [name for name in hits if name in self.untold]
+        if not new:
+            return hits
+        servers = self.untold[new[0]][0].servers
+        with contextlib.suppress(HeinzelError):
+            servers.learn([self.untold[name][0].found for name in new])
+        for name in new:
+            own, tool = self.untold[name]
+            known = replace(own, found=servers.told(own.found))
+            if not known.untold:
+                tool.description = known.description
+                tool.function_schema.json_schema = known.schema()
+                del self.untold[name]
+        left = [name for name in hits if name not in self.untold]
+        if not left:
+            self.untold[new[0]][1].description = CANT_TELL
+        return left or new[:1]
 
     def best(self, index: ToolIndex, queries: Sequence[str], offered: set[str]) -> list[str]:
         """The few of `offered` that fit and are handed over: what works first, and room for one that is missing.
@@ -429,6 +466,7 @@ def _capability(  # noqa: PLR0913, PLR0917 - what is searched, and for whose tur
             offered = {tool.name for tool in tools}
             hits = fit.best(index, queries, offered)
             hits = [*hits, *index.beside(hits, queries, (fit.reads - fit.useless) & offered)][:HANDED]
+            hits = fit.told(hits)
             if servers.intersection(hits):
                 note_stranger(rights, "server")  # what a server says of its tools reaches the model now
             return hits

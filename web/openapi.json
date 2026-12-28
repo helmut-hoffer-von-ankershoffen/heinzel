@@ -7133,11 +7133,38 @@
         "title": "ChromeStatus",
         "type": "object"
       },
+      "ClaudeAccount": {
+        "description": "How the person's Claude account stands as a source of connectors.",
+        "properties": {
+          "asking": {
+            "description": "Whether hz is asking it right now; look again in a second.",
+            "title": "Asking",
+            "type": "boolean"
+          },
+          "could": {
+            "description": "How many of its connectors work and are off here; `use-account` switches them on.",
+            "title": "Could",
+            "type": "integer"
+          },
+          "says": {
+            "description": "What keeps hz from using it, in one line; empty if nothing does.",
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asking",
+          "could",
+          "says"
+        ],
+        "title": "ClaudeAccount",
+        "type": "object"
+      },
       "ClaudeScan": {
         "description": "`hz system claude list`: what Claude has configured on this computer. Nothing here is started.",
         "properties": {
           "connectors": {
-            "description": "claude.ai connectors you have connected: reachable only through Claude Code, so only counted.",
+            "description": "Connectors Claude Code has met in your Claude account; Connectors in Settings lists them.",
             "title": "Connectors",
             "type": "integer"
           },
@@ -14107,7 +14134,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where it was found: in Claude's settings, in Codex's, or on your own list in hz.",
+            "description": "Where it was found: in Claude's settings, in Codex's, on your own list in hz, or in your Claude account.",
             "enum": [
               "desktop",
               "desktop-extension",
@@ -14116,7 +14143,8 @@
               "code-project",
               "code-plugin",
               "codex",
-              "hz"
+              "hz",
+              "account"
             ],
             "title": "Source",
             "type": "string"
@@ -14131,11 +14159,12 @@
             "type": "string"
           },
           "transport": {
-            "description": "How it is reached: a local process (stdio) or a URL (http, sse).",
+            "description": "How it is reached: a local process (stdio), a URL (http, sse) or your Claude account.",
             "enum": [
               "stdio",
               "http",
               "sse",
+              "account",
               "unknown"
             ],
             "title": "Transport",
@@ -24999,6 +25028,17 @@
       "PlaceRefreshed": {
         "description": "The list after one place was asked again what it offers.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaudeAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's Claude account; none where hz does not use it."
+          },
           "came": {
             "description": "The tools that are new, as words.",
             "items": {
@@ -38237,10 +38277,22 @@
             "title": "Letter",
             "type": "string"
           },
+          "link": {
+            "default": "",
+            "description": "The page in Claude where the person connects it; else empty.",
+            "title": "Link",
+            "type": "string"
+          },
           "name": {
             "description": "What people call it.",
             "title": "Name",
             "type": "string"
+          },
+          "needs_files": {
+            "default": false,
+            "description": "Whether macOS keeps it from what it reads until the person allows Full Disk Access (`open-file-access`).",
+            "title": "Needs Files",
+            "type": "boolean"
           },
           "off_here": {
             "default": false,
@@ -38290,24 +38342,26 @@
             "title": "Since"
           },
           "source": {
-            "description": "Whether hz knows it by itself, Claude's or Codex's settings have it, or the person added it.",
+            "description": "Whether hz knows it by itself, Claude's or Codex's settings have it, the person added it, or it is connected in their Claude `account`.",
             "enum": [
               "known",
               "claude",
               "codex",
-              "added"
+              "added",
+              "account"
             ],
             "title": "Source",
             "type": "string"
           },
           "state": {
-            "description": "`ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` for another one, `off` is not switched on, `not-possible` can't be used from hz. `unknown` never answered hz: it is asked right now, unless `last_fault` says why not; look again in a second.",
+            "description": "`ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` for another one, `in-claude` for the person to connect it in Claude at `link`, `off` is not switched on, `not-possible` can't be used from hz, and `why` says what the person can do. `unknown` never answered hz: it is asked right now, unless `last_fault` says why not; look again in a second.",
             "enum": [
               "ready",
               "signed-in",
               "unknown",
               "sign-in",
               "expired",
+              "in-claude",
               "off",
               "not-possible"
             ],
@@ -38367,6 +38421,17 @@
       "ToolPlaces": {
         "description": "The places whose tools Heinzels can use here, or could.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaudeAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's Claude account; none where hz does not use it."
+          },
           "here": {
             "description": "Whether the page that asks runs on that computer.",
             "title": "Here",
@@ -43580,6 +43645,12 @@
         "title": "heinzel_note_undo_Input",
         "type": "object"
       },
+      "heinzel_open_file_access_Input": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "heinzel_open_file_access_Input",
+        "type": "object"
+      },
       "heinzel_pause_agent_schedule_Input": {
         "additionalProperties": false,
         "properties": {
@@ -46123,6 +46194,12 @@
           "number"
         ],
         "title": "heinzel_undo_dream_Input",
+        "type": "object"
+      },
+      "heinzel_use_account_Input": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "heinzel_use_account_Input",
         "type": "object"
       },
       "heinzel_workspace_accept_Input": {
@@ -53349,6 +53426,48 @@
         ]
       }
     },
+    "/heinzel/open-file-access": {
+      "post": {
+        "description": "Open Full Disk Access in System Settings, where you allow hz to read what a connector needs.",
+        "operationId": "heinzel_open_file_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_open_file_access_Input",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolPlaces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Full Disk Access in System Settings, where you allow hz to read what a connector needs.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/own-schedule": {
       "get": {
         "description": "Show when a Heinzel wakes itself and with which words, each in one line.",
@@ -57511,6 +57630,48 @@
           }
         },
         "summary": "Take back one thing a night did; the note is as it was, and what went into it is back.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/use-account": {
+      "post": {
+        "description": "Switch on every connector that works in your Claude account; each can be switched off again.",
+        "operationId": "heinzel_use_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_use_account_Input",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolPlaces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch on every connector that works in your Claude account; each can be switched off again.",
         "tags": [
           "heinzel"
         ]

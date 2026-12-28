@@ -204,17 +204,8 @@ class Scanner:
         url = entry.get("url") if isinstance(entry.get("url"), str) else None
         arguments = _strings(entry.get("args"))
         env, headers = _keys(entry.get("env")), _keys(entry.get("headers"))
-        kind = str(entry.get("type", "")).lower()
-        transport: Transport
-        if kind == "sse":
-            transport = "sse"
-        elif kind in {"http", "streamable-http", "streamablehttp"} or (url and not command):
-            transport = "http"
-        elif kind == "stdio" or command:
-            transport = "stdio"
-        else:
-            transport = "unknown"
-        host = _host(url) if url else None
+        transport = "account" if source == "account" else _transport(str(entry.get("type", "")).lower(), command, url)
+        host = str(entry.get("host")) if source == "account" else _host(url) if url else None
         in_url = bool(url) and _secret_in_url(url or "")
         values = list(_obj(entry.get("env")).values())
         auth: Auth = "none"
@@ -229,7 +220,7 @@ class Scanner:
         elif transport in {"http", "sse"}:
             auth = "none-or-oauth"
         executable = Path(command).name if command else None
-        own = executable in OWN or any(a in OWN for a in arguments)
+        own = executable in OWN or any(a in OWN for a in arguments) or _serves_hz(arguments)
         identity = ":".join(part for part in (source, origin, name) if part)
         if (self.want is None or identity in self.want) and identity not in self.captured:
             approved = source != "code-project" or self._approved(name, path.parent)
@@ -453,6 +444,21 @@ class Scanner:
                 fingerprint=_digest(hashlib.sha256(raw).hexdigest(), listing),
             )
         )
+
+
+def _transport(kind: str, command: str | None, url: str | None) -> Transport:
+    """How a server is reached, by what its entry says or has."""
+    if kind == "sse":
+        return "sse"
+    if kind in {"http", "streamable-http", "streamablehttp"} or (url and not command):
+        return "http"
+    return "stdio" if kind == "stdio" or command else "unknown"
+
+
+def _serves_hz(arguments: list[str]) -> bool:
+    """Whether what is started ends as hz's own MCP server does, whatever stands around it (a wrapper, a shell)."""
+    words = [word.strip("'\"") for argument in arguments for word in argument.split()]
+    return words[-3:] == ["system", "serve", "mcp"]
 
 
 def _secret_in_url(url: str) -> bool:
