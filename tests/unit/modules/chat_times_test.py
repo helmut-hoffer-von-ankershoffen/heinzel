@@ -12,9 +12,10 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel import _chat_headings
 from heinzel.modules.heinzel._chat_find import CUT, ChatQuestion, find
 from heinzel.modules.heinzel._chat_headings import headings_of, keep_headings
-from heinzel.modules.heinzel._chat_times import LONG, SOONEST, cut, times_of
+from heinzel.modules.heinzel._chat_times import LONG, PAUSE, SOONEST, cut, times_of
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._transcript import Line, Term
+from tests.e2e._long_talk import MARKER, questions
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_transcript_test import Talk, talk  # noqa: F401
 
@@ -43,6 +44,14 @@ class Said:
     @property
     def sections(self) -> list[list[int]]:
         return [[line.event.seq for line in part] for part in cut(self.lines, BERLIN)]
+
+
+@pytest.mark.parametrize("hour", range(24))
+def test_the_made_up_talk_of_the_browser_walk_has_its_marker_begin_a_section_at_any_hour(hour):
+    asked = questions(2_500, datetime(2026, 12, 28, hour, 8, tzinfo=BERLIN))
+    index = next(index for index, (_, words) in enumerate(asked) if words == MARKER)
+    assert len(asked) == 2_500
+    assert asked[index][0] - asked[index - 1][0] >= PAUSE
 
 
 @pytest.fixture

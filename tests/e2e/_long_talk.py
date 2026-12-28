@@ -35,6 +35,7 @@ ANSWERS = [
 ]
 MARKER = "The blue teapot has a crack, can it be mended?"
 """Said once, on the Tuesday before the last seven days."""
+QUIET = timedelta(hours=1)
 
 
 def moments(count: int, now: datetime, seed: int = 7) -> Iterator[tuple[datetime, int]]:
@@ -59,11 +60,17 @@ def last_tuesday(now: datetime) -> datetime:
     return (now - timedelta(days=back)).replace(hour=12, minute=0, second=0, microsecond=0)
 
 
+def questions(count: int, now: datetime) -> list[tuple[datetime, str]]:
+    """What the person asked and when, the oldest first; an hour of quiet stands before `MARKER`, whatever the clock."""
+    noon = last_tuesday(now)
+    said = [(at, TOPICS[topic][1][number % 3]) for number, (at, topic) in enumerate(moments(count - 1, now))]
+    # Else it stood in the middle of a section at some hours of the day, and no heading would show it.
+    return sorted([*((at - QUIET if at <= noon else at, words) for at, words in said), (noon, MARKER)])
+
+
 def long_talk(crud: SessionCrud, session: str, messages: int = 5_000, *, now: datetime | None = None) -> None:
     """Say `messages` messages in `session`, half of them the person's."""
-    now = now or datetime.now().astimezone()
-    turns = [(at, TOPICS[topic][1][number % 3]) for number, (at, topic) in enumerate(moments(messages // 2 - 1, now))]
-    turns = sorted([*turns, (last_tuesday(now), MARKER)])
+    turns = questions(messages // 2, now or datetime.now().astimezone())
     with crud.repository.control_writer(session) as writer:
         usual = writer.store.clock
         try:
