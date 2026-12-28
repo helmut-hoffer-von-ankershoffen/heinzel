@@ -244,6 +244,26 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
     }
   });
 
+  it("lets a person say on the page of the Heinzels that they learn no skills by themselves", async () => {
+    const user = userEvent.setup();
+    const learn = {
+      ...{ section: "heinzel", section_title: "Contracts", key: "learn_skills", value: true, default: true },
+      ...{ source: "default", env: "HZ_HEINZEL__LEARN_SKILLS", description: "What it is." },
+      json_schema: { type: "boolean", title: "Make skills from what you say", default: true, "x-live": true },
+    };
+    const { calls } = mockApi({
+      ...answers,
+      "/api/system/config/show": { ...report, settings: [...report.settings, learn] },
+    });
+    renderAt("/doctor?settings=heinzels");
+    const group = await screen.findByRole("region", { name: "Skills" });
+    const its = within(group).getByRole("switch", { name: "Make skills from what you say" });
+    expect(its).toBeChecked();
+    expect(screen.queryByRole("region", { name: "Contracts" })).toBeNull();
+    await user.click(its);
+    await waitFor(() => expect(lastSet(calls)).toBe("false"));
+  });
+
   it("lists every module with settings under Preferences, and connectors and plugins under What Heinzels use", async () => {
     mockApi(answers);
     const { container } = renderAt("/doctor?settings=hz");

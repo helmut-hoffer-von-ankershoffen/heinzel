@@ -1,8 +1,8 @@
 """A skill as the person sees it, and what a Heinzel asks about one (ADR 0237).
 
 The record of a skill itself is the one every AI path of hz reads, `Skill` (ADR 0061). Here is what stands beside it:
-who wrote it, where it came from, who uses it and how that went. A file of its own, which no published hz has loaded
-(ADR 0180).
+who wrote it, where it came from, who uses it and how that went. From 0.9.99rc88 on, an hz whose files are replaced
+beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 from typing import Annotated, Final, Literal
@@ -10,6 +10,7 @@ from typing import Annotated, Final, Literal
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints
 
 from heinzel.modules.heinzel._note_models import NoteBy
+from heinzel.modules.heinzel._skill_reason import SkillHow
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import MAX_DESCRIPTION, MAX_NAME, MAX_SKILL_FILE, SKILL_NAME
 
@@ -18,6 +19,7 @@ SkillState = Literal["on", "waits", "retired"]
 SkillNeed = Literal["commands", "web", "calendar", "mail", "places", "files"]
 """What a skill asks for in its head or by the files beside it. It gets none of it by that."""
 Went = Literal["well", "wrong", "unknown"]
+Learns = Literal["on", "told", "off"]
 MAX_WHY: Final = 300
 PAGE: Final = "/heinzel/skill/"
 """Where a skill stands in the app, before its name."""
@@ -48,6 +50,35 @@ class SkillUser(BaseModel):
     last: AwareDatetime | None = Field(default=None, description="When it did last; null for never.")
     jobs: list[str] = Field(default_factory=list[str], description="Its jobs that name this skill.")
     off: bool = Field(default=False, description="Whether you switched the skill off for it.")
+    well: int = Field(default=0, description="How many runs of its jobs with the skill went well; a chat never counts.")
+    wrong: int = Field(default=0, description="How many of them did not.")
+
+
+class SkillVersion(BaseModel):
+    """One version of a skill."""
+
+    number: int = Field(description="Its number.")
+    by: NoteBy = Field(description="Who wrote it.")
+    at: AwareDatetime = Field(description="When.")
+    what: str = Field(description="`made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.")
+    why: str = Field(default="", description="Why, in the writer's words, never in yours.")
+    undoes: int | None = Field(default=None, description="The version it took back.")
+    after_reading: bool = Field(
+        default=False,
+        description="Whether its writer had read private data or a stranger's words, which it may repeat.",
+    )
+    how: SkillHow = Field(
+        default="",
+        description="Whose idea it was: `asked`: you wanted a skill; `own`: the Heinzel's own; `night`: suggested at "
+        "night. Empty: not recorded, as in an older one or one you wrote yourself.",
+    )
+    yes: bool = Field(default=False, description="Whether it counts because you said yes on a card.")
+    session: str = Field(default="", description="The Heinzel whose chat `cursor` leads into.")
+    cursor: str | None = Field(
+        default=None,
+        description="The place in that chat it came from: what you wrote there, or else the answer or the report. Null "
+        "when that is not known, the chat is gone, or it was written elsewhere.",
+    )
 
 
 class SkillRow(BaseModel):
@@ -58,7 +89,11 @@ class SkillRow(BaseModel):
     description: str = Field(description="What it is for and when to use it, in one line.")
     state: SkillState = Field(description="`on`; `waits` for your yes; or `retired`, in the trash.")
     workspace: str = Field(default="", description="The other workspace it was written in; empty for this one.")
-    comes_with: str = Field(default="", description="What brings it: `hz`, or a plugin's name. It is only read here.")
+    comes_with: str = Field(
+        default="",
+        description="What brings it: `hz`, a plugin's name, or `personal` for your own skill folder. It is only read "
+        "here.",
+    )
     source: str = Field(default="", description="Where it was brought in from; empty when it was written here.")
     after_reading: bool = Field(
         default=False,
@@ -78,20 +113,12 @@ class SkillRow(BaseModel):
     wrong: int = Field(default=0, description="How many did not.")
     last: SkillUse | None = Field(default=None, description="The last time it was used.")
     goes: AwareDatetime | None = Field(default=None, description="When it leaves the trash for good.")
-
-
-class SkillVersion(BaseModel):
-    """One version of a skill."""
-
-    number: int = Field(description="Its number.")
-    by: NoteBy = Field(description="Who wrote it.")
-    at: AwareDatetime = Field(description="When.")
-    what: str = Field(description="`made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.")
-    why: str = Field(default="", description="Why, in the writer's words.")
-    undoes: int | None = Field(default=None, description="The version it took back.")
-    after_reading: bool = Field(
-        default=False,
-        description="Whether its writer had read private data or a stranger's words, which it may repeat.",
+    made: SkillVersion | None = Field(
+        default=None,
+        description="Its first version: who made it. Null for one that comes with something, or that can't be read.",
+    )
+    now: SkillVersion | None = Field(
+        default=None, description="The version that counts; the same as `made` when nobody changed it."
     )
 
 
@@ -116,6 +143,11 @@ class HeinzelSkills(BaseModel):
     skills: list[SkillRow] = Field(description="In the order of their names.")
     folder: str = Field(description="The folder they are in.")
     problems: list[str] = Field(default_factory=list[str], description="Folders there that can't be read as a skill.")
+    learns: Learns = Field(
+        default="on",
+        description="Whether a Heinzel makes skills from what you say: `on`; `told`: you told this one in its chat to "
+        "make none by itself; `off`: switched off in Settings, for all of them.",
+    )
 
 
 class SkillAsk(BaseModel):
@@ -143,6 +175,7 @@ __all__ = [
     "MAX_WHY",
     "PAGE",
     "HeinzelSkills",
+    "Learns",
     "SkillAsk",
     "SkillNeed",
     "SkillRow",

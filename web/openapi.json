@@ -17418,6 +17418,17 @@
             "title": "Folder",
             "type": "string"
           },
+          "learns": {
+            "default": "on",
+            "description": "Whether a Heinzel makes skills from what you say: `on`; `told`: you told this one in its chat to make none by itself; `off`: switched off in Settings, for all of them.",
+            "enum": [
+              "on",
+              "told",
+              "off"
+            ],
+            "title": "Learns",
+            "type": "string"
+          },
           "problems": {
             "description": "Folders there that can't be read as a skill.",
             "items": {
@@ -34143,7 +34154,7 @@
           },
           "comes_with": {
             "default": "",
-            "description": "What brings it: `hz`, or a plugin's name. It is only read here.",
+            "description": "What brings it: `hz`, a plugin's name, or `personal` for your own skill folder. It is only read here.",
             "title": "Comes With",
             "type": "string"
           },
@@ -34184,6 +34195,17 @@
             ],
             "description": "The last time it was used."
           },
+          "made": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first version: who made it. Null for one that comes with something, or that can't be read."
+          },
           "name": {
             "description": "Its name, which is also the name of its folder.",
             "title": "Name",
@@ -34204,6 +34226,17 @@
             },
             "title": "Needs",
             "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version that counts; the same as `made` when nobody changed it."
           },
           "source": {
             "default": "",
@@ -34403,7 +34436,7 @@
           },
           "comes_with": {
             "default": "",
-            "description": "What brings it: `hz`, or a plugin's name. It is only read here.",
+            "description": "What brings it: `hz`, a plugin's name, or `personal` for your own skill folder. It is only read here.",
             "title": "Comes With",
             "type": "string"
           },
@@ -34466,6 +34499,17 @@
             "title": "Left Out",
             "type": "array"
           },
+          "made": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first version: who made it. Null for one that comes with something, or that can't be read."
+          },
           "name": {
             "description": "Its name, which is also the name of its folder.",
             "title": "Name",
@@ -34486,6 +34530,17 @@
             },
             "title": "Needs",
             "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version that counts; the same as `made` when nobody changed it."
           },
           "print": {
             "description": "This very text in a few letters: whoever writes over it says which one they saw.",
@@ -34707,6 +34762,18 @@
             "description": "How often it used the skill.",
             "title": "Times",
             "type": "integer"
+          },
+          "well": {
+            "default": 0,
+            "description": "How many runs of its jobs with the skill went well; a chat never counts.",
+            "title": "Well",
+            "type": "integer"
+          },
+          "wrong": {
+            "default": 0,
+            "description": "How many of them did not.",
+            "title": "Wrong",
+            "type": "integer"
           }
         },
         "required": [
@@ -34734,10 +34801,40 @@
             "$ref": "#/components/schemas/NoteBy",
             "description": "Who wrote it."
           },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place in that chat it came from: what you wrote there, or else the answer or the report. Null when that is not known, the chat is gone, or it was written elsewhere.",
+            "title": "Cursor"
+          },
+          "how": {
+            "default": "",
+            "description": "Whose idea it was: `asked`: you wanted a skill; `own`: the Heinzel's own; `night`: suggested at night. Empty: not recorded, as in an older one or one you wrote yourself.",
+            "enum": [
+              "",
+              "asked",
+              "own",
+              "night"
+            ],
+            "title": "How",
+            "type": "string"
+          },
           "number": {
             "description": "Its number.",
             "title": "Number",
             "type": "integer"
+          },
+          "session": {
+            "default": "",
+            "description": "The Heinzel whose chat `cursor` leads into.",
+            "title": "Session",
+            "type": "string"
           },
           "undoes": {
             "anyOf": [
@@ -34758,9 +34855,15 @@
           },
           "why": {
             "default": "",
-            "description": "Why, in the writer's words.",
+            "description": "Why, in the writer's words, never in yours.",
             "title": "Why",
             "type": "string"
+          },
+          "yes": {
+            "default": false,
+            "description": "Whether it counts because you said yes on a card.",
+            "title": "Yes",
+            "type": "boolean"
           }
         },
         "required": [
@@ -47123,6 +47226,13 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "version": {
+            "default": 0,
+            "description": "The version you saw; refused if another one counts by now. 0: whichever.",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -58480,13 +58590,13 @@
         "operationId": "heinzel_skills",
         "parameters": [
           {
-            "description": "For the page of this Heinzel: without those that wait.",
+            "description": "For the page of this Heinzel: `learns` is about this one.",
             "in": "query",
             "name": "heinzel",
             "required": false,
             "schema": {
               "default": "",
-              "description": "For the page of this Heinzel: without those that wait.",
+              "description": "For the page of this Heinzel: `learns` is about this one.",
               "title": "Heinzel",
               "type": "string"
             }

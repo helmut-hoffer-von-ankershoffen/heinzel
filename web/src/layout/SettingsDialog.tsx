@@ -49,6 +49,7 @@ import {
   PLUGINS,
   plainSummary,
   resolvePage,
+  SKILL_SETTINGS,
   settingPage,
   settingsNav,
   WEB_SEARCH_SETTINGS,
@@ -442,8 +443,12 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   );
 }
 
-/** The heading of `NIGHT_SETTINGS`. */
-const NIGHT = "heinzel.night";
+/** Settings of the core that stand where people look for them, under a heading of their own and not of the contracts. */
+const OWN_HEADINGS: readonly { id: string; title: MessageKey; keys: readonly string[] }[] = [
+  { id: WEB_SEARCH, title: "settings.found.webSearch", keys: WEB_SEARCH_SETTINGS },
+  { id: "heinzel.night", title: "settings.found.night", keys: NIGHT_SETTINGS },
+  { id: "heinzel.skills", title: "settings.found.skills", keys: SKILL_SETTINGS },
+];
 
 /** The module whose contributions a page can show in the app (`hz system ui show|hide`). */
 const TOGGLES: Record<string, string> = { you: "org", daemon: "system" };
@@ -463,13 +468,8 @@ function Sections({
   /** What an empty list says: a page without settings is not a search without matches. */
   empty?: string;
 }) {
-  // The settings of the core for a Heinzel's nights stand with the Heinzels, not under the heading of the contracts.
   const part = ({ section, key }: SchemaSettingInfo) =>
-    WEB_SEARCH_SETTINGS.includes(`${section}.${key}`)
-      ? WEB_SEARCH
-      : NIGHT_SETTINGS.includes(`${section}.${key}`)
-        ? NIGHT
-        : section;
+    OWN_HEADINGS.find((own) => own.keys.includes(`${section}.${key}`))?.id ?? section;
   const sections = [...new Set(settings.map(part))];
   return (
     <>
@@ -477,12 +477,9 @@ function Sections({
       {summary && <p className="-mt-1 mb-2 text-sm text-muted-foreground">{summary}</p>}
       {settings.length === 0 && <p className="text-sm text-muted-foreground">{empty}</p>}
       {sections.map((section) => {
+        const own = OWN_HEADINGS.find(({ id }) => id === section);
         const sectionTitle =
-          section === WEB_SEARCH
-            ? t("settings.found.webSearch")
-            : section === NIGHT
-              ? t("settings.found.night")
-              : settings.find((setting) => setting.section === section)?.section_title;
+          own !== undefined ? t(own.title) : settings.find((setting) => setting.section === section)?.section_title;
         // Some modules use their TOML section path (for example `[system.runner]`) as a placeholder title.
         // It is configuration syntax, not useful UI copy; derive a human-readable heading instead.
         const isRawMarker = sectionTitle === `[${section}]`;

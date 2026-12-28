@@ -59,6 +59,7 @@ export function useUndoOffered(sessionId: string) {
         void client.invalidateQueries({ queryKey: keys.heinzel.session(one) });
       }
       void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+      void client.invalidateQueries({ queryKey: keys.heinzel.skills.all });
     },
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) }),
   });

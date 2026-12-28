@@ -3691,6 +3691,7 @@ $ hz heinzel skill-undo [OPTIONS] {name}
 
 **Options**:
 
+* `--version <int>`: The version you saw; refused if another one counts by now. 0: whichever.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3707,7 +3708,7 @@ $ hz heinzel skills [OPTIONS]
 
 **Options**:
 
-* `--heinzel <str>`: For the page of this Heinzel: without those that wait.
+* `--heinzel <str>`: For the page of this Heinzel: `learns` is about this one.
 * `--away / --no-away`: What is in the trash instead; it stays there for 30 days.  [default: no-away]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.

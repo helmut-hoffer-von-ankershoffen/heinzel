@@ -265,6 +265,7 @@ export const settings = {
   "settings.found.notYet": "It can't be added yet.",
   "settings.found.webSearch": "Web search",
   "settings.found.night": "At night",
+  "settings.found.skills": "Skills",
   "settings.found.add": "Add it",
   "settings.foundServer": "MCP server · From Claude",
   "settings.nothingHere": "Nothing to set here yet.",

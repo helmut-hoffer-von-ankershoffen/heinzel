@@ -127,6 +127,9 @@ export const WEB_SEARCH_SETTINGS = ["heinzel.searches_ask_first", "heinzel.searc
 /** What Heinzels do at night by themselves: it stands with the Heinzels, not with the contracts. */
 export const NIGHT_SETTINGS = ["heinzel.dreaming"];
 
+/** How Heinzels come to skills: it stands with the Heinzels, not with the contracts. */
+export const SKILL_SETTINGS = ["heinzel.learn_skills"];
+
 export const PAGES: Page[] = [
   {
     id: "appearance",
@@ -165,7 +168,8 @@ export const PAGES: Page[] = [
     title: "Heinzels",
     icon: Bot,
     heading: "customize",
-    // What a Heinzel can do unless one switches it off (`SWITCHES` in src/heinzel/spec/_feature_flags.py), and its nights.
+    // What a Heinzel can do unless one switches it off (`SWITCHES` in src/heinzel/spec/_feature_flags.py), its nights
+    // and how it comes to skills.
     owns: [
       "hz.heinzel_things",
       "hz.heinzel_hands",
@@ -173,9 +177,10 @@ export const PAGES: Page[] = [
       "hz.native_widgets",
       "hz.work_sessions",
       ...NIGHT_SETTINGS,
+      ...SKILL_SETTINGS,
     ],
     keywords:
-      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen dream dreaming night memory notes diary life switch off",
+      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen dream dreaming night memory notes diary life skill learn correct switch off",
   },
   {
     id: CONNECTORS,

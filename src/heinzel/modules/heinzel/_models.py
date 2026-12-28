@@ -553,6 +553,15 @@ class HeinzelSettings(ModuleSettings):
         "starts on battery or while you work. Off, no Heinzel does; for a single one, pause it on its page.",
         json_schema_extra={"x-live": True},  # read again each time a night is due, and before each of its steps
     )
+
+    learn_skills: bool = Field(
+        default=True,
+        title="Make skills from what you say",
+        description="When you correct a Heinzel or show it how something is done, it writes that down as a skill, or "
+        "changes the one that is there. Its answer says so, with Undo. Off, it does so only when you ask.",
+        json_schema_extra={"x-live": True},  # read again before every answer, and each time a skill is written
+    )
+
     searches_month_max: int = Field(
         default=1000,
         ge=0,
@@ -654,6 +663,7 @@ class HeinzelSettings(ModuleSettings):
             "message_max_usd",
             "jobs_day_max_usd",
             "dreaming",
+            "learn_skills",
             "searches_month_max",
             "searches_ask_first",
             "subscription_budget_mode",

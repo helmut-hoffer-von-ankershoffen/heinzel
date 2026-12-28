@@ -433,6 +433,32 @@ hz heinzel amend-scheduled-agent <session-id> <request-id> <expected-revision> <
 A proposal changes nothing by itself, and amending it asks for a new review. The budget in a proposal is not enforced
 yet. The scheduled model turn is proven only with fakes: no live provider has run one end to end.
 
+### 16. Show a Heinzel how you want it done
+
+A skill is a page of steps for work that comes again, such as your weekly report. All your Heinzels can go by it.
+
+You need not ask for one. Correct a Heinzel twice, lead it through the work, or say how it shall be from now on, and it
+writes that down as a skill, or changes the one that is there. The answer says so in its first line, with **Undo** below.
+Where hz is not sure that it is what you want, a card asks you first.
+
+Or say it in the chat:
+
+- "Make a skill of that", "Which skills do you have?", "Show me the one for the weekly report"
+- "Change it: the figures come first", "Undo", "Put it in the trash"
+- "Don't use this skill any more": only this Heinzel stops, the others keep it
+- "Don't make a skill of this", or "Never make skills by yourself"
+
+To have no Heinzel write any unasked, switch off *Make skills from what you say* in Settings, *Heinzels*. When you ask
+for a skill, it still writes one.
+
+```bash
+hz heinzel skills                               # which there are, who made each, and how they did
+hz system config set heinzel.learn_skills false # skills only when you ask
+```
+
+A skill opens no data and no place: what a Heinzel may use stays as it is
+([why](adr/0237-a-heinzel-has-skills-makes-them-and-changes-them.md)).
+
 ## The figures
 
 ![Seven Heinzelmännchen, each showing a state: at rest, working, thinking, waiting for you, asleep, blocked and done](assets/meet.svg)

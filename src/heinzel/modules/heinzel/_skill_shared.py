@@ -1,7 +1,8 @@
 """The skills of the shared folder for the person's own AI over MCP (ADR 0237).
 
 It reads the same copy as a command (`_skill_closed`). Apart from it because only this part needs `SkillFolders`: an hz
-that has just updated itself still has the older `heinzel.spec` in memory, and its turns load `_skill_closed`.
+that has just updated itself still has the older `heinzel.spec` in memory, and its turns load `_skill_closed`. From
+0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [
