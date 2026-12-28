@@ -48,7 +48,7 @@ class Gone(Wire):
 
 
 class Erasing:
-    """What the notes know of that. This one is in use for now: nothing is told, and no copy is deleted here."""
+    """What the notes know of that. This one stands for no notes: nothing is told, and no copy is deleted here."""
 
     def erased(self) -> Mapping[str, datetime]:
         """The notes of this workspace that were deleted for good, and when."""

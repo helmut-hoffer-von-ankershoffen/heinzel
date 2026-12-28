@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._between",
     "heinzel.modules.heinzel._between_crew",
+    "heinzel.modules.heinzel._between_erased",
     "heinzel.modules.heinzel._between_keys",
     "heinzel.modules.heinzel._between_messages",
     "heinzel.modules.heinzel._message_road",
@@ -27,6 +28,7 @@ from heinzel.kernel import PRIVATE_WRITE, LocalWebRuntime
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_crew import NotesCrew
+from heinzel.modules.heinzel._between_erased import NotesErasing
 from heinzel.modules.heinzel._between_keys import Keys, in_folder
 from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo
 from heinzel.modules.heinzel._between_models import (
@@ -112,6 +114,7 @@ def register_between_operations(module: Module) -> None:
             notes=lambda: shared_folder(kernel.settings) / NOTES,
             web=lambda: _web_of(kernel),
             crew=NotesCrew(kernel),
+            erasing=NotesErasing(kernel),
         )
 
     def doors(service: Between) -> WorkspaceDoors:

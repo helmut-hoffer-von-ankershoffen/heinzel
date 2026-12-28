@@ -14,6 +14,7 @@ issue or consume private human decisions.
 __lazy_modules__ = [
     "heinzel.modules.system.runner._models",
     "heinzel.modules.system.runner.chat._answered",
+    "heinzel.modules.system.runner.chat._removal",
     "heinzel.modules.system.runner.chat._shown",
     "heinzel.modules.system.runner.chat._words",
 ]
@@ -39,10 +40,12 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSettings,
     ChatSummary,
 )
+from heinzel.modules.system.runner.chat._removal import ChatRemoval
 from heinzel.modules.system.runner.chat._service import ChatService, parse_context
 from heinzel.modules.system.runner.chat._shown import FROM_ITS_CARD, PRESSES
 from heinzel.modules.system.runner.chat._store import ChatStore, now
 from heinzel.modules.system.runner.chat._words import clear_now, clear_old
+from heinzel.services.session._chat_services import PersonalChatRemoval
 
 module = Module("chat", "Chat with the agent runner about where you are; it acts through hz once you confirm.")
 module.settings(ChatSettings)
@@ -58,8 +61,13 @@ def _mcp_chats(store: ChatStore) -> McpChatSessions:
     return store
 
 
+def _personal_chat_removal(store: ChatStore) -> PersonalChatRemoval:
+    return ChatRemoval(store)
+
+
 module.service(ChatStore, _chat_store)
 module.service(McpChatSessions, _mcp_chats)
+module.service(PersonalChatRemoval, _personal_chat_removal)
 module.service(ChatService)
 module.service(ActionGate, StoreGate)
 

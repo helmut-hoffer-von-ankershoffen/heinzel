@@ -57,6 +57,7 @@ from heinzel.modules.heinzel._crew_net_operations import register_crew_net_opera
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
 from heinzel.modules.heinzel._dream_operations import register_dream_operations
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion, register_deletion
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
 from heinzel.modules.heinzel._job_yes import JobYes
@@ -235,6 +236,7 @@ register_inside_operations(module)
 register_note_operations(module)
 register_note_changes(module)
 register_skill_operations(module)
+register_deletion(module)
 register_folder_operations(module)
 register_command_operations(module)
 register_sense_operations(module)
@@ -518,9 +520,9 @@ def prune_expired(service: HeinzelService) -> JsonValue:
 
 
 @module.health
-def health(service: HeinzelService) -> list[Check]:
-    """Contracts with errors and scheduled contracts whose capabilities no adapter serves."""
-    return service.health()
+def health(service: HeinzelService, deletions: HeinzelDeletion) -> list[Check]:
+    """Contracts with errors, scheduled contracts no adapter serves, and unfinished deletions."""
+    return [*service.health(), *deletions.health()]
 
 
 __all__ = [

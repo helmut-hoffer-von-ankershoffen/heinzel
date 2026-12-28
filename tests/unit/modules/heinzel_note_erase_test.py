@@ -1,13 +1,25 @@
 """Deleting notes for good: nothing of them stays, nothing else goes, and a crash halfway is finished (ADR 0218)."""
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 
 import pytest
 
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _note_erase
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._note_book import NoteBook
-from heinzel.modules.heinzel._note_erase import DIARY, erase, erase_copies, erase_heinzel, erased, notes_of
+from heinzel.modules.heinzel._note_erase import (
+    DIARY,
+    drop,
+    erase,
+    erase_copies,
+    erase_heinzel,
+    erase_rest,
+    erased,
+    notes_of,
+)
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, Profiles
 from heinzel.modules.heinzel._note_text import words_of
@@ -116,6 +128,152 @@ def test_versions_that_can_not_be_deleted_are_said_and_tried_again(kernel, book,
     assert erased(kernel) == {}
     assert erase(kernel, []) == 1
     assert left(book) == []
+
+
+def dropped_while_the_index_is_read(kernel, book, monkeypatch) -> str:
+    """A note of the trash whose person pressed Delete for good while somebody read the index for too long."""
+    note = book.make(ME, "Beans", f"In May, with {SECRET}.").note
+    with book.looking() as look:  # a note comes into the index with the next look at the notes
+        assert look.search(words_of(SECRET))[0] == 1
+    monkeypatch.setattr("heinzel.modules.heinzel._note_index._WAIT", 0.1)
+    with closing(sqlite3.connect(book.own / "index.sqlite", isolation_level=None)) as reader:
+        reader.execute("BEGIN")
+        assert reader.execute("SELECT count(*) FROM notes").fetchone()[0]
+        book.delete(ME, note)  # the reader still has it before it
+        with pytest.raises(HeinzelError, match="index of the notes is in use"):
+            drop(kernel, note)
+    assert book.trash() == []
+    assert erased(kernel) == {}
+    return note
+
+
+def test_an_index_in_use_is_said_and_the_next_press_goes_on(kernel, book, monkeypatch):
+    note = dropped_while_the_index_is_read(kernel, book, monkeypatch)
+    drop(kernel, note)
+    assert set(erased(kernel)) == {note}
+    assert left(book) == []
+    with pytest.raises(HeinzelError, match="not in the trash"):
+        drop(kernel, note)
+
+
+def test_what_a_press_left_is_finished_without_another_one(kernel, book, monkeypatch):
+    note = dropped_while_the_index_is_read(kernel, book, monkeypatch)
+    kernel.resolve(HeinzelDeletion).sweep()
+    assert set(erased(kernel)) == {note}
+    assert left(book) == []
+    assert erase_rest(kernel) == 0
+
+
+def refused_and_still_there(kernel, book, monkeypatch) -> str:
+    """A note with a version whose person pressed Delete for good, and whose file could not go: it is in the trash."""
+    note = book.make(ME, "Beans", "In May.").note
+    book.delete(ME, note)
+
+    def refuses(*_):
+        msg = "A note can't be deleted now"
+        raise HeinzelError(msg)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_note_erase, "_remove", refuses)
+        with pytest.raises(HeinzelError, match="can't be deleted now"):
+            drop(kernel, note)
+    assert _note_erase._erased(book).begun == [note]
+    assert len(book.trash()) == 1
+    return note
+
+
+def back_by_hand(book: NoteBook, _note: str) -> None:
+    """Out of the trash without hz, as in the Finder."""
+    path, _ = book.trash()[0]
+    (book.folder.root / path).rename(book.folder.root / book.folder.own / "Beans.md")
+
+
+def back_in_hz(book: NoteBook, note: str) -> None:
+    book.bring_back(ME, note)
+
+
+def deletes_another_note(kernel, book) -> None:
+    another = book.make(ME, "Peas", "In June.").note
+    book.delete(ME, another)
+    drop(kernel, another)
+    assert set(erased(kernel)) == {another}
+
+
+def deletes_a_heinzel(kernel, _book) -> None:
+    ada = kernel.resolve(SessionCrud).new_chat("create-ada", "Ada").session_id
+    Profiles(kernel).refresh(ada)
+    assert kernel.resolve(HeinzelDeletion).delete_or_go_on(ada).deleted_at is not None
+    assert len(erased(kernel)) == 1
+
+
+def waits_a_minute(kernel, _book) -> None:
+    kernel.resolve(HeinzelDeletion).sweep()
+    assert erased(kernel) == {}
+
+
+def is_whole(book: NoteBook, note: str) -> bool:
+    with book.looking() as look:
+        return look.by_id(note) is not None and [each.text for each in book.versions.all(note)] == ["In May."]
+
+
+LATER = [deletes_another_note, deletes_a_heinzel, waits_a_minute]
+
+
+@pytest.mark.parametrize("later", LATER)
+@pytest.mark.parametrize("back", [back_in_hz, back_by_hand])
+def test_a_note_that_still_has_its_file_waits_for_its_person(kernel, book, monkeypatch, back, later):
+    note = refused_and_still_there(kernel, book, monkeypatch)
+    assert erase_rest(kernel) == 0
+    assert len(book.trash()) == 1
+    back(book, note)
+    assert is_whole(book, note)
+    later(kernel, book)
+    assert is_whole(book, note)
+    assert note not in erased(kernel)
+
+
+def test_a_note_brought_back_is_no_longer_on_the_way_out(kernel, book, monkeypatch):
+    note = refused_and_still_there(kernel, book, monkeypatch)
+    book.bring_back(ME, note)
+    assert _note_erase._erased(book).begun == []
+    (book.folder.root / book.folder.own / "Beans.md").write_text("Without its head, so nobody knows its id any more.")
+    assert erase_rest(kernel) == 0
+    assert len(book.versions.all(note)) == 1
+
+
+@pytest.mark.parametrize("later", LATER)
+def test_an_index_in_use_before_the_file_goes_begins_nothing(kernel, book, monkeypatch, later):
+    note = book.make(ME, "Beans", "In May.").note
+    book.delete(ME, note)
+    with monkeypatch.context() as patched, closing(sqlite3.connect(book.own / "index.sqlite")) as writer:
+        patched.setattr("heinzel.modules.heinzel._note_index._WAIT", 0.1)
+        (book.folder.root / book.folder.own / "Fresh.md").write_text("Written in an editor.")
+        writer.execute("BEGIN IMMEDIATE")
+        with pytest.raises(HeinzelError, match="index of the notes is in use"):
+            drop(kernel, note)
+    assert _note_erase._erased(book).begun == []
+    book.bring_back(ME, note)
+    later(kernel, book)
+    assert is_whole(book, note)
+
+
+@pytest.mark.parametrize("away", ["all notes", "this workspace", "behind a link"])
+def test_a_folder_that_is_away_is_not_an_empty_one(kernel, book, monkeypatch, away):
+    note = refused_and_still_there(kernel, book, monkeypatch)
+    back_by_hand(book, note)
+    folder = book.folder.root if away == "all notes" else book.folder.root / book.folder.own
+    elsewhere = folder.with_name("elsewhere")
+    folder.rename(elsewhere)
+    if away == "behind a link":
+        folder.symlink_to(elsewhere)
+    kernel.resolve(HeinzelDeletion).sweep()
+    assert erase(kernel, []) == 0
+    if away == "behind a link":
+        folder.unlink()
+    assert not folder.exists()
+    elsewhere.rename(folder)
+    assert is_whole(book, note)
+    assert erased(kernel) == {}
 
 
 def test_a_list_that_can_not_be_read_deletes_nothing(kernel, book):
