@@ -27,6 +27,8 @@ SIZES = {
 }
 BUILD = 40.0
 """Seconds for each part of building a size, so that a whole size stays within a few minutes."""
+LONGEST = 600
+"""Seconds one size may take, building and measuring, before it is ended."""
 COUNTED = {"open": "files", "os.scandir": "folders", "os.listdir": "folders"}
 counts = {"files": 0, "folders": 0}
 
@@ -143,6 +145,10 @@ def one(where: Path, size: str) -> dict[str, Any]:  # noqa: PLR0915 - one worksp
             written[0] += 1
             book.make(Whose(NoteBy()), f"Fresh {written[0]}", "A new line.")
 
+        def write_tagged() -> None:
+            written[0] += 1
+            book.make(Whose(NoteBy()), f"Tagged {written[0]}", "A new line.", ["topic-0"])
+
         def read_note() -> None:
             with book.looking() as look:
                 book.open(look, "Note 7")
@@ -159,6 +165,7 @@ def one(where: Path, size: str) -> dict[str, Any]:  # noqa: PLR0915 - one worksp
             "note_search": measured(looked(book, lambda look: look.search(["quince"]))),
             "note_read": measured(read_note),
             "note_write": measured(write_note),
+            "note_write_tagged": measured(write_tagged),
         }
 
 
@@ -174,7 +181,7 @@ def main() -> int:
         print(json.dumps(one(where, sizes[0])), flush=True)
         return 0
     again = [sys.executable, __file__]
-    return max(subprocess.call([*again, str(where / size), size]) for size in sizes)  # noqa: S603 - this script
+    return max(subprocess.call([*again, str(where / size), size], timeout=LONGEST) for size in sizes)  # noqa: S603 - this script
 
 
 if __name__ == "__main__":

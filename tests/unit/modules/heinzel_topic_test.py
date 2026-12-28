@@ -11,7 +11,7 @@ import pytest
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel import _message_tools, _message_wakes
+from heinzel.modules.heinzel import _message_tools, _message_wakes, _note_profile
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._change_models import THE_PERSON
 from heinzel.modules.heinzel._message_journal import MessageJournal
@@ -22,6 +22,7 @@ from heinzel.modules.heinzel._message_tools import ANSWER_FIRST, _speaks_of
 from heinzel.modules.heinzel._message_wrote import wrote
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_folder import NoteFolder
+from heinzel.modules.heinzel._note_index import Look
 from heinzel.modules.heinzel._note_kit import NoteKit, Turn
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_profile import Profiles
@@ -223,6 +224,21 @@ def test_the_person_gets_a_notice_for_what_they_follow_but_not_for_their_own_wor
         ("#choir", PRIVATE),
     ]
     assert {each["route"] for each in choir.notices.more} == {"/heinzel/topic/choir"}
+
+
+def test_a_page_that_can_not_be_read_keeps_no_notice_back_after_tags_were_joined(choir, monkeypatch):
+    Topics(choir.kernel).you_follow("choir")
+    Tags(NoteBook(choir.kernel)).join("choir", "singing", NoteBy())
+    said = choir.messages.write(choir.at("Nele"), [], "At eight.", topics=["choir"])
+
+    def gone(_folder, path):
+        msg = f"{path} is not there"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(_note_profile, "_PAGES_READ", {})
+    monkeypatch.setattr(NoteFolder, "read", gone)
+    Topics(choir.kernel).tell_the_person(said)
+    assert choir.notices.sent == [("#choir", "Nele: At eight.")]
 
 
 def test_a_notice_leads_to_a_topic_with_letters_an_address_can_not_have(choir):
@@ -615,3 +631,45 @@ def test_an_untouched_page_is_not_read_again_however_often_a_topic_is_asked_for(
         file = NoteBook(choir.kernel).folder.root / page.file
         file.write_text(file.read_text(encoding="utf-8").replace("choir", "garden"), encoding="utf-8")
         assert [who.name for who, _ in Topics(choir.kernel).followers(["garden"])] == ["Nele"], "a change is read"
+
+
+def test_one_object_sees_what_it_let_somebody_follow(choir):
+    with choir.user.local("cli"):
+        topics = Topics(choir.kernel)
+        assert [who.name for who in topics.who_follows("choir")] == ["Lumi", "Nele"]  # both lists are held now
+        assert topics.followers(["garden"]) == []
+        choir.make("Mo")
+        topics.follow(choir.ids["Mo"], "garden")
+        assert [who.name for who, _ in topics.followers(["garden"])] == ["Mo"]
+        topics.alerts.begin(choir.ids["Mo"], "choir", watched=True, stranger=False, asks_now=False, author=THE_PERSON)
+        assert "Mo" in [who.name for who in topics.who_follows("choir")], "a page made since is known by its name"
+
+
+def test_listing_the_topics_and_writing_a_note_do_not_build_more_as_they_grow(choir, monkeypatch):
+    built = {"pages": 0, "notes": 0}
+    seen, row = Profiles._seen, Look._row
+
+    def counted(what, real):
+        def count(self, value):
+            built[what] += 1
+            return real(self, value)
+
+        return count
+
+    monkeypatch.setattr(Profiles, "_seen", counted("pages", seen))
+    monkeypatch.setattr(Look, "_row", counted("notes", row))
+
+    def work(what) -> dict[str, int]:
+        built.update(pages=0, notes=0)
+        what()
+        return dict(built)
+
+    with choir.user.local("cli"):
+        book = NoteBook(choir.kernel)
+        few_topics = work(lambda: Topics(choir.kernel).all())
+        few_notes = work(lambda: book.make(YOU, "First", "A line."))
+        for number in range(12):
+            Topics(choir.kernel).follow(choir.ids["Nele"], f"topic{number}")
+            book.make(YOU, f"Note {number}", "A line.")
+        assert work(lambda: Topics(choir.kernel).all()) == few_topics, "each page once, whatever the topics"
+        assert work(lambda: book.make(YOU, "Last", "A line.")) == few_notes, "no note is built for the others"

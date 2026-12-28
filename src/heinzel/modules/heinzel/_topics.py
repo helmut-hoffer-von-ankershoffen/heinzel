@@ -96,6 +96,12 @@ class Topics:
         with self._book.looking() as look:
             return look.tag_counts(), self._pages.all(look, kept=True)
 
+    @cached_property
+    def _counts(self) -> dict[str, int]:
+        """The same counts alone, for who asks only what a topic is called: no page can be missing for that."""
+        with self._book.looking() as look:
+            return look.tag_counts()
+
     @property
     def _every_page(self) -> "list[Profile]":
         return self._notes[1]
@@ -150,7 +156,7 @@ class Topics:
         return {page.session: frozenset(_words(page.facts, AT_ONCE)) for page in self._living()}
 
     def _changed(self) -> None:
-        for name in ("_notes", "_page_names", "_everybody", "_by_topic", "_awake"):
+        for name in ("_notes", "_counts", "_page_names", "_everybody", "_by_topic", "_awake"):
             self.__dict__.pop(name, None)
 
     # One vocabulary ---------------------------------------------------------------------------------------------------
@@ -158,7 +164,7 @@ class Topics:
     @property
     def _noted(self) -> dict[str, int]:
         """How many notes have each tag."""
-        return self._notes[0]
+        return self._notes[0] if "_notes" in self.__dict__ else self._counts
 
     def named(self, wanted: str) -> str:
         """The topic somebody means: a near word is one that is there, and a tag that was made another is that one.
@@ -166,7 +172,8 @@ class Topics:
         Raises:
             HeinzelError: If it is no word a tag can be.
         """
-        [topic] = tags_of([wanted], [*self._noted, *self.known()])
+        known = self.known()  # first, for it asks for the tags of the notes with the pages
+        [topic] = tags_of([wanted], [*self._noted, *known])
         return self.now(topic)
 
     def now(self, topic: str) -> str:
@@ -184,8 +191,8 @@ class Topics:
 
     def known(self) -> list[str]:
         """The tags that are followed or were written to, whether a note has them or not."""
-        seen = [topic for topic, _ in self.alerts.all()]
         followed = [tag for page in self._every_page for tag in followed_by(page.facts)]
+        seen = [topic for topic, _ in self.alerts.all()]
         far = [tag for each in self._far for tag in each.follows]
         return list(dict.fromkeys([*followed, *far, *seen, *self.yours(), *self._facts.topics()]))
 
@@ -447,8 +454,9 @@ class Topics:
 
     def all(self) -> HeinzelTopics:
         """Every topic with who follows it and how much was said, the newest first."""
+        known = self.known()
         yours, alerts, found = self.yours(), self.alerts.all(), list[HeinzelTopic]()
-        for topic in dict.fromkeys(map(self.now, self.known())):
+        for topic in dict.fromkeys(map(self.now, known)):
             said = self._facts.in_topics(self.called(topic))
             found.append(
                 HeinzelTopic(
