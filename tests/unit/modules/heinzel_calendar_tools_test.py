@@ -556,8 +556,10 @@ def test_the_day_is_named_by_its_weekday_or_as_today_or_tomorrow():
         ("<b>Bring</b> the card", {"description": "Bring the card"}),
         ("", {"conference_url": "https://meet.example.com/larch"}),
         ("", {"free": True}),
+        ("", {"location": "x" * 400}),
+        ("", {"location": "x" * 300}),
     ],
-    ids=["private", "long", "formatted", "call", "free"],
+    ids=["private", "long", "formatted", "call", "free", "longplace", "cutplace"],
 )
 def test_undo_cancel_older_connector(older, raw, seen):
     noted(older, raw, **seen)
@@ -592,6 +594,27 @@ def test_after_a_strangers_words_nothing_is_cancelled_or_emptied_without_a_press
     allowed.do("Where is the dentist on Tuesday?", ("calendar_change", {"entry": "dentist", "place": ""}))
     assert not allowed.world.calls
     assert len(allowed.cards()) == 2
+
+
+@pytest.mark.parametrize(
+    ("message", "new"),
+    [("Is the dentist in Porto?", {"place": "Porto"}), ("Is the dentist called Larch?", {"title": "Larch"})],
+    ids=["place", "title"],
+)
+def test_a_question_after_a_strangers_words_replaces_no_place_and_no_title(allowed, message, new):
+    assert allowed.world.titled("Dentist")[0].location
+    allowed.do("What is on next week?", LOOK)
+    allowed.do(message, ("calendar_change", {"entry": "dentist", **new}))
+    assert not allowed.world.calls
+    assert len(allowed.cards()) == 1
+
+
+def test_a_place_goes_in_at_once_where_none_was(allowed):
+    was = allowed.world.titled("Dentist")[0]
+    allowed.world.keep("main", was.model_copy(update={"location": None}))
+    allowed.do("What is on next week?", LOOK)
+    allowed.do("The dentist is in Porto.", ("calendar_change", {"entry": "dentist", "place": "Porto"}))
+    assert allowed.world.titled("Dentist")[0].location == "Porto"
 
 
 def test_another_month(allowed):

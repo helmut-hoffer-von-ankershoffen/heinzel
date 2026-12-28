@@ -403,8 +403,10 @@ class CalendarKit(HandsKit):
         }
         beside = self._beside(start, end, found.event) if start is not None and end is not None and not whole else ""
         words = [wish.entry, wish.title or "", wish.place or "", wish.notes or "", *wish.add_files]
-        # What goes away is in no sentence either: the old place or the old notes.
-        gone = wish.place == "" or wish.notes is not None
+        # What goes away is in no sentence either: the old title, place or notes. "Is the dentist in Porto?" only asks.
+        renamed = wish.title is not None and wish.title != stands.title
+        replaced = wish.place is not None and bool(stands.location) and wish.place != stands.location
+        gone = renamed or replaced or wish.notes is not None
         more = bool(wish.end.strip()) or gone or (wish.whole_series and found.series)
         now = self._at_once(words, start, whole=whole, day=wish.day, more=more) and not has_link(notes or added or "")
         if found.guests or guests or not now:

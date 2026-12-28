@@ -52,6 +52,8 @@ _OLD_NOTES: Final = (
     "Nothing was done: this calendar's connector is too old to change notes without losing some of them. Update it, "
     "or change them in the calendar itself"
 )
+_LONGEST_LINE: Final = 300
+"""The longest title or place hz puts in; a connector may cut a place there, too."""
 _ALL_NOTES: Final = 1990
 """Notes this long may be cut: a connector gives at most 2000 characters, without a break at their end."""
 _TOLD: Final = "Its guests were told that it is off: they may get a new invitation, or you tell them."
@@ -125,11 +127,11 @@ class Entry(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    title: Annotated[str, Field(min_length=1, max_length=300, description="Its title.")]
+    title: Annotated[str, Field(min_length=1, max_length=_LONGEST_LINE, description="Its title.")]
     start: Annotated[AwareDatetime, Field(description="When it starts.")]
     end: Annotated[AwareDatetime, Field(description="When it ends.")]
     all_day: Annotated[bool, Field(description="Whether it lasts whole days.")] = False
-    place: Annotated[str, Field(max_length=300, description="Where it is.")] = ""
+    place: Annotated[str, Field(max_length=_LONGEST_LINE, description="Where it is.")] = ""
     notes: Annotated[str, Field(max_length=4000, description="Its notes.")] = ""
     guests: Annotated[tuple[str, ...], Field(max_length=50, description="Who gets an invitation by mail.")] = ()
     repeat: Annotated[str, Field(description="The rule of a series; empty for a single entry.")] = ""
@@ -164,8 +166,11 @@ def undo_of_cancel(comes_back: ComesBack, told: int) -> str:
 def _more_than_seen(event: Event) -> bool:
     """Whether a new entry could lack something of this one.
 
-    Any notes count: hz gets their words without their look, and can't tell whether they had one.
+    Any notes count: hz gets their words without their look, and can't tell whether they had one. A title or a place
+    as long as an entry may have counts, too: a connector may have cut it there.
     """
+    if max(len(event.title), len(event.location or "")) >= _LONGEST_LINE:
+        return True
     held = event.description or event.conference_url or event.rooms or event.free or event.kind != "default"
     return bool(held) or notes_hidden(event)
 

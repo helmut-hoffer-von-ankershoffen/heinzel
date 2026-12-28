@@ -41,7 +41,8 @@ words. Once the chat holds such words, all that would be written must stand in t
 in a file alike: its words, its hour and its day. A day named with its month is only that one, and a number alone is the
 next such day. What hz can't find in a sentence, namely a whole series, how often an entry repeats and a given end,
 waits on a card then. So does whatever takes something away, for a sentence that only asks about a thing holds its
-words, too: cancelling, the trash, a passage taken out or replaced, cells written over, and old notes or an old place.
+words, too: cancelling, the trash, a passage taken out or replaced, cells written over, and an old title, old notes or an old
+place.
 Somebody else's entry is never changed. Nothing is deleted for good.
 
 **What the Heinzel hears back.** An invitation's title or a file's name may give orders. The answer of a tool that
