@@ -134,9 +134,11 @@ def test_its_name_is_nowhere_in_the_folder_of_hz_any_more(whole):
     assert names_it(whole, name, job) == set()
     used(whole, session, name, job="jam", job_title=job)  # an answer that ends only now
     assert names_it(whole, name, job) == set()
-    # Its number alone stays: in the line that a Heinzel was deleted, and in the name of an empty lock.
+    # Its number alone stays: in the line that a Heinzel was deleted, in the name of an empty lock, and for a day in
+    # what tells the other windows that it is gone.
     kept = {each.split("/", 3)[-1] for each in names_it(whole, session)}
-    assert kept == {"catalog/creations/session.jsonl", "catalog/index.sqlite", f"notes/nights/{session}.lock"}
+    news = "heinzel-news.json"
+    assert kept == {"catalog/creations/session.jsonl", "catalog/index.sqlite", f"notes/nights/{session}.lock", news}
 
 
 def bos_alone(whole: Whole) -> dict[str, set[str]]:

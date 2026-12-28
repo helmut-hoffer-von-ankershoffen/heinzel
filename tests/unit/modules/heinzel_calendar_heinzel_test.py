@@ -7,6 +7,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionList, SessionSummary
+from heinzel.services.core._heinzel_news import since
 
 pytestmark = pytest.mark.unit
 
@@ -26,7 +27,8 @@ def summary(session: str, name: str, state: str = "awake", hat: str | None = Non
 
 def rule(tmp_path, *rows: SessionSummary) -> ChosenCalendarHeinzel:
     kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=str(tmp_path)))
-    sessions = SimpleNamespace(listing=lambda: SessionList(sessions=list(rows)))
+    repository = SimpleNamespace(search_storage_id=str(tmp_path / "windows"))
+    sessions = SimpleNamespace(listing=lambda: SessionList(sessions=list(rows)), repository=repository)
     return ChosenCalendarHeinzel(kernel, sessions)  # ty: ignore[invalid-argument-type]
 
 
@@ -58,6 +60,7 @@ def test_the_chosen_one_wins_until_it_is_retired_then_the_first_created_does(tmp
     assert chosen is not None
     assert chosen.name == "Two"
     assert both.speaker() == chosen
+    assert [(word.session, word.parts) for word in since(tmp_path / "windows", 0) or ()] == [(SECOND, ("calendar",))]
     gone = rule(tmp_path, summary(FIRST, "One"), summary(SECOND, "Two", "retired"))
     found = gone.speaker()
     assert found is not None
