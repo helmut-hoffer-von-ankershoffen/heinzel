@@ -666,7 +666,7 @@ class NoteKit:
             said["links_mended_in"] = did.mended
         if did.new_tags:
             with self.book.looking() as look:
-                others = [tag for tag in look.tags() if tag not in did.new_tags][:_TAGS]
+                others = [tag for tag in look.tag_counts() if tag not in did.new_tags][:_TAGS]
             said["new_tags"] = list[JsonValue](did.new_tags)
             if others:
                 said["tags_before"] = list[JsonValue](others)

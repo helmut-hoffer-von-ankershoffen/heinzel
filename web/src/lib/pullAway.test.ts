@@ -298,6 +298,23 @@ describe("a card on Today", () => {
     expect(away).toHaveBeenCalledOnce();
   });
 
+  it.each(["done", "refused"])(
+    "starts nothing once it is off the page, also when its wait ends later: %s",
+    async (how) => {
+      vi.useFakeTimers();
+      let end = () => {};
+      setUp(() => new Promise<void>((done, refused) => (end = how === "done" ? done : () => refused(new Error("no")))));
+      pull(words(), 150);
+      stop();
+      const before = vi.getTimerCount();
+      vi.stubGlobal("matchMedia", () => ({ matches: false })); // a way back would take its time
+      end();
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      expect(vi.getTimerCount()).toBe(before);
+      expect(shift()).toBe("");
+    },
+  );
+
   it("is not pulled by a button or a link, and a scroll stays a scroll", () => {
     for (const target of card.querySelectorAll("svg, a")) pull(target, 200);
     pointer("pointerdown", words(), 200, 100);

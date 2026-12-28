@@ -89,9 +89,12 @@ def known_agenda(  # noqa: PLR0913, PLR0917 - the injected lets
     now: datetime,
 ) -> Agenda:
     """The agenda by the countdown's `events`: a calendar that can't be read is known from its last good read."""
-    return read_agenda(
-        calendar, view, now, choice, lambda: around(kernel.call(events), last, now, settings.working_hours, _outages())
-    )
+
+    def known() -> Around:
+        found = kernel.call(events, calendar=calendar)  # the same connector, which may be that of one round of reads
+        return around(found, last, now, settings.working_hours, _outages())
+
+    return read_agenda(calendar, view, now, choice, known)
 
 
 def counted(kernel: Kernel, events: Callable[..., CalendarEvents]) -> CalendarEvents:

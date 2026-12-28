@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._one_row",
+    "heinzel.modules.heinzel._profile_changed",
     "heinzel.modules.heinzel._profile_parts",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
@@ -56,7 +57,8 @@ from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._never_answered import left_messages, marked, waiting_head
 from heinzel.modules.heinzel._one_row import summary_of
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
-from heinzel.modules.heinzel._profile_parts import put_on, require_seen
+from heinzel.modules.heinzel._profile_changed import require_newest
+from heinzel.modules.heinzel._profile_parts import put_on
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
     CHECK_IN_CONTRACT,
@@ -484,7 +486,8 @@ class SessionCrud(ApprovalIssuer):
             else:
                 current, revision = self._profile(session_id, events)
                 if parts is None and (expected_revision is not None or level is None):
-                    require_seen(expected_revision, revision, level)
+                    what = "saving your appearance" if level is None else "setting its level"
+                    require_newest(expected_revision, revision, before=what)
                 profile = put_on(current, name, appearance, level, parts)
                 body = immutable_body(writer, "profile", profile.model_dump(mode="json"), control=True)
                 writer.append(

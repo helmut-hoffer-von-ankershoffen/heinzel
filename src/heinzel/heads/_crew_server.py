@@ -74,7 +74,9 @@ def _function(tool: CrewTool, call: Call) -> Callable[..., Any]:
 
     async def run(ctx: Context, **arguments: Any) -> dict[str, Any]:  # noqa: ANN401 - what the agent sends
         # In plain JSON: the SDK has made a moment of `since`, and the line to hz carries only words.
-        given = to_jsonable_python({name: value for name, value in arguments.items() if value is not None})
+        given = to_jsonable_python(
+            {name: value for name, value in arguments.items() if value is not None}, fallback=str
+        )
         try:
             # In a thread: a look may wait, and the agent's other calls go on meanwhile.
             return await anyio.to_thread.run_sync(

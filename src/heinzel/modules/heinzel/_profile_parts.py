@@ -22,18 +22,6 @@ if TYPE_CHECKING:
 NAME: Final = "name"
 
 
-def require_seen(seen: int | None, newest: int, level: "LevelChange | None") -> None:
-    """Let what replaces all of it through only over the `newest` revision.
-
-    Raises:
-        HeinzelError: If the revision that was `seen` is another one.
-    """
-    if type(seen) is not int or seen != newest:
-        what = "saving your appearance" if level is None else "setting its level"
-        msg = f"This Heinzel's profile changed; reload before {what}"
-        raise HeinzelError(msg)
-
-
 def put_on(
     stands: PersonalProfile,
     name: str | None,
@@ -64,4 +52,4 @@ def put_on(
     )
 
 
-__all__ = ["put_on", "require_seen"]
+__all__ = ["put_on"]
