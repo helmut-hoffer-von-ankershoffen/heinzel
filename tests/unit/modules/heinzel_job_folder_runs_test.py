@@ -29,7 +29,6 @@ from heinzel.modules.heinzel import (
     _job_folder,
     _job_person,
     _job_runs,
-    _job_turn,
 )
 from heinzel.modules.heinzel._command_beside import about_in
 from heinzel.modules.heinzel._command_ending import FOLDER as COMMANDS
@@ -288,7 +287,6 @@ def test_the_end_of_its_process_ends_the_command(garden):
 def test_no_command_outlives_the_time_of_its_run(garden, monkeypatch):
     garden.garden()
     short = replace(_job_folder.PACE, seconds=71.0)  # eleven seconds for the work, and a minute for the closing answer
-    monkeypatch.setattr(_job_turn, "IN_A_FOLDER", short)
     monkeypatch.setattr(_job_runs, "IN_A_FOLDER", short)
     run = garden.go(one("echo $$ > pid; sleep 300"), one("touch late"))
     assert run.outcome == "failed"
@@ -422,6 +420,9 @@ def test_a_rehearsal_works_in_a_copy_without_a_network_and_leaves_the_folder_alo
     assert "code 6" in garden.answers[0] or "code 7" in garden.answers[0]
     assert "beans" not in garden.answers[0]
     assert "This was a rehearsal: ~/garden is as it was." in garden.messages()[-1][1]
+    [(title, body)] = garden.told.values()
+    assert "rehearses in a copy of a folder" in title
+    assert "The folder stays as it is" in body
     assert garden.offered == {"run"}
     assert "This is a rehearsal" in garden.instructions
 

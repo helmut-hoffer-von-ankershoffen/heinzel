@@ -1,6 +1,6 @@
 // A folder on a question (ADR 0224): what a yes to it means, in the words hz itself says at a terminal (`agreed_to`), and
 // that the person's Mac asks them itself after the press (ADR 0199), because a press alone can come from any program.
-import { Copy, Fingerprint, Globe, Hand, KeyRound, Lock, Square } from "lucide-react";
+import { Copy, Fingerprint, Globe, Hand, Hourglass, KeyRound, Lock } from "lucide-react";
 import { t } from "@/i18n";
 import { Fact } from "./Facts";
 import type { Access, HeinzelAsk, May } from "./types";
@@ -29,7 +29,7 @@ export function FolderFacts({ access }: { access: Access }) {
           <Fact icon={Hand}>{t("jobs.folder.leaves")}</Fact>
         </>
       )}
-      <Fact icon={Square}>{t("jobs.folder.nobody")}</Fact>
+      <Fact icon={Hourglass}>{t("jobs.folder.nobody")}</Fact>
       <Fact icon={Fingerprint}>{t("jobs.folder.asks")}</Fact>
     </>
   );
@@ -38,7 +38,7 @@ export function FolderFacts({ access }: { access: Access }) {
 /** Said while the press waits for the person at their Mac: up to a minute, and nothing on the card moves. */
 export const AsksYou = ({ ask, pressed }: { ask: HeinzelAsk; pressed: boolean }) =>
   (folderIn(ask.access) || folderIn(ask.heinzel?.access)) && (
-    <p role="status" className="font-medium empty:hidden">
+    <p role="status" className="pt-2 font-medium empty:hidden">
       {pressed ? t("jobs.folder.now") : ""}
     </p>
   );

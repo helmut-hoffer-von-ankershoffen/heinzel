@@ -21,6 +21,7 @@ const pip = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const digest = (letter) => letter.repeat(64);
 
 const read = (...kinds) => ({ may: kinds.map((data) => ({ kind: "read", data })) });
+const inFolder = (rehearsal = false) => ({ may: [{ kind: "folder", folder: "/Users/ada/blog", rehearsal }] });
 const blog = {
   job_id: "job-blog",
   title: "Look after the blog",
@@ -167,6 +168,7 @@ function workspace({
     zone: "Europe/Berlin",
     home: "/Users/ada",
     readable: ["work-items", "calendar"],
+    folders: true,
     sources: [
       { data: "work-items", provider: "github", others: [], problem: "" },
       { data: "mail", provider: "larch-mail", others: [], problem: "" },
@@ -491,7 +493,7 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
       const request = route.request();
       const url = new URL(request.url());
       const answer = hz.answers[url.pathname];
-      const body = answer?.(request.postDataJSON(), url.searchParams);
+      const body = await answer?.(request.postDataJSON(), url.searchParams);
       if (body?.events) await route.fulfill({ contentType: "text/event-stream", body: body.events });
       else if (body === undefined)
         await route.fulfill({ status: 404, json: { error: `no answer for ${url.pathname}` } });
@@ -668,7 +670,7 @@ async function day(options) {
 async function watch(options) {
   const hz = workspace({
     jobs: [{ job: blog, state: "on", next_run: at(5), last_run: run("run-1") }],
-    access: { may: [{ kind: "folder", folder: "/Users/ada/blog" }] },
+    access: inFolder(),
     role: "Look after my blog, so that I can write.",
     service: false,
     files: [
@@ -695,7 +697,7 @@ async function watch(options) {
   await card.getByText("the program that looks is not there", { exact: false }).waitFor();
   await press(page.getByRole("button", { name: /^Works in ~\/blog/ }));
   const may = page.getByRole("region", { name: "What it may look at" });
-  await may.getByText("Works in ~/blog and may run any command there, with your rights").waitFor();
+  await may.getByText("Works in ~/blog by itself, with your rights and internet").waitFor();
   assert.equal(await may.getByRole("button", { name: /^Let it read/ }).count(), 0, "a folder or data, never both");
   assert.equal(await page.locator("pre").count(), 0, "no command stands anywhere");
   await sound("page");
@@ -708,6 +710,77 @@ async function watch(options) {
   await sound("older");
   assert.deepEqual(errors, []);
   await context.close();
+}
+
+/** Pip may work in one folder: rehearsed first, then for real. Each yes waits for the person at their Mac, and a run that
+ * goes on ends with one press. */
+async function folder(options) {
+  const wish = asked("d", { access: inFolder(true) });
+  const real = asked("e", { access: inFolder(), has: inFolder(true), why: "The rehearsal went well." });
+  const hz = workspace({
+    jobs: [{ job: blog, state: "on", next_run: at(5), last_run: null }],
+    asks: [wish],
+  });
+  const answered = hz.answers["/api/heinzel/answer-ask"];
+  let confirm = () => {};
+  hz.answers["/api/heinzel/answer-ask"] = async (body) => {
+    await new Promise((resolve) => {
+      confirm = resolve;
+    });
+    return answered(body);
+  };
+  const asks = { ...options, view: "today", name: "folder", hz };
+  const { page, context, press, sound, errors } = await opened(options.browser, asks);
+  const card = page.getByRole("region", { name: "Pip asks for more access" });
+  const allow = async (state) => {
+    await sound(state, card);
+    await press(card.getByRole("button", { name: "Allow" }));
+    await page.getByText("Your Mac asks you now. Confirm there with your finger or password.").waitFor();
+    assert.ok(await card.getByRole("button", { name: "Allow" }).isDisabled(), "one press is enough");
+    await sound(`${state}-waits`);
+    confirm();
+    await page.getByText("Pip may use this in its jobs now.").waitFor();
+  };
+  await says(card, [
+    "Rehearses in a copy of ~/blog",
+    "The folder stays as it is, and no command can send anything from this Mac",
+    "After your press your Mac asks for your finger or password",
+  ]);
+  await allow("rehearsal");
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  hz.now.asks = [real];
+  const next = await opened(options.browser, { ...asks, name: "folder-real" });
+  const second = next.page.getByRole("region", { name: "Pip asks for more access" });
+  await says(second, [
+    "Works in ~/blog by itself, with your rights and internet",
+    "Told to leave to you: any spending, every message, deleting for good outside the folder.",
+    "Asks nobody while it runs, up to an hour. You can stop it at any time",
+  ]);
+  await next.sound("asks", second);
+  assert.deepEqual(next.errors, []);
+  await next.context.close();
+
+  hz.now.asks = [];
+  hz.now.access = inFolder();
+  const going = run("run-going", { outcome: "running", seconds: null, report: "" });
+  hz.now.runs = [going];
+  hz.now.jobs = [{ job: blog, state: "on", next_run: at(5), last_run: going }];
+  const stopped = [];
+  hz.answers["/api/heinzel/stop-chat-turn"] = (body) => {
+    stopped.push(body.request_id);
+    return { ...body, stopping: true, answer: null, finishing: [] };
+  };
+  const works = await opened(options.browser, { ...options, view: "watch", name: "folder-works", hz });
+  const row = rowOf(works.page, blog.title);
+  await openRow(works.press, row, blog.title);
+  await works.sound("runs", row);
+  await works.press(row.getByRole("button", { name: "Stop", exact: true }));
+  await row.getByRole("button", { name: "Stopping …" }).waitFor();
+  assert.deepEqual(stopped, ["run-going"]);
+  assert.deepEqual(works.errors, []);
+  await works.context.close();
 }
 
 /** Pip may use a place by its name: first it only looks, then it also prepares changes, each yes on a card. */
@@ -1488,6 +1561,7 @@ try {
               day,
               held,
               watch,
+              folder,
               place,
               today,
               change,

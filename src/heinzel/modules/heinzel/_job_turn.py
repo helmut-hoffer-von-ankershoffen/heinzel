@@ -28,7 +28,6 @@ from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_first import before_its_time
-from heinzel.modules.heinzel._job_folder import PACE as IN_A_FOLDER
 from heinzel.modules.heinzel._job_folder import TOKENS, told
 from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
@@ -140,11 +139,6 @@ class JobTurn:
     """Whether it may write answers to its person's mail."""
     works: "Works | None" = None
     """The folder it works in; None for every other run."""
-
-    @property
-    def pace(self) -> TurnPace:
-        """How long it may take: a run in a folder has an hour."""
-        return IN_A_FOLDER if self.works is not None else PACE
 
     @property
     def tokens(self) -> int | None:

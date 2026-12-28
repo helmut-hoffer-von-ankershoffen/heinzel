@@ -12,9 +12,9 @@ related: 0046, 0068, 0115, 0117, 0181, 0189, 0224
 
 ## Context and Problem Statement
 
-A Heinzel with a folder runs any command with the person's rights (ADR 0224). Its yes is a press in the signed-in app,
-and that press proves little: any program of the same account can ask the web service's private socket for a sign-in
-link and press for the person. A Heinzel that reads nothing gives such a program nothing. A folder gives a Heinzel, or
+A Heinzel with a folder runs any command there with the person's rights (ADR 0224). Its yes is a press in the signed-in
+app, and that press proves little: any program of the same account can ask the web service's private socket for a
+sign-in link and press for the person. A Heinzel that reads nothing gives such a program nothing. A folder gives a Heinzel, or
 another agent that only meant well, hands nobody agreed to. How does hz know that the person said yes, and how sure can
 it be?
 
@@ -47,8 +47,8 @@ copied, repeated or made up on the way.
    a folder. Data, words and times need the press alone, as before. A no, and taking back, need nothing.
 2. **On the press the web service asks macOS** (LocalAuthentication, the owner of the device): a finger, the Apple Watch
    or the login password. The window belongs to macOS. Its sentence comes from the stored question and not from the
-   page: "let “Pip” work by itself in the folder “~/blog”, with all your rights". Whoever pressed, the Mac hz runs on asks:
-   from the Mac app, from a browser, and from a phone while the person is at that Mac.
+   page: "let “Pip” work by itself, with your rights and internet, in the folder “~/blog”", or for a rehearsal "let “Pip”
+   rehearse by itself in a copy of the folder “~/blog”". Whoever pressed, the Mac hz runs on asks: from the Mac app, from a browser, and from a phone while the person is at that Mac.
 3. **It asks in a process of its own**, started for this one question, and takes only that process's word. macOS shows
    the name of the program that asks, so where the Mac app is installed and signed by this project hz starts the app's own
    program for it, which then opens nothing else; elsewhere hz's Python asks. The window goes after 60 seconds. One
@@ -61,8 +61,9 @@ copied, repeated or made up on the way.
    the person** on all their devices, at once and also at night, by the process of that run and not by the one that took
    the yes: which Heinzel works in which folder at which job, and where to take that back. With notifications switched
    off, the report in the chat says it instead.
-7. **In a chat, a Heinzel with a folder changes no job by itself.** The words of its job are orders with the person's
-   rights, so a change is a card with one press, as after reading private data (ADR 0194).
+7. **In a chat, a Heinzel with a folder changes neither its jobs nor what it is there for**, also not when it is told to.
+   These words are orders with the person's rights, so the person writes them on its page or at a terminal; the Heinzel
+   says so and suggests them. It can still pause a job. A card that another Heinzel leaves counts with its press.
 8. **On the phone app, Face ID will do the same** without the Mac: a key in the phone's Secure Enclave that only the face
    or the phone's code opens signs the digest of the question, and hz believes that key once the person has let that
    phone say yes, asked by their Mac in the way above. Until this is built, a phone's press is answered on the Mac.

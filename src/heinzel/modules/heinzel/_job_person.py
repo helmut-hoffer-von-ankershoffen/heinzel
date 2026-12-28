@@ -35,7 +35,7 @@ from heinzel.services.core._person_here import PersonHere
 from heinzel.services.core._user_features import users_feature_enabled
 
 _TOLD_HERE: Final = (
-    "New here: this Heinzel works by itself in {folder}. No notification went out, so it stands in this report. If you "
+    "New here: this Heinzel {does}. No notification went out, so it stands in this report. If you "
     "did not want this, take the folder back on its page."
 )
 _NAME: Final = 40
@@ -144,12 +144,14 @@ def tell_of_folder(  # noqa: PLR0913, PLR0917 - whose run it is, and what it may
     if any(e.kind == FOLDER_TOLD and e.key == order for e in crud.repository.control_read(session).events):
         return ""
     helper = notice_helper(crud, session, "it works in a folder")
-    rights = "It rehearses in a copy" if may.rehearsal else "It has your rights there, and internet"
+    called, folder = helper.name if helper is not None else "A Heinzel", short_folder(may.folder)
+    does, rights = f"works by itself in {folder}", "It has your rights there, and internet"
+    if may.rehearsal:
+        does, rights = f"rehearses in a copy of {folder}", "The folder stays as it is"
     sent = emitter(notifications, order=f"{session}:{order}")(
         NoticeKind.HEINZEL,
-        f"{helper.name if helper is not None else 'A Heinzel'} works in a folder by itself",
-        f"“{job.title}” in {short_folder(may.folder)}. {rights}. If you did not want this, take the folder back on its "
-        "page.",
+        f"{called} {'rehearses in a copy of a folder' if may.rehearsal else 'works in a folder by itself'}",
+        f"“{job.title}” in {folder}. {rights}. If you did not want this, take the folder back on its page.",
         route=f"/heinzel?chat={session}",
         command="hz heinzel sessions",
         key=f"heinzel-folder:{order}",
@@ -157,7 +159,7 @@ def tell_of_folder(  # noqa: PLR0913, PLR0917 - whose run it is, and what it may
     )
     with crud.repository.control_writer(session) as writer:
         writer.append(FOLDER_TOLD, key=order, data={"job_id": job.job_id, "sent": bool(sent)})
-    return "" if sent else _TOLD_HERE.format(folder=short_folder(may.folder))
+    return "" if sent else _TOLD_HERE.format(does=does)
 
 
 __all__ = [

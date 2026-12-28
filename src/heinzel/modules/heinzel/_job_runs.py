@@ -499,24 +499,24 @@ class JobRuns:
             self._crud.accept(session, MessageRequest(request_id=run.run_id, text=line_of(job, run)))
             begun.append(True)
             if at is not None:
-                at.works.begin(turn.pace.work_seconds)
+                at.works.begin(pace.work_seconds)
 
         async def answer() -> SessionMessage:
             said = await self._chat.dispatch(
                 session,
                 run.run_id,
                 verify,
-                turn.pace.requests,
-                turn.pace.seconds,
+                pace.requests,
+                pace.seconds,
                 user_proposals=False,
                 prepare=prepare,
-                pace=turn.pace,
+                pace=pace,
                 reads_data=bool(turn.reads),
                 job=turn,
             )
             return said.message
 
-        begun = list[bool]()
+        begun, pace = list[bool](), PACE if at is None else IN_A_FOLDER
         return await self._when_free(session, answer, begun, ends)
 
     async def _when_free(
