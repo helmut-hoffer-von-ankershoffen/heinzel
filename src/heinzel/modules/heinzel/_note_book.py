@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._news_parts",
     "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._shared_space",
