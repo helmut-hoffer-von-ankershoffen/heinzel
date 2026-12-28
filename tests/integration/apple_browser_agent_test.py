@@ -45,7 +45,7 @@ SESSION = "s" * 43
 MAIL, FORM, CARD, LONG, AWAY = (f"https://{host}.fixture.example/" for host in ("mail", "form", "card", "long", "away"))
 SECRETS = (
     "hunter2-secret", "shown-as-text", "482913", "5550", "-wren", "dots-only", "4111 1111 1111 1111", "4000 0000",
-    "770042", "661177", "884422",
+    "770042", "661177", "884422", "314159",
 )  # fmt: skip
 FIELDS = """<!doctype html><title>Form</title><body><h1>Your account</h1>
 <form><label>Name <input name=name value="Wren Example"></label>
@@ -60,6 +60,7 @@ FIELDS = """<!doctype html><title>Form</title><body><h1>Your account</h1>
 <div><div><input name=y style="-webkit-text-security: disc" value="dots-only"></div></div>
 <textarea aria-label=Note>a note to read</textarea>
 <select aria-label=Colour><option>Red<option selected>Blue</select>
+<select aria-label=PIN><option>314159</select>
 <a href="/next">Next page</a><button hidden>Unseen</button>
 <script>
 for (const [mode, code] of [["open", "661177"], ["closed", "884422"]])
@@ -86,6 +87,23 @@ BOX = "<div id=box style='height:100px;overflow:auto'><p>In the box</p><div styl
 INK = "background:#0a64c8;color:#0a64c8;border:0"
 CODE = _page("Code", f"<input autocomplete=one-time-code value=482913 style='{INK};width:200px;height:100px'>")
 PATCH = f"<div style='{INK};width:40px;height:40px'></div>"
+# Fields whose value stands outside their own box, or that have none; those of `small` keep theirs inside.
+WIDE = "color:#0a64c8;font:bold 32px monospace;margin-bottom:200px"
+NUMBER = "4111 1111 1111 1111"
+SPILLS = {
+    "wraps": f"<div contenteditable aria-label='Card number' style='{WIDE};width:100px;height:22px'>{NUMBER}</div>",
+    "no-box": f"<div contenteditable aria-label='Card number' style='{WIDE};display:contents'>{NUMBER}</div>",
+    "part-away": f"<div contenteditable aria-label='Card number' style='{WIDE};width:100px;height:22px'>"
+    f"<p><b style='position:relative;left:300px;top:90px'>{NUMBER}</b></p></div>",
+    "drawn": f"<div contenteditable aria-label='Card number' style='width:9px;height:9px'><b style='{WIDE}'>"
+    f"<i style='{INK};display:block;width:300px;height:90px'></i></b></div>",
+    "shadow": f"<div id=host role=textbox aria-label='Card number' style='{WIDE};width:100px;height:22px'></div>"
+    f"<script>host.attachShadow({{mode: 'open'}}).innerHTML = '<span><b>{NUMBER}</b></span>'</script>",
+    "button": f"<button contenteditable aria-label='Card number' style='{WIDE}'>{NUMBER}</button>",
+    "small": f"<input name=cardnumber value='{NUMBER}' style='{WIDE};width:60px;height:9px'>"
+    f"<textarea style='{WIDE};width:60px;height:9px;overflow:visible'>{NUMBER}</textarea>"
+    f"<select style='{WIDE};width:60px;height:9px'><option>{NUMBER}</select>",
+}
 UNSEEN = "<iframe src=/code style='position:fixed;inset:0;width:100%;height:100%;border:0;{}'></iframe>"
 SITE = {
     "/code": CODE,
@@ -95,6 +113,7 @@ SITE = {
         f"{PATCH}<iframe src=/code></iframe><iframe src=https://bank.fixture.example/code></iframe>"
         f"<object data=/code type=text/html></object>{UNSEEN.format('opacity:0')}{UNSEEN.format('visibility:hidden')}",
     ),
+    **{f"/spills-{name}": _page("Spills", PATCH + field) for name, field in SPILLS.items()},
     "/more": _page("More", "<button>Archive</button>"),
     FORM: (200, {}, FIELDS),
     CARD: _page(
@@ -415,6 +434,18 @@ def test_a_picture_covers_a_code_field_of_the_page_and_every_frame_that_shows(ap
     ink = sum(count for (r, g, b), count in colours.items() if r < 60 and 70 < g < 130 and b > 170)
     assert 60 < ink <= 110, "the patch of 10 by 10 shows and no field does"
     assert colours[b"\xff\xff\xff"] > width * height / 2, "a frame nobody sees is not covered"
+
+
+@pytest.mark.parametrize("name", SPILLS)
+def test_a_picture_covers_what_a_field_shows_outside_its_own_box(app: App, name: str) -> None:
+    url = f"https://form.fixture.example/spills-{name}"
+    tab = app.agent("open", url=url)["id"]
+    taken = app.agent("screenshot", tab, scale=0.5)
+    width, height, colours = _colours(base64.b64decode(taken["data"]))
+    ink = sum(count for (r, g, b), count in colours.items() if b > r + 100)
+    assert 390 < ink <= 410, "the patch of 20 by 20 shows and nothing of the number does"
+    assert colours[b"\xff\xff\xff"] > width * height / 2, "the rest of the page still shows"
+    assert "1111" not in app.agent("text", tab)["content"] + app.agent("read", tab)["content"]
 
 
 def test_scrolling_moves_the_page_or_the_box_and_a_ref_ends_with_its_page(app: App) -> None:

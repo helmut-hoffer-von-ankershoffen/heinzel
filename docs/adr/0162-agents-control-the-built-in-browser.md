@@ -340,9 +340,9 @@ window size, and any tool that drives the YouTube player.
      `WKContentWorld` of their own: the page's scripts see neither the reader nor its refs, and what a page changes on
      its built-in objects does not reach it. No text of an agent is ever run. A ref ends with its document and no
      number is given out twice. What a password, one-time-code or card field holds is in no answer, and a grey box
-     covers it in a picture. A frame is another document: it is not read, and a grey box covers every frame that shows.
-     A limit: no script finds a field in a closed shadow root, so what it shows stands in a picture; it is not in
-     `read` or `text`.
+     covers it in a picture, also where it shows outside the field's own box. A frame is another document: it is not
+     read, and a grey box covers every frame that shows. A limit: no script finds a field or a frame in a closed shadow
+     root, so what it shows stands in a picture; it is not in `read` or `text`.
    - *Tabs.* An agent's tab uses the same store, proxy, content rules and address check as the person's; its page opens
      no windows. It has 1280 by 800 until the panel shows it. It closes after 30 minutes without a call. A click, a key
      or a button of the panel on the tab takes it over, and a call that was running then ends as refused. While the
