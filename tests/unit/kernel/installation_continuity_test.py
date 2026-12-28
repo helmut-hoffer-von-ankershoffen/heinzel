@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -1299,3 +1300,82 @@ def test_a_tool_that_cannot_be_inspected_is_never_said_to_be_the_same(tool, disk
     tool.prefix.chmod(0o777)
     with pytest.raises(HeinzelError, match="privately owned"):
         _restarted(tool, stored, expected=expected)
+
+
+def _record_killed(tool, step):
+    """`record` in a child that ends itself, as a kill would, right before its `step`th step on disk; whether it did."""
+    expected, left = tool.startup_fingerprint(), [step]
+    with warnings.catch_warnings():  # the child only runs `record` and ends itself
+        warnings.filterwarnings("ignore", message=".*multi-threaded.*fork", category=DeprecationWarning)
+        child = os.fork()
+    if child:
+        return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 9
+
+    def kill_before(call, counts=lambda args: True):
+        def run(*args, **kwargs):
+            left[0] -= counts(args)
+            if not left[0]:
+                os._exit(9)
+            return call(*args, **kwargs)
+
+        return run
+
+    status = 1
+    try:
+        os.open = kill_before(os.open, lambda args: bool(args[1] & os.O_CREAT))  # only a new file changes the disk
+        for name in ("write", "fsync", "replace", "unlink"):
+            setattr(os, name, kill_before(getattr(os, name)))
+        tool.record_startup_state(expected=expected)
+        status = 0
+    finally:  # the child never returns into pytest, whatever happened
+        os._exit(status)
+
+
+def _recorded_before_a_restart(tool, renumbered):
+    """Record `tool`; with `renumbered`, as it was recorded while its disk still had another number."""
+    _record(tool)
+    if renumbered:
+        others = _continuity_restart._on_every_disk(tool.prefix)[1]
+        (tool.prefix / ".heinzel-startup-state").write_text(f"{min(others)}\n")
+
+
+@pytest.mark.parametrize(
+    "renumbered", [False, pytest.param(True, marks=pytest.mark.skipif(sys.platform != "darwin", reason="macOS"))]
+)
+def test_a_record_killed_at_any_step_is_healed_by_the_next_start(tool, renumbered):
+    steps = 0
+    for step in range(1, 30):
+        _recorded_before_a_restart(tool, renumbered)
+        if not _record_killed(tool, step):
+            break
+        steps = step
+        tool.clear_stale_startup_pending()
+        assert not (tool.prefix / ".heinzel-startup-pending").exists(), step
+        assert not list(tool.prefix.glob(".heinzel-continuity-*")), step
+        expected = tool.startup_fingerprint()
+        assert tool.startup_state_matches() or tool.startup_state_restarted(expected=expected), step
+    assert steps >= 8  # marker, its two syncs, the new record, its write and sync, the swap, the marker's removal
+    assert tool.startup_state_matches()  # the run that no kill reached
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS numbers its disks anew")
+def test_a_tool_changed_since_a_killed_record_keeps_its_marker(tool):
+    _recorded_before_a_restart(tool, renumbered=True)
+    pending = tool.prefix / ".heinzel-startup-pending"
+    pending.touch(mode=0o600)
+    (tool.prefix / "bin/hz").write_text("changed")
+    assert not tool.clear_stale_startup_pending()
+    assert pending.exists()
+
+
+@pytest.mark.parametrize("left", ["linked", "readable", "longer"])
+def test_only_what_a_killed_record_can_have_left_is_removed(tool, tmp_path, left):
+    _record(tool)
+    (tool.prefix / ".heinzel-startup-pending").touch(mode=0o600)
+    other = tool.prefix / f".heinzel-continuity-{'0' * 32}"
+    other.write_text("x" * (66 if left == "longer" else 4))
+    other.chmod(0o644 if left == "readable" else 0o600)
+    if left == "linked":
+        os.link(other, tmp_path / "second-name")
+    assert not tool.clear_stale_startup_pending()
+    assert other.exists()
