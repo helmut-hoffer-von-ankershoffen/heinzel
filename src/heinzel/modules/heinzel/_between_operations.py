@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_crew",
     "heinzel.modules.heinzel._between_keys",
     "heinzel.modules.heinzel._between_messages",
+    "heinzel.modules.heinzel._between_reach",
     "heinzel.modules.heinzel._message_road",
     "heinzel.modules.heinzel._message_wakes",
     "heinzel.modules.heinzel._session_crud",
@@ -23,7 +24,7 @@ from typing import Annotated, Final
 from pydantic import Field
 
 from heinzel import Credentials, CurrentUser, HeinzelError, Kernel, Module
-from heinzel.kernel import PRIVATE_WRITE, LocalWebRuntime
+from heinzel.kernel import PRIVATE_WRITE, LocalWebRuntime, McpChatSessions
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_crew import NotesCrew
@@ -33,17 +34,21 @@ from heinzel.modules.heinzel._between_models import (
     ConnectionId,
     Handed,
     Invitation,
+    KeptMessages,
     Neighbours,
     Offer,
     Shares,
     Workspaces,
     WorkspaceView,
 )
+from heinzel.modules.heinzel._between_reach import Here
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
 from heinzel.spec._between import WorkspaceDoors
+from heinzel.spec._between_chats import AUDIENCE, WorkspaceChats
 
 AT_THE_APP: Final = frozenset({"web-session", "web-device"})
 """Where a press comes from: the app, signed in on this computer or on a paired device."""
@@ -76,15 +81,32 @@ def _pressed(current: CurrentUser) -> None:
     """Hold a change to a press in the signed-in app.
 
     Raises:
-        HeinzelError: If it comes from anywhere else.
+        HeinzelError: If it comes from anywhere else, also from a chat that is open here from another workspace.
     """
-    if _yours(current) not in AT_THE_APP:
+    if _yours(current) not in AT_THE_APP or current.context().audience == AUDIENCE:
         msg = "Workspaces are connected in the app; only a press there counts"
         raise HeinzelError(msg)
 
 
 def _web_of(kernel: Kernel) -> LocalWebRuntime | None:
     return kernel.resolve(LocalWebRuntime) if kernel.provides(LocalWebRuntime) else None
+
+
+def _here(kernel: Kernel, sessions: SessionCrud) -> Here:
+    """What a press from another workspace is checked against."""
+
+    def cards(heinzel: str) -> list[str]:
+        if not kernel.provides(McpChatSessions):
+            return []
+        return [each.card for each in kernel.resolve(McpChatSessions).cards(heinzel)]
+
+    def lasting(heinzel: str, ask: str) -> bool:
+        from heinzel.modules.heinzel._job_operations import jobs_view  # noqa: PLC0415 - only for a press from elsewhere
+
+        found = next((each for each in jobs_view(sessions, kernel, heinzel).asks if each.ask_id == ask), None)
+        return found is None or found.access is not None or found.skill is not None
+
+    return Here(cards, lasting)
 
 
 def register_between_operations(module: Module) -> None:
@@ -112,19 +134,25 @@ def register_between_operations(module: Module) -> None:
             notes=lambda: shared_folder(kernel.settings) / NOTES,
             web=lambda: _web_of(kernel),
             crew=NotesCrew(kernel),
+            here=_here(kernel, sessions),
         )
 
     def doors(service: Between) -> WorkspaceDoors:
         return service
+
+    def chats(service: Between) -> WorkspaceChats:
+        return service.chats
 
     def road(service: Between) -> MessageRoad:
         return BetweenRoad(service)
 
     module.service(Between, between)
     module.service(WorkspaceDoors, doors)
+    module.service(WorkspaceChats, chats)
     module.service(MessageRoad, road)
     _connecting(module)
     _connected(module)
+    _chatting(module)
 
 
 def _connecting(module: Module) -> None:
@@ -243,6 +271,63 @@ def _connected(module: Module) -> None:
         """
         _pressed(current)
         service.hand_over(connection, kind, what, on=on)
+
+
+def _chatting(module: Module) -> None:
+    """Chats with Heinzels of other workspaces (ADR 0243): the two switches, and what waits for one that is away."""
+    on_or_off = Annotated[bool, Field(description="true: from now on; false: that ends at once.")]
+    lives = Annotated[SessionId, Field(description="The Heinzel over there.")]
+
+    @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
+    def workspace_chats_let(
+        service: Between,
+        current: CurrentUser,
+        connection: Which,
+        on: on_or_off,
+        shown: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$", description="`shown` of what you saw.")],
+    ) -> WorkspaceView:
+        """Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.
+
+        Raises:
+            HeinzelError: If it isn't your press here, or it is not what you were shown.
+        """
+        _pressed(current)
+        return service.let_chats(connection, shown, on=on)
+
+    @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
+    def workspace_chats_show(service: Between, current: CurrentUser, connection: Which, on: on_or_off) -> WorkspaceView:
+        """Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.
+
+        Raises:
+            HeinzelError: If it isn't your press, or there is no such connection.
+        """
+        _pressed(current)
+        return service.show_chats(connection, on=on)
+
+    @module.operation(private=True, heads={"web"}, audience="everyday")
+    def kept_messages(service: Between, current: CurrentUser, connection: Which, lives: lives) -> KeptMessages:
+        """Show what you wrote to a Heinzel of another workspace that waits here until that one is there.
+
+        Raises:
+            HeinzelError: If it isn't you.
+        """
+        _yours(current)
+        return service.chats.kept(connection, lives)
+
+    @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
+    def kept_message_drop(
+        service: Between,
+        current: CurrentUser,
+        connection: Which,
+        request_id: Annotated[RequestId, Field(description="The message.")],
+    ) -> None:
+        """Take back a message that waits here; one that got through already stands in the chat all the same.
+
+        Raises:
+            HeinzelError: If it isn't your press.
+        """
+        _pressed(current)
+        service.store.kept_no_more(connection, request_id)
 
 
 __all__ = ["register_between_operations"]

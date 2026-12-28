@@ -41,7 +41,7 @@ from heinzel.modules.heinzel._between_models import (
     Wire,
 )
 from heinzel.modules.heinzel._between_notes import Copies, digest, usable
-from heinzel.modules.heinzel._between_store import Connection, Store
+from heinzel.modules.heinzel._between_store import Connection, Store, lets_chats
 from heinzel.services.core._private_control import private_directory
 
 _EVENTS = get_logger("heinzel.between")
@@ -182,10 +182,14 @@ class Visits:
         notes: Callable[[Connection], str | None],
         copies: Callable[[Connection], Copies],
         clock: Callable[[], float] = time.time,
+        kept: Callable[[Connection], None] = lambda _connection: None,
     ) -> None:
-        """`notes`: all notes this side shares with a connection in one hash; `copies`: where that one's notes go."""
+        """`notes`: all notes this side shares with a connection in one hash; `copies`: where that one's notes go.
+
+        `kept`: hands over what the person wrote to Heinzels there while it was away.
+        """
         self._store, self._asking, self._cargo, self._clock = store, asking, cargo, clock
-        self._digest, self._copies = notes, copies
+        self._digest, self._copies, self._kept = notes, copies, kept
         self._announced = dict[str, str]()
         """What each workspace said last that its notes are, in one hash."""
         self._told = dict[str, str | None]()
@@ -221,6 +225,7 @@ class Visits:
                 if (greeted := self._greet(now) if hello else now) is None:
                     return True
                 there = True
+                self._kept(greeted)
                 self._hand_over(greeted)
                 self._fetch(greeted)
             except NotThereError:
@@ -242,13 +247,19 @@ class Visits:
         """Say how it stands here and hear how it stands there; None while a press is missing."""
         mine = self._digest(now) if now.joined else None
         self._told[now.id] = mine
-        hello = Hello(state="joined" if now.joined else "asked", notes=mine, hz=__version__ if now.joined else "")
+        hello = Hello(
+            state="joined" if now.joined else "asked",
+            notes=mine,
+            hz=__version__ if now.joined else "",
+            chats=lets_chats(now, self._store.chats(now.id)),
+        )
         who = self._asking.ask(now, "who", hello, Who)
         if who.state != "joined":
             return None
         if not now.joined:
             self._store.change(now.id, "asked", state="joined", until=None)
         self._store.people(now.id, who.people, self._clock(), who.nameless)
+        self._store.set_chats(now.id, there=who.chats)
         greeted = self._store.connection(now.id)
         if greeted is not None and who.notes is not None:
             self._announced[now.id] = who.notes

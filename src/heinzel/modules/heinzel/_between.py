@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._between_chats",
     "heinzel.modules.heinzel._between_doors",
     "heinzel.modules.heinzel._between_rounds",
     "heinzel.modules.heinzel._job_journal",
@@ -37,7 +38,8 @@ from pydantic import ValidationError
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel import PRIVATE_WRITE, LocalWebRuntime
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
-from heinzel.modules.heinzel._between_call import Carrier, Direct, NotThereError, place
+from heinzel.modules.heinzel._between_call import Carrier, Direct, NotThereError, Opener, place
+from heinzel.modules.heinzel._between_chats import Chats
 from heinzel.modules.heinzel._between_doors import ANSWER_PRESS, Doors, narrower
 from heinzel.modules.heinzel._between_erased import ERASED, Erasing, WithErased
 from heinzel.modules.heinzel._between_keys import Keys, b64, new_key, prove, public, seed, unb64
@@ -61,8 +63,9 @@ from heinzel.modules.heinzel._between_models import (
     WorkspaceView,
 )
 from heinzel.modules.heinzel._between_notes import Copies, NoteFiles, digest
+from heinzel.modules.heinzel._between_reach import Here
 from heinzel.modules.heinzel._between_rounds import Asking, Cargo, Rounds, SaidNoError, Visits
-from heinzel.modules.heinzel._between_store import Connection, Store
+from heinzel.modules.heinzel._between_store import Connection, Store, opens_chats
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._mood_journal import mood_words
@@ -163,11 +166,14 @@ class Between(WorkspaceDoors):
         crew: Crew | None = None,
         erasing: Erasing | None = None,
         carrier: Carrier | None = None,
+        opener: Opener | None = None,
+        here: Here | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """`notes`: the folder of all notes; `web`: where this workspace is reached, in the process that serves it.
 
         `crew`: what the notes say about the Heinzels; `erasing`: which of them were deleted for good.
+        `here`: what this workspace knows of its cards; without it none can be pressed from elsewhere.
         """
         self._crew = crew or Crew()
         self._state_dir, self.sessions, self._user = state_dir, sessions, user
@@ -181,10 +187,27 @@ class Between(WorkspaceDoors):
         """Why the notes of this workspace go nowhere now, for its own person."""
         self._asking = Asking(self.store, self._keys, carrier or Direct(), clock)
         self._visits = Visits(
-            self.store, self._asking, self._cargo, notes=self.all_notes, copies=self._copies, clock=clock
+            self.store,
+            self._asking,
+            self._cargo,
+            notes=self.all_notes,
+            copies=self._copies,
+            clock=clock,
+            kept=self._deliver,
         )
         self.rounds = Rounds(self.store, self._visits, self._lapse, clock)
         self.doors = Doors(self.store, self._keys, self, clock)
+        self.chats = Chats(
+            self.store,
+            self._keys,
+            self.doors,
+            opener or Direct(),
+            here=here or Here(cards=lambda _: (), lasting=lambda *_: True),
+            lives_here=self.lives_here,
+            as_owner=self.as_owner,
+            nudge=self.rounds.nudge,
+            clock=clock,
+        )
 
     # The doors, for the web server ------------------------------------------------------------------------------------
 
@@ -237,7 +260,7 @@ class Between(WorkspaceDoors):
         )
 
     def _view(self, each: Connection) -> WorkspaceView:
-        joined = each.joined
+        joined, chats = each.joined, self.store.chats(each.id)
         return WorkspaceView(
             id=each.id,
             name=each.name,
@@ -256,6 +279,10 @@ class Between(WorkspaceDoors):
             handed_heinzels=sorted(self.store.handed(each.id, "heinzel")),
             handed_notes=sorted(self.store.handed(each.id, "note")),
             shown=_shown(each),
+            lets_chats=joined and chats.lets,
+            chats_used=_moment(chats.used),
+            chats="closed" if not (joined and chats.there) else "shut" if chats.shut else "open",
+            kept=sum(not one.why for one in self.store.kept(each.id)),
         )
 
     def _lapse(self) -> None:
@@ -438,6 +465,26 @@ class Between(WorkspaceDoors):
         with contextlib.suppress(OSError):
             self.store.lock(connection.id).unlink(missing_ok=True)
 
+    def _deliver(self, to: Connection) -> None:
+        self.chats.deliver(to)
+
+    def let_chats(self, connection: str, shown: str, *, on: bool) -> WorkspaceView:
+        """The press that opens the chats of this workspace to another one, or ends that; `shown`: what was seen.
+
+        Raises:
+            HeinzelError: If something else would be opened than was shown.
+        """
+        one = self._one(connection)
+        if on and _shown(one) != shown:
+            raise HeinzelError(SHOWN_ANEW)
+        self.chats.let(one, on=on)
+        return self._view(self._one(connection))
+
+    def show_chats(self, connection: str, *, on: bool) -> WorkspaceView:
+        """Open the chats of another workspace here, or not."""
+        self.chats.show(self._one(connection), on=on)
+        return self._view(self._one(connection))
+
     def hand_over(self, connection: str, kind: Handed, what: str, *, on: bool) -> None:
         """Hand a note or a Heinzel over to a workspace that gets only what is handed over, or stop doing so.
 
@@ -476,8 +523,11 @@ class Between(WorkspaceDoors):
             return []
         pages = {(each.workspace, each.session): each for each in self._crew.pages()}
         crew = {each.folder for each in joined if self.of_the_crew(each.folder)}
+        opens = {each.id for each in joined if opens_chats(each, self.store.chats(each.id))}
         return [
-            _neighbour(there, each, pages.get((there.folder, each.id)), believed=there.folder in crew)
+            _neighbour(
+                there, each, pages.get((there.folder, each.id)), believed=there.folder in crew, chats=there.id in opens
+            )
             for there in joined
             for each in there.people or []
         ]
@@ -675,7 +725,7 @@ class Between(WorkspaceDoors):
             self._cargo.given_up(connection, f"{connection.name} cut the connection")
 
 
-def _neighbour(there: Connection, one: Person, page: Page | None, *, believed: bool) -> Neighbour:
+def _neighbour(there: Connection, one: Person, page: Page | None, *, believed: bool, chats: bool) -> Neighbour:
     """One Heinzel of another workspace: what that one said, with what its page says.
 
     `believed`: the copies of its notes count as the crew's word. Of a page that is not, or that may repeat a
@@ -701,6 +751,7 @@ def _neighbour(there: Connection, one: Person, page: Page | None, *, believed: b
         as_of=datetime.fromtimestamp(there.people_at or 0, UTC),
         there=there.there,
         heard=_moment(there.heard),
+        chats=chats,
     )
 
 
