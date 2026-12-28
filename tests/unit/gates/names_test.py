@@ -36,6 +36,8 @@ from heinzel.modules import org, suggest, telemetry
 from heinzel.modules.ai.access import _configured
 from heinzel.modules.heinzel import (
     _about_a_card,
+    _between_chats,
+    _between_reach,
     _claude_subscription_model,
     _claude_verifier,
     _connected_read_set_inputs,
@@ -484,6 +486,16 @@ WHOLE = (
     Shown(
         _unanswered.require_somebody_answers,
         "unit/modules/heinzel_unanswered_test.py::test_a_message_from_an_outside_agent_is_refused_and_nothing_is_kept",
+    ),
+    Shown(
+        _between_chats.Chats._may,
+        "unit/modules/heinzel_between_chats_test.py::"
+        "test_switched_off_there_the_next_request_is_refused_and_an_open_one_no_longer_stands",
+    ),
+    Shown(
+        _between_reach.refusal,
+        "unit/modules/heinzel_between_chats_test.py::test_nothing_slips_through_beside_an_allowed_name",
+        yes="return None",
     ),
     Shown(
         _outside_agents.OutsideAgents.require_let_in,
