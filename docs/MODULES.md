@@ -301,6 +301,9 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Inspect a prior queue attempt without sending again. | — | — | — | `GET /api/heinzel/notification-outcome` |  |  |
 | Inspect the latest inert suggested schedule; it has not been approved or activated. | — | — | — | `GET /api/heinzel/latest-schedule-suggestion-view` |  |  |
 | Inspect the latest inert suggested source; no provider was contacted or approved. | — | — | — | `GET /api/heinzel/latest-source-suggestion-view` |  |  |
+| Show what the AI had before it when it gave one answer: its rules, tools, talk, notes and files. | — | — | — | `GET /api/heinzel/answer-context` |  |  |
+| Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed. | — | — | — | `GET /api/heinzel/context-text` |  |  |
+| Show what one answer did that stays: the notes it wrote, and its steps that did more than look. | — | — | — | `GET /api/heinzel/answer-done` |  |  |
 | Stage an inert model policy for independent human review. | — | — | — | `POST /api/heinzel/propose-model-policy` | yes |  |
 | Read the current exact proposed policy; no permission is granted. | — | — | — | `GET /api/heinzel/model-policy` |  |  |
 | Apply an exact human-confirmed policy; direct callers cannot issue or consume approval. | — | — | — | `POST /api/heinzel/approve-model-grant` | yes |  |

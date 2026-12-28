@@ -30,6 +30,8 @@ What = Literal[
     "rules",
     "note",
     "around",
+    "answer-form",
+    "notes",
 ]
 Can = Literal["see-notes", "change-role", "open-job", "plugin-settings", "connection-settings", "remove"]
 
@@ -48,6 +50,7 @@ class ContextItem(BaseModel):
         default=None, ge=0, description="About how many tokens it would take once it is fetched; null when not known."
     )
     can: Can | None = Field(default=None, description="What the person can do with it; null is nothing.")
+    ref: str | None = Field(default=None, description="What `context-text` takes to show it word for word.")
 
 
 class ContextPart(BaseModel):
@@ -58,7 +61,9 @@ class ContextPart(BaseModel):
         "`connectors` everybody else's; `rules` is how it works and talks, `itself` its task, `around` what it senses."
     )
     tokens: int = Field(ge=0, description="About how many tokens.")
-    items: list[ContextItem] = Field(default=[], description="What it consists of: the 20 largest, largest first.")
+    items: list[ContextItem] = Field(
+        default=[], description="What it consists of, largest first: the 20 largest, or all."
+    )
     more: int = Field(default=0, ge=0, description="How many smaller ones are not listed.")
 
 

@@ -94,6 +94,25 @@ Chosen option: **three tabs of parts that are built once**.
 17. Going back waits until nothing is being answered, and can be undone until the person writes again. No agent has it: a
     Heinzel that could make its person's talk forget would hide what it said.
 
+**What an AI had before it, word for word** (2026-12-28)
+
+18. **Every thing in the context opens and is read as the AI gets it**, in one view: a rule, a tool, a message, what was
+    sensed, a job, a file. The view says its size and where it comes from, and the exact form is one press away. The
+    same view serves the next question and an answer of long ago.
+19. **What an answer had is kept by reference.** After each answer hz writes one list into the chat's journal
+    (`interactive.had`): for each message its place there, its length and a fingerprint. hz's own words and the tools are
+    kept once under their fingerprint (`interactive.had-words`), and the answers that had them name them. There is no
+    second copy of the talk, of a file or of a note.
+20. **Nothing is passed off as what the AI got that isn't.** When somebody reads an old message, hz writes it again as it
+    does for the AI and compares the fingerprints. The view says when these are only the words, when it is as it is
+    today (a note, or a connector that was never fetched), when it is gone and when hz has not kept it. A run of a job
+    keeps no such list, for it holds what the run read. An answer from before says "not recorded".
+21. **Only its person reads it**, in the app: no agent, no other Heinzel and no command. What looks like a key is hidden,
+    as in point 12.
+22. **"About this answer" says what hz has recorded and nothing else**: when, how long, by whom, what was done, changed and
+    used. Closed it reads nothing and speaks of no money. New in the record are the time to the first word, where
+    somebody read along, and the version of hz.
+
 ### Consequences
 
 - Good, because a new part of a Heinzel has a place: a tab and a size, no page of its own.
@@ -101,8 +120,9 @@ Chosen option: **three tabs of parts that are built once**.
 - Bad, because a talk of 14,000 tokens in a room of 200,000 has two measures: how full the AI is, and how long the talk may
   get. Both stand there, the second one beside the choice.
 - Bad, because a longer talk makes each question dearer. The choice says so.
-
 - Bad, because an hz from before going back existed shows and tells the whole talk again when somebody returns to it.
+- Bad, because each answer adds a list of its messages to the journal, about 100 bytes for each.
+- Bad, because a note is shown as it is today: a copy from then would outlive a note its person has deleted.
 
 ### Confirmation
 
@@ -111,3 +131,5 @@ and page go by the same length. `heinzel_done_test.py` puts a made-up key into c
 for it, also in the files on disk. `Inside.test.tsx`, `InsideTabs.test.tsx` and the walk `web/e2e/chat-inside.mjs` hold the
 tabs, the lines and what is read when. `heinzel_rewind_test.py` asks what the AI hears, what a search finds and what the
 sum says after going back and after Undo; `Rewind.test.tsx` holds the row, the question and what comes back.
+`heinzel_context_text_test.py` compares every line of an old answer with what the model was sent, and `About.test.tsx`
+holds the rows and that a closed one reads nothing.

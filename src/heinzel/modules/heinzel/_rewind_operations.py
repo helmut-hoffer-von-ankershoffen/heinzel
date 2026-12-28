@@ -162,7 +162,7 @@ class Rewinds:
             session_id=self._session,
             messages=len(after) + spoken,
             exchanges=len(after),
-            done=_done(events, turns),
+            done=done_in(events, turns),
             text="\n\n".join(message.text for message in found if message.status != "expired"),
             things=[thing for message in found for thing in message.things if thing.here],
             pointed=[each for message in found for each in message.pointed],
@@ -180,14 +180,14 @@ def _first(events: Sequence[SessionEvent], start: int) -> object:
     return next((e.data.get("message_id") for e in events if e.seq == start), None)
 
 
-def _done(events: Sequence[SessionEvent], turns: Sequence[str]) -> list[str]:
+def done_in(events: Sequence[SessionEvent], turns: Sequence[str], most: int | None = _NAMED) -> list[str]:
     """What was done in these turns and stays, in plain words; what only looked is left out."""
     names = dict[str, None]()
     for turn in turns:
         own = [event for event in events if event.turn == turn]
         changed = set(tools_called(own, turn))
         names |= dict.fromkeys(name for name, how in steps_of(own, turn) if how == "completed" and name in changed)
-    return list(dict.fromkeys(plain(name, done=True) for name in names))[:_NAMED]
+    return list(dict.fromkeys(plain(name, done=True) for name in names))[:most]
 
 
 def register_rewind_operations(module: Module) -> None:
@@ -227,4 +227,4 @@ def register_rewind_operations(module: Module) -> None:
         return Rewound(session_id=session_id, messages=0, exchanges=0)
 
 
-__all__ = ["Rewinds", "Rewound", "register_rewind_operations"]
+__all__ = ["Rewinds", "Rewound", "done_in", "register_rewind_operations"]

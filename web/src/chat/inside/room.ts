@@ -1,5 +1,7 @@
 // How full a Heinzel's room is and with what: tokens as its AI counts them, and pages, which a person knows.
+
 import type { SchemaHeinzelModulesHeinzelContextModelsChatContext } from "@/api/schema";
+import { plainText } from "@/chat/answer/plainText";
 import { t } from "@/i18n";
 import { displayName } from "@/layout/settingsSections";
 
@@ -146,8 +148,18 @@ export function nextCost({ next_usd, next_usd_cold, cached_until }: Room, now = 
 export function itemName({ what, id, name }: RoomItem, heinzel: string, text: (id: string) => string): string {
   const words = id && (what === "yours" || what === "its" || what === "run") ? text(id) : "";
   if (words) return t(what === "yours" ? "room.what.yoursSays" : "room.what.itsSays", { name: heinzel, words });
+  if (what === "around" && id && text(id)) return t("room.what.aroundBeside", { words: text(id) });
   if (what === "plugin" && name) return displayName(name);
   return name || t(`room.what.${what}`, { name: heinzel });
+}
+
+const LINK = /!?\[([^\]]+)\]\(\S+?\)/g;
+const FIRST_WORDS = 90;
+/** So much of a message that one knows which it is. */
+export function firstWords(text: string): string {
+  const plain = plainText(text.replace(LINK, "$1"));
+  const words = plain.replace(/\s+/g, " ").trim();
+  return words.length > FIRST_WORDS ? `${words.slice(0, FIRST_WORDS).trimEnd()}…` : words;
 }
 
 /** hz keeps so many added lines, each so long. */

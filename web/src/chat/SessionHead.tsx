@@ -1,4 +1,5 @@
 import type { SchemaSessionMessage } from "@/api/schema";
+import { HadWindow } from "@/chat/answer/HadWindow";
 import type { DurableChat } from "@/chat/DurableSession";
 import { HeinzelHeader } from "@/chat/HeinzelHeader";
 import { Inside } from "@/chat/inside/Inside";
@@ -69,6 +70,7 @@ export function SessionHead({ chat }: { chat: DurableChat }) {
       />
       <ModelWindow of={model} name={heinzelName} messages={query.data?.messages ?? NONE} />
       <RoomWindow of={room} sessionId={sessionId} name={heinzelName} messages={query.data?.messages ?? NONE} />
+      <HadWindow sessionId={sessionId} name={heinzelName} messages={query.data?.messages ?? NONE} />
       {toolLogOpen && (
         <ToolLog
           items={activity.isError ? null : activity.data?.items}

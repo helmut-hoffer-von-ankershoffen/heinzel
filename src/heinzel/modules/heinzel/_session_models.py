@@ -358,6 +358,17 @@ class SessionMessage(BaseModel):
         ge=0,
         allow_inf_nan=False,
     )
+    first_word_seconds: float | None = Field(
+        default=None,
+        ge=0,
+        description="How long that turn worked until its first word was on the screen; absent when nobody read along.",
+        exclude_if=lambda value: value is None,
+    )
+    hz_version: str | None = Field(
+        default=None,
+        description="The version of hz that wrote this reply, if recorded.",
+        exclude_if=lambda value: value is None,
+    )
     used: TurnUse | None = Field(default=None, description="What the AI read and wrote for this reply, if recorded.")
     ran_on: RanOn | None = Field(
         default=None,

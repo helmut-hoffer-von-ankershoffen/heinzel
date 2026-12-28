@@ -4,6 +4,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._answer_done",
     "heinzel.modules.heinzel._chat_room",
     "heinzel.modules.heinzel._context_operations",
     "heinzel.modules.heinzel._next_in_line",
@@ -23,6 +24,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from heinzel import CurrentUser, HeinzelError, Module
+from heinzel.modules.heinzel._answer_done import register_answer_done
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._context_operations import register_context_operations
 from heinzel.modules.heinzel._next_in_line import hand_on
@@ -47,6 +49,7 @@ def register_turn_operations(module: Module) -> None:
     module.service(FirstAnswer, _first_answer)
     register_context_operations(module)
     register_rewind_operations(module)
+    register_answer_done(module)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
     def answer_chat(

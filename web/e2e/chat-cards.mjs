@@ -602,6 +602,17 @@ function answersOf(state) {
           ...{ exchanges: 1, done: [], text: goes[0].text, things: goes[0].things ?? [], pointed: [] },
         };
       },
+      "/api/heinzel/answer-done": (_, query) => ({
+        session_id: pip,
+        turn_id: query.get("turn_id"),
+        did: [],
+        notes: [],
+      }),
+      "/api/heinzel/answer-context": (_, query) => ({
+        ...{ session_id: pip, turn_id: query.get("turn_id"), recorded: true, at: at(2), model: "a-model", tokens: 900 },
+        parts: [{ kind: "rules", tokens: 900, more: 0, items: [{ ...{ what: "rules", ref: "rules" }, tokens: 900 }] }],
+        waiting: [],
+      }),
       "/api/heinzel/tool-activity": none,
       "/api/heinzel/input-snapshot-history": none,
       "/api/heinzel/jobs": jobs,
@@ -855,6 +866,16 @@ const RULES = [
     async ({ page }) => {
       await page.waitForFunction(() => document.activeElement?.matches("form textarea"));
       assert.equal(await page.getByRole("button", { name: /^Approve/ }).count(), 0, "nothing goes out meanwhile");
+    },
+  ],
+  [
+    /^Look at it$/,
+    async ({ page }) => {
+      const had = page.getByRole("complementary", { name: "What Pip had in mind" });
+      await had.getByRole("button", { name: /^Its instructions/ }).waitFor();
+      await page.keyboard.press("Escape");
+      await had.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.textContent === "Look at it");
     },
   ],
   [/^Look in Sent$/, did("look", UNSURE.id)],

@@ -754,3 +754,12 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
     animation: hz-view-progress 1.4s ease-in-out infinite;
   }
 }
+
+/* Words found in a text that is being read (chat/reading/find.ts). */
+::highlight(reading-found) {
+  background-color: color-mix(in oklab, var(--color-warn) 25%, transparent);
+}
+::highlight(reading-found-now) {
+  background-color: var(--color-warn);
+  color: var(--color-background);
+}

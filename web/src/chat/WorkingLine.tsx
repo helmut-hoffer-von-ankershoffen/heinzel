@@ -130,34 +130,6 @@ export function WorkingLine({
   );
 }
 
-/** Under an answer: how many steps it took and for how long, and the steps when they are asked for. */
-export function StepsTaken({
-  sessionId,
-  turnId,
-  steps,
-  seconds,
-  children,
-}: {
-  sessionId: string;
-  turnId: string;
-  steps: number;
-  seconds?: number | null;
-  /** The exact record, under the plain words. */
-  children?: ReactNode;
-}) {
-  const count = steps === 1 ? t("chat.steps.one") : t("chat.steps.many", { count: String(steps) });
-  return (
-    <div data-steps-taken="" className="min-w-0 text-xs text-muted-foreground">
-      <Fold summary={<span>{t("answer.more")}</span>}>
-        <p>{typeof seconds === "number" ? `${count} · ${clock(seconds)}` : count}</p>
-        <StepList sessionId={sessionId} turnId={turnId}>
-          {children}
-        </StepList>
-      </Fold>
-    </div>
-  );
-}
-
 /** Closed until it is asked for; what it holds is read only then. */
 export function Fold({ summary, children }: { summary: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -180,7 +152,7 @@ const ENDED: Partial<Record<SchemaTurnStep["status"], MessageKey>> = {
   dropped: "chat.steps.dropped",
 };
 
-function StepList({
+export function StepList({
   sessionId,
   turnId,
   step,

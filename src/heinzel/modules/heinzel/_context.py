@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._beside",
+    "heinzel.modules.heinzel._context_had",
     "heinzel.modules.heinzel._context_kept",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._never_answered",
@@ -31,6 +32,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._beside import BESIDE
+from heinzel.modules.heinzel._context_had import FORM, Had, had_by
 from heinzel.modules.heinzel._context_kept import (
     ANSWERING,
     CLAUDE_WINDOW,
@@ -139,24 +141,29 @@ def can_sum_up(crud: "SessionCrud", session: str, events: list[SessionEvent], ta
 class _Parts:
     """Turns lengths into tokens, and things into parts with the largest first."""
 
-    def __init__(self, rate: float) -> None:
-        self._rate = rate
+    def __init__(self, rate: float, *, every: bool = False) -> None:
+        self._rate, self._every = rate, every
         self.all: list[ContextPart] = []
 
     def tokens(self, length: int) -> int:
         return round(length * self._rate)
 
     def item(self, what: What, length: int, **more: Any) -> ContextItem:  # noqa: ANN401 - fields of the item
-        return ContextItem(what=what, tokens=self.tokens(length), **more)
+        return ContextItem(what=what, tokens=self.tokens(length), **_known(more))
 
     def add(self, kind: Kind, items: Iterable[ContextItem]) -> int:
         """Keep the part unless it is empty; how many tokens it takes."""
         ordered = sorted(items, key=lambda item: item.tokens, reverse=True)
         tokens = sum(item.tokens for item in ordered)
         if ordered:
-            more = max(0, len(ordered) - LISTED)
-            self.all.append(ContextPart(kind=kind, tokens=tokens, items=ordered[:LISTED], more=more))
+            listed = ordered if self._every else ordered[:LISTED]
+            self.all.append(ContextPart(kind=kind, tokens=tokens, items=listed, more=len(ordered) - len(listed)))
         return tokens
+
+
+def _known(more: dict[str, Any]) -> dict[str, Any]:
+    """What this item can hold: an hz that updated itself still has the class it started with (ADR 0180)."""
+    return {name: value for name, value in more.items() if name in ContextItem.model_fields}
 
 
 def _what(role: str) -> What:
@@ -167,14 +174,14 @@ def _of_the_talk(parts: _Parts, told: Told) -> list[ContextItem]:
     held = told.held
     before = told.entries[: len(told.entries) - len(held)]
     items = [
-        parts.item("summary", _size(entry), can="see-notes")
+        parts.item("summary", _size(entry), can="see-notes", ref="summary")
         if entry["role"] == "summary_of_older_messages"
         else parts.item("note", _size(entry))
         for entry in before
     ]
     for event, entry in zip(held, told.entries[len(before) :], strict=True):
         message = event.data.get("message_id")
-        said = {"id": message if isinstance(message, str) else None, "seq": event.seq}
+        said = {"id": message if isinstance(message, str) else None, "seq": event.seq, "ref": f"message:{event.seq}"}
         words = {name: value for name, value in entry.items() if name not in {"things", BESIDE}}
         items.append(parts.item(_what(entry["role"]), _size(words), **said))
     return items
@@ -184,7 +191,7 @@ def _around(parts: _Parts, told: Told) -> list[ContextItem]:
     """What hz said beside those messages of its surroundings and of how it is."""
     held = told.held
     return [
-        parts.item("around", length, seq=event.seq)
+        parts.item("around", length, id=event.data.get("message_id"), seq=event.seq, ref=f"beside:{event.seq}")
         for event, entry in zip(held, told.entries[len(told.entries) - len(held) :], strict=True)
         if (length := sum(map(_size, entry.get(BESIDE, ()))))
     ]
@@ -209,6 +216,7 @@ def _files(  # noqa: PLR0913, PLR0917 - the chat, and what the last request held
             id=file,
             name=here[file].name,
             can="remove",
+            ref=f"file:{file}",
         )
         for file in given
         if file in here
@@ -220,7 +228,8 @@ def _asked_now(parts: _Parts, crud: "SessionCrud", session: str, waiting: Sessio
     if waiting is None:
         return []
     message = crud.read_message(session, waiting)
-    return [parts.item("yours", _size({"role": message.role, "text": message.text}), id=message.id, seq=waiting.seq)]
+    said = {"id": message.id, "seq": waiting.seq, "ref": f"message:{waiting.seq}"}
+    return [parts.item("yours", _size({"role": message.role, "text": message.text}), **said)]
 
 
 def _of_itself(parts: _Parts, crud: "SessionCrud", session: str, talk: Talk) -> list[ContextItem]:
@@ -230,28 +239,48 @@ def _of_itself(parts: _Parts, crud: "SessionCrud", session: str, talk: Talk) -> 
     said = cast("dict[str, Any]", json.loads(heard[heard.index("{") :])) if heard else {}
     ids = {each.job.title: each.job.job_id for each in JobJournal(crud).standing(session).jobs} if said else {}
     found = (
-        [parts.item("role", _size(said["you_are_there_for"]), can="change-role")] if "you_are_there_for" in said else []
+        [parts.item("role", _size(said["you_are_there_for"]), can="change-role", ref="role")]
+        if "you_are_there_for" in said
+        else []
     )
     lengths = [_size(said.get("you_are_there_for", ""))] if found else []
-    for job in said.get("your_jobs", []):
+    for at, job in enumerate(said.get("your_jobs", [])):
         lengths.append(_size(job))
-        found.append(parts.item("job", lengths[-1], name=job["title"], id=ids.get(job["title"]), can="open-job"))
+        about = {"name": job["title"], "id": ids.get(job["title"]), "ref": f"job:{at}"}
+        found.append(parts.item("job", lengths[-1], can="open-job", **about))
     if "other_heinzels" in said:
         lengths.append(_size(said["other_heinzels"]))
-        found.append(parts.item("other-heinzels", lengths[-1]))
-    return [*found, parts.item("note", max(0, rest - sum(lengths)))]
+        found.append(parts.item("other-heinzels", lengths[-1], ref="others"))
+    return [*found, parts.item("note", max(0, rest - sum(lengths)), ref="front")]
 
 
 def _of_the_tools(parts: _Parts, places: Iterable[Place]) -> list[ContextItem]:
     """The tools that go along with every question."""
     return [
-        parts.item("hz-tools", each.length, tools=each.tools)
+        parts.item("hz-tools", each.length, tools=each.tools, ref=f"place:{OWN}")
         if each.name == OWN
         else parts.item(
-            "mcp-server", each.length, name=each.name, id=each.name, tools=each.tools, can="connection-settings"
+            "mcp-server",
+            each.length,
+            name=each.name,
+            id=each.name,
+            tools=each.tools,
+            can="connection-settings",
+            ref=f"place:{each.name}",
         )
         for each in places
         if each.length
+    ]
+
+
+def _of_the_rules(parts: _Parts, length: int, had: Had | None) -> list[ContextItem]:
+    """The rules, and how an answer is handed over by itself, where hz knows how long that was."""
+    form = had.form.length if had is not None and had.form is not None else 0
+    if not 0 < form < length:
+        return [parts.item("rules", length, ref="rules")]
+    return [
+        parts.item("rules", length - form, ref="rules"),
+        parts.item("answer-form", form, ref=f"place:{FORM}"),
     ]
 
 
@@ -267,6 +296,7 @@ def _not_fetched(parts: _Parts, places: Iterable[Place]) -> list[ContextItem]:
             on_demand=True,
             waits=parts.tokens(each.waits) if each.waits is not None else None,
             can="connection-settings",
+            **_known({"ref": f"place:{each.name}"}),
         )
         for each in places
         if not each.length
@@ -295,12 +325,19 @@ def _answers_next(seen: Measured, choice: "PluginTurnChoice | None") -> bool:
     return (seen.asked or seen.model) == choice.offer.id and seen.access in {None, choice.source.name}
 
 
-def context_of(
-    crud: "SessionCrud", session: str, room: int, choice: "PluginTurnChoice | None", *, known: bool = True
+def context_of(  # noqa: PLR0913 - the chat, and what answers it next
+    crud: "SessionCrud",
+    session: str,
+    room: int,
+    choice: "PluginTurnChoice | None",
+    *,
+    known: bool = True,
+    every: bool = False,
 ) -> ChatContext:
     """How full the AI's memory of this chat is; `room`: how much of the talk goes along, `choice`: a plugin's model.
 
-    Not `known`: which AI answers next can't be said right now, so what the last one was stands.
+    Not `known`: which AI answers next can't be said right now, so what the last one was stands. `every`: nothing is
+    left out of the lists.
     """
     events = answerable(crud, session, crud.repository.control_read(session).events)
     now, waiting = datetime.now(UTC), first_unanswered(events)
@@ -311,11 +348,11 @@ def context_of(
     same = seen is not None and (live is not None or not known or _answers_next(seen, choice))
     until = _cached_until(seen if same else None, by_key=choice is not None and choice.source.billing != "plan")
     warm = until is not None and until > now
-    parts = _Parts(seen.rate if seen is not None else _RATE)
+    parts = _Parts(seen.rate if seen is not None else _RATE, every=every)
     in_talk = parts.add("talk", [*_of_the_talk(parts, talk.told), *_asked_now(parts, crud, session, waiting)])
     in_talk += parts.add("around", _around(parts, talk.told))  # it stands between the messages and takes their room
     if live is not None and seen is not None and live.last is seen and seen.worked:
-        parts.add("work", [ContextItem(what="tool-answers", tokens=seen.worked)])
+        parts.add("work", [ContextItem(what="tool-answers", tokens=seen.worked, **_known({"ref": "work"}))])
     chosen = choice.offer.context_window if choice is not None else CLAUDE_WINDOW
     held = seen.files if seen is not None else {}
     if live is None or live.last is not seen:  # the next question takes them as `Things` does, whoever answered before
@@ -328,7 +365,7 @@ def context_of(
     tools, waiting_places = _of_the_tools(parts, places), _not_fetched(parts, places)
     parts.add("tools", [each for each in tools if each.what == "hz-tools"])
     parts.add("connectors", [each for each in tools if each.what != "hz-tools"])
-    parts.add("rules", [parts.item("rules", seen.rules if seen is not None else _RULES)])
+    parts.add("rules", _of_the_rules(parts, seen.rules if seen is not None else _RULES, had_by(crud, session, events)))
     parts.add("itself", _of_itself(parts, crud, session, talk))
     used = sum(part.tokens for part in parts.all)
     limit = seen.limit if seen is not None and same else chosen
@@ -353,8 +390,8 @@ def context_of(
         answering=live is not None,
         parts=parts.all,
         on_demand=sum(place.tools for place in places if place.length == 0),
-        waiting=waiting_places[:LISTED],
-        waiting_more=max(0, len(waiting_places) - LISTED),
+        waiting=waiting_places if every else waiting_places[:LISTED],
+        waiting_more=0 if every else max(0, len(waiting_places) - LISTED),
         talk=in_talk,
         talk_room=room_tokens,
         questions_left=max(0, int((room_tokens - in_talk) / each)) if each else None,

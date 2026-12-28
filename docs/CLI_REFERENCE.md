@@ -1484,6 +1484,7 @@ $ hz heinzel chat-context [OPTIONS] {session_id}
 
 **Options**:
 
+* `--every / --no-every`: List every single thing, not only the 20 largest of a part.  [default: no-every]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

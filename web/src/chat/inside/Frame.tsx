@@ -1,7 +1,17 @@
 // Where something about this chat opens: a column beside it, a window above the message field, or on a phone a sheet
 // from below. What covers the chat closes on Escape, on a press beside it and by a finger that takes it away; the button
 // that opened it stays in sight and closes it too, and so does the panel's own cross.
-import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { ReadingSlot } from "@/chat/reading/slot";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
@@ -47,11 +57,16 @@ type Props = {
   onClose: () => void;
   /** As a sheet it is no higher than what stands in it. */
   fits?: boolean;
+  /** Above the message field it has room for a text to be read. */
+  roomy?: boolean;
   children: ReactNode;
 };
 
-export function Frame({ form, label, opener, onClose, fits = false, children }: Readonly<Props>) {
+export function Frame({ form, label, opener, onClose, fits = false, roomy = false, children }: Readonly<Props>) {
   const pane = useRef<HTMLElement>(null);
+  const under = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<HTMLElement | null>(null);
+  const slot = useMemo(() => ({ place, under }), [place]);
   const [within, setWithin] = useState(false);
   // Beside the chat it covers nothing and stays: there Escape is its own only while the keyboard is in it.
   usePaneFocus({
@@ -68,12 +83,13 @@ export function Frame({ form, label, opener, onClose, fits = false, children }: 
   }, [form, onClose]);
   const { head, foot, right } = useBetween(pane, form);
   const { panel, width } = useContext(ChatPlaceContext);
-  const place = {
+  const stands = {
     column: { width },
     above: {
       right: right + GAP,
       bottom: foot + GAP,
-      width: `min(24rem, calc(100% - ${right + 2 * GAP}px))`,
+      width: `min(${roomy ? 36 : 24}rem, calc(100% - ${right + 2 * GAP}px))`,
+      ...(roomy ? { minHeight: `min(30rem, calc(100% - ${head + foot + 2 * GAP}px))` } : {}),
       maxHeight: `calc(100% - ${head + foot + 2 * GAP}px)`,
     },
     sheet: fits ? { maxHeight: `calc(100% - ${head}px - 2.5rem)` } : { top: `calc(${head}px + 2.5rem)` },
@@ -95,7 +111,7 @@ export function Frame({ form, label, opener, onClose, fits = false, children }: 
         data-form={form}
         onFocus={() => setWithin(true)}
         onBlur={(event) => setWithin(event.currentTarget.contains(event.relatedTarget as Node | null))}
-        style={place}
+        style={stands}
         className={cn(
           "inside-panel absolute z-20 flex flex-col bg-background outline-none",
           form === "column" && "inset-y-0 border-border",
@@ -115,7 +131,17 @@ export function Frame({ form, label, opener, onClose, fits = false, children }: 
             <span aria-hidden className="h-1 w-10 rounded-full bg-icon" />
           </Button>
         )}
-        {children}
+        <div ref={under} className="contents">
+          <ReadingSlot.Provider value={slot}>{children}</ReadingSlot.Provider>
+        </div>
+        {/* What is read takes the place of all but the grip of a sheet. */}
+        <div
+          ref={setPlace}
+          className={cn(
+            "absolute inset-x-0 bottom-0 z-10 overflow-hidden bg-background empty:hidden",
+            form === "sheet" ? "top-8" : "top-0",
+          )}
+        />
       </aside>
     </>
   );
