@@ -124,6 +124,15 @@ def test_an_answer_to_a_card_of_another_task_opens_nothing_here(outside, monkeyp
     assert refused(outside, task) == ENOUGH
 
 
+def test_whether_another_agent_may_hear_opens_nothing_here(outside, monkeypatch):  # noqa: F811
+    reads(outside, "Birch", "mail")
+    outside.done(NELE, task="When does the choir meet?", to="Birch")
+    monkeypatch.setattr(OutsideTasks, "look", lambda *_: [])
+    task = full(outside)
+    press(outside, asks(outside)[0], yes=True)
+    assert refused(outside, task) == ENOUGH
+
+
 @pytest.mark.parametrize("way", ["web-session", "web-device"])
 def test_a_message_from_the_app_or_the_phone_opens_six_more(quiet, way):
     task = full(quiet)
