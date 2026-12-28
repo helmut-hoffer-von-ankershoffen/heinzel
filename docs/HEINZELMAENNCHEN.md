@@ -423,10 +423,16 @@ hz heinzel task-wait <task-id> --named "Claude Code" --program claude-code --jso
 hz heinzel task-say <task-id> "The one in front of the house" --named "Claude Code" --program claude-code --json
 ```
 
+If two of your Heinzels have the same name, `--to` also takes the id of a chat, which stands in its address
+(`?chat=hz-...`).
+
 `task-wait` ends with 0 when the task is done, with 1 when it failed, was declined or stopped, with 2 when it asks the agent
 something or needs you, and with 75 when its time is over (`--most`, in seconds).
 
 What a Heinzel would change or send for an agent waits for your own press. If you say no, the agent hears that too.
+
+An agent can say six things in one task, the task itself included. Then hz takes no more from it until you answer a card
+of that task or write to the Heinzel yourself, in the app or on your phone.
 
 ### 15. Schedule a Heinzel that thinks
 
