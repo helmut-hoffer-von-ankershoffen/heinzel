@@ -9,10 +9,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._code_tools",
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._answer_language",
     "heinzel.modules.heinzel._beside",
+    "heinzel.modules.heinzel._code_tools",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._context_kept",

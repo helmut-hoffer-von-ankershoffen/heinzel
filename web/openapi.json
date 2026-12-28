@@ -13840,6 +13840,12 @@
             "title": "Folders",
             "type": "array"
           },
+          "history": {
+            "default": false,
+            "description": "Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.",
+            "title": "History",
+            "type": "boolean"
+          },
           "machine": {
             "description": "What the computer is called whose folder this is.",
             "title": "Machine",
@@ -43178,7 +43184,7 @@
           "changes": {
             "default": "",
             "description": "What is different.",
-            "maxLength": 6010,
+            "maxLength": 20000,
             "title": "Changes",
             "type": "string"
           },

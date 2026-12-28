@@ -16607,6 +16607,12 @@ export interface components {
              */
             folders: components["schemas"]["Folder"][];
             /**
+             * History
+             * @description Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.
+             * @default false
+             */
+            history: boolean;
+            /**
              * Machine
              * @description What the computer is called whose folder this is.
              */

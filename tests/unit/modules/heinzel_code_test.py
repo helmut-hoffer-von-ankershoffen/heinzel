@@ -17,6 +17,7 @@ from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._data_journal import STRANGER, note_stranger
 from heinzel.modules.heinzel._repository_copy import copies_of, copy_named
 from heinzel.modules.heinzel._thing_journal import ThingJournal
+from heinzel.services.core._git import CommandFailed
 from heinzel.testing import process_hang
 from tests.unit.modules.heinzel_command_card_test import cards, press
 from tests.unit.modules.heinzel_command_test import (
@@ -150,7 +151,9 @@ def test_a_bug_goes_from_the_issue_to_a_tested_commit_and_waits_for_a_press(ada,
     [card] = cards(ada)
     assert card.arguments["to"] == str(ada.away)
     assert card.arguments["commit"] == git(at, "rev-parse", "HEAD")
-    assert "price.py | 2 +-" in card.arguments["changes"]
+    first, named, _, commits, commit = card.arguments["changes"].splitlines()
+    assert (first, named) == ("1 file, 1 line added and 1 removed:", "price.py  +1 -1")
+    assert (commits, commit.split(" ", 1)[1]) == ("1 commit, the newest first:", "fix: the third piece is free")
 
 
 def test_a_press_sends_the_commit_to_a_branch_of_its_own(ada, shop):
@@ -180,19 +183,20 @@ def test_long_tests_go_on_in_the_background_and_the_heinzel_hears_how_they_ended
     assert "failed with exit code 1" in text
 
 
-def test_a_command_in_the_copy_never_writes_git_data_nor_sees_the_persons_folder(ada, shop):
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["echo x >> .git/config || mkdir .git/hooks", "echo x > .GIT/commondir"],
+        ["mv .git away", "ln .git/config mine && echo x >> mine"],
+        ["mkdir -p one/.git", "mkdir two; git -C two init"],
+        ["git config core.fsmonitor ./evil || git commit --allow-empty -m x", "cat {shop}/price.py || ls {shop}"],
+    ],
+    ids=["by hand", "moved or linked", "a second one", "with git, and the person's folder"],
+)
+def test_a_command_in_the_copy_never_writes_git_data_nor_sees_the_persons_folder(ada, shop, lines):
     at = begins(ada)
     config, head = (at / ".git/config").read_bytes(), git(at, "rev-parse", "HEAD")
-    lines = [
-        "echo x >> .git/config || mkdir .git/hooks",
-        "echo x > .GIT/commondir",
-        "mv .git away",
-        "ln .git/config mine && echo x >> mine",
-        "mkdir -p one/.git",
-        "mkdir two; git -C two init",
-        "git config core.fsmonitor ./evil || git commit --allow-empty -m x",
-        f"cat {shop}/price.py || ls {shop}",
-    ]
+    lines = [each.format(shop=shop) for each in lines]
     [said] = does(ada, ("run", {"commands": [one(line, folder=str(at)) for line in lines]}))
     assert said.count("failed with exit code") == len(lines), said
     assert (at / ".git/config").read_bytes() == config
@@ -302,6 +306,162 @@ def test_what_the_person_has_not_pushed_never_goes_along(ada, shop):
     [said] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
     assert "1 commits of your person in “shop” are only on this Mac" in said
     assert cards(ada) == []
+
+
+SECRET = "larch-4711"
+ADDRESSES = [
+    f"http://ada:{SECRET}@git.example.org/shop.git",
+    f"git://ada:{SECRET}@git.example.org/shop.git",
+    f"https://ada:{SECRET}@git.example.org/shop.git",
+    f"https://{SECRET}@git.example.org/shop.git",
+    f"ssh://ada:{SECRET}@git.example.org/shop.git",
+    f"ftp://ada:{SECRET}@git.example.org/shop.git",
+    f"ada:{SECRET}@git.example.org:shop.git",
+    f"http::https://ada:{SECRET}@git.example.org/shop.git",
+    f"https://ada:{SECRET}@[git.example.org/shop.git",
+]
+
+
+def test_a_password_in_the_address_is_never_repeated(ada, shop):
+    begins(ada)
+    fixes(ada)
+    does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    with ada.user.local("web-session"):
+        copy = copy_named(ada.kernel.settings, ada.crud, ada.session, "")
+    for address in ADDRESSES:
+        git(shop, "remote", "set-url", "origin", address)
+        with pytest.raises(HeinzelError, match="can't use the address") as refused:
+            _code_send.where_to(copy)
+        assert SECRET not in f"{refused.value}{refused.value.__cause__}"
+    git(shop, "remote", "set-url", "origin", ADDRESSES[0])
+    [said] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    assert "can't use the address" in said
+    pressed = press(ada, cards(ada)[0])
+    assert pressed.status == "failed"
+    assert "can't use the address" in pressed.result
+    assert SECRET not in said + "".join(each.model_dump_json() for each in cards(ada))
+
+
+def test_what_git_and_gh_say_loses_what_somebody_signs_in_with(ada, monkeypatch):
+    begins(ada)
+    fixes(ada)
+    with ada.user.local("web-session"):
+        copy = copy_named(ada.kernel.settings, ada.crud, ada.session, "")
+    real = _code_send._OUT
+
+    def fails(command, cwd):
+        if command[0] == "gh" or "push" in command:
+            raise CommandFailed(command, f"{'x' * 480} no way to https://ada:{SECRET}@git.example.org/shop.git")
+        return real(command, cwd)
+
+    monkeypatch.setattr(_code_send, "_OUT", fails)
+    with pytest.raises(HeinzelError, match="could not push") as refused:
+        _code_send._sent(copy, str(ada.away), copy.head())
+    said = _code_send._opened(copy, "git@github.com:ada/shop.git", "fix", "x")
+    assert "could not be opened" in said
+    assert "larch" not in f"{refused.value}{refused.value.__cause__}{said}"
+
+
+@pytest.mark.parametrize(
+    ("gets", "sends", "same"),
+    [
+        ("https://git.example.org/ada/shop", "git@git.example.org:ada/shop.git", True),
+        ("https://git.example.org/ada/shop.git", "ssh://git@git.example.org/ada/shop.git", True),
+        ("https://git.example.org/ada/shop.git", "git@git.example.org:bob/shop.git", False),
+        ("https://git.example.org/ada/shop.git", "https://git.example.com/ada/shop.git", False),
+        ("https://git.example.org:8443/ada/shop.git", "https://git.example.org/ada/shop.git", False),
+    ],
+)
+def test_one_place_may_be_written_in_two_ways(gets, sends, same):
+    assert (_code_send._place(gets) == _code_send._place(sends)) is same
+
+
+def test_a_folder_that_gets_from_one_place_and_sends_to_another_sends_nothing(ada, shop, tmp_path):
+    subprocess.run(["git", "init", "-q", "--bare", str(tmp_path / "other.git")], check=True, timeout=process_hang())
+    git(shop, "remote", "set-url", "--push", "origin", str(tmp_path / "other.git"))
+    begins(ada)
+    fixes(ada)
+    [said] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    assert "gets its commits from one place and sends them to another" in said
+    assert cards(ada) == []
+
+
+def commits(ada, message: str) -> None:
+    [said] = does(ada, ("code_commit", {"message": message}))
+    assert "Committed" in said
+
+
+def test_the_card_names_every_file_before_the_commits_however_long_those_are(ada):
+    at = begins(ada)
+    (at / "price.py").write_text(PRICE.replace("4", "3"))
+    (at / "passing.txt").write_text("for a while")
+    commits(ada, "a" * 3500)
+    (at / "passing.txt").unlink()
+    (at / "zoë.txt").write_text("x\n")
+    commits(ada, "b" * 3500)
+    for each in range(150):
+        (at / f"a-new-file-with-a-long-name-{each:03}.txt").write_text("x\n")
+    commits(ada, "many")
+    does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    changes = cards(ada)[0].arguments["changes"]
+    first, *lines = changes.splitlines()
+    assert first == "153 files, 152 lines added and 1 removed:"
+    named = {line.split("  ")[0] for line in lines[: lines.index("")]}
+    new = {f"a-new-file-with-a-long-name-{each:03}.txt" for each in range(150)}
+    assert named == {"price.py", "zoë.txt", "passing.txt", *new}
+    assert "passing.txt  (changed and put back; its state in between goes along)" in lines
+    assert [len(line) for line in lines[lines.index("") + 2 :]][1:] == [101, 101]
+
+
+def test_the_card_says_how_many_files_it_does_not_name(ada, monkeypatch):
+    monkeypatch.setattr(_code_send, "_ROOM", 1000)
+    at = begins(ada)
+    for each in range(60):
+        (at / f"new-{each:03}.txt").write_text("x\n")
+    commits(ada, "many")
+    does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    changes = cards(ada)[0].arguments["changes"]
+    named = changes.count("\nnew-")
+    assert 0 < named < 60
+    assert len(changes) <= 1000
+    assert changes.startswith(f"60 files, 60 lines added and 0 removed. {60 - named} of them are NOT named here")
+
+
+def test_three_cards_wait_at_most(ada):
+    begins(ada)
+    fixes(ada)
+    said = does(ada, *[("code_send", {"title": f"fix {each}", "text": "x"}) for each in range(4)])
+    assert ["stands on a card" in each for each in said] == [True, True, True, False]
+    assert "3 cards with commits of yours wait already" in said[3]
+    assert len(cards(ada)) == 3
+
+
+def test_no_hook_of_the_person_runs_at_the_push(ada, shop, tmp_path):
+    hooks, ran = tmp_path / "hooks", tmp_path / "ran"
+    hooks.mkdir()
+    (hooks / "pre-push").write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+    (hooks / "pre-push").chmod(0o700)
+    (Path.home() / ".gitconfig").write_text(f'[core]\n\thooksPath = "{hooks}"\n')
+    git(shop, "push", "-q", "origin", "main:tried")
+    assert ran.exists()  # the person's own push runs it
+    ran.unlink()
+    begins(ada)
+    fixes(ada)
+    does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    pressed = press(ada, cards(ada)[0])
+    assert pressed.status == "done", pressed.result
+    assert not ran.exists()
+
+
+def test_a_second_repository_in_the_copy_is_not_committed(ada):
+    at = begins(ada)
+    (at / "deep/inner").mkdir(parents=True)
+    git(at / "deep/inner", "init", "-q")
+    git(at / "deep/inner", "commit", "-q", "--allow-empty", "-m", "x")
+    head = git(at, "rev-parse", "HEAD")
+    [said] = does(ada, ("code_commit", {"message": "x"}))
+    assert "“deep/inner” is a repository of its own inside the copy" in said
+    assert git(at, "rev-parse", "HEAD") == head
 
 
 @pytest.mark.parametrize("what", ["another commit", "another place"])

@@ -8,7 +8,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._job_operations",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._thing_fence",
     "heinzel.modules.heinzel._thing_folder",
@@ -18,12 +20,15 @@ __lazy_modules__ = [
 
 import base64
 import binascii
+from pathlib import Path
 from typing import Annotated, Final
 
 from pydantic import Field, JsonValue
 
-from heinzel import CurrentUser, HeinzelError, Module
+from heinzel import CurrentUser, HeinzelError, Kernel, Module
+from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._job_operations import owner_only
+from heinzel.modules.heinzel._repository_copy import can_be_copied
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._thing_fence import can_open
@@ -147,7 +152,7 @@ def _view(files: ThingJournal, file: str, page: int, edge: int) -> FileView:
     return FileView(id=file, name=thing.name, page=page, pages=len(pages), text=pages[page - 1])
 
 
-def _folders(seen: Seen) -> Folders:
+def _folders(seen: Seen, *, copies: bool) -> Folders:
     return Folders(
         machine=machine(),
         name=seen.name,
@@ -156,6 +161,7 @@ def _folders(seen: Seen) -> Folders:
         files=seen.files,
         folders=[Folder(name=name, path=path) for name, path in seen.folders],
         closed=seen.closed,
+        history=copies and not seen.closed and can_be_copied(Path(seen.path)),
     )
 
 
@@ -253,6 +259,8 @@ def register_folder_operations(module: Module) -> None:
 
     @module.operation(private=True, heads=HEADS, audience="everyday")
     def folders(
+        kernel: Kernel,
+        service: SessionCrud,
         current: CurrentUser,
         path: Annotated[
             str | None, Field(max_length=2000, description="Which folder; none for your home folder.")
@@ -260,7 +268,7 @@ def register_folder_operations(module: Module) -> None:
     ) -> Folders:
         """List the folders in one folder of this computer; it names no file."""
         _for_its_person(current)
-        return _folders(look(path) if path else beginning())
+        return _folders(look(path) if path else beginning(), copies=Commands.able(kernel, service))
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
     def folder_add(

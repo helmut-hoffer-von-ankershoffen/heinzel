@@ -122,6 +122,7 @@ export default function FolderPicker({
       {at && data && !data.closed && (
         <>
           <LookOrChange legend={t("folders.may", { name })} change={change} onChoose={setChange} />
+          {data.history && <p className="px-1 text-xs">{t("folders.history", { name })}</p>}
           <p className="px-1 text-xs text-muted-foreground">{t("folders.until", { name })}</p>
         </>
       )}
