@@ -21,6 +21,7 @@ from heinzel.kernel import CapabilityView, Progress
 from heinzel.modules.heinzel import _job_runs
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._job_first import sample_line
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_left import LeftRun, RunFile, born, folder_of, left_runs
@@ -954,3 +955,10 @@ def test_a_run_says_what_was_wrong_with_the_ai(house):
     assert house.last().reason == f"The Heinzel did not finish its report: {said}."
     [reply] = [each for each in house.crud.recent_history(house.session) if each.role == "assistant"]
     assert (reply.ending, reply.problem.rstrip(".")) == ("provider", said)
+
+
+def test_a_sample_names_the_time_it_was_written_and_then_the_time_of_the_real_one():
+    """“This is how it looks at 19:00:” once stood above a report that was written at 15:16."""
+    job = HeinzelJob(job_id="job-evening", title="The evening", task="Look at the day.", when=JobWhen(times=["19:00"]))
+    began = datetime(2026, 12, 26, 15, 16).astimezone()
+    assert sample_line(job, began) == "A sample from 15:16. The real one comes at 19:00:"
