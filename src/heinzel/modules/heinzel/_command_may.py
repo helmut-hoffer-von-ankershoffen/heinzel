@@ -85,7 +85,7 @@ def may_begin_in_a_copy(asked: Asked, turn: Turn) -> None:
         HeinzelError: If it asks for the network.
         NeedsYesError: If nobody watches this turn.
     """
-    if asked.network:
+    if asked.network is not False:
         msg = "In a copy of code a command has no network. Fetch what you need into `Files` with one that has it"
         raise HeinzelError(msg)
     if turn.watched is not True:
