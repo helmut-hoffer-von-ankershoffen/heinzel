@@ -19646,6 +19646,11 @@ export interface components {
          */
         JobSource: {
             /**
+             * Accounts
+             * @description Every account it is read from, by the person's names, when a connector reads several; else empty.
+             */
+            accounts?: string[];
+            /**
              * Beside
              * @description The connectors it is read from too, when several serve it at once; empty for one.
              */
@@ -19663,7 +19668,7 @@ export interface components {
             others?: string[];
             /**
              * Partly
-             * @description Which of several connectors can't be read now and what to do, while the others are; else empty.
+             * @description Which of several connectors or accounts can't be read now, and what to do; empty while all can.
              * @default
              */
             partly: string;

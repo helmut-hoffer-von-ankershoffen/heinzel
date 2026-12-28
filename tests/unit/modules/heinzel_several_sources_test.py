@@ -13,12 +13,15 @@ from heinzel import (
     DocumentHit,
     Gathered,
     Grant,
+    GrantStatus,
     Module,
     Settings,
+    SignInAccount,
     SignInStatus,
     SourceFailure,
 )
 from heinzel.modules.heinzel import HeinzelService, HeinzelSettings
+from heinzel.modules.heinzel._data_hour import around
 from heinzel.modules.heinzel._job_day import DayLimit
 from heinzel.modules.heinzel._job_models import Access, HeinzelJobs, MayRead
 from heinzel.modules.heinzel._job_render import render_jobs
@@ -100,6 +103,83 @@ def test_one_that_is_signed_out_is_no_problem_of_the_others(make_kernel, monkeyp
     assert (found.problem if any(signed_in) else found.partly) == ""
     access = Access(may=[MayRead(kind="read", data="documents")])
     assert what_is_missing(kernel, access) == ([" ".join(lines)] if lines else [])
+
+
+READ = Grant(id="read", title="Read", explanation="Reads documents.", capability="documents", modes=["read"])
+
+
+class Accounts:
+    """The sign-in of a connector with the accounts given: whether each is signed in, and whether it may be read.
+
+    None instead: nobody can let it, as documents of an added account.
+    """
+
+    def __init__(self, **accounts: tuple[bool, bool | None]) -> None:
+        self.each = accounts
+
+    def accounts(self) -> list[SignInAccount]:
+        return [SignInAccount(name=name, first=not n) for n, name in enumerate(self.each)]
+
+    def for_account(self, name: str) -> SimpleNamespace:
+        there, lets = self.each[name]
+        states = [] if lets is None else [GrantStatus(grant=READ, state="granted" if lets else "missing", needed=False)]
+        return SimpleNamespace(status=lambda **_: SignInStatus(signed_in=there, grants=states))
+
+    def status(self, **_) -> SignInStatus:
+        return self.for_account(next(iter(self.each))).status()
+
+
+@pytest.fixture
+def with_accounts(make_kernel, monkeypatch):
+    monkeypatch.setattr("heinzel.modules.heinzel._job_sources._SAID", {})
+
+    def made(**connectors: Accounts):
+        modules = {name: shelf(name) for name in connectors}
+        for name, provider in connectors.items():
+            modules[name].sign_in(grants=[READ])(lambda provider=provider: provider)
+        return make_kernel(config=Config(files=(), data={"capabilities": {"documents": list(connectors)}}), **modules)
+
+    return made
+
+
+def test_the_card_names_every_account_of_a_connector(with_accounts):
+    """A yes is a yes to each; one it was never let read is not read, so it is not named."""
+    attic = Accounts(Work=(True, True), Family=(True, True), Choir=(True, False), Club=(True, None))
+    [found] = sources(with_accounts(attic=attic), {"documents"})
+    assert (found.provider, found.accounts, found.problem, found.partly) == ("attic", ["Work", "Family"], "", "")
+
+
+def test_with_one_account_the_card_names_the_connector_as_before(with_accounts):
+    [found] = sources(with_accounts(attic=Accounts(Work=(True, True))), {"documents"})
+    assert (found.provider, found.accounts, found.problem, found.partly) == ("attic", [], "", "")
+
+
+@pytest.mark.parametrize("there", [(False, True), (True, False), (False, False)])
+def test_an_account_that_is_signed_out_is_no_problem_of_the_others(with_accounts, there):
+    """Also when it is the first, whose sign-in is the connector's own."""
+    attic = Accounts(Work=(there[0], True), Family=(there[1], True))
+    [found] = sources(with_accounts(attic=attic), {"documents"})
+    out = [name for name, signed_in in zip(("Work", "Family"), there, strict=True) if not signed_in]
+    line = " ".join(f"You are not signed in to {name}. Sign in there in Settings." for name in out)
+    assert found.accounts == ["Work", "Family"]
+    assert (found.partly, found.problem) == ((line, "") if any(there) else ("", line))
+
+
+def test_accounts_of_two_connectors_with_one_name_say_whose_they_are(with_accounts):
+    attic, cellar = Accounts(Work=(True, True), Family=(True, True)), Accounts(Family=(True, True), Choir=(True, True))
+    [found] = sources(with_accounts(attic=attic, cellar=cellar), {"documents"})
+    assert found.accounts == ["Work", "Family (Attic)", "Family (Cellar)", "Choir"]
+
+
+def test_a_yes_for_an_hour_ends_with_a_source_or_an_account_that_came_later(with_accounts):
+    """It is worth what stood there when the person was asked, so all of it has to be in the question."""
+    attic = Accounts(Work=(True, True))
+    hour = around(with_accounts(attic=attic, cellar=Accounts(Shed=(True, True))), None)
+    assert hour is not None
+    before = set(hour.sources("documents"))
+    assert before == {"attic", "cellar"}
+    attic.each["Family"] = (True, True)
+    assert "Family" in set(hour.sources("documents")) - before
 
 
 def test_a_report_says_who_was_read_and_who_was_not(make_kernel):

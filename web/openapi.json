@@ -19016,6 +19016,14 @@
       "JobSource": {
         "description": "Where one kind of data comes from, as far as hz knows without asking the service.",
         "properties": {
+          "accounts": {
+            "description": "Every account it is read from, by the person's names, when a connector reads several; else empty.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
           "beside": {
             "description": "The connectors it is read from too, when several serve it at once; empty for one.",
             "items": {
@@ -19045,7 +19053,7 @@
           },
           "partly": {
             "default": "",
-            "description": "Which of several connectors can't be read now and what to do, while the others are; else empty.",
+            "description": "Which of several connectors or accounts can't be read now, and what to do; empty while all can.",
             "title": "Partly",
             "type": "string"
           },

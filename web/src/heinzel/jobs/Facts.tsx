@@ -70,8 +70,12 @@ function useSource({ may, source }: SourceProps): { from: string; without: strin
   const { read = [], switched_off = [], problem = "", sources_note = "" } = (isCalendar && data) || {};
   const unread = source?.problem || problem || "";
   const names = named(read);
-  // Several connectors may be read at once: a yes is a yes to each, so each is named, also while one can't be read.
-  const connectors = source?.provider ? together([source.provider, ...(source.beside ?? [])].map(providerName)) : "";
+  // Several connectors, and several accounts of one, may be read at once: a yes is a yes to each, so each is named, also
+  // while one can't be read.
+  const accounts = source?.accounts ?? [];
+  const connectors = source?.provider
+    ? together(accounts.length ? accounts.map(seen) : [source.provider, ...(source.beside ?? [])].map(providerName))
+    : "";
   const off = switched_off.length ? t("jobs.access.off", { names: named(switched_off) }) : "";
   const others = source?.others.length
     ? t("jobs.access.others", { names: named(source.others.map((other) => displayName(other))) })

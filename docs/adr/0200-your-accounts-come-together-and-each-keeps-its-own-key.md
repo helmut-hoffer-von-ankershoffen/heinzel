@@ -53,27 +53,29 @@ keys then also decides which key is used, and no caller has to change.
    Removing or renaming an account first stops its sign-in that is still open, so nothing comes back afterwards.
 5. A connector keeps each account's sign-in apart and never falls back to another one. What it stores where stands in
    its own documentation.
+6. The card before a yes names every account that is read, and says which one is signed out while the others are read.
+   A yes for an hour covers the accounts it was asked over; one added later ends it.
 
 **What a person hands over**
 
-6. A provider that has `SignInForm` lists what it needs besides its vendor's page: an address and an app password where
+7. A provider that has `SignInForm` lists what it needs besides its vendor's page: an address and an app password where
    there is no page, or a key file. When all of it is optional, the vendor's page follows.
-7. The values come from hz's own page on this computer in one private request, `system connector enter`. They are on no
+8. The values come from hz's own page on this computer in one private request, `system connector enter`. They are on no
    command line, in no address, log or answer, and not on MCP. hz passes them on once; the provider tries them and
    keeps them only when the vendor accepted them. A field marked secret never shows what is kept.
 
 **Mail from several connectors**
 
-8. `mail` may be bound to a list, such as `mail = ["google", "imap"]`. `messages` asks all and sorts by time. It stays
+9. `mail` may be bound to a list, such as `mail = ["google", "imap"]`. `messages` asks all and sorts by time. It stays
    the person's explicit choice (ADR 0055).
-9. With several bound, hz writes the connector's name before each id it hands out, such as `imap:…`, and takes it off
+10. With several bound, hz writes the connector's name before each id it hands out, such as `imap:…`, and takes it off
    again on the way back. So a mail finds back to its mailbox after a restart too. With one bound, ids are untouched.
    A mail whose adapter names no account, for it reads only one, carries the connector's name. A name that accounts of
    two connectors share carries the connector too: `Family (Google)`. A connector that is chosen but not there, for its
    plugin is missing or did not load, is one of the failures.
-10. A reply goes to the connector that holds the mail. A new draft goes to the first one that can write. One that only
+11. A reply goes to the connector that holds the mail. A new draft goes to the first one that can write. One that only
     reads says so when it is asked to write.
-11. `read_several` is an optional read: hz asks each connector for its own mails, and reads one after the other where a
+12. `read_several` is an optional read: hz asks each connector for its own mails, and reads one after the other where a
     connector lacks it. The files of a mail (`attachment`, `attachments`) are optional too, and come from the connector
     that holds the mail.
 
@@ -92,8 +94,9 @@ keys then also decides which key is used, and no caller has to change.
 
 `tests/unit/modules/connector_sign_in_test.py` holds the sign-in rules, `tests/unit/kernel/multi_adapter_test.py` the
 routing, `tests/integration/mail_test.py` that a mailbox that fails is named, and
-`tests/unit/modules/heinzel_job_two_accounts_test.py` a brief over two accounts, from the run to Today. That one account's token never serves
-another is tested in the plugin that keeps it.
+`tests/unit/modules/heinzel_job_two_accounts_test.py` a brief over two accounts, from the run to Today. What the card
+names is in `tests/unit/modules/heinzel_several_sources_test.py`. That one account's token never serves another is
+tested in the plugin that keeps it.
 
 ## More Information
 

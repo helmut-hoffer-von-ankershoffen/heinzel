@@ -3,7 +3,15 @@ import { expect, it } from "vitest";
 import { examplesFor } from "./examples";
 import type { Source } from "./jobs/types";
 
-const calendar = { data: "calendar", provider: "larch", beside: [], others: [], problem: "", partly: "" } as Source;
+const calendar = {
+  data: "calendar",
+  provider: "larch",
+  beside: [],
+  accounts: [],
+  others: [],
+  problem: "",
+  partly: "",
+} as Source;
 const said = (...args: Parameters<typeof examplesFor>) => examplesFor(...args).map(({ says }) => says);
 
 it("names the calendar only where hz can read one, and then asks for it", () => {

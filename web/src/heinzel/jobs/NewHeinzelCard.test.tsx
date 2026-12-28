@@ -78,6 +78,7 @@ const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => 
   data,
   provider: "larch-mail",
   beside: [],
+  accounts: [],
   others: [],
   problem: "",
   partly: "",

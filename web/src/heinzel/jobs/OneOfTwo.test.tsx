@@ -16,6 +16,7 @@ const mail = (more: Partial<Source>): Source => ({
   data: "mail",
   provider: "google",
   beside: [],
+  accounts: [],
   others: [],
   problem: "",
   partly: "",
@@ -31,6 +32,18 @@ it("names the connector that is read while the other one is not there", async ()
   );
   expect(await screen.findByText(GONE)).toBeVisible();
   expect(screen.getByText("Reads your mail: Google")).toBeVisible();
+});
+
+it("names every account of a connector that reads several", async () => {
+  mockApi({});
+  const source = mail({ accounts: ["Work", "Family", "Choir"], partly: "You are not signed in to Choir." });
+  renderPage(
+    <ul>
+      <MayFacts may={[{ kind: "read", data: "mail", answers: false }]} sources={[source]} />
+    </ul>,
+  );
+  expect(await screen.findByText("Reads your mail: Work, Family and Choir")).toBeVisible();
+  expect(screen.getByText("You are not signed in to Choir.")).toBeVisible();
 });
 
 it.each([
