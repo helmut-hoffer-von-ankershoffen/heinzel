@@ -24,7 +24,7 @@ export function AlertRights({ sessionId, name }: { sessionId: string; name: stri
       </p>
       {rights.length > 0 && (
         <ul className="flex flex-col divide-y divide-border">
-          {rights.map((right) => (
+          {rights.map((right, index) => (
             <li key={right.right_id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
               <span className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
                 <span>{seen(right.what)}</span>
@@ -48,12 +48,12 @@ export function AlertRights({ sessionId, name }: { sessionId: string; name: stri
               </Button>
               <span className="flex min-h-11 w-full items-center gap-3">
                 <Switch
-                  labelledBy={`${id}-${right.right_id}`}
+                  labelledBy={`${id}-${index}`}
                   on={right.with_sound === true}
                   disabled={sound.isPending}
                   onToggle={() => sound.mutate({ right_id: right.right_id, on: !right.with_sound })}
                 />
-                <span id={`${id}-${right.right_id}`}>
+                <span id={`${id}-${index}`}>
                   {t("alerts.sound")}
                   <span className="sr-only">: {seen(right.what)}</span>
                 </span>
