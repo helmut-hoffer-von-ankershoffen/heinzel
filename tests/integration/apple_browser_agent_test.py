@@ -138,6 +138,19 @@ DOUBTS = {
     "camel-case": f"<input title=Entry id=userPin value={KEPT} style='{WIDE}'>",
     "german": f"<input aria-label='Schlüssel' value={KEPT} style='{WIDE}'>",
     "only-code": f"<input aria-label='Enter the code' value={KEPT} style='{WIDE}'>",
+    "sign-in-step": f"<label for=code>Enter what we sent you</label><input id=code name=code inputmode=numeric "
+    f"maxlength=6 value={KEPT} style='{WIDE}'>",
+    "digits": f"<input aria-label='6-digit number' value={KEPT} style='{WIDE}'>",
+    "one-digit": f"<input aria-label='Digit 1' value={KEPT} style='{WIDE}'>",
+    "authenticator": f"<input aria-label='Number from your authenticator app' value={KEPT} style='{WIDE}'>",
+    "german-digits": f"<input aria-label='6-stellige Nummer' value={KEPT} style='{WIDE}'>",
+    "only-pass": f"<input title=Entry name=pass value={KEPT} style='{WIDE}'>",
+    "only-card": f"<input title=Entry id=card value={KEPT} style='{WIDE}'>",
+    "auth-key": f"<input title=Entry name=authkey value={KEPT} style='{WIDE}'>",
+    "enter-key": f"<input placeholder='Enter key' value={KEPT} style='{WIDE}'>",
+    "two-names-in-a-row": f"<input title=Country class=code value={KEPT} style='{WIDE}'>",
+    "names-another": f"<div role=textbox aria-label=PIN style='{WIDE}'><b id=p>{KEPT}</b></div>"
+    "<button aria-labelledby=p>Go</button><a href=/more aria-labelledby=p style='color:#000'>Go</a>",
     "repeated-in-its-name": f"<input name=pin title='{KEPT}' value={KEPT} style='{WIDE}'>",
     "a-card-by-its-digits": f"<div contenteditable aria-label=Number style='{WIDE}'>{NUMBER}</div>",
     "a-card-and-its-date": f"<input aria-label=Number value='Visa {NUMBER} 12/29' style='{WIDE}'>",
@@ -439,6 +452,11 @@ def _colours(png: bytes) -> tuple[int, int, dict[bytes, int]]:
     seen: dict[bytes, int] = {}
     for row in range(height):
         how, line = raw[row * (stride + 1)], bytearray(raw[row * (stride + 1) + 1 : (row + 1) * (stride + 1)])
+        # A row of one colour below another one of it: most of a page, and all of the time this takes.
+        if row and how in (2, 4) and not any(line) and before == before[:channels] * width:
+            pixel = bytes(before[:3])
+            seen[pixel] = seen.get(pixel, 0) + width
+            continue
         for i in range(stride):
             a, b, c = (
                 line[i - channels] if i >= channels else 0,
@@ -501,7 +519,18 @@ NAMINGS = {
     "placeholder": ("", "title=Entry placeholder='{}'", ""),
     "name": ("", "title=Entry name='{}'", ""),
     "autocomplete": ("", "title=Entry autocomplete='{}'", ""),
+    "id": ("", "title=Entry id='{}'", ""),
+    "name beside a label": ("<label for=f>Enter what we sent you</label>", "id=f name='{}'", ""),
+    "id in a label": ("<label>Paste here ", "id='{}'", "</label>"),
+    "class": ("", "title=Entry class='{}'", ""),
+    "test id": ("", "title=Entry data-testid='{}'", ""),
+    "description": ("<p id=d>{}</p>", "title=Entry aria-describedby=d", ""),
+    "legend": ("<fieldset><legend>{}</legend>", "title=Entry", "</fieldset>"),
+    "group": ("<div role=group aria-label='{}'>", "title=Entry", "</div>"),
+    "component": ("<x-field label='{}'>", "title=Entry", "</x-field>"),
 }
+# How a name is written where a program reads it.
+WRITTEN = ("name", "id", "name beside a label", "id in a label", "class", "test id")
 ELEMENTS = {
     "input": "<input value='{value}' style='{style}' {more}>",
     "textarea": "<textarea style='{style}' {more}>{value}</textarea>",
@@ -513,8 +542,12 @@ KINDS = {
     "card": ("Card number", "cc-number", "4111 1111 1111 1112"),
     "code": ("Verification code", "one-time-code", "482913"),
     "key": ("API key", "api-key", "the wren sings"),
-    "town": ("Town", "address-level2", "Lisbon-by-the-sea"),  # no secret: it must show, or the table proves nothing
+    "only code": ("Code", "code", "482913"),
+    "only key": ("Key", "key", "the wren sings"),
+    "town": ("Town", "address-level2", "Lisbon-by-the-sea"),
+    "zip": ("Zip code", "postal-code", "1100-148"),
 }
+OPEN_TO_ALL = ("town", "zip")  # no secrets: they must show, or the table proves nothing
 PLACES = {
     "page": "document.body.innerHTML = MARKUP",
     "shadow tree": "document.body.innerHTML = '<div id=host></div>';"
@@ -540,12 +573,12 @@ def test_no_way_to_name_a_field_shows_what_a_secret_one_holds(app: App, kind: st
     name, token, value = KINDS[kind]
     wrong = {}
     for way, element in itertools.product(NAMINGS, ELEMENTS):
-        called = {"name": name.replace(" ", "_"), "autocomplete": token}.get(way, name)
+        called = token if way == "autocomplete" else name.lower().replace(" ", "_") if way in WRITTEN else name
         before, more, after = (part.format(called) for part in NAMINGS[way])
         html = before + ELEMENTS[element].format(value=value, more=more, style=WIDE) + after
         assert app.script(url, f"{{ {PLACES[place].replace('MARKUP', json.dumps(html))}; 1 }}") == 1
         shows = _shows(app, tab, value)
-        if kind == "town" and place != "frame":
+        if kind in OPEN_TO_ALL and place != "frame":
             shows ^= {"picture", "read"}  # both must show it, and `text` may
             shows -= {"text"} if element == "contenteditable" else set()
         if shows:
@@ -560,6 +593,24 @@ def test_in_doubt_what_a_field_holds_is_left_out_and_the_rest_of_the_page_is_not
     for command in ("read", "text"):
         content = app.agent(command, tab)["content"]
         assert [part for part in ("Above it", "Below it", "wren", "47") if part not in content] == [], command
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        "aria-label=Postcode name=postcode id=postalCode",
+        "aria-label='Country code' name=country_code autocomplete=tel-country-code",
+        "aria-label='Search the monkeys' name=keywords class=keyboard onkeydown='if (event.keyCode === 13) go()'",
+        "aria-label=Town class='card card-body' aria-describedby=d",
+    ],
+)
+def test_a_field_whose_name_only_sounds_like_a_secret_still_shows(app: App, more: str) -> None:
+    url = "https://form.fixture.example/more"
+    tab = app.agent("open", url=url)["id"]
+    said = "<p id=d>Use the arrow keys to choose, the Enter key to take one.</p>"
+    html = f"{said}<input value={KEPT} style='{WIDE}' {more}>"
+    assert app.script(url, f"document.body.innerHTML = {json.dumps(html)}; 1") == 1
+    assert _shows(app, tab, KEPT) == {"read", "picture"}
 
 
 def test_scrolling_moves_the_page_or_the_box_and_a_ref_ends_with_its_page(app: App) -> None:

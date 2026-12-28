@@ -343,14 +343,17 @@ window size, and any tool that drives the YouTube player.
    - *Secret fields.* What a password, one-time-code, card or key field holds is in no answer, and a grey box covers it
      in a picture, also where it shows outside the field's own box or comes through a slot. One function says what a
      field is called, by every label, attribute, group and component around it: the reader shows no name from anywhere
-     else, and the secrecy check judges all of it. In doubt the value is left out: of a field that nothing names, one
-     named only "code" or "key", one that holds a card number whatever its name, and one that has a secret part. So
-     `text` lacks what stands in an editor without a name.
+     else, and the secrecy check judges all of it by the same rules, whichever way a name is given. In doubt the value
+     is left out: of a field that nothing names, one with a name that says "code", "key" or "digits" and not which (a zip
+     or country code is known to be none), one whose label, `name` or `id` has the word "pass" or "card", one that holds a card number
+     whatever its name, and one that has a secret part. So `text` lacks what stands in an editor without a name, and
+     `read` gives no value for a field called "Promo code" or "Card title".
    - *Limits.* The words are English and German; a secret text field named in another language is known only by its
-     type, `autocomplete` or a card number in it. No script finds a field or a frame in a closed shadow root: what it
-     shows stands in a picture, not in `read` or `text`. What a stylesheet draws beside a field (a `text-shadow`, a
-     pseudo-element with `attr()`) is not covered in a picture. What a page itself writes outside a field, such as a
-     copy of its digits, is text of the page.
+     type, `autocomplete` or a card number in it. A field whose own words do not say what it is shows its value: one that
+     says "Type here", with "Verification code" beside it and not linked to it. No script finds a field or a frame in a
+     closed shadow root: what it shows stands in a picture, not in `read` or `text`. What a stylesheet draws beside a
+     field (a `text-shadow`, a pseudo-element with `attr()`) is not covered in a picture. What a page itself writes
+     outside a field, such as a copy of its digits, is text of the page.
    - *Tabs.* An agent's tab uses the same store, proxy, content rules and address check as the person's; its page opens
      no windows. It has 1280 by 800 until the panel shows it. It closes after 30 minutes without a call. A click, a key
      or a button of the panel on the tab takes it over, and a call that was running then ends as refused. While the
