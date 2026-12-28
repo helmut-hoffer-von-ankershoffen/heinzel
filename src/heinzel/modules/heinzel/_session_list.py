@@ -5,7 +5,9 @@ without the deletion. A file of its own, which no published hz has loaded (ADR 0
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._heinzel_delete",
     "heinzel.modules.heinzel._senses",
+    "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._waiting_cards",
 ]
 

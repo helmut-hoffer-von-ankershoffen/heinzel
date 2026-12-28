@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._schedule_suggestions",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._self_chat_questions",
+    "heinzel.modules.heinzel._session_list",
     "heinzel.modules.heinzel._session_repository",
     "heinzel.modules.heinzel._source_suggestions",
     "heinzel.modules.heinzel._turn_operations",
