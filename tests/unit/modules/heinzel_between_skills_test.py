@@ -323,10 +323,10 @@ def four(two):  # noqa: F811
     share(two)
     for name in names:
         yes(two.birch, name)
-    two.rounds()
+    two.rounds(1)
     for name in names:
         delete(two.larch, name)
-    two.rounds()
+    two.rounds(1)
     assert {*stands(two.birch)} == {*names}, "four at once wait for a press"
     return names
 
@@ -334,11 +334,11 @@ def four(two):  # noqa: F811
 @pytest.mark.parametrize("keep", [True, False])
 def test_four_deleted_at_once_wait_for_the_press_here(two, keep):  # noqa: F811
     names = four(two)
-    two.rounds()
+    two.rounds(1)
     assert {*stands(two.birch)} == {*names}
     with Skills(two.birch) as shelf:
         shelf.decide(names, keep=keep)
-    two.rounds(3)
+    two.rounds(2)
     assert {*stands(two.birch)} == ({*names} if keep else set())
     assert {name: state for name, (state, _) in stands(two.larch).items()} == (
         dict.fromkeys(names, "waits") if keep else {}
