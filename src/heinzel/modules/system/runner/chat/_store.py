@@ -589,7 +589,7 @@ class ChatStore(McpChatSessions):
                 ):
                     msg = "This check-in already has an action awaiting a decision or recovery"
                     raise HeinzelError(msg)
-                require_room(self, self._kernel, chat, call)
+                require_room(self, self._kernel, chat, call, now())
                 handle.seek(0)
                 count = sum(1 for line in handle if line.strip())
                 if count >= MAX_PROPOSALS:

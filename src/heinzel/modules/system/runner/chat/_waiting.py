@@ -20,7 +20,9 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._unsure",
 ]
 
+import hashlib
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Final, TypedDict
 
@@ -29,7 +31,7 @@ from heinzel.modules.system.runner.chat._answered import is_an_answer
 from heinzel.modules.system.runner.chat._letter import but_for_its_text, with_text
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatSession
 from heinzel.modules.system.runner.chat._second_look import ActionLook, look_of
-from heinzel.modules.system.runner.chat._task_cards import all_of_it, gone_with_its_task, stopped
+from heinzel.modules.system.runner.chat._task_cards import TaskCards, require_known_task, task_cards
 from heinzel.modules.system.runner.chat._unsure import open_end
 from heinzel.services.session._says_it_changes import act_of
 from heinzel.spec._helper_note import ASKED_BY
@@ -121,25 +123,41 @@ def _ended(chat: ChatSession, kernel: Kernel | None, action: ChatAction) -> date
         return None
 
 
-def _gives_way(action: ChatAction, newer: ChatAction) -> bool:
-    """Whether the newest of its kind takes its place: what one run of a job prepares stands together.
+class _Newer:
+    """Which cards of runs a newer one took the place of.
 
-    The very same change of a task is one card, also when one run asks for it twice.
+    A job does the same each time; what tasks ask for is another thing each time (`_task_cards.py`).
     """
-    return action is not newer if TASK_RUN in action.run else action.run != newer.run
 
+    def __init__(self, of_runs: Sequence[ChatAction], tasks: TaskCards) -> None:
+        self.tasks = tasks
+        of_jobs = [action for action in of_runs if TASK_RUN not in action.run]
+        self._newest = {self._kind(action): action for action in of_jobs}
+        self._replaced = {self._kind(each) for each in of_jobs if each.run != self._newest[self._kind(each)].run}
 
-def _by_itself(action: ChatAction, newer: ChatAction, at: datetime) -> list[tuple[datetime, str]]:
-    """When it ended for a newer one or for its age, and why; empty while it waits."""
-    if _gives_way(action, newer):
-        return [(newer.proposed, REPLACED)]
-    ends = action.proposed + WAITS
-    return [(ends, TOO_OLD)] if at >= ends else []
+    @staticmethod
+    def _kind(action: ChatAction) -> tuple[str, ...]:
+        # Two answers to two mails are two things; the same letter written again by a later run is one.
+        return action.run.partition("/")[0], action.module, action.operation, but_for_its_text(action)
+
+    def ends(self, action: ChatAction, at: datetime) -> list[tuple[datetime, str]]:
+        """When it went for a newer one, with its task or for its age, and why; empty while it waits."""
+        if TASK_RUN in action.run:
+            ends = self.tasks.ends(action)
+        else:
+            newer = self._newest[self._kind(action)]
+            ends = [(newer.proposed, REPLACED)] if action.run != newer.run else []
+        old = action.proposed + WAITS
+        return ends if at < old or any(why == REPLACED for _, why in ends) else [*ends, (old, TOO_OLD)]
+
+    def replaces(self, action: ChatAction) -> bool:
+        """Whether an older one went for it."""
+        return self.tasks.took_a_place(action) if TASK_RUN in action.run else self._kind(action) in self._replaced
 
 
 def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None:
     """Let go of what a newer one replaced, of what waited too long and of what the person lets nobody do any more."""
-    actions, yes, over = chat.actions, _yes(chat, kernel), stopped(chat, kernel)
+    actions, yes = chat.actions, _yes(chat, kernel)
     ended = dict[tuple[str, str, int], datetime | None]()
 
     def taken_back(action: ChatAction) -> list[tuple[datetime, str]]:
@@ -150,30 +168,23 @@ def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None
             ended[under] = _ended(chat, kernel, action)
         return [(max(ended[under] or action.proposed, action.proposed), TAKEN_BACK)]
 
-    def kind(action: ChatAction) -> tuple[str, ...]:
-        # Two answers to two mails are two things; the same letter written again by a later run is one. A job does the
-        # same each time; what tasks ask for is another thing each time, unless all of it is the same, a text included.
-        what = all_of_it(action.arguments) if TASK_RUN in action.run else but_for_its_text(action)
-        return action.run.partition("/")[0], action.module, action.operation, what
-
     _written_anew(actions)
     of_runs = [action for action in actions if action.run]
-    newest = {kind(action): action for action in of_runs}
-    replaced = {kind(action) for action in of_runs if _gives_way(action, newest[kind(action)])}
+    newer = _Newer(of_runs, task_cards(chat, kernel))
     for action in of_runs:
-        newer, ends = newest[kind(action)], action.proposed + WAITS
         if action.status == "pending":
-            stops = [(then, STOPPED) for then in gone_with_its_task(action, over, of_runs)]
-            if went := [*_by_itself(action, newer, at), *taken_back(action), *stops]:
+            if went := [*newer.ends(action, at), *taken_back(action)]:
                 action.status = "declined"
                 action.decided, action.result = min(went)
-        action.lapsed = action.result == TOO_OLD and at < ends + WAITS
+            elif TASK_RUN in action.run:
+                action.note = newer.tasks.note(action)
+        action.lapsed = action.result == TOO_OLD and at < action.proposed + 2 * WAITS
         after = [READ.format(read=action.read)] if action.read else []
         said = [
             action.more,
             (FOR_A_TASK if action.note else FOR_SOMEBODY) if TASK_RUN in action.run else PREPARED,
             *after,
-            *([REPLACES] if action.status == "pending" and kind(action) in replaced else []),
+            *([REPLACES] if action.status == "pending" and newer.replaces(action) else []),
             *(
                 [LOOKS_AGAIN.format(tool=_as_words(action.look.tool))]
                 if action.look and action.status == "pending"
@@ -200,9 +211,14 @@ def _written_anew(actions: Sequence[ChatAction]) -> None:
 
 
 def not_any_more(kernel: Kernel, heinzel: str | None, found: ChatAction) -> str | None:
-    """Why a change that a run prepared is not made now: the yes to its place may be from before (ADR 0197)."""
+    """Why a change that a run prepared is not made now: the yes to its place may be from before (ADR 0197).
+
+    Raises:
+        HeinzelError: If nobody can say now whether the task behind it still wants it; then the card stays.
+    """
     if heinzel is None or not kernel.provides(RunYes):
         return "hz can't tell whether this Heinzel may still do it. Nothing was done."
+    require_known_task(kernel, heinzel, found)
     return kernel.resolve(RunYes).refusal(heinzel, found.place, found.stamp, found.yes)
 
 
@@ -214,7 +230,7 @@ def gone(found: ChatAction) -> str:
 def card_of(chat: ChatSession, action: ChatAction) -> Card:
     """What became of one card, as other parts of hz may know it."""
     by_itself = action.status == "declined" and action.result in _BY_ITSELF
-    return Card(
+    card = Card(
         card=f"{chat.id}/{action.id}",
         run=action.run,
         place=action.place,
@@ -229,6 +245,16 @@ def card_of(chat: ChatSession, action: ChatAction) -> Card:
         differs=action.look.differs if action.look is not None else None,
         looked_with=action.look.tool if action.look is not None and action.look.seen is not None else "",
     )
+    if TASK_RUN not in action.run or "letter" not in Card.__dataclass_fields__:  # an older hz in memory
+        return card
+    return replace(card, letter=_letter_sign(action))
+
+
+def _letter_sign(action: ChatAction) -> str:
+    """The same for two letters that differ only in their text, and nothing of what stands in them."""
+    if not (letter := but_for_its_text(action)):
+        return ""
+    return hashlib.sha256(f"{action.module}\0{action.operation}\0{letter}".encode(errors="surrogatepass")).hexdigest()
 
 
 def _as_words(tool: str) -> str:

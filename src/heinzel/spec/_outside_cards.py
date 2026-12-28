@@ -8,10 +8,19 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Final
+from typing import Final, NamedTuple
 
 TASK_RUN: Final = "/run-out-"
 """What the run of such a task has in its name, JOB/RUN."""
+
+
+class TaskOfRun(NamedTuple):
+    """The task a run did its turn for."""
+
+    task: str
+    """The id of the task."""
+    stopped: datetime | None
+    """When the task was stopped; None while it was not."""
 
 
 class OutsideCards:
@@ -20,8 +29,12 @@ class OutsideCards:
     A base class rather than a protocol, so the kernel injects it by type like any other service.
     """
 
-    def stopped(self, session: str) -> Mapping[str, datetime]:
-        """The runs of this Heinzel whose task was stopped, by their ids, and when: what they left goes with it."""
+    def runs(self, session: str) -> Mapping[str, TaskOfRun]:
+        """The runs of this Heinzel that did a task, by their ids: what a stopped task left goes with it.
+
+        Raises:
+            HeinzelError: If the record of the tasks can't be read.
+        """
         raise NotImplementedError
 
     def no_room(self, session: str, run: str, change: str, waiting: Sequence[str]) -> str:
@@ -32,4 +45,4 @@ class OutsideCards:
         raise NotImplementedError
 
 
-__all__ = ["TASK_RUN", "OutsideCards"]
+__all__ = ["TASK_RUN", "OutsideCards", "TaskOfRun"]

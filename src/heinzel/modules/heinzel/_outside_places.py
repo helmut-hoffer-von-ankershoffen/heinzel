@@ -73,13 +73,30 @@ def placed(kernel: Kernel, session: str, cards: Collection[str]) -> Placed:
     """How those of `cards` stand that are about a place; the id of a question in the record has no `/`.
 
     When a later card took the place of one, for the very same was asked for again, also by somebody else, that one
-    says how the change stands.
+    says how the change stands. When a later run of the task wrote a letter again, only the newer text counts: the
+    older one may still wait for somebody else.
     """
     mine = [each for each in cards if "/" in each]
     every = _cards(kernel, session) if mine else []
     known = {card.card: card for card in every}
-    found = [_newest(known[each], every) for each in mine if each in known]
+    own = [known[each] for each in mine if each in known]
+    found = [stands for card in own if not _written_again(card, stands := _newest(card, every), own)]
     return Placed(list({card.card: card for card in found}.values()), [each for each in mine if each not in known])
+
+
+def _written_again(card: Card, stands: Card, own: Sequence[Card]) -> bool:
+    """Whether a later run of the same task wrote this letter again before anybody had decided about it.
+
+    `stands`: the card that stands for it now; `own`: those the runs of the task left.
+    """
+    letter = getattr(card, "letter", "")  # an older hz in memory has none
+    return bool(letter) and any(
+        each.proposed > card.proposed
+        and each.run != card.run
+        and getattr(each, "letter", "") == letter
+        and (stands.decided is None or stands.decided >= each.proposed)
+        for each in own
+    )
 
 
 def _newest(card: Card, every: Sequence[Card]) -> Card:

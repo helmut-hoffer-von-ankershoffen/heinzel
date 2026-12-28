@@ -28,7 +28,17 @@ _ON_NOTHING: Final = re.compile("(?<![^ ])[\u0308\u030b\u030e\u030f]+")
 
 
 def without_quotation_marks(name: str) -> str:
-    """The name on one line, with no sign that looks like a quotation mark; an apostrophe inside a word stays."""
+    """The name on one line, with no sign that looks like a quotation mark; an apostrophe inside a word stays.
+
+    What one look takes away can leave a mark at the end of a word, so it looks until nothing changes: a name that
+    was cleaned stays the same when it is read again.
+    """
+    while (cleaned := _cleaned(name)) != name:
+        name = cleaned
+    return name
+
+
+def _cleaned(name: str) -> str:
     plain = "".join(each if each.isprintable() else " " for each in name)
     plain = "".join(each for each in _MORE.sub("", plain) if each == "\u2019" or not _is_quotation(each))
     return " ".join(_ON_NOTHING.sub("", _NO_APOSTROPHE.sub("", plain)).split())

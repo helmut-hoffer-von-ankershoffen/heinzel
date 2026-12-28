@@ -280,9 +280,9 @@ class OutsideTasks(JobRuns):
         report = work.tools.report if work.tools is not None else ""
         events = self._crud.repository.control_read(work.session).events
         declined = work.tools is not None and work.tools.declined
-        state: TaskState = "asks-you" if question_of(report) else "declined" if declined else "done"
         full = next(iter(work.refused.values()), "")
-        state = "failed" if outcome == "failed" else "declined" if full else state
+        state: TaskState = "asks-you" if question_of(report) else "declined" if declined or full else "done"
+        state = "failed" if outcome == "failed" else state
         kinds = self._kinds(events, work.run_id, work.task.kinds)
         cards = [each for each in open_cards(events) if each not in work.asked]
         if work.tools is not None and work.tools.unread.waits:  # a change at a place stands elsewhere

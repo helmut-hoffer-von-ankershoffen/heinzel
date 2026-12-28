@@ -13,14 +13,13 @@ __lazy_modules__ = [
 
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
-from datetime import datetime
 from typing import TYPE_CHECKING, Final, override
 
 from heinzel import Kernel
 from heinzel.modules.heinzel._outside_journal import STOPPED, Known, OutsideJournal
 from heinzel.modules.heinzel._outside_places import placed
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.spec._outside_cards import OutsideCards
+from heinzel.spec._outside_cards import OutsideCards, TaskOfRun
 
 if TYPE_CHECKING:
     from heinzel.services.session._outside_tasks import Agent
@@ -48,10 +47,10 @@ class OutsideRoom(OutsideCards):
         self._journal = OutsideJournal(sessions)
 
     @override
-    def stopped(self, session: str) -> Mapping[str, datetime]:
-        """When the task of each run was stopped; the runs of the others are not in it."""
+    def runs(self, session: str) -> Mapping[str, TaskOfRun]:
+        """The task of each run, and when that was stopped."""
         tasks = [each for each in self._journal.all().values() if each.heinzel == session]
-        return {run.run_id: task.stopped for task in tasks if task.stopped is not None for run in task.runs}
+        return {run.run_id: TaskOfRun(task.key, task.stopped) for task in tasks for run in task.runs}
 
     @override
     def no_room(self, session: str, run: str, change: str, waiting: Sequence[str]) -> str:
@@ -73,7 +72,7 @@ class OutsideRoom(OutsideCards):
 def on_no_card(known: Known) -> str | None:
     """Why the last run of a task could not leave a change for the person; None when it left all it wanted to."""
     ended = known.runs[-1].ended if known.runs else None
-    if ended is None or ended.data.get("state") != "declined":
+    if ended is None or ended.data.get("state") not in {"declined", "asks-you"}:
         return None
     return str(ended.data.get("why") or "") or None
 

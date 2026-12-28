@@ -89,6 +89,9 @@ class Card:
     """Whether that look answered something else than the one before the change; None when it failed or was cut."""
     looked_with: str = ""
     """The tool it looked with, as its place names it."""
+    letter: str = ""
+    """For a letter that a task of an outside agent prepared: a digest of all but its text, the same when that is
+    written again."""
 
 
 @dataclass(frozen=True, slots=True)
