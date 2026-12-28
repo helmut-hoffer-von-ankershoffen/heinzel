@@ -45,11 +45,12 @@ async function walk({ name, ...options }) {
   page.on("pageerror", (error) => errors.push(String(error)));
   // No Heinzel has written anything in this hz, so what two of them noted is made up here.
   await page.route("**/api/heinzel/person-profile-lines", (route) => route.fulfill({ json: { lines: NOTED } }));
-  // Where a test keeps its files is nothing for a picture.
+  // Where a test keeps its files is nothing for a picture. At the end a note of the same name is in the way.
+  let beside = null;
   await page.route(/\/api\/heinzel\/person-profile(-save|-undo)?$/, async (route) => {
     const response = await route.fetch();
     const now = await response.json();
-    await route.fulfill({ response, json: { ...now, file: "/Users/ada/Heinzel/Notes/larch/My profile.md" } });
+    await route.fulfill({ response, json: { ...now, beside, file: "/Users/ada/Heinzel/Notes/larch/My profile.md" } });
   });
   const url = new URL(process.argv[2] ?? "");
   url.pathname = "/profile";
@@ -133,6 +134,15 @@ async function walk({ name, ...options }) {
   await field.fill("");
   await button("Save").click();
   await part.getByText(/^Saved\. /).waitFor();
+
+  // The way to that note stays while words are unsaved, and its text comes before them.
+  beside = { note: "n-1", text: "I ride a red bicycle.", version: "v-note" };
+  await page.reload();
+  await field.fill("Short answers.");
+  await button("Put it into the field").waitFor();
+  await sound("in-the-way");
+  await button("Put it into the field").click();
+  assert.equal(await field.inputValue(), "I ride a red bicycle.\n\nShort answers.");
   assert.deepEqual(errors, []);
   await context.close();
 }
