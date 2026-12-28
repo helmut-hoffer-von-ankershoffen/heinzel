@@ -4,8 +4,9 @@ All people, places and messages are made up.
 """
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,8 +23,10 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._skill_ask import answer_skill, open_skill_asks
 from heinzel.modules.heinzel._skill_folder import given
 from heinzel.modules.heinzel._skill_learn import BY_ITSELF, WROTE, Near, holds, near, wish
+from heinzel.modules.heinzel._skill_models import SkillUse
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.modules.heinzel._skill_shown import listed, shown
+from heinzel.spec._skill_declarations import Skills
 from tests.unit.modules.heinzel_job_cases_test import Life
 from tests.unit.modules.heinzel_note_tools_test import Chats
 
@@ -44,8 +47,8 @@ def new(*pieces: str, **more) -> tuple[str, dict]:
     return "skill_write", said | {"your_person_said": list(pieces)} | more
 
 
-def change(*pieces: str, by: str = "four lines", **more) -> tuple[str, dict]:
-    places = [{"replace": "three lines", "by": by}]
+def change(*pieces: str, by: str = "four lines", replace: str = "three lines", **more) -> tuple[str, dict]:
+    places = [{"replace": replace, "by": by}]
     return "skill_write", {
         "name": "weekly-report",
         "changes": places,
@@ -162,6 +165,39 @@ def test_an_idea_of_its_own_counts_at_once_and_says_where_the_person_said_it(cha
     around = chats.crud.snapshot(helmi, cursor=row.made.cursor)
     assert first.seq in {each.seq for each in around.messages}
     assert shelf.first_and_last(known)[0].said[0].seq == first.seq
+
+
+def test_after_its_own_idea_it_still_does_the_work(chats, shelf, helmi, written):
+    chats.say(helmi, "Four lines, please.", OPEN, change("Four lines"))
+    assert "give it anew, whole and right" in _said(chats)
+    chats.say(
+        helmi, "Change the skill: it has five lines.", OPEN, change("five", replace="four lines", by="five lines")
+    )
+    assert "it counts at once" in _said(chats)
+    assert "give it anew" not in _said(chats)
+
+
+def test_the_list_says_how_the_jobs_of_each_heinzel_went(chats, shelf, helmi, written):
+    sunday = chats.new("Sunday")
+    for number, (who, job, went) in enumerate(
+        [(helmi, "a", "well"), (helmi, "a", "wrong"), (helmi, "", "unknown"), (sunday, "b", "wrong")]
+    ):
+        run, at = f"run-{number}", datetime.now(UTC)
+        shelf.used(written, SkillUse(heinzel=who, at=at, version=1, turn=run, job=job, run=run if job else ""))
+        shelf.ended(run, went)
+    [row] = listed(chats.kernel, chats.crud, shelf, away=False, heinzel=helmi).skills
+    assert {each.heinzel: (each.times, each.well, each.wrong) for each in row.users} == {
+        helmi: (3, 1, 1),
+        sunday: (1, 0, 1),
+    }
+
+
+def test_the_list_names_those_from_the_persons_own_folder(chats, shelf, helmi, written, monkeypatch):
+    skills = chats.kernel.resolve(Skills)
+    mine = SimpleNamespace(source="personal", module=None, name="greet", description="Say hello.", files=[])
+    monkeypatch.setattr(type(skills), "index", lambda _self, _allowed: [mine])
+    rows = listed(chats.kernel, chats.crud, shelf, away=False, heinzel=helmi).skills
+    assert [(each.name, each.comes_with) for each in rows] == [("greet", "personal"), ("weekly-report", "")]
 
 
 def test_no_words_of_the_chat_stand_in_what_is_kept(chats, shelf, helmi):
