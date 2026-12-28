@@ -49,7 +49,7 @@ _LOCKED: Final = {
     False: "On the Lock Screen this widget hides private values. Swiping right on a locked iPhone can still show it: "
     "turn that off in Settings, Face ID & Passcode, Allow Access When Locked, Today View.",
     True: "Auf dem Sperrbildschirm verbirgt dieses Widget private Werte. Wer auf einem gesperrten iPhone nach rechts "
-    "wischt, sieht es trotzdem: Das schaltest du aus unter Einstellungen, Face ID & Code, Im Sperrzustand Zugriff "
+    "wischt, sieht es trotzdem: Das schaltest du aus in den Einstellungen, Face ID & Code, Im Sperrzustand Zugriff "
     "erlauben, Heute-Ansicht.",
 }
 
