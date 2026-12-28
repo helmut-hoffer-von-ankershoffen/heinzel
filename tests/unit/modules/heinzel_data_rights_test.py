@@ -17,6 +17,7 @@ from heinzel.kernel.session._chat_services import FoundMcpServers, FoundMcpTool
 from heinzel.modules.heinzel._data_journal import (
     MISSED,
     always_since,
+    closed_questions,
     follow_up_id,
     missed,
     press,
@@ -488,3 +489,21 @@ def test_the_journal_and_the_log_hold_the_kind_and_never_the_data(chat, during, 
     assert "work-items" in logged
     assert SECRET not in kept
     assert SECRET not in logged
+
+
+def test_a_question_left_by_writing_something_else_is_closed_and_stays_known(chat, ran):
+    turn = chat.begin("first")
+    refused(turn, "errands_items")
+    assert closed_questions(chat.events) == []  # the answer is still being written
+    chat.end(turn.turn)
+    assert closed_questions(chat.events) == []  # it can be answered
+    chat.say("second", "Never mind, tell me a joke.")
+    assert chat.asks() == []
+    assert [(q.kind, q.turn) for q in closed_questions(chat.events)] == [("work-items", turn.turn)]
+    assert ran == []
+
+
+def test_an_answered_question_is_never_shown_as_closed(chat):
+    chat.allow("no")
+    chat.say("later", "Something else.")
+    assert closed_questions(chat.events) == []

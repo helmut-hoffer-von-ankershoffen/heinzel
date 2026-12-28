@@ -10342,6 +10342,39 @@
         "title": "DataAnswered",
         "type": "object"
       },
+      "DataClosed": {
+        "description": "A question of this Heinzel that was never answered and can't be any more: the chat went on.",
+        "properties": {
+          "id": {
+            "description": "The question.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of data it asked to read.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "The answer it asked in.",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "turn_id"
+        ],
+        "title": "DataClosed",
+        "type": "object"
+      },
       "DataHour": {
         "description": "A kind of your data this Heinzel may read in this chat for a while.",
         "properties": {
@@ -10476,6 +10509,14 @@
             "title": "Allowed",
             "type": "array"
           },
+          "closed": {
+            "description": "What it asked and you left when the chat went on.",
+            "items": {
+              "$ref": "#/components/schemas/DataClosed"
+            },
+            "title": "Closed",
+            "type": "array"
+          },
           "hours": {
             "description": "What it may read in this chat for an hour, until you take it back.",
             "items": {
@@ -10526,6 +10567,7 @@
           "allowed",
           "hours",
           "questions",
+          "closed",
           "missed",
           "kept_in"
         ],

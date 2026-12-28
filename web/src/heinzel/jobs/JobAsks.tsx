@@ -103,7 +103,11 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
   const { refetch } = query;
   const asked = useRef(refresh);
   useEffect(() => {
-    if (asked.current !== refresh) void refetch();
+    if (asked.current !== refresh) {
+      void refetch();
+      // Said after a yes or a no, and only there: under a later answer it would read as said of that one.
+      setSaid((now) => (now && !now.changed && !now.created ? null : now));
+    }
     asked.current = refresh;
   }, [refresh, refetch]);
   const jobs: HeinzelJobs | undefined = query.data;
