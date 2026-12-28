@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._done_work",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._step_ends",
     "heinzel.modules.heinzel._turn_progress",
 ]
 
@@ -28,10 +29,11 @@ from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_files import Files
 from heinzel.modules.heinzel._done_models import Before, DoneCalls, DoneFiles, DoneWorks, Words
-from heinzel.modules.heinzel._done_work import Works, failed_of
+from heinzel.modules.heinzel._done_work import Works
 from heinzel.modules.heinzel._job_operations import owner_only
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
+from heinzel.modules.heinzel._step_ends import commands_as
 from heinzel.modules.heinzel._turn_progress import Titles
 
 HEADS: Final = frozenset({"cli", "web", "api-private"})
@@ -106,7 +108,7 @@ def register_done_operations(module: Module) -> None:
             files = Files(service, session_id, Commands(kernel, service, session_id), works.commands)
             opened = opened.model_copy(update={"files": files.page(command=open, most=_ALL_FILES).files})
         else:
-            steps = Calls(service, session_id, Titles(kernel), failed_of(works.commands)).of_helper(open)
+            steps = Calls(service, session_id, Titles(kernel), commands_as(works.commands)).of_helper(open)
             opened = opened.model_copy(update={"steps": steps})
         return DoneWorks(opened=opened)
 
@@ -133,7 +135,7 @@ def register_done_operations(module: Module) -> None:
         """List every call a Heinzel made of a tool, under the answer it was for, the newest first."""
         _person_only(current)
         works = _works(kernel, service, session_id)
-        calls = Calls(service, session_id, Titles(kernel), failed_of(works.commands))
+        calls = Calls(service, session_id, Titles(kernel), commands_as(works.commands))
         if open:
             return DoneCalls(opened=calls.opened(open, whole=all))
         if turn:

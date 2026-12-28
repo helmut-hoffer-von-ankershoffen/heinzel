@@ -17,11 +17,12 @@ from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_files import Files
 from heinzel.modules.heinzel._done_hidden import hidden
-from heinzel.modules.heinzel._done_work import Works, failed_of, last_lines
+from heinzel.modules.heinzel._done_work import Works, last_lines
 from heinzel.modules.heinzel._made_files import MadeThings
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._space_record import Whose
+from heinzel.modules.heinzel._step_ends import commands_as
 from heinzel.modules.heinzel._turn_progress import Titles
 from heinzel.modules.heinzel._web_tools import SEARCH
 from tests.unit.modules import heinzel_helper_test as bench
@@ -40,7 +41,7 @@ KEY = "sk-ant-api03-Zz9Yy8Xx7Ww6Vv5Uu4Tt3"
 def calls_of(desk) -> Calls:
     kernel = desk.chat._tools_kernel
     works = Works(desk.crud, desk.session, kernel.settings.state_dir, None)
-    return Calls(desk.crud, desk.session, Titles(kernel), failed_of(works.commands))
+    return Calls(desk.crud, desk.session, Titles(kernel), commands_as(works.commands))
 
 
 def flat(page):
@@ -391,7 +392,7 @@ class Pip(Chat):
         return Files(self.crud, self.session, self.hands, self.works().commands)
 
     def calls(self) -> Calls:
-        return Calls(self.crud, self.session, Titles(self.kernel), failed_of(self.works().commands))
+        return Calls(self.crud, self.session, Titles(self.kernel), commands_as(self.works().commands))
 
 
 @pytest.fixture

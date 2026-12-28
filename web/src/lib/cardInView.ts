@@ -1,7 +1,8 @@
 /**
  * A card that waits for the person stands below the newest message: when it comes, bring it into view as far as its
  * buttons, or its beginning where it is taller than the list. Never while the person scrolls or types (it comes once
- * they pause), and not at all while they read further up.
+ * they pause), and not at all while they read further up, or a step of an answer that they opened: that one stays where
+ * it is, and the card is counted.
  *
  * One card at a time: while one is before the person, nothing that comes or grows around it moves it. What waits out of
  * sight is only counted (`told`), and comes into view once the one before it is answered.
@@ -29,6 +30,7 @@ export type CardInView = {
 /**
  * `list` scrolls, `end` marks the end of its messages, `card` holds what waits; what is typed beside it counts too.
  * `follows` says that the person has not left the end: an answer's last lines may come after the list was moved there.
+ * `reads` says that they opened something to read, and have not gone back to the end since.
  */
 export function cardInView(
   list: HTMLElement,
@@ -36,6 +38,7 @@ export function cardInView(
   card: HTMLElement,
   follows: () => boolean = () => false,
   told: (below: Below) => void = () => {},
+  reads: () => boolean = () => false,
 ): CardInView {
   let waiting = false;
   let quietAt = 0;
@@ -91,7 +94,7 @@ export function cardInView(
     note();
   };
   const bring = () => {
-    if (!waiting || list.clientHeight === 0) return;
+    if (!waiting || list.clientHeight === 0 || reads()) return;
     const left = quietAt - Date.now();
     if (left > 0) {
       clearTimeout(timer);
@@ -106,7 +109,7 @@ export function cardInView(
   };
   /** What came above the card before the person moves everything but that card. */
   const hold = () => {
-    if (!front?.isConnected || list.clientHeight === 0) return;
+    if (!front?.isConnected || list.clientHeight === 0 || reads()) return;
     const by = within(front).top - stands;
     if (Math.abs(by) >= 1) list.scrollTop += by;
   };
@@ -122,6 +125,7 @@ export function cardInView(
       front = null;
       waiting ||= cards().length > 0;
     }
+    if (reads()) return note();
     if (waiting) bring();
     else if (front && (wrapped || (turned && could && !canPress(front))))
       place(front); // turned, the lines wrap anew and the chat goes to its end: the card goes along

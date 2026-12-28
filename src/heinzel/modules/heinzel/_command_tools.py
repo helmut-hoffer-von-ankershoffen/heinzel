@@ -94,7 +94,7 @@ class HandTools(TalkTools):
         self.changed: list[str] = []
         """The files that are different since the last call of `run`, for the record of the turn."""
         self.ran: dict[str, JsonValue] = {}
-        """How that call went, for the same record: how many did not work, and whether all wait for a yes."""
+        """How that call went, for the same record: how many failed, never began or were stopped, and what waits."""
         self.says = ""
         """What the turn is told about commands beside its tools: only where the person could switch them on."""
         self._mac = kernel
@@ -138,6 +138,10 @@ class HandTools(TalkTools):
         stopped = hands.wait(started, self._stops())
         if wrong := sum(_went_wrong(each) for each in started) - cards:
             self.ran["wrong"] = wrong
+        if missing := sum(each.about is None for each in started) - cards:
+            self.ran["not_begun"] = missing
+        if halted := sum(each.ended is not None and state_of(each.ended) == "stopped" for each in started):
+            self.ran["stopped"] = halted
         if cards == len(started):
             self.ran["proposed"] = True
         self.changed = list(dict.fromkeys(change.path for each in started for change in each.changes))

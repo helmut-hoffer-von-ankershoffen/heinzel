@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._call_id",
     "heinzel.modules.heinzel._done_copies",
+    "heinzel.modules.heinzel._done_hidden",
     "heinzel.modules.heinzel._helper_run",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_progress",
@@ -33,6 +34,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel import _helper_record as record
 from heinzel.modules.heinzel._call_id import call_id
 from heinzel.modules.heinzel._done_copies import calls_only
+from heinzel.modules.heinzel._done_hidden import hidden
 from heinzel.modules.heinzel._helper_run import PACE, Asked, Caller, Done, Hears, work
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -196,7 +198,8 @@ class _Work:
             return  # it is told with the next turn (`news`)
         wakes = caller.kernel.resolve(import_module(_WAKES).MessageWakes)
         found = shown(done.answer, self.asked.id)
-        text = f"Your helper “{name_of(self.asked.task)}” has ended. {done.words} {found}".strip()
+        # It stands in the chat like a message, so it holds no key, as nothing does that a person looks back on.
+        text = hidden(f"Your sub-Heinzel “{name_of(self.asked.task)}” has ended. {done.words} {found}".strip())
         try:
             wakes.ended(caller.session, text, outside=done.outside, private=done.private, mark=self.asked.id, wait=True)
         except (HeinzelError, TypeError) as exc:  # an older way of waking has no `wait`

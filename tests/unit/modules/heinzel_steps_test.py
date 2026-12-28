@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
+from heinzel import CurrentUser
 from heinzel.modules.heinzel._done_calls import Calls
+from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_reader import for_its_reader, for_who_waited
 from heinzel.modules.heinzel._said_language import _STEPS, step_title
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -23,6 +25,8 @@ from heinzel.modules.heinzel._turn_progress import _UNKNOWN, _WORDS, Titles
 from heinzel.modules.heinzel._turn_said import MOST_LETTERS, words_beside
 from heinzel.modules.heinzel._turn_talk import SPEAK
 from heinzel.testing import scaled
+from tests.unit.modules.heinzel_job_places_test import LIBRARY, Reader, library
+from tests.unit.modules.heinzel_job_places_test import look as at_the_library
 from tests.unit.modules.long_turn_test import LOOK, desk, say, size  # noqa: F401 - fixtures
 from tests.unit.modules.turn_stop_test import run  # noqa: F401 - a fixture
 
@@ -183,6 +187,28 @@ def test_switched_off_there_are_no_words_and_no_groups_but_the_step_it_is_at(des
     journal.step("web:search", "requested")
     did = journal.so_far()
     assert (did.pieces, did.now.kind) == ([], "search")
+
+
+class Speaks(Reader):
+    """A Heinzel with a job that says something beside each of its steps."""
+
+    def model(self, messages, info):
+        said = super().model(messages, info)
+        last = said.parts[0].tool_name == info.output_tools[0].name
+        return said if last else ModelResponse(parts=[TextPart("First the books."), *said.parts])
+
+
+@pytest.mark.usefixtures("without_commands")
+def test_of_the_run_of_a_job_no_words_are_kept(make_kernel):
+    """Its report is all it says; what it did stands there without words."""
+    kernel = make_kernel(builtins=True, library=library([]))
+    with kernel.resolve(CurrentUser).local("cli"):
+        pip = Speaks(kernel)
+        pip.steps = [at_the_library("library_due", most=2)]
+        assert pip.look(MayTools(place=LIBRARY)).outcome == "done"
+        events = pip.crud.repository.control_read(pip.session).events
+    assert any(event.kind == "interactive.tool" for event in events), "the AI spoke beside a step that it took"
+    assert [event for event in events if event.kind == SAID] == []
 
 
 def test_no_agent_gets_them(desk):  # noqa: F811

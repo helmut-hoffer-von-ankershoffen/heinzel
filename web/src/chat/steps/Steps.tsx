@@ -23,11 +23,12 @@ function Pieces({
   ));
 }
 
-/** Above the last words of an answer that is there. */
+/** Above the last words of an answer that is there, and under the words of a person whose answer broke off. */
 export function StepsOf({
   sessionId,
-  message: { turn_id: turnId, did },
+  message: { turn_id, did },
 }: Readonly<{ sessionId: string; message: { turn_id?: string | null; did?: SchemaAnswerDid | null } }>) {
+  const turnId = turn_id || did?.turn;
   if (!turnId || !did?.pieces?.length) return null;
   return (
     <Talk value={did.language}>

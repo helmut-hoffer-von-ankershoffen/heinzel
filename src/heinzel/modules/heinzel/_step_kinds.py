@@ -6,10 +6,15 @@ for its person alone.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._call_id",
+]
+
 from typing import Annotated, Final, Literal
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
+from heinzel.modules.heinzel._call_id import call_id
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._model import BaseModel
 
@@ -73,6 +78,12 @@ def kind_of(name: str, *, asks: bool = False) -> StepKind:
     return _BY_NAME.get(name, "tool")
 
 
+def of_this_call() -> dict[str, JsonValue]:
+    """What a step leaves in the journal beside its own record says which call that was, where the model gave an id."""
+    now = call_id().get("id")
+    return {"call": now} if now else {}
+
+
 class StepCount(BaseModel):
     """How many steps of one kind a group has."""
 
@@ -88,6 +99,7 @@ class AnswerPiece(BaseModel):
         default_factory=list[StepCount], description="The steps by kind, in the order in which a group names them."
     )
     failed: int = Field(default=0, ge=0, description="How many of them did not work.")
+    stopped: int = Field(default=0, ge=0, description="How many of them were stopped before they were done.")
     running: int = Field(default=0, ge=0, description="How many of them have no end yet.")
     first: int = Field(default=0, ge=0, description="The first of the steps, as `done-calls` numbers it; 0: none.")
     last: int = Field(default=0, ge=0, description="The last of them.")
@@ -99,11 +111,13 @@ class StepNow(BaseModel):
     kind: StepKind = Field(description="What kind of step.")
     title: str = Field(description="What it does, in hz's words or its plugin's.")
     where: str = Field(default="", description="The site that is read; empty for anything else.")
+    count: int = Field(default=1, ge=1, description="How many sub-Heinzels it waits for; 1 for anything else.")
 
 
 class AnswerDid(BaseModel):
     """What a Heinzel said and did for one answer, in the order of the journal."""
 
+    turn: str = Field(default="", description="The turn of that answer, as `done-calls` takes it.")
     language: Literal["English", "German"] = Field(description="The language hz speaks of it: its person's last one.")
     pieces: list[AnswerPiece] = Field(default_factory=list[AnswerPiece], description="The pieces, the oldest first.")
     now: StepNow | None = Field(
@@ -114,7 +128,8 @@ class AnswerDid(BaseModel):
 Did = Annotated[
     AnswerDid | None,
     Field(
-        description="What the Heinzel said and did on the way to this answer; absent for others and for agents.",
+        description="What the Heinzel said and did on the way to this answer, or, on a message whose answer broke off, "
+        "until then; absent for others and for agents.",
         exclude_if=lambda value: value is None,
     ),
 ]
@@ -133,5 +148,6 @@ __all__ = [
     "StepNow",
     "is_data",
     "kind_of",
+    "of_this_call",
     "switched_on",
 ]

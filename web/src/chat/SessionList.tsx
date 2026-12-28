@@ -344,7 +344,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 {speakerLabel(speaker, heinzelName, message.role)}
               </p>
               <SentThings sessionId={sessionId} things={thingsOf(message)} />
-              <StepsOf sessionId={sessionId} message={message} />
+              {message.role !== "user" && <StepsOf sessionId={sessionId} message={message} />}
               {!nothingBeforeStop(message) && (message.text || !thingsOf(message).length) && (
                 <MessageText
                   sessionId={sessionId}
@@ -386,6 +386,41 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
           ) : (
             bubble
           );
+          // The person's own words whose answer broke off: what was said and done by then stands between them and why.
+          const broke =
+            message.role === "user" && Boolean(message.did?.pieces?.length) && working?.requestId !== message.id;
+          const state = joined ? (
+            <>
+              <MessageState kind={joined} />
+              {heldWords(message.id)}
+            </>
+          ) : own && message.id === pending?.request_id ? (
+            waitingLine("own")
+          ) : isHead ? (
+            waitingLine("head", own)
+          ) : isLeft ? (
+            <LeftMessage
+              sessionId={sessionId}
+              message={message}
+              own={own}
+              settings={aiSettings}
+              disabled={sendBlocked}
+              sent={pages.messages.slice(index + 1).some((next) => next.role === "user" && next.text === message.text)}
+              onRetry={() => void send(anew(message.text, message.id, thingsOf(message), message.pointed))}
+            />
+          ) : own &&
+            message.seq > lastReply &&
+            message.status === "pending" &&
+            pages.messages.some(
+              (other) =>
+                other.seq > lastReply &&
+                other.seq < message.seq &&
+                other.role === "user" &&
+                other.status === "pending" &&
+                !left.has(other.id),
+            ) ? (
+            <MessageState kind="queued" />
+          ) : null;
           const row = (
             <div
               key={`${message.seq}-${message.id}`}
@@ -431,40 +466,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 ) : (
                   timed
                 )}
-                {joined ? (
-                  <>
-                    <MessageState kind={joined} />
-                    {heldWords(message.id)}
-                  </>
-                ) : own && message.id === pending?.request_id ? (
-                  waitingLine("own")
-                ) : isHead ? (
-                  waitingLine("head", own)
-                ) : isLeft ? (
-                  <LeftMessage
-                    sessionId={sessionId}
-                    message={message}
-                    own={own}
-                    settings={aiSettings}
-                    disabled={sendBlocked}
-                    sent={pages.messages
-                      .slice(index + 1)
-                      .some((next) => next.role === "user" && next.text === message.text)}
-                    onRetry={() => void send(anew(message.text, message.id, thingsOf(message), message.pointed))}
-                  />
-                ) : own &&
-                  message.seq > lastReply &&
-                  message.status === "pending" &&
-                  pages.messages.some(
-                    (other) =>
-                      other.seq > lastReply &&
-                      other.seq < message.seq &&
-                      other.role === "user" &&
-                      other.status === "pending" &&
-                      !left.has(other.id),
-                  ) ? (
-                  <MessageState kind="queued" />
-                ) : null}
+                {!broke && state}
                 {message.role === "assistant" && !nothingBeforeStop(message) && (
                   <AnswerFoot
                     message={message}
@@ -501,10 +503,24 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
           );
           const dated = Boolean(message.at) && dayStartAt.has(index);
           const drawn =
-            message.at && dated ? (
+            (message.at && dated) || broke ? (
               <Fragment key={`${message.seq}-${message.id}`}>
-                <DayHeading at={message.at} zone={zone} />
+                {message.at && dated && <DayHeading at={message.at} zone={zone} />}
                 {row}
+                {broke && (
+                  <>
+                    <div data-broke-off="" className="flex min-w-0 gap-2 text-sm">
+                      <HeinzelAvatar view="bust" {...look} className="size-6 shrink-0 overflow-hidden" />
+                      <div className="min-w-0 flex-1">
+                        <p className="sr-only">{heinzelName}</p>
+                        <StepsOf sessionId={sessionId} message={message} />
+                      </div>
+                    </div>
+                    <div className="flex min-w-0 text-sm">
+                      <div className={cn("min-w-0 space-y-1", own ? OWN_COLUMN : "flex-1")}>{state}</div>
+                    </div>
+                  </>
+                )}
               </Fragment>
             ) : (
               row
@@ -513,6 +529,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             message.seq < lastReply &&
             (own || speaker === "heinzel") &&
             !record &&
+            !broke &&
             !found &&
             !joined &&
             !isHead &&

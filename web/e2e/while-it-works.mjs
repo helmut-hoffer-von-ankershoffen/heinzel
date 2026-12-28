@@ -39,6 +39,14 @@ const row = (page, name) => didOf(page).locator('[data-steps="open"] li').getByR
 const answer = (page, text) =>
   chatOf(page).locator('[data-message-speaker="heinzel"]').filter({ hasText: text }).last();
 const waits = { timeout: scaled(20_000) };
+/** Where something stands in the window, from its upper edge. */
+const topOf = async (part) => (await part.boundingBox()).y;
+/** How much of the talk lies below what is shown of it. */
+const below = (page) =>
+  page.evaluate(() => {
+    const talk = document.querySelector("[data-conversation]");
+    return talk.scrollHeight - talk.clientHeight - talk.scrollTop;
+  });
 
 async function accessible(page) {
   await page.evaluate(axe);
@@ -145,8 +153,12 @@ async function journey(page, width) {
   await pages.focus();
   await page.keyboard.press("Enter");
   await row(page, /Read a page.*Worked/).waitFor(waits);
+  await row(page, /Read a page.*Still at it/).click();
+  await didOf(page).getByText("Not back yet.").waitFor(waits);
+  await pages.focus();
+  const stands = await topOf(pages);
 
-  // The answer comes: what was opened stays open, and the keyboard stays where it was.
+  // The answer comes: what was opened stays open and where it is, and the keyboard stays where it was.
   looked("page");
   const read = group(page, "2 pages read, 1 tool used, 1 step did not work");
   await read.waitFor(waits);
@@ -154,6 +166,9 @@ async function journey(page, width) {
   await lineOf(page).getByText("thinks …").waitFor(waits); // only the window that asked hears that it is written
   await group(other, "1 question to you").waitFor(waits); // it asks hz on its own beat
   await waiting.waitFor({ state: "detached", ...waits });
+  const moved = Math.abs((await topOf(read)) - stands);
+  assert.ok(moved <= 2, `what was opened stays where it is while more comes, but moved ${moved} px`);
+  if (phone) assert.ok((await below(page)) > 0, "the talk has grown past the edge of the window");
   const [before, theirs] = [await told(page), await told(other)];
   await picture("written");
   looked("answer");
@@ -246,6 +261,7 @@ async function commands(page, picture) {
   await lineOf(page)
     .getByText("1 running task")
     .waitFor({ state: "detached", timeout: scaled(20_000) });
+  await row(page, /Keep an eye on it.*Stopped by you/).waitFor(waits);
   looked("garden");
 }
 

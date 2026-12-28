@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._data_hour",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
@@ -27,6 +28,7 @@ from heinzel.modules.heinzel._data_hour import begun, clock_words, hours, until
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_protocol import SessionRepository
+from heinzel.modules.heinzel._step_kinds import of_this_call
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.spec._private_data import DATA_KINDS, DataKind, DataRead
 
@@ -245,7 +247,7 @@ def note(  # noqa: PLR0913, PLR0917 - whose turn asked for what
     key = question_id(turn, kind)
     with repository.control_writer(session) as writer:
         if not any((each.kind, each.key) == (what, key) for each in repository.control_read(session).events):
-            writer.append(what, key=key, turn=turn, data={**(over or {}), "kind": kind})
+            writer.append(what, key=key, turn=turn, data={**(over or {}), "kind": kind, **of_this_call()})
 
 
 def _said(answer: Answer, kind: DataKind, kept: Mapping[str, JsonValue]) -> str:

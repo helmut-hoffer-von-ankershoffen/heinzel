@@ -1,7 +1,9 @@
 // What a command or a sub-Heinzel was told and what came of it, read as it grows.
 
+import type { SchemaDoneCommand } from "@/api/schema";
 import { Reading } from "@/chat/steps/Reading";
 import { useSay } from "@/chat/steps/talk";
+import { commandWords } from "@/chat/steps/words";
 import { t } from "@/i18n";
 import { Kept, Older, Quiet } from "./Pieces";
 import { useWork } from "./read";
@@ -39,14 +41,27 @@ export function Printed({ read, helper = false }: Readonly<{ read: ReturnType<ty
   );
 }
 
-/** One command of a call. `named`: with its name, for the call started more than this one. */
-export function Command({ sessionId, id, named }: Readonly<{ sessionId: string; id: string; named: boolean }>) {
+/** One command of a call. `went`: with its name and how it stands, for the call started more than this one. */
+export function Command({
+  sessionId,
+  id,
+  went,
+}: Readonly<{ sessionId: string; id: string; went?: SchemaDoneCommand | undefined }>) {
+  const say = useSay();
   const read = useWork(sessionId, id);
   const last = read.data?.pages[0]?.opened;
   if (!last) return <Reading read={read} />;
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {named && last.name && <p className="text-xs font-medium [overflow-wrap:anywhere]">{last.name}</p>}
+      {went && (
+        <p className="text-xs [overflow-wrap:anywhere]">
+          {last.name && <span className="font-medium">{last.name}</span>}
+          <span className="text-muted-foreground">
+            {last.name && " · "}
+            {commandWords(say, went)}
+          </span>
+        </p>
+      )}
       <Printed read={read} />
     </div>
   );

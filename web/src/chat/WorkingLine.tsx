@@ -4,8 +4,9 @@ import { ChevronRight } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { SchemaAnswerDid, SchemaUserTurnState } from "@/api/schema";
 import type { StreamEvent } from "@/api/stream";
+import { showInChat } from "@/chat/showInChat";
 import { useKeepsFocus } from "@/chat/steps/opened";
-import { useLanguage, useSoFar } from "@/chat/steps/read";
+import { type SoFar, useLanguage, useSoFar } from "@/chat/steps/read";
 import type { Say } from "@/chat/steps/talk";
 import { besideWords, nowWords } from "@/chat/steps/words";
 import { AtWork } from "@/crew/AtWork";
@@ -24,6 +25,8 @@ export type Work = {
   began: number;
   /** The words of the answer are being written. */
   writing?: boolean;
+  /** When the stream said that a step is over; what was read of the answer before that may still name it. */
+  over?: number;
   /** A run of the Heinzel's own that ends before the answer begins, as a Stop names it; `began` is then the run's. */
   behind?: string;
   /** What it has said and done, and when that was read; missing where this window has its stream (`steps/read.ts`). */
@@ -47,7 +50,8 @@ export function workAfter(work: Work, event: StreamEvent): Work | null {
     return { ...work, turn };
   }
   if (event.event !== "step" || typeof step !== "number" || typeof title !== "string") return null;
-  return { ...work, turn: typeof turn === "string" ? turn : work.turn, step, title, writing: false };
+  const its = typeof turn === "string" ? turn : work.turn;
+  return { ...work, turn: its, step, title, writing: false, ...(title ? {} : { over: Date.now() }) };
 }
 
 /** The work as the turn's state tells it, read at `readAt`. */
@@ -86,11 +90,15 @@ function useClock({ requestId: id, behind = "", began }: Work): string {
 }
 
 /** What goes on, in hz's own words for the step it is at and never those of one that has ended. */
-function doingNow(say: Say, work: Work, did: SchemaAnswerDid | null, named: string): string {
+function doingNow(say: Say, work: Work, { did, asked }: SoFar, named: string): string {
   if (work.turn === null && work.title) return work.title; // it is on its way to hz
   if (work.writing) return say("steps.writes");
-  // The stream says at once that a step is over; what was read of it may be older.
-  return work.title && did?.now ? nowWords(say, did.now, named) : say("steps.thinks");
+  if (!did?.now) return say("steps.thinks");
+  // The stream says at once that a step is over, and what was read of it may be older. But of several at the same time
+  // the others go on, as the group above the line says too.
+  const several = (did.pieces ?? []).reduce((all, { running }) => all + (running ?? 0), 0) > 1;
+  const goesOn = work.title || several || (work.over !== undefined && asked > work.over);
+  return goesOn ? nowWords(say, did.now, named) : say("steps.thinks");
 }
 
 export function WorkingLine({
@@ -115,8 +123,8 @@ export function WorkingLine({
   const [open, setOpen] = useState(false);
   const waited = running.find((each) => each.waited && each.kind === "command");
   const beside = running.filter((each) => !each.waited).length;
-  const { did } = useSoFar(sessionId, work);
-  const language = useLanguage(sessionId, did);
+  const soFar = useSoFar(sessionId, work);
+  const language = useLanguage(sessionId, soFar.did);
   const say: Say = (key, values) => tIn(language, key, values);
   const doing = stopping
     ? finishing
@@ -124,7 +132,7 @@ export function WorkingLine({
       : t("chat.stopping")
     : work.behind
       ? t("chat.work.behind", { name })
-      : doingNow(say, work, did, waited?.title ?? "");
+      : doingNow(say, work, soFar, waited?.title ?? "");
   const keeps = useKeepsFocus(`${sessionId}.now`);
   const at = useRef<HTMLElement>(null);
   const place = useCallback(
@@ -134,9 +142,17 @@ export function WorkingLine({
     },
     [keeps],
   );
+  const whole = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) showInChat(whole.current); // it is the last line: what it opens to would lie below the edge
+  }, [open]);
   const line = (
     // The words give way at a narrow width, unless they say what one waits for; the time and the count always stay.
     <span className="flex min-w-0 flex-1 items-baseline">
+      <span
+        aria-hidden
+        className="mr-2 size-1.5 shrink-0 self-center rounded-full bg-primary motion-safe:animate-pulse"
+      />
       <span data-elapsed="" className="shrink-0 whitespace-pre tabular-nums">
         {time} ·{" "}
       </span>
@@ -153,7 +169,7 @@ export function WorkingLine({
   );
   const row = "flex min-h-11 w-full min-w-0 items-center gap-1 rounded text-left pointer-fine:min-h-9";
   return (
-    <div data-working-line="" className="min-w-0 text-sm text-muted-foreground">
+    <div ref={whole} data-working-line="" className="min-w-0 text-sm text-muted-foreground">
       {/* Said once to a screen reader; the line itself changes every second and is read when it is looked for. */}
       <span role="status" className="sr-only">
         {t("chat.work.for", { name })}

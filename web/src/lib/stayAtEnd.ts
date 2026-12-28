@@ -6,6 +6,9 @@
  * `grown` follows such an answer while it is written, until the person scrolls up, be it by a line; at the end again,
  * they are followed again.
  *
+ * Who opens a step of that answer reads there (`staysHere`): the list no longer goes along, until they go back to the end
+ * themselves, or send a message.
+ *
  * What belongs to the newest message can load a moment after it: a button, a line under the answer. The list goes along
  * with that as well, from `shown` until the person touches it, for what grows then is what they opened themselves.
  *
@@ -19,6 +22,14 @@ const SLACK = 24;
 const ROOM = 12;
 /** What the person does in the list; after that, what grows in it is what they opened. A screen reader only clicks. */
 const TOUCHES = ["pointerdown", "keydown", "wheel", "touchmove", "click"] as const;
+/** What moves a list by hand, which a click does not. */
+const MOVES: ReadonlySet<string> = new Set(["pointerdown", "keydown", "wheel", "touchmove"]);
+const STAYS = "hz-stays-here";
+
+/** The person has opened this part of a list, or folded it (`open` is false). */
+export function staysHere(part: HTMLElement | null, open: boolean): void {
+  part?.dispatchEvent(new CustomEvent<boolean>(STAYS, { bubbles: true, detail: open }));
+}
 
 /** Show the end. Where it is in view with a card below it, the card stays: only an end out of sight moves the list up. */
 export function showEnd(list: HTMLElement, end: HTMLElement): void {
@@ -34,6 +45,10 @@ export interface AtEnd {
   grown: () => void;
   /** Whether the person is at the end, and not reading further up. */
   follows: () => boolean;
+  /** Whether they opened something to read, and have not gone back to the end since. */
+  reads: () => boolean;
+  /** Says that they want the end now, as who sends a message does. */
+  release: () => void;
   stop: () => void;
 }
 
@@ -47,6 +62,8 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   let atEnd = false;
   let follows = false;
   let untouched = false;
+  let reads = false;
+  let moved = false; // by the person's own hand, since they opened what they read
   let hidden = list.clientHeight === 0;
   let seen = !hidden;
   const remember = (visible: number) => {
@@ -79,10 +96,12 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       judged = visible;
       return;
     }
+    if (reads && !moved) return remember(visible); // what they opened was brought into view
     // Less in the list moves its end up by itself; then nothing lies below what is shown.
     const up = list.scrollTop + visible < bottom && list.scrollTop + visible < list.scrollHeight - 1;
     remember(visible);
     follows = atEnd && !up;
+    if (follows) reads = false;
   };
   const loaded = () => {
     if (!untouched || !follows || list.scrollHeight === long) return;
@@ -133,8 +152,15 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     }
   };
   const rows = new MutationObserver(watch);
-  const touched = () => {
+  const touched = ({ type }: Event) => {
     untouched = false;
+    if (MOVES.has(type)) moved = true;
+  };
+  const stays = (event: Event) => {
+    reads = (event as CustomEvent<boolean>).detail;
+    moved = false;
+    if (reads) follows = false;
+    else shown(); // folded, the end may be in view again
   };
   shown();
   observer.observe(list);
@@ -142,10 +168,12 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   rows.observe(list, { childList: true });
   list.addEventListener("scroll", scrolled, { passive: true });
   for (const what of TOUCHES) list.addEventListener(what, touched, { passive: true });
+  list.addEventListener(STAYS, stays);
   return {
     shown: () => {
       shown();
       untouched = true;
+      reads = false;
     },
     grown: () => {
       if (!follows || list.clientHeight === 0) return;
@@ -157,11 +185,16 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       shown();
     },
     follows: () => follows,
+    reads: () => reads,
+    release: () => {
+      reads = false;
+    },
     stop: () => {
       observer.disconnect();
       rows.disconnect();
       for (const what of TOUCHES) list.removeEventListener(what, touched);
       list.removeEventListener("scroll", scrolled);
+      list.removeEventListener(STAYS, stays);
     },
   };
 }

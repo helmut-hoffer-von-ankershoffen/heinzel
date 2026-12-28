@@ -1,13 +1,14 @@
 // One call of a tool: opened it shows what went in and what came back, for a command what it prints, and for a
 // sub-Heinzel each call it made. It stands in "Look inside" and among the steps of an answer, there in the language of
 // the talk (ADR 0252).
-import { Ban, Check, CircleDashed, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
-import { useState } from "react";
+import { Ban, Check, CircleDashed, CircleStop, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { SchemaDoneCall, SchemaDoneCallOpened } from "@/api/schema";
 import { useOpened } from "@/chat/steps/opened";
 import { Reading } from "@/chat/steps/Reading";
+import { useShown } from "@/chat/steps/shown";
 import { useInTalk, useSay } from "@/chat/steps/talk";
-import { lasting } from "@/chat/steps/words";
+import { howWords, lasting } from "@/chat/steps/words";
 import { Button } from "@/components/ui/button";
 import { timeOfDay } from "@/lib/dayTime";
 import { Row } from "../Block";
@@ -19,6 +20,7 @@ import { facts, when } from "./words";
 const SIGNS: Record<SchemaDoneCall["status"], LucideIcon> = {
   completed: Check,
   failed: X,
+  stopped: CircleStop,
   denied: Ban,
   proposed: Hourglass,
   running: Loader2,
@@ -39,9 +41,18 @@ function Searched({ of }: Readonly<{ of: NonNullable<SchemaDoneCallOpened["searc
 function Words({
   opened,
   helper,
+  found,
   waits,
   onAll,
-}: Readonly<{ opened: SchemaDoneCallOpened; helper: boolean; waits: boolean; onAll?: () => void }>) {
+}: Readonly<{
+  opened: SchemaDoneCallOpened;
+  /** What came back are the words of a sub-Heinzel. */
+  helper: boolean;
+  /** And it did what it was sent for. */
+  found: boolean;
+  waits: boolean;
+  onAll?: () => void;
+}>) {
   const say = useSay();
   const went = opened.went_in ?? [];
   const [only] = went;
@@ -62,11 +73,11 @@ function Words({
       ) : !kept ? (
         <Quiet>{say(`steps.noCopy.${opened.copy_kept as "run" | "search" | "no"}`)}</Quiet>
       ) : opened.came_back ? (
-        <Kept title={say(helper ? "steps.found" : "steps.cameBack")} mono={!helper}>
+        <Kept title={say(found ? "steps.found" : "steps.cameBack")} mono={!helper}>
           {helper ? opened.came_back.replace(FOUND, "") : opened.came_back}
         </Kept>
       ) : (
-        <Quiet>{say("steps.nothingBack")}</Quiet>
+        <Quiet>{opened.ended || say(opened.back_kept === false ? "steps.notKept" : "steps.nothingBack")}</Quiet>
       )}
       {kept && opened.whole === false && (
         <>
@@ -83,25 +94,42 @@ function Words({
   );
 }
 
-function Opened({ sessionId, call, live }: Readonly<{ sessionId: string; call: SchemaDoneCall; live: boolean }>) {
+function Opened({
+  sessionId,
+  call,
+  live,
+  onRead,
+}: Readonly<{ sessionId: string; call: SchemaDoneCall; live: boolean; onRead: () => void }>) {
   const say = useSay();
   const inTalk = useInTalk();
   const [all, setAll] = useState(false);
   const read = useCall(sessionId, call, all, live);
   const inner = call.calls ?? [];
   const commands = call.commands ?? [];
-  // What a command prints says it all, unless one of them did not begin or did not work: then the reason counts too.
-  const told = commands.length > 0 && !call.commands_failed && ["running", "completed"].includes(call.status);
+  // What a command prints says it all, unless one of them did not begin, or the call itself failed: then that counts too.
+  const itself = call.status === "failed" ? !call.commands_failed : ["denied", "proposed"].includes(call.status);
+  const told = commands.length > 0 && !call.not_begun && !itself;
   const waits = (read.data?.coming || (live && read.data?.copy_kept === "no")) ?? false;
+  const helper = call.tool === "hz:helper";
+  const there = Boolean(read.data);
+  useEffect(() => {
+    if (there) onRead();
+  }, [there, onRead]);
   return (
     <Under>
       {commands.map((command) => (
-        <Command key={command} sessionId={sessionId} id={command} named={commands.length > 1} />
+        <Command
+          key={command}
+          sessionId={sessionId}
+          id={command}
+          went={commands.length > 1 ? call.went?.find(({ id }) => id === command) : undefined}
+        />
       ))}
       {told ? null : read.data ? (
         <Words
           opened={read.data}
-          helper={call.tool === "hz:helper"}
+          helper={helper}
+          found={helper && call.status === "completed"}
           waits={waits}
           onAll={all ? undefined : () => setAll(true)}
         />
@@ -132,22 +160,24 @@ export function CallRow({
   const say = useSay();
   const inTalk = useInTalk();
   const [open, setOpen] = useOpened(`${sessionId}.${call.id}`);
-  const failed = call.commands_failed ?? 0;
+  const { place, pressed, read } = useShown<HTMLLIElement>(open);
   return (
-    <li className="flex flex-col">
+    <li ref={place} className="flex flex-col">
       <Row
         icon={SIGNS[call.status]}
         title={call.about ? `${call.title}: ${call.about}` : call.title}
         note={facts(
-          say(`steps.how.${call.status}`),
-          failed > 0 && say(failed === 1 ? "steps.how.oneFailed" : "steps.how.someFailed", { count: failed }),
+          howWords(say, call),
           inTalk ? timeOfDay(call.at) : when(call.at),
           call.seconds != null && lasting(say, call.seconds),
         )}
         expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          pressed();
+          setOpen(!open);
+        }}
       />
-      {open && <Opened sessionId={sessionId} call={call} live={live} />}
+      {open && <Opened sessionId={sessionId} call={call} live={live} onRead={read} />}
     </li>
   );
 }

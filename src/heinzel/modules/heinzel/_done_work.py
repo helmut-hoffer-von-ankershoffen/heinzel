@@ -29,7 +29,7 @@ from heinzel.modules.heinzel._done_hidden import HIDDEN, hidden, in_a_key
 from heinzel.modules.heinzel._done_models import LONGEST, DoneWork, DoneWorkOpened, DoneWorks
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterator
     from typing import IO
 
     from heinzel.modules.heinzel._command_models import Command, Ended, State
@@ -252,11 +252,6 @@ def _masked(raw: bytes | None) -> str:
     return line if len(line) <= _LONG_LINE else f"{line[:_LONG_LINE]}…"
 
 
-def failed_of(commands: "Iterable[Known]") -> "list[tuple[Command, bool]]":
-    """Each command, and whether it failed: neither one that is still at work nor one its person stopped did."""
-    return [(each.about, state_of(each.ended) in {"failed", "ended-by-hz", "cut-off"}) for each in commands]
-
-
 def _since(started: datetime) -> float:
     return max(0.0, (datetime.now(UTC) - started) / timedelta(seconds=1))
 
@@ -276,4 +271,4 @@ def _place(before: str) -> tuple[datetime, str] | None:
         raise HeinzelError(msg) from None
 
 
-__all__ = ["PIECE", "Works", "failed_of", "last_lines", "newest_line", "state_of"]
+__all__ = ["PIECE", "Works", "last_lines", "newest_line", "state_of"]

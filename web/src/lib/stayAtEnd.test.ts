@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { showEnd, stayAtEnd } from "./stayAtEnd";
+import { showEnd, stayAtEnd, staysHere } from "./stayAtEnd";
 
 let resized = () => {};
 /** The rows of the list the observer watches, beside the list itself. */
@@ -289,6 +289,69 @@ it.each(["pointerdown", "keydown", "wheel", "touchmove", "click"])(
     expect(list.scrollTop).toBe(600);
   },
 );
+
+/** A press on something in the list, and what it opens; `to` is where it is brought into view. */
+function opens({ list, row }: ReturnType<typeof withRows>, to: number) {
+  row.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  row.dispatchEvent(new Event("click", { bubbles: true }));
+  staysHere(row, true);
+  list.scrollTop = to;
+  list.dispatchEvent(new Event("scroll"));
+}
+
+it("leaves what somebody opened where it is while the answer goes on, though the end was in view", () => {
+  const made = withRows();
+  const { list, end, view } = made;
+  const at = stayAtEnd(list, end);
+  at.shown();
+  view.content = 1080;
+  opens(made, 580); // the end is in view again
+  expect([at.follows(), at.reads()]).toEqual([false, true]);
+  for (const content of [1200, 1400]) {
+    view.content = content;
+    at.grown();
+    resized();
+    list.dispatchEvent(new Event("scroll"));
+  }
+  expect(list.scrollTop).toBe(580);
+});
+
+it("goes along again once they went back to the end, folded it there, or sent a message", () => {
+  const back = [
+    ({ list, view }: ReturnType<typeof withRows>) => {
+      view.content = 1200; // it went on below them
+      list.dispatchEvent(new Event("wheel"));
+      scroll(list, view.content - view.height);
+    },
+    ({ row }: ReturnType<typeof withRows>) => staysHere(row, false),
+    ({ list, view }: ReturnType<typeof withRows>, at: ReturnType<typeof stayAtEnd>) => {
+      at.release();
+      list.scrollTop = view.content - view.height;
+      at.shown();
+    },
+  ];
+  for (const goes of back) {
+    const made = withRows();
+    const at = stayAtEnd(made.list, made.end);
+    opens(made, 500);
+    goes(made, at);
+    expect([at.follows(), at.reads()]).toEqual([true, false]);
+    made.view.content = 1300;
+    at.grown();
+    expect(made.list.scrollTop).toBe(800);
+  }
+});
+
+it("does not go along when they scroll in what they opened, but not to the end", () => {
+  const made = withRows();
+  const at = stayAtEnd(made.list, made.end);
+  opens(made, 500);
+  made.view.content = 1600;
+  made.list.dispatchEvent(new Event("wheel"));
+  scroll(made.list, 700);
+  at.grown();
+  expect([made.list.scrollTop, at.reads()]).toEqual([700, true]);
+});
 
 it("does not go up again from a card that was brought into view, nor down for somebody who reads further up", () => {
   const { list, end, view } = withRows();

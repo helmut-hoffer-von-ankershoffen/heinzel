@@ -21,14 +21,17 @@ const later = (seconds: number) => new Date(from + seconds * 1000).toISOString()
 const call = (id: number, more: object = {}) =>
   ({
     ...{ id, at: later(id), seconds: 1, tool: "web:fetch", title: "Read a page", about: `page ${id}` },
-    ...{ status: "completed", said: "", commands: [], commands_failed: 0, helper: "", calls: [] },
+    ...{ status: "completed", by_you: false, said: "", helper: "", calls: [] },
+    ...{ commands: [], went: [], commands_failed: 0, not_begun: 0 },
     ...more,
   }) as SchemaDoneCall;
 const piece = (first: number, last: number, more: object = {}) => ({
-  ...{ said: "", steps: [{ kind: "page" as const, count: last - first + 1 }], failed: 0, running: 0, first, last },
+  ...{ said: "", steps: [{ kind: "page" as const, count: last - first + 1 }], failed: 0, stopped: 0 },
+  ...{ running: 0, first, last },
   ...more,
 });
 const did = (more: Partial<SchemaAnswerDid> = {}): SchemaAnswerDid => ({
+  turn,
   language: "English",
   pieces: [
     piece(1, 2, { said: "I look at the **timetable** first.", steps: [{ kind: "page", count: 2 }] }),
@@ -221,22 +224,169 @@ describe("a step that is opened", () => {
   it("tells beside a command that did not work why, and that it was not done is no “Not allowed”", async () => {
     const failed = { tool: "run", title: "Run a command", commands: ["c-1"], commands_failed: 1, status: "denied" };
     await open([call(1, failed)], { came_back: "Ended with 2" }, { command: () => ({ text: "" }) });
-    expect(screen.getByRole("button", { name: /Run a command/ })).toHaveTextContent(
-      /Not done · 1 command did not work/,
-    );
+    expect(screen.getByRole("button", { name: /Run a command/ })).toHaveTextContent(/: page 1Not done · \d/);
     expect(await screen.findByText("It printed nothing.")).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "What came back" })).toHaveTextContent("Ended with 2");
   });
 });
 
+describe("how a step ended", () => {
+  const run = (more: object) => call(1, { tool: "run", title: "Run a command", commands: ["c-1"], ...more });
+  const went = (id: string, more: object = {}) => ({
+    id,
+    state: "done",
+    how: "ended",
+    code: 0,
+    by_you: false,
+    ...more,
+  });
+  const row = async (its: SchemaDoneCall, language: "English" | "German" = "English") => {
+    hz({ calls: [its] });
+    const { container } = finished(did({ language, pieces: [piece(1, 1)] }));
+    await userEvent.setup().click(group(/1 (page read|Seite gelesen)/));
+    const button = await screen.findByRole("button", { name: /page 1/ });
+    return { button, container, sign: button.querySelector("svg")?.getAttribute("class") ?? "" };
+  };
+
+  it.each([
+    [{}, "Worked", "Hat geklappt", "lucide-check"],
+    [{ status: "failed", commands_failed: 1 }, "Did not work", "Hat nicht geklappt", "lucide-x"],
+    [{ status: "stopped", by_you: true }, "Stopped by you", "Von dir gestoppt", "lucide-circle-stop"],
+    [{ status: "stopped" }, "Stopped", "Gestoppt", "lucide-circle-stop"],
+    [{ status: "running", seconds: null }, "Still at it", "Läuft noch", "lucide-loader"],
+    [
+      { status: "failed", commands: ["c-1", "c-2", "c-3"], commands_failed: 1 },
+      "1 of 3 commands did not work",
+      "1 von 3 Befehlen hat nicht geklappt",
+      "lucide-x",
+    ],
+    [
+      { status: "failed", commands: ["c-1", "c-2"], commands_failed: 2, not_begun: 1 },
+      "2 of 3 commands did not work",
+      "2 von 3 Befehlen haben nicht geklappt",
+      "lucide-x",
+    ],
+    [
+      { status: "running", seconds: null, commands: ["c-1", "c-2"], commands_failed: 1 },
+      "Still at it · 1 of 2 commands did not work",
+      "Läuft noch · 1 von 2 Befehlen hat nicht geklappt",
+      "lucide-loader",
+    ],
+  ])("says it in words and with a sign (%o)", async (more, english, german, sign) => {
+    const first = await row(run(more));
+    expect(first.button.textContent).toContain(`page 1${english} · `);
+    expect(first.sign).toContain(sign);
+    cleanup();
+    turn += "g"; // what is open is kept for each answer
+    expect((await row(run(more), "German")).button.textContent).toContain(`page 1${german} · `);
+  });
+
+  it("says in the line of a group how many were stopped", () => {
+    hz();
+    finished(did({ pieces: [piece(1, 3, { failed: 1, stopped: 2 })] }));
+    expect(group("3 pages read, 1 step did not work, 2 steps stopped")).toBeInTheDocument();
+  });
+
+  it("tells beside each command of several how it ended, the first one first, and nothing twice", async () => {
+    const all = {
+      ...{ status: "failed", commands: ["c-1", "c-2", "c-3"], commands_failed: 1 },
+      went: [
+        went("c-1"),
+        went("c-2", { state: "failed", code: 3 }),
+        went("c-3", { state: "stopped", how: "stopped", by_you: true }),
+      ],
+    };
+    hz({ calls: [run(all)], opened: { came_back: "All of it once more" } });
+    const { container } = finished(did({ pieces: [piece(1, 1)] }));
+    const user = userEvent.setup();
+    await user.click(group("1 page read"));
+    await user.click(await screen.findByRole("button", { name: /page 1/ }));
+    await waitFor(() => expect(screen.getAllByText("Compare prices")).toHaveLength(3));
+    expect(screen.getAllByText("Compare prices").map((name) => name.parentElement?.textContent)).toEqual([
+      "Compare prices · Worked",
+      "Compare prices · Did not work (exit code 3)",
+      "Compare prices · Stopped by you",
+    ]);
+    expect(container).not.toHaveTextContent("All of it once more");
+  });
+
+  it("still says why one of them never began", async () => {
+    const some = { status: "failed", commands_failed: 1, not_begun: 1, went: [went("c-1")] };
+    hz({ calls: [run(some)], opened: { came_back: "There is no such folder" } });
+    finished(did({ pieces: [piece(1, 1)] }));
+    const user = userEvent.setup();
+    await user.click(group("1 page read"));
+    await user.click(await screen.findByRole("button", { name: /page 1/ }));
+    expect(await screen.findByRole("region", { name: "What came back" })).toHaveTextContent("no such folder");
+  });
+
+  it("follows a sub-Heinzel that goes on beside the answer to what it found", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const sent = { tool: "hz:helper", title: "Ask a sub-Heinzel", helper: "h-1" };
+    let opened: object = { came_back: "", coming: true };
+    const { now } = hz({ calls: [call(1, { ...sent, status: "running", seconds: null })], opened: () => opened });
+    finished(did({ pieces: [piece(1, 1)] })); // the answer is there already
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(group("1 page read"));
+    await user.click(await screen.findByRole("button", { name: /Still at it/ }));
+    expect(await screen.findByText("Not back yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What the sub-Heinzel found" })).toBeNull();
+    opened = { came_back: "The larch is green.", coming: false };
+    now.calls = [call(1, { ...sent, seconds: 90 })];
+    await act(async () => void (await vi.advanceTimersByTimeAsync(4200)));
+    expect(screen.getByRole("button", { name: /Ask a sub-Heinzel/ })).toHaveTextContent(/Worked · .* · 1 min 30 s/);
+    expect(screen.getByRole("region", { name: "What the sub-Heinzel found" })).toHaveTextContent("The larch is green.");
+  });
+
+  it("does not call the reason of one that failed something it found", async () => {
+    const sent = { tool: "hz:helper", title: "Ask a sub-Heinzel", helper: "h-1", status: "failed" };
+    hz({ calls: [call(1, sent)], opened: (all) => (all ? {} : { came_back: "", ended: "Its AI gave no answer." }) });
+    finished(did({ pieces: [piece(1, 1)] }));
+    const user = userEvent.setup();
+    await user.click(group("1 page read"));
+    await user.click(await screen.findByRole("button", { name: /Ask a sub-Heinzel/ }));
+    expect(await screen.findByText("Its AI gave no answer.")).toBeInTheDocument();
+    expect(screen.queryByText("What the sub-Heinzel found")).toBeNull();
+  });
+
+  it("says where hz has no copy of what came back, instead of that nothing did", async () => {
+    hz({ calls: [call(1)], opened: { came_back: "", back_kept: false } });
+    finished(did({ pieces: [piece(1, 1)] }));
+    const user = userEvent.setup();
+    await user.click(group("1 page read"));
+    await user.click(await screen.findByRole("button", { name: /page 1/ }));
+    expect(await screen.findByText("hz has no copy of what came back.")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing came back.")).toBeNull();
+  });
+});
+
 describe("while it is worked on", () => {
+  it("asks again for what a finished step brought until hz has kept it, and shows it by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let opened: object = { came_back: "", coming: true };
+    hz({ calls: [call(1), call(2, { status: "running", seconds: null })], opened: () => opened });
+    const one = did({ pieces: [piece(1, 2, { running: 1 })] });
+    draw(<StepsSoFar sessionId={pip} work={work({ did: one })} text={null} onGrown={() => {}} />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(group("2 pages read, 1 step still running"));
+    await user.click(await screen.findByRole("button", { name: /page 1/ }));
+    expect(await screen.findByText("Not back yet.")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing came back.")).toBeNull();
+    opened = { came_back: "The first page", coming: false };
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2100)));
+    expect(screen.getByRole("region", { name: "What came back" })).toHaveTextContent("The first page");
+  });
+
   it("says that nothing is back of a step that runs, and grows by the next one", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { now } = hz({
       calls: [call(1, { status: "running", seconds: null })],
       opened: { copy_kept: "no", went_in: [], came_back: "", coming: true },
     });
-    const one = did({ pieces: [piece(1, 1, { running: 1 })], now: { kind: "page", title: "", where: "a.example" } });
+    const one = did({
+      pieces: [piece(1, 1, { running: 1 })],
+      now: { kind: "page", title: "", where: "a.example", count: 1 },
+    });
     draw(<StepsSoFar sessionId={pip} work={work({ did: one })} text={null} onGrown={() => {}} />);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await user.click(group("1 page read, 1 step still running"));
@@ -316,7 +466,7 @@ describe("the line of now", () => {
     ];
     hz({ running: [...beside, at({})] });
     const { container } = draw(
-      line(work({ did: did({ now: { kind: "command", title: "Run a command", where: "" } }) })),
+      line(work({ did: did({ now: { kind: "command", title: "Run a command", where: "", count: 1 } }) })),
     );
     await waitFor(() => expect(doing()).toHaveTextContent(/0:0\d · runs “Compare prices” · 2 running tasks$/));
     const press = within(doing()).getByRole("button");
@@ -333,10 +483,12 @@ describe("the line of now", () => {
   });
 
   it.each([
-    [{ kind: "page", title: "Read a page", where: "a.example" }, "reads a.example", "liest a.example"],
-    [{ kind: "search", title: "Search the web", where: "" }, "searches the web", "sucht im Web"],
-    [{ kind: "command", title: "Run a command", where: "" }, "runs a command", "führt einen Befehl aus"],
-    [{ kind: "tool", title: "Look at the desk", where: "" }, "Look at the desk", "Look at the desk"],
+    [{ kind: "page", title: "Read a page", where: "a.example", count: 1 }, "reads a.example", "liest a.example"],
+    [{ kind: "search", title: "Search the web", where: "", count: 1 }, "searches the web", "sucht im Web"],
+    [{ kind: "command", title: "Run a command", where: "", count: 1 }, "runs a command", "führt einen Befehl aus"],
+    [{ kind: "helper", title: "", where: "", count: 1 }, "waits for a sub-Heinzel", "wartet auf einen Unter-Heinzel"],
+    [{ kind: "helper", title: "", where: "", count: 2 }, "waits for 2 sub-Heinzels", "wartet auf 2 Unter-Heinzel"],
+    [{ kind: "tool", title: "Look at the desk", where: "", count: 1 }, "Look at the desk", "Look at the desk"],
     [null, "thinks …", "denkt nach …"],
   ] as const)("says what goes on, in both languages (%o)", async (now, english, german) => {
     hz();
@@ -349,10 +501,46 @@ describe("the line of now", () => {
 
   it("does not go on naming a step that the stream says is over", () => {
     hz();
-    const now = { kind: "search", title: "Search the web", where: "" } as const;
+    const now = { kind: "search", title: "Search the web", where: "", count: 1 } as const;
     draw(line(work({ title: "", did: did({ now }) })));
     expect(doing()).toHaveTextContent(/thinks …$/);
   });
+
+  it("goes on with the others when one of several steps is over, as the group above it says", () => {
+    hz();
+    const now = { kind: "search", title: "Search the web", where: "", count: 1 } as const;
+    const over = Date.now();
+    const at = (running: number, asked: number) =>
+      line(work({ title: "", over, asked, did: did({ now, pieces: [piece(1, 3, { running })] }) }));
+    const view = draw(at(2, over - 50)); // read before the stream said so
+    expect(doing()).toHaveTextContent(/searches the web$/);
+    view.rerender(at(1, over + 200)); // and after it: this one still runs
+    expect(doing()).toHaveTextContent(/searches the web$/);
+    view.rerender(at(1, over - 50));
+    expect(doing()).toHaveTextContent(/thinks …$/);
+  });
+
+  it("moves a little while it works, not for a person who wants less motion, and brings into view what it opens", async () => {
+    hz({ running: [at({})] });
+    const { container } = draw(<div data-conversation="">{line(work({ did: did({ now: null }) }))}</div>);
+    const sign = doing().querySelector("[aria-hidden].rounded-full");
+    expect(sign?.className).toContain("motion-safe:animate-pulse");
+    expect(sign?.className).not.toMatch(/(^| )animate-/);
+    const talk = container.querySelector("[data-conversation]") as HTMLElement;
+    talk.getBoundingClientRect = () => new DOMRect(0, 0, 390, 500);
+    doing().getBoundingClientRect = () => new DOMRect(0, 470, 390, 200);
+    await userEvent.setup().click(await within(doing()).findByRole("button"));
+    expect(talk.scrollTop).toBe(182); // all of it, and the room under it
+  });
+});
+
+it("counts the pause from when the answer went on, not from the end of what went on beside it", () => {
+  const beside = call(1, { seconds: 90, waited: 1 });
+  expect([...pauses([beside, call(12), call(20, { seconds: null, waited: 2 }), call(30)])]).toEqual([
+    [12, 10],
+    [20, 7],
+    [30, 8],
+  ]);
 });
 
 it("counts no pause after a step whose end nobody knows", () => {

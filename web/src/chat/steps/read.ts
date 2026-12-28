@@ -82,7 +82,11 @@ export function useCallsOf(
     queryFn: () =>
       unwrap(api.GET("/heinzel/done-calls", { params: { query: { session_id: sessionId, turn: turnId } } })),
     select: ({ answers }) => (answers ?? []).flatMap(({ calls }) => calls),
-    refetchInterval: live ? LOOKS_MS : false,
+    // What was sent beside the answer goes on after it.
+    refetchInterval: ({ state }) =>
+      live || state.data?.answers?.some(({ calls }) => calls.some(({ status }) => status === "running"))
+        ? LOOKS_MS
+        : false,
     refetchOnMount: "always",
     retry: false,
     meta: HEARTBEAT,

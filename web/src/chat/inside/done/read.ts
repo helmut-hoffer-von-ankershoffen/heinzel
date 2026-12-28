@@ -108,7 +108,9 @@ export const useCall = (sessionId: string, { id: open, status }: SchemaDoneCall,
     select: ({ opened }) => opened,
     placeholderData: (previous) => previous, // what is there stays while the end of it, or the rest, is read
     refetchInterval: ({ state }) =>
-      status === "running" || (live && state.data?.opened?.copy_kept === "no") ? GROWS_MS : false,
+      status === "running" || state.data?.opened?.coming || (live && state.data?.opened?.copy_kept === "no")
+        ? GROWS_MS
+        : false,
     retry: false,
     meta: HEARTBEAT,
   });

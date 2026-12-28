@@ -49,31 +49,46 @@ Chosen option: **an answer is a row of pieces, words and groups of steps, made f
 **What is told**
 
 3. `did` stands on an answer and on `chat-turn-state`: the language, and pieces with the words, the steps counted by kind,
-   how many did not work or still run, the first and the last step. It holds no input, no output and no address but the
-   name of the site that is being read. A person gets it, an agent never.
+   how many did not work, were stopped or still run, the first and the last step. It holds no input, no output and no
+   address but the name of the site that is being read. A person gets it, an agent never. An answer that breaks off is no
+   message; then the same stands on the words that asked, for what was done by then is done.
 4. The kinds are few and fixed: commands, searches, pages, files read, files written, sub-Heinzels, questions, other
    tools. A tool of a plugin is one of the others and keeps its own title.
 5. **One way to read, for each window**: the turn's state every two seconds while it runs, and at once when the stream says
    that a step begins or ends. A `step` event with an empty title marks an end, so nothing goes on saying what is over.
+   Of several steps at the same time the line of now goes on with one that still runs.
 
 **What opens**
 
 6. A group opens to the rows "Look inside" draws under Done, and a row opens to what went in and what came back, by
    `done-calls` and `done-work` alone. `turn` asks for the calls of one answer. `all` gives a text uncut, up to a million
-   letters. A call that still runs says that nothing is back yet, and a command shows what it printed so far.
-7. Everything hidden there stays hidden here: keys are taken out before a text is cut or sent, and what hz does not keep, it
+   letters. A call that still runs says that nothing is back yet, and so does one that is over before hz has kept what
+   came back; the row asks on until it is there. A command shows what it printed so far.
+7. **A step stands as what it started does**, not as its call came back. A call of `run` comes back also when its only
+   command failed or was stopped, and one that starts something beside the answer comes back at once. So sign, word, time
+   and result are those of the commands and of the sub-Heinzel, read from their own records, also after the answer.
+   "Stopped by you" is said only where a person did it, not their Heinzel or hz. What never began is not counted as run.
+8. A card is tied to the call that left it by the call's id in the journal. Where an older record has none and more than
+   one step could have asked, no step is called a question.
+9. Everything hidden there stays hidden here: keys are taken out before a text is cut or sent, and what hz does not keep, it
    names in one line. After a web search that is the words, who got them and how many results there were, never the results.
-8. A text that came from outside is marked "This may hold words of strangers." and stands as plain text in a box.
-   Nothing in it runs or links.
+   What hz writes into a result for the AI alone, such as how to go on, is left out.
+10. A text that came from outside is marked "This may hold words of strangers." and stands as plain text in a box.
+    Nothing in it runs or links. The mark is kept with each call of a sub-Heinzel; where an older copy does not say it and
+    that one has no proper end, the sentence stands there in doubt.
 
 **What a person sees**
 
-9. Under the pieces stands one line of now: the time, what it does, and how many tasks run beside the answer. That line
-   opens the list of these with Stop. The line above the message box waits until the answer is there.
-10. The words are in the language the person wrote last, German or English (ADR 0198). The rest of the app stays English.
-11. When the answer is there, the same groups stand folded above its last words, and one that was open stays open. Answers
-    from before this record have one group, for the journal knows their steps but not where words stood.
-12. The setting `heinzel_steps` is on from the start. Off, no sentence is asked for or kept, and the line of now stands alone.
+11. Under the pieces stands one line of now: the time, what it does, and how many tasks run beside the answer. That line
+    opens the list of these with Stop. The line above the message box waits until the answer is there.
+12. Who opens a group or a step reads there: the talk no longer follows its end, as after scrolling up, until they go back
+    to the end or send a message. A question that comes meanwhile does not move it either: the chat says that it waits
+    below.
+13. The words are in the language the person wrote last, German or English (ADR 0198). The rest of the app stays English.
+14. When the answer is there, the same groups stand folded above its last words, and one that was open stays open. They
+    also stand while a reloaded or second window still reads the answer that has come. Answers from before this record
+    have one group, for the journal knows their steps but not where words stood.
+15. The setting `heinzel_steps` is on from the start. Off, no sentence is asked for or kept, and the line of now stands alone.
 
 ### Consequences
 
@@ -81,11 +96,15 @@ Chosen option: **an answer is a row of pieces, words and groups of steps, made f
 - Good, because one function over the journal serves every window, the finished answer and each of the apps.
 - Bad, because an answer costs a few more words of the AI. They are short, and only before steps that take a while.
 - Bad, because a sentence may announce what then fails. The group below it says that a step did not work.
+- Bad, because the line of a group is made from the journal alone: a command that goes on beside the answer and fails later
+  is told in its row, and by the Heinzel itself, but not counted in that line.
 
 ### Confirmation
 
 `tests/unit/modules/heinzel_steps_test.py` holds the order of words and steps, the counts, what still runs or failed, that
 an agent gets none of it, that a job keeps no words, and that a made-up key is nowhere in it.
 `heinzel_steps_opened_test.py` opens steps: running, after a web search, with a stranger's words, uncut.
+`heinzel_steps_ends_test.py` and `heinzel_steps_commands_test.py` hold how a step ends: stopped, failed, beside the answer,
+at the same time as another, in an answer that broke off. `web/src/lib/stayAtEnd.test.ts` holds that what was opened stays.
 `web/src/chat/steps/Steps.test.tsx` holds the groups, the language and the line of now, and the walk `web/e2e/while-it-works.mjs`
 goes through a running answer, its end, a reload and a second window at phone and desktop width.
