@@ -35,6 +35,7 @@ from pydantic_ai.messages import ModelMessage, UserPromptPart
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._about_a_card import ABOUT, FIRST
+from heinzel.modules.heinzel._came_through import came_through
 from heinzel.modules.heinzel._crew_tools import own_words
 from heinzel.modules.heinzel._engine import TurnDeps
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -76,6 +77,8 @@ class Steer(AbstractCapability[TurnDeps]):
         self._asked: dict[str, tuple[SessionEvent, str]] = {}
         self._beside = set[str | None]()
         self._looked = False
+        self._came = ""
+        """The connection the turn's own message came through."""
 
     @override
     async def before_node_run(self, ctx: RunContext[TurnDeps], *, node: Any) -> Any:
@@ -112,7 +115,11 @@ class Steer(AbstractCapability[TurnDeps]):
         self._beside |= {event.key for event in events if event.kind in {ABOUT, FIRST}}
         for event in events:
             turn = interactive_turn_id(str(event.data.get("message_id")))
+            if event.kind == "message.accepted" and turn == self._turn:
+                self._came = came_through(event)
             wants = event.kind == "message.accepted" and event.data.get("when_busy") == "steer"
+            if came_through(event) not in {"", self._came}:
+                continue  # written at another computer: it does not join an answer that may do more than its own may
             if wants and own_words(event, "theirs") and event.key is not None and turn not in over | self._beside:
                 self._waiting[event.key] = event
         said = self._heard_before(events, messages)

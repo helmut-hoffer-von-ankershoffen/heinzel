@@ -88,6 +88,7 @@ export function ChatField({
   sessionId,
   name,
   things,
+  wordsOnly = false,
   input,
   id,
   label,
@@ -107,6 +108,8 @@ export function ChatField({
   /** The Heinzel one writes to. */
   name: string;
   things: Things;
+  /** Nothing goes along with the words: the Heinzel lives on another computer (ADR 0243). */
+  wordsOnly?: boolean;
   input: RefObject<HTMLTextAreaElement | null>;
   id: string;
   label: string;
@@ -169,12 +172,13 @@ export function ChatField({
   );
   /** The system's own choice: on an iPhone and iPad its small menu of photo library, camera and files. */
   const choose = () => {
-    if (!files.current || disabled) return;
+    if (!files.current || disabled || wordsOnly) return;
     files.current.value = ""; // the same file may be picked again
     files.current.click();
   };
   /** By the keys, past the menu: only once hz has said yes, as the menu's own line. Else the menu says why not. */
   const chooseByKey = async () => {
+    if (wordsOnly) return;
     const said = await import("./server").then(({ adding }) => adding(sessionId)).catch(() => null);
     if (said?.pictures || said?.folders) return choose();
     setWanted(true);
@@ -184,7 +188,7 @@ export function ChatField({
   const [mayNot, setMayNot] = useState(false);
   const shoot = (way: ShotWay = "area") => {
     const by = screenshotBy();
-    if (!by || disabled) return;
+    if (!by || disabled || wordsOnly) return;
     setMayNot(false);
     void loadScreenshot()
       .then(({ takeScreenshot }) => takeScreenshot(way, by !== "browser"))
@@ -212,7 +216,7 @@ export function ChatField({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const over = useDrop(frame, !disabled, (data) => {
+  const over = useDrop(frame, !disabled && !wordsOnly, (data) => {
     // A folder that is dropped comes without its place on the Mac, so it can't be read later: say how it goes.
     const folders = [...data.items].flatMap((item) => {
       const entry = item.kind === "file" ? item.webkitGetAsEntry?.() : null;
@@ -226,6 +230,7 @@ export function ChatField({
     toField();
   });
   const paste = (event: ClipboardEvent) => {
+    if (wordsOnly) return;
     const files = [...event.clipboardData.files];
     // Text copied from a document brings a picture of itself along: then the words are meant.
     if (!files.length || event.clipboardData.types.includes("text/plain")) return;
@@ -322,32 +327,34 @@ export function ChatField({
             )}
           </div>
         )}
-        <div className="flex items-end">
-          <Button
-            type="button"
-            ref={plus}
-            variant="ghost"
-            size="icon"
-            aria-label={t("add.open")}
-            title={t("add.open")}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            disabled={disabled}
-            className="size-11 shrink-0 rounded-full [&_svg]:size-6"
-            onPointerEnter={() => void loadMenu()}
-            onFocus={() => void loadMenu()}
-            onClick={() => {
-              void loadScreenshot(); // the app and the browser want the press to be a moment ago
-              setWanted(true);
-              setOpen((shown) => !shown);
-            }}
-          >
-            <Plus aria-hidden="true" className={cn("transition-transform duration-150", open && "rotate-45")} />
-          </Button>
+        <div className={cn("flex items-end", wordsOnly && "pl-4")}>
+          {!wordsOnly && (
+            <Button
+              type="button"
+              ref={plus}
+              variant="ghost"
+              size="icon"
+              aria-label={t("add.open")}
+              title={t("add.open")}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              disabled={disabled}
+              className="size-11 shrink-0 rounded-full [&_svg]:size-6"
+              onPointerEnter={() => void loadMenu()}
+              onFocus={() => void loadMenu()}
+              onClick={() => {
+                void loadScreenshot(); // the app and the browser want the press to be a moment ago
+                setWanted(true);
+                setOpen((shown) => !shown);
+              }}
+            >
+              <Plus aria-hidden="true" className={cn("transition-transform duration-150", open && "rotate-45")} />
+            </Button>
+          )}
           <label htmlFor={id} className="sr-only">
             {label}
           </label>
-          {at.list}
+          {!wordsOnly && at.list}
           {/* items-start: a stretched field would never measure less than it was, and stay tall once it is sent. */}
           <div className="relative flex min-w-0 flex-1 items-start">
             <StableTextarea
@@ -370,7 +377,7 @@ export function ChatField({
                 if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key === "u") {
                   event.preventDefault();
                   if (!event.repeat) void chooseByKey();
-                } else if (!at.press(event)) onKeyDown(event);
+                } else if (wordsOnly || !at.press(event)) onKeyDown(event);
               }}
               onPaste={paste}
             />

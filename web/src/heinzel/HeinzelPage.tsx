@@ -10,6 +10,7 @@ import { useLocation, useParams, useSearchParams } from "react-router";
 import { api, problem } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useHeinzelSessions } from "@/api/queries";
+import { useThere } from "@/api/there";
 import { useConversationBusy } from "@/chat/conversationBusy";
 import { InsideTabs } from "@/chat/inside/InsideTabs";
 import { PARAM } from "@/chat/inside/parts";
@@ -54,6 +55,8 @@ export function HeinzelPage() {
   /** What a press on an example has just set up: it stands there with its Undo. */
   const begun: unknown = useLocation().state?.begun;
   const valid = isDurableSession(id);
+  /** Its page is where it lives; from here one has its chat (ADR 0243). */
+  const there = useThere(id) !== undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const toTab = useRef(false);
   const [params] = useSearchParams();
@@ -67,11 +70,11 @@ export function HeinzelPage() {
       if (data.session_id !== id) throw new Error("Unexpected personal session");
       return data;
     },
-    enabled: valid,
+    enabled: valid && !there,
     retry: false,
   });
-  const sessions = useHeinzelSessions(valid);
-  const jobsRead = useHeinzelJobs(id, valid);
+  const sessions = useHeinzelSessions(valid && !there);
+  const jobsRead = useHeinzelJobs(id, valid && !there);
   const own = useOwnSchedule(id).data;
   const wrong = useWrongAi(id);
   const chatBusy = useConversationBusy(id);
@@ -89,7 +92,7 @@ export function HeinzelPage() {
     // A link to a tab or a job has already led there, so the focus must not pull the page back to its top.
     if (loaded && !menu && !focusInPane()) heading.current?.focus({ preventScroll: toTab.current });
   }, [loaded, id]);
-  if (!valid || (snapshot.isError && !data)) return <NotHere sessionId={id} />;
+  if (there || !valid || (snapshot.isError && !data)) return <NotHere sessionId={id} />;
   if (!data)
     return (
       <div className="mx-auto max-w-3xl p-6">

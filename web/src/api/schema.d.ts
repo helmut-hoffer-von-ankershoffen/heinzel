@@ -1969,6 +1969,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/kept-message-drop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back a message that waits here; one that got through already stands in the chat all the same.
+         * @description Take back a message that waits here; one that got through already stands in the chat all the same.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press.
+         */
+        post: operations["heinzel_kept_message_drop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/kept-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what you wrote to a Heinzel of another workspace that waits here until that one is there.
+         * @description Show what you wrote to a Heinzel of another workspace that waits here until that one is there.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you.
+         */
+        get: operations["heinzel_kept_messages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/latest-profile-proposal": {
         parameters: {
             query?: never;
@@ -4546,6 +4592,52 @@ export interface paths {
          *         HeinzelError: If it isn't your press, or it is not what you were shown.
          */
         post: operations["heinzel_workspace_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/workspace-chats-let": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.
+         * @description Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press here, or it is not what you were shown.
+         */
+        post: operations["heinzel_workspace_chats_let"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/workspace-chats-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.
+         * @description Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press, or there is no such connection.
+         */
+        post: operations["heinzel_workspace_chats_show"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19177,6 +19269,44 @@ export interface components {
             since?: string | null;
         };
         /**
+         * KeptMessage
+         * @description A message of yours for a Heinzel of another workspace that waits here (ADR 0243).
+         */
+        KeptMessage: {
+            /**
+             * At
+             * Format: date-time
+             * @description When you wrote it, in UTC.
+             */
+            at: string;
+            /**
+             * Request Id
+             * @description The message.
+             */
+            request_id: string;
+            /**
+             * Text
+             * @description What you wrote.
+             */
+            text: string;
+            /**
+             * Why
+             * @description Why it will not go; empty while it waits.
+             */
+            why: string;
+        };
+        /**
+         * KeptMessages
+         * @description What waits here for one Heinzel of another workspace.
+         */
+        KeptMessages: {
+            /**
+             * Messages
+             * @description The messages, the oldest first.
+             */
+            messages: components["schemas"]["KeptMessage"][];
+        };
+        /**
          * KeptPlugin
          * @description A plugin held at its installed version: kept by choice, or skipped.
          */
@@ -20928,6 +21058,12 @@ export interface components {
              * @description Why it is so, in its own words.
              */
             because: string;
+            /**
+             * Chats
+             * @description Whether its chat opens here, answered by its own workspace.
+             * @default false
+             */
+            chats: boolean;
             /**
              * Connection
              * @description The connection to that workspace.
@@ -32307,6 +32443,17 @@ export interface components {
              */
             address: string;
             /**
+             * Chats
+             * @description The chats of that workspace here: `closed` there, `open`, or `shut` by you here.
+             * @enum {string}
+             */
+            chats: "closed" | "open" | "shut";
+            /**
+             * Chats Used
+             * @description When a chat here was last used from there, in UTC.
+             */
+            chats_used: string | null;
+            /**
              * Handed Heinzels
              * @description The Heinzels of this workspace you handed over to it.
              */
@@ -32331,6 +32478,16 @@ export interface components {
              * @description The connection.
              */
             id: string;
+            /**
+             * Kept
+             * @description How many messages of yours for its Heinzels wait here.
+             */
+            kept: number;
+            /**
+             * Lets Chats
+             * @description Whether you may open the chats of this workspace from there; only you say so.
+             */
+            lets_chats: boolean;
             /**
              * Name
              * @description What the other workspace is called.
@@ -33560,6 +33717,19 @@ export interface components {
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
+        };
+        /** heinzel_kept_message_drop_Input */
+        heinzel_kept_message_drop_Input: {
+            /**
+             * Connection
+             * @description The connection, as `workspaces` names it.
+             */
+            connection: string;
+            /**
+             * Request Id
+             * @description The message.
+             */
+            request_id: string;
         };
         /** heinzel_limit_jobs_Input */
         heinzel_limit_jobs_Input: {
@@ -35098,6 +35268,37 @@ export interface components {
              */
             shown: string;
         };
+        /** heinzel_workspace_chats_let_Input */
+        heinzel_workspace_chats_let_Input: {
+            /**
+             * Connection
+             * @description The connection, as `workspaces` names it.
+             */
+            connection: string;
+            /**
+             * On
+             * @description true: from now on; false: that ends at once.
+             */
+            on: boolean;
+            /**
+             * Shown
+             * @description `shown` of what you saw.
+             */
+            shown: string;
+        };
+        /** heinzel_workspace_chats_show_Input */
+        heinzel_workspace_chats_show_Input: {
+            /**
+             * Connection
+             * @description The connection, as `workspaces` names it.
+             */
+            connection: string;
+            /**
+             * On
+             * @description true: from now on; false: that ends at once.
+             */
+            on: boolean;
+        };
         /** heinzel_workspace_code_read_Input */
         heinzel_workspace_code_read_Input: {
             /**
@@ -35846,6 +36047,8 @@ export type SchemaJobView = components['schemas']['JobView'];
 export type SchemaJobWhen = components['schemas']['JobWhen'];
 export type SchemaJsonValue = components['schemas']['JsonValue'];
 export type SchemaKeeping = components['schemas']['Keeping'];
+export type SchemaKeptMessage = components['schemas']['KeptMessage'];
+export type SchemaKeptMessages = components['schemas']['KeptMessages'];
 export type SchemaKeptPlugin = components['schemas']['KeptPlugin'];
 export type SchemaKeptReport = components['schemas']['KeptReport'];
 export type SchemaKeyState = components['schemas']['KeyState'];
@@ -36259,6 +36462,7 @@ export type SchemaHeinzelFolderAddInput = components['schemas']['heinzel_folder_
 export type SchemaHeinzelGiveFolderInput = components['schemas']['heinzel_give_folder_Input'];
 export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
+export type SchemaHeinzelKeptMessageDropInput = components['schemas']['heinzel_kept_message_drop_Input'];
 export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
 export type SchemaHeinzelMadeBackInput = components['schemas']['heinzel_made_back_Input'];
 export type SchemaHeinzelMadeUndoInput = components['schemas']['heinzel_made_undo_Input'];
@@ -36341,6 +36545,8 @@ export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_
 export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
 export type SchemaHeinzelWorkspaceAcceptInput = components['schemas']['heinzel_workspace_accept_Input'];
+export type SchemaHeinzelWorkspaceChatsLetInput = components['schemas']['heinzel_workspace_chats_let_Input'];
+export type SchemaHeinzelWorkspaceChatsShowInput = components['schemas']['heinzel_workspace_chats_show_Input'];
 export type SchemaHeinzelWorkspaceCodeReadInput = components['schemas']['heinzel_workspace_code_read_Input'];
 export type SchemaHeinzelWorkspaceCutInput = components['schemas']['heinzel_workspace_cut_Input'];
 export type SchemaHeinzelWorkspaceHandOverInput = components['schemas']['heinzel_workspace_hand_over_Input'];
@@ -37570,7 +37776,10 @@ export interface operations {
     };
     heinzel_artifacts: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only what this Heinzel made; without it all. */
+                session_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -37584,6 +37793,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Artifacts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -39377,6 +39595,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelJobs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_kept_message_drop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_kept_message_drop_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_kept_messages: {
+        parameters: {
+            query: {
+                connection: string;
+                lives: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeptMessages"];
                 };
             };
             /** @description Validation Error */
@@ -43482,6 +43765,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["heinzel_workspace_accept_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_workspace_chats_let: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_workspace_chats_let_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_workspace_chats_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_workspace_chats_show_Input"];
             };
         };
         responses: {

@@ -48,6 +48,8 @@ _WAYS: Final[Mapping[str, _Way]] = {
     "heinzel/files": _get("unsent"),
     "heinzel/file-view": _get("file", "page", "large"),
     "heinzel/made-file": _get("file"),
+    "heinzel/artifacts": _get(),
+    "heinzel/artifact-value": _get("artifact_id"),
     "heinzel/changes": _get(),
     "heinzel/jobs": _get(),
     "heinzel/data-rights": _get(),

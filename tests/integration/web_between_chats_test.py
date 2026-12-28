@@ -314,7 +314,7 @@ def test_what_is_written_while_it_is_away_goes_once_and_in_order(two):
     two.wire.cut()
     for number in ("one", "two"):
         kept = two.say(number, f"Message {number}")
-        assert (kept.status_code, kept.json()["code"]) == (503, "kept")
+        assert (kept.status_code, kept.json()["code"]) == (424, "kept")
     assert two.say("one", "Message one").json()["code"] == "kept", "pressed again, still one"
     query = {"connection": two.connection, "lives": two.heinzel}
     waits = two.larch.http.get("/api/heinzel/kept-messages", headers=HERE, params=query).json()["messages"]

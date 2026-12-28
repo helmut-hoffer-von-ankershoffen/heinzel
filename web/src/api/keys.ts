@@ -56,6 +56,7 @@ export const keys = {
     },
     /** What Heinzels made: widgets on Today and in the top bar. */
     artifacts: ["heinzel", "artifacts"],
+    artifactsOf: (session: string) => ["heinzel", "artifacts", "of", session] as const,
     artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
     nights: (session: string) => ["heinzel", "nights", session] as const,
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
@@ -206,6 +207,7 @@ export const keys = {
     session: (session: string, ...page: string[]) => ["heinzel", "session", session, ...page] as const,
     sessions: ["heinzel", "sessions"],
     neighbours: ["heinzel", "neighbours"],
+    kept: (connection: string, heinzel: string) => ["heinzel", "kept", connection, heinzel] as const,
     workspaces: ["heinzel", "workspaces"],
     show: (name: string) => ["heinzel", "show", name] as const,
     toolActivity: {

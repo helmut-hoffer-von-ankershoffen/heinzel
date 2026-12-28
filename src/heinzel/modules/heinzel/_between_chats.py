@@ -61,7 +61,10 @@ MOST_KEPT: Final = 200
 CLOSED: Final = "Chats are not open from there"
 NOT_HERE: Final = "This Heinzel does not live here any more"
 TOO_LATE: Final = "It waited for 14 days"
+NOT_THERE: Final = HTTPStatus.FAILED_DEPENDENCY
+"""What the page gets while the other workspace is not there; a 503 would say that this one is gone."""
 _JSON: Final = "application/json"
+_LATER: Final = frozenset({"chats-closed", "not-now"})
 _MOST_NO: Final = 8 * 1024
 """The most bytes of a refusal."""
 
@@ -225,7 +228,7 @@ class Chats(WorkspaceChats):
             self._store.change(to.id, "joined", there=0)
             if says:
                 return self._keep(to, does)
-            return _told(HTTPStatus.SERVICE_UNAVAILABLE, "away", f"{to.name} is not there now", workspace=to.name)
+            return _told(NOT_THERE, "away", f"{to.name} is not there now", workspace=to.name)
         if waits:
             self._nudge()  # it is back: what waited goes now, not at the next round
         return came
@@ -328,7 +331,7 @@ class Chats(WorkspaceChats):
             self._store.set_chats(to.id, there=False)
             return _told(HTTPStatus.BAD_REQUEST, "chats-closed", f"{to.name} says: {why}", workspace=to.name)
         if opened.status in {HTTPStatus.SERVICE_UNAVAILABLE, HTTPStatus.TOO_MANY_REQUESTS}:
-            return _told(HTTPStatus.SERVICE_UNAVAILABLE, "not-now", f"{to.name} says: {why}", workspace=to.name)
+            return _told(NOT_THERE, "not-now", f"{to.name} says: {why}", workspace=to.name)
         return _told(HTTPStatus.BAD_REQUEST, "only-there", f"{to.name} says: {why}", workspace=to.name)
 
     # What waits -------------------------------------------------------------------------------------------------------
@@ -345,7 +348,7 @@ class Chats(WorkspaceChats):
         request = str(json.loads(does.body).get("request_id", ""))
         self._store.keep(to.id, Kept(does.heinzel, request, does.model_dump_json(), self._clock(), ""))
         self._nudge()
-        return _told(HTTPStatus.SERVICE_UNAVAILABLE, "kept", f"It goes to {to.name} when it is back", workspace=to.name)
+        return _told(NOT_THERE, "kept", f"It goes to {to.name} when it is back", workspace=to.name)
 
     def kept(self, connection: str, heinzel: str) -> KeptMessages:
         """What waits here for one Heinzel."""
@@ -382,7 +385,7 @@ class Chats(WorkspaceChats):
             status, said = _whole(self._send(to, Does.model_validate_json(each.body)))
             if status == HTTPStatus.OK:
                 arrived.setdefault(each.heinzel, []).append(each)
-            elif said.get("code") == "chats-closed" or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+            elif said.get("code") in _LATER or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
                 break  # it waits on, and so does what comes after it
             else:
                 self._store.kept_for_nothing(to.id, each.request, said.get("error") or "It was not taken there")

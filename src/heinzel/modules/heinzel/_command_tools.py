@@ -85,6 +85,10 @@ class HandTools(TalkTools):
         if kernel is not None and Commands.able(kernel, crud):
             self._hands = Commands(kernel, crud, session)
 
+    def without_commands(self) -> None:
+        """This turn has no commands: its message was written at another computer (ADR 0243)."""
+        self._hands = None
+
     @property
     @override
     def names(self) -> frozenset[str]:

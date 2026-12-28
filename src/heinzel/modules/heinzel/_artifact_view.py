@@ -101,11 +101,11 @@ def _awake_until(crud: SessionCrud, session: str, artifact: Artifact, page: Page
     return max(found, default=None)
 
 
-def artifacts_of(crud: SessionCrud) -> Artifacts:
-    """Everything all Heinzels made, in the order of Today; one with a damaged journal has none."""
+def artifacts_of(crud: SessionCrud, only: str | None = None) -> Artifacts:
+    """Everything all Heinzels made, or `only` one, in the order of Today; one with a damaged journal has none."""
     journal, found = ArtifactJournal(crud), list[ArtifactCard]()
     for head in crud.repository.heads():
-        if head.problem:
+        if head.problem or only not in {None, head.session}:
             continue
         with contextlib.suppress(HeinzelError, OSError):
             if not (kept := journal.kept(head.session)):

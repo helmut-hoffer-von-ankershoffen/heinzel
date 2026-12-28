@@ -3,6 +3,7 @@
 import { useId, useRef } from "react";
 import type { SchemaDataQuestion } from "@/api/client";
 import { type DataAnswer, useAnswerDataQuestion, useDataRights } from "@/api/queries";
+import { useThere } from "@/api/there";
 import { onFirstClick } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,8 @@ import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
 
 const ANSWERS = ["hour", "always", "no"] as const satisfies readonly DataAnswer[];
+/** What holds for longer is said where the Heinzel lives (ADR 0243). */
+const ANSWERS_THERE = ["once", "no"] as const satisfies readonly DataAnswer[];
 
 function Question({
   question,
@@ -19,6 +22,7 @@ function Question({
   look,
   ai,
   busy,
+  place,
   onAnswer,
 }: {
   question: SchemaDataQuestion;
@@ -26,6 +30,8 @@ function Question({
   look: HeinzelLook;
   ai: string;
   busy: boolean;
+  /** The other computer it lives on; without it, it lives here. */
+  place: string | undefined;
   onAnswer: (answer: DataAnswer) => void;
 }) {
   const title = useId();
@@ -37,10 +43,16 @@ function Question({
           {t("data.wants", { name, kind: t(`data.kind.${question.kind}`) })}
         </CardHead>
         <p id={sees}>{t(`data.sees.${question.kind}`, { ai })}</p>
-        <p className="text-xs text-muted-foreground">{t("data.hourMeans")}</p>
-        <p className="text-xs text-muted-foreground">{t("data.alwaysMeans", { name })}</p>
+        {place === undefined ? (
+          <>
+            <p className="text-xs text-muted-foreground">{t("data.hourMeans")}</p>
+            <p className="text-xs text-muted-foreground">{t("data.alwaysMeans", { name })}</p>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">{t("there.onceMeans", { place })}</p>
+        )}
         <div className="flex flex-wrap gap-2">
-          {ANSWERS.map((answer) => (
+          {(place === undefined ? ANSWERS : ANSWERS_THERE).map((answer) => (
             <Button
               key={answer}
               type="button"
@@ -76,6 +88,7 @@ export function DataQuestions({
   busy: boolean;
   onGoOn: (request: { request_id: string; message: string }) => void;
 }) {
+  const place = useThere(sessionId)?.workspace;
   const rights = useDataRights(sessionId, newest);
   const answer = useAnswerDataQuestion(sessionId);
   const box = useRef<HTMLElement>(null);
@@ -104,6 +117,7 @@ export function DataQuestions({
             look={look}
             ai={rights.data?.ai ? t("data.itsAi", { ai: rights.data.ai }) : t("data.someAi")}
             busy={answer.isPending || rights.isFetching}
+            place={place}
             onAnswer={(given) => {
               if (answer.isPending) return;
               answer.mutate(

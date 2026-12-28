@@ -39,6 +39,7 @@ from heinzel.kernel._approval import (
     consume_approval,
 )
 from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
+from heinzel.modules.heinzel._came_through import said_through
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, sent_by
 from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
@@ -577,7 +578,8 @@ class SessionCrud(ApprovalIssuer):
             origin = _ORIGIN.validate_python(self.repository.authentication, strict=True)
             require_somebody_answers(origin)
             along = ThingJournal(self, session_id).to_send(request.attachment_ids, request.pointed) | request.steers()
-            along |= {"message_id": request.request_id, "request_hash": digest, "origin": origin, **sent_by()}
+            along |= {"message_id": request.request_id, "request_hash": digest, "origin": origin}
+            along |= sent_by() | said_through(self.repository)
             body = immutable_body(writer, "inbox", request.model_dump(mode="json"), control=True)
             said = along | marked(body.model_dump(mode="json"))
             event = writer.append("message.accepted", key=f"message-{request.request_id}", data=said)

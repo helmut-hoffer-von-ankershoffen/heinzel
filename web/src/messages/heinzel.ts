@@ -391,6 +391,7 @@ export const heinzel = {
     "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back on the page of {name}.",
   "data.always": "Always",
   "data.hour": "For an hour",
+  "data.once": "This time",
   "data.hourMeans": "For an hour: only reading, only in this chat.",
   "data.no": "No",
   "data.questionsTitle": "{name} asks you",

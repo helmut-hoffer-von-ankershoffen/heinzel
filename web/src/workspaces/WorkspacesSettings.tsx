@@ -17,8 +17,10 @@ import {
   useHandOver,
   useInvite,
   useJoin,
+  useLetChats,
   useLookAtCode,
   useRename,
+  useShowChats,
   useWorkspaces,
   type Workspace,
   type Workspaces,
@@ -44,7 +46,7 @@ export function WorkspacesSettings() {
               <h4 className="font-medium">{t("workspaces.connected")}</h4>
               {all.connections.length === 0 && <p className="text-muted-foreground">{t("workspaces.none")}</p>}
               {all.connections.map((each) => (
-                <Connection key={each.id} one={each} />
+                <Connection key={each.id} one={each} here={all.name} />
               ))}
             </div>
             {all.problem ? <p role="status">{all.problem}</p> : <Another all={all} />}
@@ -109,7 +111,7 @@ function Facts({ address, shares }: Readonly<{ address: string; shares: Shares }
   );
 }
 
-function Connection({ one }: Readonly<{ one: Workspace }>) {
+function Connection({ one, here }: Readonly<{ one: Workspace; here: string }>) {
   const accept = useAccept();
   const cut = useCut();
   const busy = accept.isPending || cut.isPending;
@@ -159,15 +161,16 @@ function Connection({ one }: Readonly<{ one: Workspace }>) {
       end(t("workspaces.remove"), Trash2),
     );
   }
-  return <Joined one={one} busy={busy} error={cut.error} onCut={() => cut.mutate(one.id)} />;
+  return <Joined one={one} here={here} busy={busy} error={cut.error} onCut={() => cut.mutate(one.id)} />;
 }
 
 function Joined({
   one,
+  here,
   busy,
   error,
   onCut,
-}: Readonly<{ one: Workspace; busy: boolean; error: Error | null; onCut: () => void }>) {
+}: Readonly<{ one: Workspace; here: string; busy: boolean; error: Error | null; onCut: () => void }>) {
   const [asking, setAsking] = useState(false);
   const titleId = useId();
   const question = useRef<HTMLDivElement>(null);
@@ -188,6 +191,7 @@ function Joined({
         <p>{one.waiting === 1 ? t("workspaces.waitsOne") : t("workspaces.waits", { count: one.waiting })}</p>
       )}
       {one.shares === "handed-over" && <HandHeinzels one={one} />}
+      {one.shares === "everything" && <Chats one={one} here={here} />}
       {asking ? (
         <div
           ref={question}
@@ -218,6 +222,53 @@ function Joined({
         </PaneActions>
       )}
     </article>
+  );
+}
+
+/** The two switches for chats between these two (ADR 0243). Both are the person's own press, and either one ends it. */
+function Chats({ one, here }: Readonly<{ one: Workspace; here: string }>) {
+  const letIn = useLetChats(one);
+  const show = useShowChats(one.id);
+  const id = useId();
+  const row = (key: string, label: string, hint: string, on: boolean, change: ReturnType<typeof useShowChats>) => (
+    <div className="space-y-1">
+      <div className="flex min-h-9 items-center justify-between gap-4">
+        <span id={`${id}-${key}`}>{label}</span>
+        <Switch
+          labelledBy={`${id}-${key}`}
+          describedBy={`${id}-${key}-hint`}
+          on={on}
+          disabled={change.isPending}
+          onToggle={() => change.mutate(!on)}
+        />
+      </div>
+      <p id={`${id}-${key}-hint`} className="text-muted-foreground">
+        {hint}
+      </p>
+      <Failed error={change.error} />
+    </div>
+  );
+  const { name } = one;
+  return (
+    <fieldset className="space-y-3">
+      <legend className="font-medium">{t("workspaces.chats")}</legend>
+      {row("let", t("workspaces.chatsLet", { name }), t("workspaces.chatsLetHint", { name }), one.lets_chats, letIn)}
+      {one.lets_chats && one.chats_used && (
+        <p className="text-muted-foreground">{t("workspaces.chatsUsed", { when: format.dateTime(one.chats_used) })}</p>
+      )}
+      {one.chats === "closed" ? (
+        <p className="text-muted-foreground">{t("workspaces.chatsClosed", { name, here })}</p>
+      ) : (
+        row(
+          "show",
+          t("workspaces.chatsShow", { name }),
+          t("workspaces.chatsShowHint", { name }),
+          one.chats === "open",
+          show,
+        )
+      )}
+      {one.kept > 0 && <p>{one.kept === 1 ? t("workspaces.keptOne") : t("workspaces.kept", { count: one.kept })}</p>}
+    </fieldset>
   );
 }
 

@@ -337,6 +337,10 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
+| Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once. | — | — | — | `POST /api/heinzel/workspace-chats-let` | yes |  |
+| Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes. | — | — | — | `POST /api/heinzel/workspace-chats-show` | yes |  |
+| Show what you wrote to a Heinzel of another workspace that waits here until that one is there. | — | — | — | `GET /api/heinzel/kept-messages` |  |  |
+| Take back a message that waits here; one that got through already stands in the chat all the same. | — | — | — | `POST /api/heinzel/kept-message-drop` | yes |  |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 

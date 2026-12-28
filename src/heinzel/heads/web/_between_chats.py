@@ -236,7 +236,7 @@ async def _at_once(came: Came) -> Response:
     except Exception as exc:  # noqa: BLE001 - cut off on its way, or no longer allowed: the same for the page
         log_event(_EVENTS, "web.there.cut", level=logging.INFO, problem=type(exc).__name__)
         said = {"error": "The connection broke off on the way", "code": "away"}
-        return JSONResponse(said, status_code=HTTPStatus.SERVICE_UNAVAILABLE, headers=NO_STORE)
+        return JSONResponse(said, status_code=HTTPStatus.FAILED_DEPENDENCY, headers=NO_STORE)
     return Response(whole, came.status, NO_STORE, media_type="application/json")
 
 

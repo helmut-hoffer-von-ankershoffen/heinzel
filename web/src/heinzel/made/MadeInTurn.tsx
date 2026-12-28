@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PanelsTopLeft } from "lucide-react";
 import { useEffect } from "react";
 import { keys } from "@/api/keys";
+import { useThere } from "@/api/there";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { MadeBy } from "./MadeCards";
@@ -15,6 +16,7 @@ import { type Made, useChangeMade, useMade } from "./queries";
 function InChat({ made }: { made: Made }) {
   const change = useChangeMade(made);
   const { artifact } = made;
+  const elsewhere = useThere(made.session_id) !== undefined;
   return (
     <section
       data-made={artifact.artifact_id}
@@ -26,8 +28,8 @@ function InChat({ made }: { made: Made }) {
         <MadeBy made={made} />
       </div>
       <MadePage key={made.saved_at} made={made} whole />
-      <MadeGoesOn made={made} />
-      {!artifact.places.includes("today") && (
+      {!elsewhere && <MadeGoesOn made={made} />}
+      {!elsewhere && !artifact.places.includes("today") && (
         <PaneActions>
           <PaneAction
             icon={PanelsTopLeft}
@@ -44,11 +46,12 @@ function InChat({ made }: { made: Made }) {
 
 export function MadeInTurn({ sessionId, turnId, newest }: { sessionId: string; turnId: string; newest: boolean }) {
   const client = useQueryClient();
-  const all = useMade().data;
+  const elsewhere = useThere(sessionId) !== undefined;
+  const all = useMade(elsewhere ? sessionId : undefined).data;
   // The answer is there before the list knows what was made in it.
   useEffect(() => {
-    if (newest && turnId) void client.invalidateQueries({ queryKey: keys.heinzel.artifacts, exact: true });
-  }, [client, newest, turnId]);
+    if (newest && turnId) void client.invalidateQueries({ queryKey: keys.heinzel.artifacts, exact: !elsewhere });
+  }, [client, elsewhere, newest, turnId]);
   const mine = (all ?? []).filter(
     ({ session_id, turns, artifact }) =>
       session_id === sessionId && artifact.shows.kind === "page" && turns?.includes(turnId),

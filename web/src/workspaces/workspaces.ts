@@ -3,6 +3,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { heardOf } from "@/api/there";
 
 export type Workspaces = components["schemas"]["Workspaces"];
 export type Workspace = components["schemas"]["WorkspaceView"];
@@ -23,10 +24,15 @@ export const useWorkspaces = () =>
   });
 
 /** The Heinzels that live in the others; hz answers from what it heard last and waits for no network. */
-export const useNeighbours = () =>
+export const useNeighbours = (enabled = true) =>
   useQuery({
     queryKey: keys.heinzel.neighbours,
-    queryFn: () => unwrap(api.GET("/heinzel/neighbours")),
+    queryFn: async () => {
+      const heard = await unwrap(api.GET("/heinzel/neighbours"));
+      heardOf(heard.heinzels);
+      return heard;
+    },
+    enabled,
     refetchInterval: LATER,
     select: ({ heinzels }) => heinzels,
   });
@@ -88,5 +94,47 @@ export function useHandOver(connection: string) {
     mutationFn: (what: { kind: "note" | "heinzel"; what: string; on: boolean }) =>
       unwrap(api.POST("/heinzel/workspace-hand-over", { body: { connection, ...what } })),
     onSettled: () => again(client),
+  });
+}
+
+/** The press that lets another workspace open the chats of this one, or ends that (ADR 0243); it names what was seen. */
+export function useLetChats({ id, shown }: Pick<Workspace, "id" | "shown">) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) =>
+      unwrap(api.POST("/heinzel/workspace-chats-let", { body: { connection: id, shown, on } })),
+    onSettled: () => again(client),
+  });
+}
+
+/** Whether the chats of another workspace open here; switched off, what still waits for it never goes. */
+export function useShowChats(connection: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => unwrap(api.POST("/heinzel/workspace-chats-show", { body: { connection, on } })),
+    onSettled: async () => {
+      await again(client);
+      await client.invalidateQueries({ queryKey: keys.heinzel.neighbours });
+    },
+  });
+}
+
+const WAITING = 3_000;
+/** What the person wrote to a Heinzel of another workspace that waits here until that one is there. */
+export const useKept = (connection: string, heinzel: string) =>
+  useQuery({
+    queryKey: keys.heinzel.kept(connection, heinzel),
+    queryFn: () => unwrap(api.GET("/heinzel/kept-messages", { params: { query: { connection, lives: heinzel } } })),
+    enabled: connection !== "",
+    refetchInterval: ({ state }) => (state.data?.messages.some((each) => !each.why) ? WAITING : LATER),
+    select: ({ messages }) => messages,
+  });
+
+export function useDropKept(connection: string, heinzel: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request_id: string) =>
+      unwrap(api.POST("/heinzel/kept-message-drop", { body: { connection, request_id } })),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.kept(connection, heinzel) }),
   });
 }

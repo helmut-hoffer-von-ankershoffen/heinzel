@@ -10,6 +10,7 @@ import type { SchemaSessionSummary } from "@/api/schema";
 import { doingWords, isSending } from "@/chat/inside/doing";
 import { ChatPlaceContext, type InsideControl } from "@/chat/inside/place";
 import { WayBack } from "@/chat/inside/WayBack";
+import { useThereNow } from "@/chat/there/ThereFoot";
 import type { Work } from "@/chat/WorkingLine";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -166,6 +167,7 @@ export function HeinzelHeader({
   useEffect(() => {
     if (switchOpen) void refetch();
   }, [switchOpen, refetch]);
+  const lives = useThereNow(sessionId);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const heinzels = (sessions.data?.sessions ?? []).filter(
@@ -205,7 +207,9 @@ export function HeinzelHeader({
         : doingWords(work, stopping)
       : own === "waiting_for_you"
         ? t("head.waitsAnswer")
-        : listWord(current);
+        : lives
+          ? t(lives.there ? "workspaces.livesOn" : "workspaces.off", { name: lives.name })
+          : listWord(current);
   const choose = (id: string) => {
     setSwitchOpen(false);
     switchTrigger.current?.focus();
@@ -308,18 +312,20 @@ export function HeinzelHeader({
         </MenuRow>
       </Menu>
       <span className="flex-1" />
-      <Button
-        ref={inside.button}
-        type="button"
-        variant="ghost"
-        data-pane-action
-        onClick={inside.toggle}
-        aria-expanded={inside.open}
-        className={cn("shrink-0 gap-1.5 px-2.5 font-normal", inside.open && "bg-accent text-accent-foreground")}
-      >
-        <Brain aria-hidden className="size-4" />
-        <span className="@max-[20rem]:sr-only">{t("inside.open")}</span>
-      </Button>
+      {!lives && (
+        <Button
+          ref={inside.button}
+          type="button"
+          variant="ghost"
+          data-pane-action
+          onClick={inside.toggle}
+          aria-expanded={inside.open}
+          className={cn("shrink-0 gap-1.5 px-2.5 font-normal", inside.open && "bg-accent text-accent-foreground")}
+        >
+          <Brain aria-hidden className="size-4" />
+          <span className="@max-[20rem]:sr-only">{t("inside.open")}</span>
+        </Button>
+      )}
       {!back && (
         <Button
           type="button"

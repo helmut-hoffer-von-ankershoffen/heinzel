@@ -27,6 +27,7 @@ import { CONVERSATION } from "@/chat/showInChat";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { inputComparison } from "@/chat/ToolLog";
 import { nothingBeforeStop, TurnEnding } from "@/chat/TurnEnding";
+import { standsIn } from "@/chat/there/readThere";
 import { UncertainTurnRecovery } from "@/chat/UncertainTurnRecovery";
 import { WorkingLine } from "@/chat/WorkingLine";
 import { NotFresh } from "@/components/common";
@@ -263,7 +264,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             {t("durable.older")}
           </PageButton>
         )}
-        {query.data && !pages.messages.length && !busy && !onWay && (
+        {query.data && !standsIn(query.data) && !pages.messages.length && !busy && !onWay && (
           <EmptyChat sessionId={sessionId} name={heinzelName} look={look} waits={wrongAi !== null} />
         )}
         {crew.rows((message, index) => {

@@ -1328,6 +1328,7 @@ $ hz heinzel artifacts [OPTIONS]
 
 **Options**:
 
+* `--session-id <str>`: Only what this Heinzel made; without it all.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
