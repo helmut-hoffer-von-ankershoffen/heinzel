@@ -265,6 +265,7 @@ def stands_in(tmp_path):
 def test_the_picture_comes_through_the_pipe_and_the_token_goes_nowhere_else(stands_in, monkeypatch):
     monkeypatch.setenv("ACME_SECRET", "not for a browser")
     program, log = stands_in()
+    before = {child.pid for child in psutil.Process().children()}  # an earlier test may have left one
     taken = take_picture(program, PORT, TOKEN, "/heinzel", Look(width=440, dark=True, language="de"))
     assert taken.png == b"a picture"
     assert taken.notes == ("Refused, because a picture only looks: POST /api/heinzel/add.",)
@@ -283,7 +284,7 @@ def test_the_picture_comes_through_the_pipe_and_the_token_goes_nowhere_else(stan
     size = next(m["params"] for m in heard if m["method"] == "Emulation.setDeviceMetricsOverride")
     assert (size["width"], size["mobile"]) == (440, True)
     assert log.read_text().endswith("over\n")  # it saw its pipe close and ended by itself
-    assert not psutil.Process().children()
+    assert not {child.pid for child in psutil.Process().children()} - before
 
 
 @pytest.mark.parametrize(
