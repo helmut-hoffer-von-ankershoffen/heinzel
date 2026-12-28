@@ -1045,7 +1045,7 @@ async function filled(browser, options) {
 /** The one view, small and large: the picture leads into it, it grows and goes back as it is, and never stands twice. */
 async function large(browser, options) {
   const { page, context, hz, errors, picture, sound, touch } = await opened(browser, options, "full");
-  const { width } = options;
+  const { width, mode } = options;
   const views = page.locator("[data-inside-view]");
   const face = page.getByRole("button", { name: "Customize Helmi" });
   // The price changes at the moment its AI forgets the talk, with nothing pressed, and says why it is more.
