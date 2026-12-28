@@ -45,7 +45,7 @@ from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld
 from heinzel.modules.heinzel._change_models import Author, ChangedElsewhere, HeinzelChange
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_beside import lives_at, mood_of, tags_of, written
-from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words, worn_already
+from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words, never_seen, worn_already
 from heinzel.modules.heinzel._job_first import FIRST
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_records import CREW, STARTED, open_asks
@@ -153,12 +153,25 @@ class Crew:
         themed = self._kernel is None or any(let.theme.heinzel is not None for _, let in self._kernel.lets(ThemeLet))
         seen = {} if themed else {part: colour for part, colour in SEEN.items() if getattr(today, part) is None}
         wished = look or {}
-        aged = today.model_copy(update={"age": wished.get("age", today.age)})  # a beard is the usual one of that age
+        base = self._with_its_base(today, wished)
+        aged = base.model_copy(update={"hat_kind": today.hat_kind})  # a kind of hat is new beside the one of today
         return {
             part: value
             for part, value in wished.items()
-            if seen.get(part, "") != value and not worn_already(aged, part, value)
+            if seen.get(part, "") != value and not never_seen(base, part) and not worn_already(aged, part, value)
         }
+
+    @staticmethod
+    def _with_its_base(today: "HeinzelAppearance", wished: "Mapping[str, JsonValue]") -> "HeinzelAppearance":
+        """`today`'s look with the wished age and kind of hat, on which it depends how other parts look."""
+        return today.model_copy(update={part: wished[part] for part in ("age", "hat_kind") if part in wished})
+
+    def left_out(self, today: "HeinzelAppearance", look: "Mapping[str, JsonValue] | None") -> str:
+        """What of a wished `look` nobody could see on this one, and why, for the model; empty if there is nothing."""
+        wished = look or {}
+        base = self._with_its_base(today, wished)
+        why = dict.fromkeys(filter(None, (never_seen(base, part) for part in wished)))
+        return f"{' '.join(why)} Say so" if why else ""
 
     def dressed(self, today: "HeinzelAppearance", look: "Mapping[str, JsonValue] | None") -> "HeinzelAppearance":
         """`today`'s look with what is new in the wished one."""

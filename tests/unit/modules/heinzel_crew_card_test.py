@@ -1,11 +1,14 @@
 """Another name, look or job after a stranger's words is a card, and Undo in words (ADR 0220). All of it is made up."""
 
+import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError, ThemeLet
+from heinzel.modules.heinzel._crew_words import _HAIRS
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._session_models import MessageRequest
@@ -67,7 +70,8 @@ def test_the_usual_hat_is_red_already_so_a_red_one_is_no_card(crew):  # noqa: F8
 
 
 @pytest.mark.parametrize(
-    "look", [{"hat_kind": "pointed"}, {"hair_style": "short"}, {"pattern": "plain"}, {"beard": "short"}]
+    "look",
+    [{"hat_kind": "pointed"}, {"hair_style": "short"}, {"pattern": "plain"}, {"beard": "short"}, {"shirt": "green"}],
 )
 def test_every_usual_part_is_there_already_so_it_is_no_card(crew, look):  # noqa: F811
     """The card showed the same picture twice: a part that nobody chose is drawn in its usual way."""
@@ -76,6 +80,61 @@ def test_every_usual_part_is_there_already_so_it_is_no_card(crew, look):  # noqa
         with pytest.raises(HeinzelError, match="It is so already"):
             crew.tools(**more)("heinzel_change", name="Anton", look=look)
     assert crew.helga("jobs").asks == []
+
+
+@pytest.mark.parametrize(
+    ("today", "wish", "says"),
+    [
+        ({"age": "old"}, {"hair": "white"}, "It is so already"),
+        ({"age": "baby"}, {"hair": "blond"}, "It is so already"),
+        ({"age": "baby"}, {"beard": "long"}, "A baby has no beard"),
+        ({"age": "baby"}, {"hat_kind": "straw"}, "A baby has no beard and no hat"),
+        ({"age": "baby"}, {"hat": "teal"}, "A baby has no beard and no hat"),
+        ({"hat_kind": "none"}, {"hat": "teal"}, "Without a hat on"),
+    ],
+)
+def test_what_nobody_could_see_is_no_card_and_is_said(crew, today, wish, says):  # noqa: F811
+    """Each of these was drawn the same before and after, and still asked for a yes."""
+    crew.tools()("heinzel_change", name="Anton", look=today)
+    before = crew.look(crew.of(crew.anton))
+    for more in ({}, {"stranger": True}):
+        with pytest.raises(HeinzelError, match=says):
+            crew.tools(**more)("heinzel_change", name="Anton", look=wish)
+    assert crew.helga("jobs").asks == []
+    assert crew.look(crew.of(crew.anton)) == before
+
+
+def test_the_hair_of_each_age_is_the_one_that_is_drawn():
+    drawing = (Path(__file__).parents[3] / "web/src/components/heinzel.ts").read_text(encoding="utf-8")
+    line = r'^  (\w+): \{(?: tip: [^,]+,)? hair: "(#\w+)", brow: "(#\w+)", light: "(#\w+)"'
+    drawn = [(name, colours) for name, *colours in re.findall(line, drawing, re.MULTILINE)]
+    ages = {name: colours for name, colours in drawn if name in {"baby", "young", "grown", "old"}}
+    assert len(ages) == 4
+    assert {
+        age: name for age, its in ages.items() for name, colours in drawn if name not in ages and colours == its
+    } == (_HAIRS)
+
+
+def test_the_part_that_can_be_seen_is_done_and_the_other_one_is_said(crew):  # noqa: F811
+    said = crew.tools()("heinzel_change", name="Anton", look={"age": "baby", "beard": "long"})
+    assert "A baby has no beard" in said
+    assert (crew.look(crew.of(crew.anton)).age, crew.look(crew.of(crew.anton)).beard) == ("baby", None)
+    said = crew.tools(stranger=True)("heinzel_change", name="Anton", look={"shirt": "blue", "hat": "teal"})
+    assert "stands on a card" in said
+    assert "A baby has no beard and no hat" in said
+    press(crew)
+    now = crew.look(crew.of(crew.anton))
+    assert (now.shirt, now.hat) == ("blue", None)
+    crew.tools()("heinzel_change", look={"hat_kind": "none"})
+    said = crew.tools()("heinzel_change", look={"hat": "teal"}, role="Be funny.")
+    assert "Without a hat on" in said
+    assert crew.helga("jobs").role == "Be funny."
+
+
+def test_a_hat_that_comes_with_its_colour_is_put_on(crew):  # noqa: F811
+    crew.tools()("heinzel_change", look={"hat_kind": "none"})
+    crew.tools()("heinzel_change", look={"hat_kind": "straw", "hat": "teal"})
+    assert (crew.look(crew.helga).hat_kind, crew.look(crew.helga).hat) == ("straw", "teal")
 
 
 def test_a_beard_is_measured_by_the_age_that_is_wished_with_it(crew):  # noqa: F811

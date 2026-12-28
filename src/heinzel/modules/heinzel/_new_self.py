@@ -69,8 +69,11 @@ def ask_itself(  # noqa: PLR0913 - who asks, whom it is about, and the three thi
     look: "Mapping[str, JsonValue]",
     role: str | None,
     after_reading: bool,
+    unseen: str = "",
 ) -> "HeinzelAsk":
     """Put another name, look or role of `one` on a card in the chat of `session`.
+
+    `unseen`: what of the wished look nobody could see, and why, to say when nothing else is left of the wish.
 
     What a card about it already waits with comes along: "a red hat" and then "and a scarf" make one card with both.
 
@@ -92,7 +95,7 @@ def ask_itself(  # noqa: PLR0913 - who asks, whom it is about, and the three thi
     does = role.strip() if role else begun.role if begun is not None else None
     called, does = (None if called == one.name else called), (None if does == now else does)
     if called is None and does is None and wears == today:
-        raise SoAlreadyError(SO_ALREADY)
+        raise SoAlreadyError(unseen or SO_ALREADY)
     new = (
         NewSelf(name=called, role=does)
         if wears == today
