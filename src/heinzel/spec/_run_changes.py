@@ -141,5 +141,13 @@ class RunYes:
         """
         raise NotImplementedError
 
+    def ended(self, session: str, place: str, stamp: str, yes: int) -> datetime | None:
+        """When the yes with this number stopped to hold there; None while it holds, or when nobody knows.
+
+        It is the same moment at every call, for it ends what was prepared under that yes.
+        """
+        del session, place, stamp, yes
+        return None
+
 
 __all__ = ["Act", "Card", "CardState", "FromRun", "Look", "RunYes", "Seal", "WaitingText"]

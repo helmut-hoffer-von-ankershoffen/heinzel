@@ -100,8 +100,12 @@ Chosen option: **a task with a record and a run of its own**.
     One change of a task is one card: a reminder at the same times and in nearly the same words, or a new Heinzel of the
     same name, is the card that stands. If only the times are the same, hz asks the Heinzel back once.
     A change at a connected place (ADR 0197) names the agent as well, and the task waits for it like for any other. Two
-    different changes there stand side by side; the very same one again takes the place of the older card. The agent
-    hears when nobody pressed one for a week, and when one failed after the press.
+    different changes there stand side by side, but at most 20 of all tasks wait for one Heinzel's person. The very same
+    one again takes the place of the older card, also when another agent asks for it; then both hear what became of it.
+    The agent hears when nobody pressed one for a week, and when the person took back what the Heinzel may change there:
+    then the task is `declined`, until a later run of it ends well. When a change failed after the press, nobody knows
+    how it ended, or its card can't be read any more, the task is `failed`, and `why` says which. An agent's name has no
+    quotation marks, for hz puts it between them.
 
 ### Consequences
 

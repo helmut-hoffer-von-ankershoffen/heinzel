@@ -4,8 +4,10 @@ A job that runs every hour could leave a card every hour. So a newer one of the 
 one, and one that nobody pressed for a week goes by itself. When the person takes back what the Heinzel may change
 there, everything it had prepared there goes with it, for good: a new yes is none to an older card. Nothing is written
 for it: it follows from the proposals, and the yes, each time they are read, so a press on a card that is gone is
-refused in every process. The same kind is the same job with the same operation; what one run prepares stands together.
-For a week the chat says which one nobody pressed.
+refused in every process. When it went is a moment of the records, too, never the one of the look: who waits for news
+would else find some at each look. A yes that was taken back before the week was over, or before a newer card came,
+stays the reason. The same kind is the same job with the same operation; what one run prepares stands together. For a
+week the chat says which one nobody pressed.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -43,6 +45,8 @@ TAKEN_BACK: Final = "The yes it was prepared under does not stand any more, so i
 PREPARED: Final = "One of its jobs prepared this while nobody watched."
 FOR_A_TASK: Final = "It prepared this while nobody watched."
 """For a change from a task of an outside agent (ADR 0247), which the note on the card names."""
+FOR_SOMEBODY: Final = "It prepared this for a program outside while nobody watched."
+"""The same for a card from before there was such a note."""
 _TASK_RUN: Final = "/run-out-"
 """What the run of such a task has in its name."""
 READ: Final = "It had read your {read} before, so words of yours may be in it."
@@ -104,19 +108,35 @@ def _yes(chat: ChatSession, kernel: Kernel | None) -> Mapping[tuple[str, str], i
         return {}
 
 
+def _ended(chat: ChatSession, kernel: Kernel | None, action: ChatAction) -> datetime | None:
+    """When the yes ended under which this was prepared; None when nobody can say it."""
+    if kernel is None or chat.personal_session_id is None:
+        return None
+    ended = getattr(kernel.resolve(RunYes), "ended", None)  # an older hz in memory can't tell
+    try:
+        return ended(chat.personal_session_id, action.place, action.stamp, action.yes) if ended is not None else None
+    except HeinzelError:
+        return None
+
+
 def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None:
     """Let go of what a newer one replaced, of what waited too long and of what the person lets nobody do any more."""
     actions, yes = chat.actions, _yes(chat, kernel)
+    ended = dict[tuple[str, str, int], datetime | None]()
 
-    def let(action: ChatAction) -> bool:
-        return yes is None or yes.get((action.place, action.stamp)) == action.yes
+    def taken_back(action: ChatAction) -> list[tuple[datetime, str]]:
+        if yes is None or yes.get((action.place, action.stamp)) == action.yes:
+            return []
+        under = (action.place, action.stamp, action.yes)
+        if under not in ended:  # many cards can stand under one yes
+            ended[under] = _ended(chat, kernel, action)
+        return [(max(ended[under] or action.proposed, action.proposed), TAKEN_BACK)]
 
     def kind(action: ChatAction) -> tuple[str, ...]:
         # Two answers to two mails are two things; the same letter written again by a later run is one. A job does the
-        # same each time; what tasks ask for is another thing each time, unless all of it is the same.
-        what = but_for_its_text(action)
-        if not what and _TASK_RUN in action.run:
-            what = json.dumps(action.arguments, sort_keys=True)
+        # same each time; what tasks ask for is another thing each time, unless all of it is the same, a text included.
+        of_a_task = _TASK_RUN in action.run
+        what = json.dumps(action.arguments, sort_keys=True) if of_a_task else but_for_its_text(action)
         return action.run.partition("/")[0], action.module, action.operation, what
 
     _written_anew(actions)
@@ -125,17 +145,17 @@ def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None
     replaced = {kind(action) for action in of_runs if action.run != newest[kind(action)].run}
     for action in of_runs:
         newer, ends = newest[kind(action)], action.proposed + WAITS
-        if action.status == "pending" and action.run != newer.run:
-            action.status, action.result, action.decided = "declined", REPLACED, newer.proposed
-        elif action.status == "pending" and at >= ends:
-            action.status, action.result, action.decided = "declined", TOO_OLD, ends
-        elif action.status == "pending" and not let(action):
-            action.status, action.result, action.decided = "declined", TAKEN_BACK, at
+        if action.status == "pending":
+            went = [(newer.proposed, REPLACED)] if action.run != newer.run else []
+            went = went or ([(ends, TOO_OLD)] if at >= ends else [])
+            if went := [*went, *taken_back(action)]:
+                action.status = "declined"
+                action.decided, action.result = min(went)
         action.lapsed = action.result == TOO_OLD and at < ends + WAITS
         after = [READ.format(read=action.read)] if action.read else []
         said = [
             action.more,
-            FOR_A_TASK if _TASK_RUN in action.run else PREPARED,
+            (FOR_A_TASK if action.note else FOR_SOMEBODY) if _TASK_RUN in action.run else PREPARED,
             *after,
             *([REPLACES] if action.status == "pending" and kind(action) in replaced else []),
             *(
