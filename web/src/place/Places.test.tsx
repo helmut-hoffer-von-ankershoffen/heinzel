@@ -89,3 +89,15 @@ it("says one place once, and nothing at an hz without places", () => {
   view.data = undefined;
   expect(render(<PlacesPane />).container).toBeEmptyDOMElement();
 });
+
+it("comes into view for a link that names it, and stays where it is otherwise", () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  window.history.replaceState({}, "", "/?settings=you");
+  render(<PlacesPane />).unmount();
+  expect(scroll).not.toHaveBeenCalled();
+  window.history.replaceState({}, "", "/?settings=system.place");
+  render(<PlacesPane />);
+  expect(scroll).toHaveBeenCalledOnce();
+  window.history.replaceState({}, "", "/");
+});

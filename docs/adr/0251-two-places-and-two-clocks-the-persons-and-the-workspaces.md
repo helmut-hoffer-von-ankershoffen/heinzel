@@ -73,8 +73,8 @@ Chosen option: **both places, each from its own device, the person's bound to th
 
 11. hz converts, never the AI. A time the person says for one moment is on their clock, and that moment never moves.
     Where the clocks differ at that time a card names both: “07:00 your time, 08:00 at mine”.
-12. Repeating times go by the workspace's clock and say so where it differs. That they follow the person is decided in an
-    ADR of its own.
+12. Repeating times go by the workspace's clock. Where it differs, the Heinzel, its cards and its list of jobs say so and
+    by how much. That they follow the person is decided in an ADR of its own.
 
 ### Consequences
 
@@ -82,7 +82,7 @@ Chosen option: **both places, each from its own device, the person's bound to th
 - Good: older apps and older servers go on: the page brings device and clock, and a missing route is asked once.
 - Bad: every request carries a random id and a time zone.
 - Bad: a second person's paired device counts as the owner's, as everywhere in hz; its switch for jobs is the way out.
-- Open: the list of towns is not in the repository yet; the iPhone and iPad app doesn't measure yet.
+- Open: the list of towns is not in the repository yet.
 
 ### Confirmation
 

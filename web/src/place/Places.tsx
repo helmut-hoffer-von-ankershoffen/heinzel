@@ -2,7 +2,7 @@
 // from which device, a switch for each thing they are used for, and a way to forget. Another device is named by its
 // kind and last use alone, never by where it is. The town of the workspace set by hand is the setting's own row below.
 import { ExternalLink, MapPin, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { SchemaPlacesView } from "@/api/client";
 import { useChangePlaces, usePlaces } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -172,11 +172,21 @@ function Workspace({ view }: { view: SchemaPlacesView }) {
   );
 }
 
+/** The section a link names, `?settings=system.place`: the button “Use where I am” of the weather leads here. */
+const LINK = "system.place";
+
 export function PlacesPane() {
   const places = usePlaces();
+  const pane = useRef<HTMLDivElement>(null);
+  const there = Boolean(places.data);
+  useEffect(() => {
+    // It stands far down a long page, so who was sent here would not find it.
+    if (there && new URLSearchParams(window.location.search).get("settings") === LINK)
+      pane.current?.scrollIntoView?.({ block: "start" });
+  }, [there]);
   if (!places.data) return null; // an hz without it, or not there yet
   return (
-    <div className="space-y-8">
+    <div ref={pane} className="scroll-mt-14 space-y-8">
       <You view={places.data} />
       <Workspace view={places.data} />
     </div>
