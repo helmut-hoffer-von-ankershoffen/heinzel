@@ -199,6 +199,19 @@ class JobChoices:
         return price_of_counts(model, source.prices, *_A_RUN) if source is not None else None
 
 
+def effort_on(
+    chat: "UserChatService", crud: "SessionCrud", session: str, job: "HeinzelJob", effort: "Effort"
+) -> JobModel:
+    """The choice of a job of this Heinzel once only its effort changes, for a card that has no AI at hand.
+
+    Raises:
+        HeinzelError: If no Heinzel can work on its AI, or the model of the job doesn't take the effort.
+    """
+    from heinzel.modules.heinzel._job_journal import JobJournal  # noqa: PLC0415 - the journal asks this for its cards
+
+    return JobChoices(chat, crud, session, JobJournal(crud).access(session)).with_effort(job, effort)
+
+
 def told_instead(crud: "SessionCrud", session: str, job: "HeinzelJob", line: str) -> bool:
     """Whether a report of this job has said this already."""
     events = crud.repository.control_read(session).events
@@ -223,4 +236,4 @@ def said_instead(chat: "UserChatService", crud: "SessionCrud", session: str, job
     return "" if not line or told_instead(crud, session, job, line) else line
 
 
-__all__ = ["SAID", "JobChoices", "Weighed", "keep_told", "said_instead", "told_instead", "turn_of"]
+__all__ = ["SAID", "JobChoices", "Weighed", "effort_on", "keep_told", "said_instead", "told_instead", "turn_of"]

@@ -7,7 +7,8 @@ is not what the job runs on, so a card never decides what an effort goes with.
 
 | the job has             | an effort alone goes with  | the model it runs on, said again |
 |-------------------------|----------------------------|----------------------------------|
-| nothing, or an effort   | the model hz chooses       | that model, by its name          |
+| nothing                 | the model hz chooses       | that model, by its name          |
+| an effort               | the model hz chooses       | that model, and the effort stays |
 | a simple choice         | the model that word means  | nothing changes                  |
 | a model                 | that model                 | nothing changes                  |
 | a model that is gone    | the one that does its work | nothing changes                  |
@@ -24,9 +25,14 @@ Heinzel suggests it.
 | the person, an effort alone | theirs, about another model | stays, and has the effort | the same             |
 | the person, an effort alone | suggests another model      | stays as it is            | the new one instead  |
 | the person, an effort alone | about the model it has now  | goes: this is the answer  | the new one instead  |
+| the person, a model alone   | theirs, for an effort alone | stays, and has the model  | the same             |
 | the person, anything else   | any                         | goes: this is the answer  | the new one instead  |
 | the Heinzel by itself       | theirs                      | stays as it is            | stays, it is refused |
 | the Heinzel by itself       | a suggestion                | stays as it is            | the new one instead  |
+
+A card for an effort alone goes with the model the job has when it is pressed: one that somebody chose after the card
+was written stays, and the card names it (`as_it_stands` in `_other_heinzels`). If that model doesn't take the effort,
+the card says so and changes nothing.
 
 A card that asks for just what counts now goes as well, and none goes for words that hz can't read as a wish. One of
 theirs keeps its effort when they only say its model once more. What may count at once at all, `dispatch` in
@@ -38,7 +44,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
-from heinzel.modules.heinzel._job_model import JobModel
+from heinzel.modules.heinzel._job_model import JobModel, as_chosen
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -51,7 +57,7 @@ ON_A_CARD: Final = "job.model.asked"
 """The record of a choice that was put on a card, and whether the person spoke of it themselves."""
 
 After = Literal["none", "stays", "joins", "goes", "new", "refused"]
-"""The card afterwards: `joins` keeps its model and gets the effort; `new` takes the place of the last one."""
+"""The card afterwards: `joins` gets what is said now and keeps the rest; `new` takes the place of the last one."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +83,8 @@ class OnTheCard:
     """Whether a run would go on another model than now."""
     just_that: bool
     """Whether it asks for just what is said now."""
+    effort_alone: bool
+    """Whether it asks for an effort on the model the job has now, and for no other model."""
     same_model_again: bool
     """Whether what is said now is only the model that stands on it."""
 
@@ -88,6 +96,9 @@ def meant(choices: "JobChoices", job: "HeinzelJob", new: JobModel, *, names_the_
         HeinzelError: If the model the job runs on doesn't take the effort.
     """
     if new.model is not None and new.model != choices.kept(job):
+        had, now = getattr(job, "runs_on", None), choices.runs(job)
+        if new.effort is None and had is not None and had.model is None and now is not None and now.model == new.model:
+            return Meant(choices.chosen(new.model, now.effort), new, effort_alone=False)
         return Meant(new, new, effort_alone=False)
     if new.effort is None:
         return Meant(None, new, effort_alone=False)
@@ -95,14 +106,16 @@ def meant(choices: "JobChoices", job: "HeinzelJob", new: JobModel, *, names_the_
     return Meant(choices.with_effort(job, new.effort), said, effort_alone=new.model is None or not names_the_model)
 
 
-def card_after(card: OnTheCard | None, *, counts: bool, theirs: bool, plain: bool, effort_alone: bool) -> After:
+def card_after(card: OnTheCard | None, wants: Meant, *, counts: bool, theirs: bool, plain: bool) -> After:
     """What becomes of the card that waits, by the table above.
 
     `theirs`: the person has spoken of it; `plain`: as a wish hz can read, for only that takes a card away.
     """
     if card is None:
         return "none" if counts else "new"
-    beside = effort_alone and card.another_model
+    beside = wants.effort_alone and card.another_model
+    if theirs and card.theirs and card.effort_alone and wants.said.effort is None:
+        return "joins"
     if counts:
         if card.just_that or (plain and not beside):
             return "goes"
@@ -133,7 +146,10 @@ def is_theirs(crud: "SessionCrud", session: str, whose: str, job_id: str, chosen
     newest = next((e for e in reversed(kept) if (e.get("whose"), e.get("their_job")) == (whose, job_id)), None)
     if newest is None or chosen is None:
         return False
-    return newest.get("theirs") is True and newest.get("choice") == chosen.model_dump(mode="json")
+    # An effort alone is shown with the model the job has got since.
+    spoke_of = as_chosen(newest.get("choice"))
+    same = spoke_of == chosen or (spoke_of is not None and (spoke_of.model, spoke_of.effort) == (None, chosen.effort))
+    return newest.get("theirs") is True and same
 
 
 __all__ = ["ON_A_CARD", "Meant", "OnTheCard", "card_after", "is_theirs", "keep_whose", "meant"]

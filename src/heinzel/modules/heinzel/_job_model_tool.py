@@ -193,7 +193,7 @@ class JobModelTool:
             HeinzelError: If neither changes.
         """
         card = self._on_the_card(it, wants)
-        fate = card_after(card, counts=True, theirs=theirs, plain=plain, effort_alone=wants.effort_alone)
+        fate = card_after(card, wants, counts=True, theirs=theirs, plain=plain)
         if after == it.job:
             if card is None or not (follows := self._follow(it, card, fate, wants.said)):
                 raise HeinzelError(_so_already(it, wants.said))
@@ -218,8 +218,8 @@ class JobModelTool:
             return ""
         try:
             both = _joined(it, card, said)
-        except HeinzelError:  # its model doesn't take that effort
-            return ""
+        except HeinzelError:  # the model doesn't take that effort
+            return self._follow(it, card, "goes", said) if said.effort is None else ""
         self._ask(it, both, theirs=True)
         return f" The card for {in_words(both)} still waits for a press: say that too, in one short sentence."
 
@@ -230,7 +230,7 @@ class JobModelTool:
             HeinzelError: If the person's own question waits, and this is only the Heinzel's idea.
         """
         card, chosen = self._on_the_card(it, wants), wants.whole or wants.said
-        fate = card_after(card, counts=False, theirs=theirs, plain=False, effort_alone=wants.effort_alone)
+        fate = card_after(card, wants, counts=False, theirs=theirs, plain=False)
         if card is not None and fate == "refused":
             msg = (
                 f"The question of your person about {in_words(card.chosen)} still waits on a card, so nothing of your "
@@ -293,6 +293,7 @@ class JobModelTool:
             theirs=here and is_theirs(self._journal.crud, self._session, it.one.session, it.job.job_id, on),
             another_model=model != now,
             just_that=on is not None and on == wants.whole,
+            effort_alone=on is not None and on.effort is not None and model == now,
             same_model_again=on is not None and said.effort is None and said.model == on.model,
         )
 
@@ -352,13 +353,13 @@ class JobModelTool:
 
 
 def _joined(it: _About, card: OnTheCard, said: JobModel) -> JobModel:
-    """The model on the card with the effort that is said now, else with its own.
+    """The choice on the card with what is said now in the place of its own.
 
     Raises:
         HeinzelError: If that model doesn't take the effort, or can't be used now.
     """
     on = card.chosen or said
-    return it.choices.chosen(on.model, said.effort or on.effort) or said
+    return it.choices.chosen(said.model or on.model, said.effort or on.effort) or said
 
 
 def _so_already(it: _About, said: JobModel) -> str:

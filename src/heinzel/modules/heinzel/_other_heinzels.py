@@ -35,7 +35,7 @@ from heinzel.modules.heinzel import _new_self
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._job_fields import changed_in, different
+from heinzel.modules.heinzel._job_fields import changed_in
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
@@ -313,15 +313,35 @@ class Others:
         }
         if other.job is not None:
             now = jobs[0].job
-            job = now.model_copy(update=different(ask.was or now, other.job))
-            said |= {"was": now, "other": other.model_copy(update={"job": job})}
+            wanted = changed_in(ask.was or now, other.job)
+            try:
+                wanted = self._keeping_the_model(one.session, now, wanted)
+            except HeinzelError as exc:
+                said["problem"] = f"{str(exc).removesuffix('.')}. So nothing would change."
+            said |= {"was": now, "other": other.model_copy(update={"job": now.model_copy(update=wanted)})}
         words = other.job is not None and said["other"].job != said["was"]
         so = other.state is None or _is_so(jobs, other.state, other.until)
+        if "problem" in said:
+            return said
         if other.until is not None and other.until <= datetime.now(UTC):
             said["problem"] = f"{one.name} would be on again by now, so nothing would change."
         elif not words and other.state != "retire" and other.job_is is None and so:
             said["problem"] = f"{one.name} is like this already, so nothing would change."
         return said
+
+    def _keeping_the_model(self, session: str, now: HeinzelJob, wanted: dict[str, Any]) -> dict[str, Any]:
+        """What a card wants, where an effort alone goes with the model the job has got since it was asked (ADR 0227).
+
+        Raises:
+            HeinzelError: If that model doesn't take the effort, or hz can't tell now which model it is.
+        """
+        new, has = wanted.get("runs_on"), now.runs_on
+        if new is None or new.model is not None or (now.thinking is None and (has is None or has.model is None)):
+            return wanted
+        if (with_effort := getattr(self._crud, "with_effort", None)) is None:  # an older hz in memory
+            msg = "hz can't tell now which model this job runs on"
+            raise HeinzelError(msg)
+        return wanted | {"runs_on": with_effort(session, now, new.effort)}
 
     def carry_out(self, ask: HeinzelAsk) -> ChangedHeinzel:
         """Do what the card says, for the person has pressed yes on it.

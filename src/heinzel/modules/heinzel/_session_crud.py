@@ -23,7 +23,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
@@ -98,6 +98,11 @@ from heinzel.modules.heinzel._session_state import session_state
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.modules.heinzel._unanswered import require_somebody_answers
 from heinzel.spec._model import BaseModel
+
+if TYPE_CHECKING:
+    from heinzel.kernel import Effort
+    from heinzel.modules.heinzel._job_model import JobModel
+    from heinzel.modules.heinzel._job_models import HeinzelJob
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
 _LIFECYCLE_KINDS = {"heinzel.retired", "heinzel.restored"}
@@ -346,11 +351,16 @@ class SessionCrud(ApprovalIssuer):
         repository: SessionRepository,
         costs: Callable[[], SessionCosts],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        with_effort: "Callable[[str, HeinzelJob, Effort], JobModel] | None" = None,
     ) -> None:
-        """Use trusted per-call ownership and current policy; never cache another request's principal."""
+        """Use trusted per-call ownership and current policy; never cache another request's principal.
+
+        `with_effort`: asks a Heinzel's AI what a job runs on once only its effort changes (ADR 0227).
+        """
         self.repository = repository
         self.costs = costs
         self.clock = clock
+        self.with_effort = with_effort
 
     def new_chat(
         self,

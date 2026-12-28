@@ -67,8 +67,9 @@ watches.
     An effort named alone changes only the effort of what the job runs on now, whoever chose that: also where that is a
     simple choice, such as thorough. A model on a card is not what the job runs on. Where the person spoke of it, the
     card gets the effort too; what the Heinzel only suggested counts for nothing. Another model named alone thinks at its
-    usual effort, and the one the job runs on already changes nothing. A model the person names takes the waiting card
-    about another one back. The table of all cases stands in `_job_model_rule.py`, and its test goes through it.
+    usual effort, and the one the job runs on already keeps its effort. A model the person names takes the waiting card
+    about another one back; onto their own card for an effort alone it goes. Such a card names no model of its own: it
+    keeps the one the job has when it is pressed, and says so where that one doesn't take the effort. The table of all cases stands in `_job_model_rule.py`, and its test goes through it.
 11. **By itself a Heinzel suggests.** What costs no more than now counts at once, more is a card. A model beyond the
     levels and an effort above High it can't even suggest, unless the person spoke of it, and then it is always a card:
     no reading of a message is sure enough for the dearest in every run. After words of somebody else each of them is a

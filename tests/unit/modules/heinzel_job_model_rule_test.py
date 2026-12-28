@@ -45,6 +45,8 @@ ITSELF_HIGH = ("Make it better", {"effort": "high"})
 ITSELF_LOW = ("That is more than it needs.", {"effort": "low"})
 ITSELF_OPUS = ("Make it better", {"model": "opus"})
 USE_OPUS = ("No, use Opus instead", {"model": "opus"})
+AND_OPUS = ("And do it with Opus, please", {"model": "opus"})
+AND_FABLE = ("And do it with Fable, please", {"model": "fable"})
 USE_FABLE = ("Yes, take Fable", {"model": "fable"})
 OPUS_AT_HIGH = ("No, do this one with Opus, high effort", {"model": "opus", "effort": "high"})
 
@@ -172,6 +174,14 @@ def test_a_model_the_heinzel_only_suggested_never_takes_the_place_of_the_chosen_
         (THEIR_FABLE, OPUS, OPUS_AT_HIGH, ("opus", "high"), []),
         (ITS_OPUS, None, OPUS_AT_HIGH, ("opus", "high"), []),
         (THEIR_FABLE_MAX, None, USE_FABLE, None, [("fable", "max")]),
+        # They name a model alone, and their card is for an effort alone: it gets that model.
+        (THEIR_MAX, None, AND_OPUS, OPUS, [("opus", "max")]),
+        (THEIR_MAX, None, (AND_OPUS[0], {"model": "opus", "effort": "max"}), OPUS, [("opus", "max")]),
+        (THEIR_MAX, None, AND_FABLE, None, [("fable", "max")]),
+        (THEIR_MAX, "thorough", AND_OPUS, "thorough", [("opus", "max")]),
+        (THEIR_MAX, OPUS, AND_FABLE, OPUS, [("fable", "max")]),
+        (THEIR_MAX, None, OPUS_AT_HIGH, ("opus", "high"), []),
+        (ITS_HIGH, None, AND_OPUS, OPUS, []),
         # The Heinzel by itself: what costs less counts, and nothing of its own takes the place of their card.
         (THEIR_FABLE, OPUS_MAX, ITSELF_LOW, ("opus", "low"), [("fable", None)]),
         (THEIR_MAX, ("opus", "high"), ITSELF_LOW, ("opus", "low"), [("opus", "max")]),
@@ -223,6 +233,59 @@ def test_the_card_that_goes_on_waiting_can_still_be_pressed(nele, card, ends):  
     assert (ask.was.runs_on.effort, stands(nele)) == ("high", (None, "high"))  # it shows how the job stands now
     nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
     assert stands(nele) == ends
+
+
+@pytest.mark.parametrize("words", [THEIR_MAX, ITS_HIGH])
+@pytest.mark.parametrize("page", [OPUS, ("opus", "medium"), FABLE_MEDIUM, "normal", "thorough"])
+def test_a_card_for_an_effort_alone_keeps_the_model_chosen_after_it(nele, words, page):  # noqa: F811
+    said(nele, words[0], **words[2])
+    [before] = nele("jobs").asks
+    has(nele, page)
+    model, effort = runs(nele)[0], words[2]["effort"]
+    [ask] = nele("jobs").asks
+    on = ask.other.job
+    assert (on.thinking, on.runs_on.model, on.runs_on.effort) == (None, model, effort)  # the card names both
+    with pytest.raises(HeinzelError, match="not the text you saw"):
+        nele("answer-ask", ask_id=before.ask_id, digest=before.digest, yes=True)
+    nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
+    assert (stands(nele), runs(nele)) == ((model, effort), (model, effort))
+
+
+def test_a_card_for_an_effort_that_the_model_chosen_after_it_refuses_says_so(nele, monkeypatch):  # noqa: F811
+    said(nele, THEIR_MAX[0], **THEIR_MAX[2])
+    has(nele, OPUS)
+
+    def refuses(offer, effort):
+        msg = f"{offer.label} doesn't think at “{effort}”. It takes Low."
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr("heinzel.modules.heinzel._job_choice.takes", refuses)
+    [ask] = nele("jobs").asks
+    assert "doesn't think at “max”. It takes Low. So nothing would change." in ask.problem
+    with pytest.raises(HeinzelError, match="nothing would change"):
+        nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
+    assert (chosen(nele), len(nele("jobs").asks)) == (OPUS, 1)
+
+
+def test_a_card_for_an_effort_stays_the_persons_once_the_job_has_another_model(nele):  # noqa: F811
+    said(nele, THEIR_MAX[0], **THEIR_MAX[2])
+    has(nele, OPUS)
+    with pytest.raises(HeinzelError, match="Opus, max still waits on a card"):
+        said(nele, ITSELF_HIGH[0], **ITSELF_HIGH[1])
+    assert (stands(nele), on_cards(nele)) == (OPUS, [("opus", "max")])
+
+
+def test_a_card_in_another_chat_keeps_the_model_named_in_its_own(two, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(UserChatService, "access_of", lambda _self, _session: "claude-code")
+    monkeypatch.setattr(UserChatService, "access_problem", lambda _self, _session=None: None)
+    monkeypatch.setattr(UserChatService, "plugin_selected", lambda _self, *_a, **_k: None)
+    anton = two.of(two.anton)
+    said(two.helga, "Anton should use max effort for this job", name="Anton", effort="max")
+    said(anton, "Do this one with Opus, high effort", model="opus", effort="high")
+    [ask] = two.helga("jobs").asks
+    assert (ask.was.runs_on.effort, ask.other.job.runs_on.model) == ("high", "opus")
+    two.press()
+    assert (chosen(anton), runs(anton)) == (("opus", "max"), ("opus", "max"))
 
 
 def test_a_card_that_can_not_follow_hides_no_change_that_counts(nele, monkeypatch):  # noqa: F811
@@ -378,6 +441,21 @@ def test_an_effort_alone_keeps_the_model_of_a_simple_choice_with_save_job_too(ne
     words = {name: getattr(job, name) for name in ("job_id", "title", "task", "tell", "today")}
     nele("save-job", **words, at=job.when.times, effort="high")
     assert (stands(nele), runs(nele)) == ((model, "high"), (model, "high"))
+
+
+@pytest.mark.parametrize("effort", ["low", "high"])
+def test_a_simple_choice_saved_with_an_effort_takes_the_place_of_a_named_model(nele, effort):  # noqa: F811
+    has(nele, ("opus", "high"))
+    job = nele.job()
+    words = {name: getattr(job, name) for name in ("job_id", "title", "task", "tell", "today")}
+    nele("save-job", **words, at=job.when.times, thinking="quick", effort=effort)
+    assert stands(nele) == ("haiku", effort)
+
+
+def test_the_model_it_runs_on_already_keeps_an_effort_that_was_chosen_alone(nele):  # noqa: F811
+    has(nele, (None, "high"))
+    said(nele, "Do this one with Haiku", model="haiku")
+    assert (stands(nele), runs(nele)) == (("haiku", "high"), ("haiku", "high"))
 
 
 def test_a_new_job_can_have_a_simple_choice_and_an_effort(nele):  # noqa: F811

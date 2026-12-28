@@ -91,7 +91,7 @@ def chosen_for(  # noqa: PLR0913, PLR0917 - what was asked, and what it is writt
         return None
     wanted = had.model if model is None and had is not None else model or None
     same = had is not None and (wanted, effort) == (had.model, had.effort)
-    if had is not None and same and had.access in {None, chat.access_of(session)}:
+    if had is not None and thinking is None and same and had.access in {None, chat.access_of(session)}:
         return had  # also one that is not offered any more: only another choice takes its place
     choices = JobChoices(chat, crud, session, JobJournal(crud).access(session))
     if model is not None or effort is None:
