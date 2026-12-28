@@ -4,6 +4,7 @@ Each of these was a way for a text of a Heinzel to count as its person's, withou
 """
 
 import os
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -263,9 +264,9 @@ def test_a_text_of_a_heinzel_that_the_person_only_touches_still_waits(kiosk):  #
     assert stand(kiosk).state == "waits"
 
 
-@pytest.mark.parametrize("name", ["SHOP", "Cafe\u0301"])
+@pytest.mark.parametrize("name", ["SHOP", unicodedata.normalize("NFD", "Café")], ids=["capitals", "accent"])
 def test_a_folder_given_by_another_spelling_is_the_same_folder(pip, gives, name):  # noqa: F811
-    real = {"SHOP": "shop"}.get(name, "Caf\u00e9")
+    real = "shop" if name == "SHOP" else unicodedata.normalize("NFC", name)
     (pip.files / real).mkdir()
     gives(pip.files / name)
     with pip.user.local("web-session"):
