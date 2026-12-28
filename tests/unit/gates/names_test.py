@@ -132,6 +132,7 @@ from tests.unit.gates import (
     job_places_test,
     job_test,
     live_page_test,
+    look_test,
     make_test,
     own_test,
     promote_test,
@@ -146,6 +147,7 @@ pytestmark = pytest.mark.unit
 TABLES = (
     alert_test,
     live_page_test,
+    look_test,
     release_test,
     promote_test,
     install_test,
