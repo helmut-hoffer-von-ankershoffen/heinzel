@@ -6,7 +6,7 @@ decision-makers: owner (behaviour), architect (shape)
 related: 0180, 0193, 0194, 0197, 0198, 0215, 0216
 ---
 
-# 0239: A Heinzel works in its person's calendar and files
+# 0248: A Heinzel works in its person's calendar and files
 
 ## Context and Problem Statement
 
@@ -28,6 +28,8 @@ when does it ask, and how is it taken back?
 - **The connector's own tools handed to the model**: many, different for each provider, with no Undo, and with
   "tell the guests" as an argument the model fills in.
 - **A card for everything**: safe, and ten presses for one request.
+- **A look into a file the Heinzel made trusted as its own words**: one press less, and one more answer whose
+  harmlessness somebody has to prove again at every change.
 - **Free times worked out by the model** from a list of entries: wrong over summer time, whole days and two calendars.
 
 ## Decision Outcome
@@ -35,8 +37,29 @@ when does it ask, and how is it taken back?
 **At once with Undo, or a card.** A Heinzel does it at once when the person asked for it in this chat, is there, only
 their own things are touched and the answer has read nothing that somebody else may have written. In every other case a
 card shows what would happen: with guests in the entry, whenever the provider would send a mail, and after a stranger's
-words. Once the chat holds such words, a new entry's title and time must come from the person's own message, or the time
-from hz's own search for a free one. Somebody else's entry is never changed. Nothing is deleted for good.
+words. Once the chat holds such words, all that would be written must stand in the person's own message, in an entry and
+in a file alike. Somebody else's entry is never changed. Nothing is deleted for good.
+
+**What the Heinzel hears back.** An invitation's title or a file's name may give orders. The answer of a tool that
+looks for files or into one always counts as a stranger's words, and what the same answer changes after it is a card;
+so does a look at the entries themselves. The search for a free time does not: its answer is a fixed list of times,
+numbers and hz's own sentences, without a word of an entry, the name of a calendar or a connector's reason. What takes
+a time is asked with another tool. The answer of a tool that changes something holds hz's own words and the values the
+Heinzel just sent, never what the calendar or the files gave back: the line with the title is hz's own, above the
+answer. When it holds words that neither the person nor the Heinzel wrote, the turn counts for later ones as one that
+heard a stranger. When a connector refuses, its reason may quote anything, so that counts as a stranger's words, too.
+
+**One request, one card.** What waits in one answer joins one card, at most ten steps, files before entries, so that
+an entry links the file which the same press makes. The card says every value of every step. Whatever mails somebody,
+takes something away or can be opened by others stands at its top in words of its own. The operation behind it refuses
+when its steps are not what the card says, and looks before each step whether the entry or file is still as shown. When
+one fails, the card says what was done, with an Undo for each, and what was not. Each step is noted before it begins and
+after it ended, so a second press goes on where the first one stopped and does nothing twice; a step whose end nobody
+knows is not tried again.
+
+**What a press may run.** No agent is offered the operations behind these cards; only hz writes such a card. The chat
+runs seven of them after a press: put, change and cancel an entry, make, change and trash a file, and several of these
+together. Undo is none of them, for it never stands on a card.
 
 **A run only suggests.** A job's turn nobody watches puts nothing in. A suggestion is a record in the Heinzel's
 journal and no entry of the calendar. The calendar pane shows it dotted at its time, with "Take it" and "No". What was
@@ -55,6 +78,15 @@ card says before the press that they would have to be invited again.
 them. A series keeps its clock time over summer time. One that names its weekdays is not moved to another day as a
 whole.
 
+**Files are a capability of their own,** `files`, beside `documents`: find, read, make, change, move, and into the
+trash. The rules are the same: at once with Undo when only this person can open the file, a card when others can, and a
+file somebody else owns is not changed. What a file says is a stranger's words, also in one this Heinzel made. A run may
+find and read, and changes no file.
+
+**A change says what must stand there now,** the passage or the cells, and is refused when that is gone. Undo works the
+same way, because a provider's own revision numbers may last only a day. A cell is written as plain text, never as a
+formula, for a formula can send data out. A cell that holds a formula is left alone.
+
 **The narrow right for files.** Making and changing files asks the provider only for files hz made or the person picked.
 The wide right to search all files is asked for when the person wants that, and the sign-in says so in one sentence.
 
@@ -63,12 +95,15 @@ The wide right to search all files is asked for when the person wants that, and 
 - Good: one request may put, move and link several things, and each can be taken back alone.
 - Good: another provider needs the capability's methods, not tools of its own.
 - Bad: after reading an entry, a request that would have been done at once needs a press.
+- Good: "find two hours and put them in" is no such request. It is done at once, with Undo.
 - Bad: a time next to an entry without a place may still be too tight; hz does not know how far places are apart.
 
 ### Confirmation
 
-Whole-turn tests run the tools against a calendar with a full week, guests, a series and a stranger's entry; they fail
-when a mail would go out without a card, when a run changes the calendar or when Undo does not restore what was there.
+Whole-turn tests run the tools against a calendar with a full week, guests, a series and a stranger's entry, and against
+thirty files, two of them with one name; they fail when a mail would go out without a card, when a run changes the
+calendar or when Undo does not restore what was there. An invitation and a file whose names give orders show that such a
+name never reaches the Heinzel from a tool that changes something, and gets nothing done after a look.
 
 ## More Information
 

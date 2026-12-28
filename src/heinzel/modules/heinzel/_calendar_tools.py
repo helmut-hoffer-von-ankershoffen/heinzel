@@ -1,4 +1,4 @@
-"""A Heinzel's hands in the calendar: find a free time, put, change, cancel, take back (ADR 0239).
+"""A Heinzel's hands in the calendar: find a free time, put, change, cancel, take back (ADR 0248).
 
 hz decides whether something counts at once or waits on a card, never the model. At once: the person has just written
 the wish here, they watch, nothing of a stranger was read in this answer, the entry is their own and nobody else is in
@@ -13,6 +13,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._calendar_operations",
     "heinzel.modules.heinzel._hands_journal",
     "heinzel.modules.heinzel._hands_words",
+    "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._said_changes",
+    "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.org._models",
 ]
 
 import json
@@ -22,16 +26,17 @@ from datetime import date, datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast, override
 
-from pydantic import ConfigDict, Field, JsonValue
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._calendar_hands import CalendarDesk, Entry, entry_of, span, when_said, words_in
+from heinzel.modules.heinzel._calendar_hands import CalendarDesk, Entry, entry_of, span, when_said
 from heinzel.modules.heinzel._calendar_operations import Beside, Did, Named
 from heinzel.modules.heinzel._hands_journal import HandsJournal, HandSuggestion
-from heinzel.modules.heinzel._hands_kit import HandsKit, HandTurn, has, log
+from heinzel.modules.heinzel._hands_kit import TOLD, HandsKit, HandTurn, has, log
+from heinzel.modules.heinzel._hands_together import OnTheCard, has_link, link_of
 from heinzel.modules.heinzel._hands_words import bare_line, beside_line, file_line, line_of, said
 from heinzel.modules.heinzel._job_tools import short
-from heinzel.modules.heinzel._said_changes import SAID, without_repeating
+from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.modules.heinzel._said_language import language_of, times
 from heinzel.modules.heinzel._skill_tools import RunSkillTools, SkillTools
 from heinzel.modules.org._models import OrgSettings
@@ -52,11 +57,17 @@ _CHAT: Final = frozenset({FREE, PUT, CHANGE, CANCEL, BACK})
 _RUN: Final = frozenset({FREE, PUT, CHANGE})
 _CARD: Final = (
     "Nothing is in the calendar yet: it stands on a card right below your answer, with everything it would do, and "
-    "only the button on it counts. Say in one short sentence that the card waits for them. Don't repeat the card."
+    "only the button on it counts. If they asked for more, go on: it joins the same card. Then say in one short "
+    "sentence that the card waits for them. Don't repeat the card."
+)
+_ON_CARD: Final = (
+    "Nothing was done: this entry stands on the card and is not in the calendar yet. Call calendar_put again with the "
+    "same title and start and with all it should have: that takes its place on the card."
 )
 _SUGGESTED: Final = (
     "It stands in the calendar as a dotted suggestion; your person takes it or says no there. Nothing is fixed yet."
 )
+_NOT_READ: Final = "No calendar could be read, so nothing is known. Say so; your person sees in hz's calendar why."
 _CLOCKS: Final = re.compile(r"\d{1,2}")
 _LINK: Final = "Undo of a cancelled entry with guests puts in a new one and invites them again."
 
@@ -72,6 +83,27 @@ class _Free(_Args):
     between: str | None = None
     weekends: bool = False
     away: bool = False
+
+
+class _Stretch(_Args):
+    start: AwareDatetime
+    end: AwareDatetime
+    says: str = ""
+
+
+class _FreeTold(_Args):
+    """What the model hears of the free times: hz's own words and numbers, nothing an entry or a connector says."""
+
+    sure: bool
+    times: list[_Stretch] = Field(default_factory=list[_Stretch])
+    unless_there: list[_Stretch] = Field(default_factory=list[_Stretch])
+    more: int = 0
+    switched_off: int = 0
+    travel_minutes: int = 0
+    hours: Annotated[str, Field(pattern=r"^[0-9:-]{11}(?:, Monday to Friday)?$")]
+    timezone: Annotated[str | None, Field(pattern=r"^[A-Za-z0-9_+/-]{1,64}$")]
+    says: str = ""
+    problem: str = ""
 
 
 class _Put(_Args):
@@ -247,27 +279,26 @@ class CalendarKit(HandsKit):
         return told
 
     def _find_free(self, ask: _Free) -> str:
+        """Times only: no word of an entry, no name of a calendar and no connector's reason is in the answer."""
         self._may_look()
-        found = cast(
-            "FreeTimes",
-            self._read(
-                "org",
-                "free",
-                since=ask.first_day,
-                until=ask.last_day,
-                minutes=ask.minutes,
-                between=ask.between,
-                weekends=ask.weekends,
-                away=ask.away,
-            ),
-        )
+        asked: dict[str, Any] = {
+            "since": ask.first_day,
+            "until": ask.last_day,
+            "minutes": ask.minutes,
+            "between": ask.between,
+            "weekends": ask.weekends,
+            "away": ask.away,
+        }
+        found = cast("FreeTimes", self._heard(lambda: self._read("org", "free", **asked)))
         if found.sure:
             self._free += [(each.start, each.end) for each in found.times]
-        # Whole answers only, and no name of a calendar: a shared one may be called by somebody else.
-        told = found.model_dump(mode="json", exclude={"calendars", "problem"}, exclude_defaults=True)
-        if found.problem is not None and not found.calendars:
-            told["problem"] = found.problem
-        return json.dumps(told, ensure_ascii=False)
+        numbers = set(_FreeTold.model_fields) - {"says", "problem"}
+        told = _FreeTold.model_validate(found.model_dump(include=numbers))
+        for each in (*told.times, *told.unless_there):
+            each.says = when_said(each.start, each.end, all_day=False)
+        read = found.problem is None or bool(found.calendars)
+        told.says, told.problem = found.says if read else "", "" if read else _NOT_READ
+        return told.model_dump_json(exclude_defaults=True)
 
     def _put(self, wish: _Put) -> str:
         entry = entry_of(
@@ -298,9 +329,12 @@ class CalendarKit(HandsKit):
             "expected_request_id": self.turn.turn,
         }
         beside = self._beside(entry.start, entry.end) if not entry.all_day else ""
-        if entry.guests or not self._at_once(entry.title, entry.start, whole=entry.all_day):
+        words = [entry.title, entry.place, wish.notes, *wish.files]
+        now = self._at_once(words, entry.start, whole=entry.all_day) and not has_link(entry.notes)
+        if entry.guests or not now:
             return self._card("calendar-put", arguments)
-        return self._now("calendar-put", arguments, beside)
+        when = when_said(entry.start, entry.end, all_day=entry.all_day)
+        return self._now("calendar-put", arguments, f"“{entry.title}” is in the calendar: {when}.", beside)
 
     def _change(self, wish: _Change) -> str:
         found = self._named(wish)
@@ -342,9 +376,14 @@ class CalendarKit(HandsKit):
             "expected_request_id": self.turn.turn,
         }
         beside = self._beside(start, end, found.event) if start is not None and end is not None and not whole else ""
-        if found.guests or guests or not self._at_once(wish.entry, start, whole=whole):
+        words = [wish.entry, wish.title or "", wish.place or "", wish.notes or "", *wish.add_files]
+        now = self._at_once(words, start, whole=whole) and not has_link(notes or "")
+        if found.guests or guests or not now:
             return self._card("calendar-change", arguments)
-        return self._now("calendar-change", arguments, beside)
+        told = "The entry you named is changed."
+        if start is not None and end is not None:
+            told = f"The entry you named is {when_said(start, end, all_day=whole)} now."
+        return self._now("calendar-change", arguments, told, beside)
 
     def _cancel(self, wish: _Which) -> str:
         found = self._named(wish)
@@ -358,9 +397,9 @@ class CalendarKit(HandsKit):
             "undo": _LINK if found.guests else "",
             "expected_request_id": self.turn.turn,
         }
-        if found.guests or not self._at_once(wish.entry, None):
+        if found.guests or not self._at_once([wish.entry], None):
             return self._card("calendar-cancel", arguments)
-        return self._now("calendar-cancel", arguments)
+        return self._now("calendar-cancel", arguments, "The entry you named is cancelled.")
 
     def _back(self, wish: _Back) -> str:
         if not (self.turn.message.strip() and self._watched() and self.turn.fresh()):
@@ -370,7 +409,7 @@ class CalendarKit(HandsKit):
         if not there:
             msg = "Nothing was done: there is nothing of yours to take back."
             raise HeinzelError(msg)
-        problems = list[str]()
+        done, problems = 0, list[str]()
         for hand in there if wish.what == "all" else there[:1]:
             try:
                 back = "files-take-back" if hand.file is not None else "calendar-take-back"
@@ -378,6 +417,11 @@ class CalendarKit(HandsKit):
             except HeinzelError as exc:
                 problems.append(str(exc))
                 continue
+            done += 1
+            if hand.done is not None and hand.done.did != "put":
+                self.quote([each.title for each in (hand.done.before, hand.done.after) if each is not None])
+            if hand.file is not None and hand.file.did != "make":
+                self.quote([each.title for each in (hand.file.before, hand.file.after) if each is not None])
             language = self.turn.language()
             line = (
                 line_of(hand.done, language)
@@ -387,32 +431,40 @@ class CalendarKit(HandsKit):
                 else hand.line
             )
             self.lines.append(said(self.turn.language(), "Taken back: {line}", line=line))
-        if problems and not self.lines:
-            raise HeinzelError(problems[0])
-        return "\n".join([f"Done. {SAID}", *self.lines, *problems])
+        # What was taken back, and why something was not, may quote a title: the person reads it, the model counts.
+        self._is_private()
+        self.lines += problems
+        self.quotes = self.quotes or bool(problems)
+        left = f" {len(problems)} could not be taken back; hz says why above your answer." if problems else ""
+        return f"Taken back: {done}.{left} {TOLD}"
 
     # At once, on a card or as a suggestion --------------------------------------------------------------------------
 
-    def _at_once(self, words: str, start: datetime | None, *, whole: bool = False) -> bool:
+    def _at_once(self, words: list[str], start: datetime | None, *, whole: bool = False) -> bool:
         """Whether it counts now; once the talk holds a stranger's words, only what the person wrote themselves does."""
         message = self.turn.message
         if not (message.strip() and self._watched() and self.turn.fresh()):
             return False
         if self.turn.clean:
             return True
-        if not words_in(words) <= words_in(message):
+        if not self._in_message(*words):
             return False
-        if start is None or any(first <= start < last for first, last in self._free):
+        if start is None:
+            return True
+        if not self.turn.strangers and any(first <= start < last for first, last in self._free):
             return True
         named = {int(each) for each in _CLOCKS.findall(message)}
         return bool(named & ({start.day} if whole else {start.hour, start.hour % 12 or 12}))
 
-    def _now(self, operation: str, arguments: dict[str, Any], beside: str = "") -> str:
+    def _now(self, operation: str, arguments: dict[str, Any], told: str, beside: str = "") -> str:
+        """Do it. The person reads hz's line; the model hears `told`, which holds only what it sent itself."""
         did = cast("Did", self._write(operation, arguments))
+        titles = [each.title for each in (did.done.before, did.done.after) if each is not None]
+        self.quote(titles, str(arguments.get("title") or ""), str(arguments.get("new_title") or ""))
         line = " ".join(filter(None, [line_of(did.done, self.turn.language()), beside]))
         self.lines.append(line)
         log_event(log, "heinzel.hands.done", did=did.done.did, outcome="ok")
-        return f"Done. {SAID}\n{line}"
+        return " ".join(filter(None, [f"Done. {told}", beside, TOLD]))
 
     def _suggest(self, suggested: HandSuggestion) -> str:
         entry = suggested.entry
@@ -425,7 +477,9 @@ class CalendarKit(HandsKit):
         line = said(language, "Suggested in your calendar: “{title}”, {when}.", title=entry.title, when=when)
         HandsJournal(self.turn.crud).suggest(self.turn.session, self.turn.turn, suggested, line)
         self.lines.append(" ".join(filter(None, [line, beside])))
-        return f"{_SUGGESTED} hz says so above your answer: {self.lines[-1]}"
+        if suggested.event is not None:
+            self.quote([entry.title])
+        return " ".join(filter(None, [_SUGGESTED, beside, "hz says so above your answer: don't say it again."]))
 
     # What hz looks up itself ----------------------------------------------------------------------------------------
 
@@ -451,17 +505,25 @@ class CalendarKit(HandsKit):
 
     def _with_links(self, notes: str, files: list[str]) -> str:
         """The notes, and below them each file with its address: hz writes it, so none is made up or miscopied."""
-        found = [self.file_named(each) for each in files]
-        return "\n".join([*filter(None, [notes.strip()]), *(f"{each.title}: {each.url}" for each in found)])
+        lines = [notes.strip()] if notes.strip() else []
+        for each in files:
+            if (made := self.turn.card.made(each)) is not None:
+                lines.append(f"{made[1]}: {link_of(made[0])}")
+            else:
+                found = self.file_named(each)
+                lines.append(f"{found.title}: {found.url}")
+        return "\n".join(lines)
 
     def _may_look(self) -> None:
         self._may_read("calendar")
-        # The answer may repeat when they are busy, but holds no word somebody else wrote.
-        cast("TurnDataRights", self.turn.rights).note_read("heard")
+        self._is_private()  # when they are busy, for one
 
     def _named(self, wish: _Which) -> Named:
+        if self.turn.card.puts(wish.entry):
+            raise HeinzelError(_ON_CARD)
         self._may_look()
-        found = cast("Named", self._read("heinzel", "calendar-named", which=wish.entry, day=wish.day))
+        asked = {"which": wish.entry, "day": wish.day}
+        found = cast("Named", self._heard(lambda: self._read("heinzel", "calendar-named", **asked)))
         if not found.mine:
             from heinzel.modules.heinzel._calendar_hands import THEIRS  # noqa: PLC0415 - said here only
 
@@ -473,6 +535,7 @@ class CalendarKit(HandsKit):
         rights = self.turn.rights
         if rights is None or not rights.holds("calendar"):
             return ""
+        self._is_private()
         found = cast("Beside", self._read("heinzel", "calendar-beside", start=start, end=end, but=but))
         return beside_line(self.turn.language(), found.others, sure=found.sure)
 
@@ -495,6 +558,10 @@ class CalendarTools(SkillTools):
     """The tools of a chat, with the hands in the calendar."""
 
     @cached_property
+    def _on_card(self) -> OnTheCard:
+        return OnTheCard()
+
+    @cached_property
     def _calendar(self) -> CalendarKit | None:
         if self._kernel is None or self._rights is None or not has(self._kernel, "calendar", "write"):
             return None
@@ -511,6 +578,8 @@ class CalendarTools(SkillTools):
             fresh=self._may_ask,
             clean=not self._heard_a_stranger(),
             language=lambda: language_of(self._name()),
+            strangers=rights.heard_a_stranger(),
+            card=self._on_card,
         )
 
     @property
@@ -536,6 +605,8 @@ class CalendarTools(SkillTools):
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what hz did in the calendar."""
         done = self._calendar.lines if self._calendar is not None else []
+        if self._calendar is not None:
+            self._calendar.ends()
         return "\n\n".join(filter(None, [*done, super().with_changes(without_repeating(text) if done else text)]))
 
 

@@ -1,4 +1,4 @@
-"""The operations behind a Heinzel's hands in the calendar (ADR 0239).
+"""The operations behind a Heinzel's hands in the calendar (ADR 0248).
 
 What puts, changes and cancels has no head and no agent: it runs from a tool of the Heinzel that hz has checked, or
 from the press on a card, which shows every value it runs with. The person sees what was done, takes it back, and
@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._calendar_hands",
     "heinzel.modules.heinzel._hands_journal",
     "heinzel.modules.heinzel._hands_words",
-    "heinzel.modules.heinzel._other_heinzels",
 ]
 
 from typing import Annotated, Any, Final, Literal
@@ -23,7 +22,6 @@ from heinzel.kernel import CapabilityView
 from heinzel.modules.heinzel._calendar_hands import CalendarDesk, Done, Entry, Kept, guests_of, kept, when_said
 from heinzel.modules.heinzel._hands_journal import NOT_THERE, Hand, HandId, HandsJournal
 from heinzel.modules.heinzel._hands_words import line_of
-from heinzel.modules.heinzel._job_operations import owner_only
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.org._models import OrgSettings
@@ -135,6 +133,12 @@ def _keep(crud: SessionCrud, session: str, turn: str, done: Done) -> Did:
 def inner(kernel: Kernel, name: str) -> OperationLet:
     """One of the operations of this file, for the code that may run it."""
     return next(let for record, let in kernel.lets(OperationLet) if (record.qualname, let.name) == ("heinzel", name))
+
+
+def _person_only(current: CurrentUser) -> None:
+    from heinzel.modules.heinzel._job_operations import owner_only  # noqa: PLC0415 - an hz in its update lacks it
+
+    owner_only(current)
 
 
 def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915 - one declaration after the other
@@ -312,13 +316,13 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
     @module.operation(private=True, heads=_HEADS, audience="everyday")
     def hands(current: CurrentUser, crud: SessionCrud, session_id: Whose) -> Hands:
         """Show what a Heinzel did in your calendar and your files, and what of it you took back."""
-        owner_only(current)
+        _person_only(current)
         return _shown(crud, session_id)
 
     @module.operation(private=True, read_only=False, heads=_HEADS, audience="everyday", agents="never")
     def hand_undo(current: CurrentUser, kernel: Kernel, crud: SessionCrud, session_id: Whose, hand_id: HandId) -> Hands:
         """Take back one thing a Heinzel did in your calendar or your files."""
-        owner_only(current)
+        _person_only(current)
         of_a_file = HandsJournal(crud).one(session_id, hand_id, "done").file is not None
         back = "files-take-back" if of_a_file else "calendar-take-back"
         kernel.invoke(inner(kernel, back), session_id=session_id, hand_id=hand_id)
@@ -327,7 +331,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
     @module.operation(private=True, heads=_HEADS, audience="everyday")
     def calendar_suggestions(current: CurrentUser, crud: SessionCrud) -> CalendarSuggestions:
         """Show the entries your Heinzels suggest for your calendar."""
-        owner_only(current)
+        _person_only(current)
         return CalendarSuggestions(suggestions=_waiting(crud))
 
     @module.operation(private=True, read_only=False, heads=_HEADS, audience="everyday", agents="never")
@@ -340,7 +344,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         take: Annotated[bool, Field(description="Yes puts it into your calendar; no takes the suggestion away.")],
     ) -> CalendarSuggestions:
         """Take a suggestion into your calendar, or say no to it."""
-        owner_only(current)
+        _person_only(current)
         journal = HandsJournal(crud)
         waiting = journal.one(session_id, hand_id, "waits")
         suggested = waiting.suggested

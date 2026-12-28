@@ -26,7 +26,7 @@ from heinzel.modules.heinzel._mood import HeinzelMood
 from heinzel.modules.heinzel._point_models import Pointed, checked
 from heinzel.modules.heinzel._thing_models import Added, MadeFile
 from heinzel.modules.heinzel._turn_use import TurnUse
-from heinzel.modules.heinzel._turn_words import TurnEnding
+from heinzel.modules.heinzel._turn_words import ReachedOut, TurnEnding
 from heinzel.spec._model import BaseModel
 
 SessionId = Annotated[str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$")]
@@ -371,11 +371,7 @@ class SessionMessage(BaseModel):
         default=False,
         description="Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
     )
-    reached_out: bool | None = Field(
-        default=None,
-        description="Whether it did something in its person's calendar or files in that turn; `hands` says what.",
-        exclude_if=lambda value: value is None,
-    )
+    reached_out: ReachedOut = None
 
 
 class RecipientPreview(BaseModel):

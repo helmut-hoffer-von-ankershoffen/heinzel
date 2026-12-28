@@ -1,4 +1,4 @@
-"""A Heinzel's hands in its person's files: find, read, make, change, into the trash (ADR 0239).
+"""A Heinzel's hands in its person's files: find, read, make, change, into the trash (ADR 0248).
 
 The rule is the calendar's. At once with Undo: the person has just asked for it here, watches, nothing of a stranger was
 read in this answer, and the file is theirs alone. Everything else is a card, above all a file others can open.
@@ -12,7 +12,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._file_hands",
     "heinzel.modules.heinzel._file_operations",
     "heinzel.modules.heinzel._hands_journal",
+    "heinzel.modules.heinzel._hands_together",
     "heinzel.modules.heinzel._hands_words",
+    "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._said_changes",
 ]
 
 import json
@@ -22,16 +25,18 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast, override
 
 from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
-from heinzel import FileChange, FileDraft, HeinzelError
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._calendar_tools import CalendarTools, RunCalendarTools
 from heinzel.modules.heinzel._file_hands import TOP
 from heinzel.modules.heinzel._file_operations import shown_change, shown_text, who_sees
 from heinzel.modules.heinzel._hands_journal import HandsJournal
-from heinzel.modules.heinzel._hands_kit import HandsKit, has
+from heinzel.modules.heinzel._hands_kit import TOLD, HandsKit, has
+from heinzel.modules.heinzel._hands_together import file_of
 from heinzel.modules.heinzel._hands_words import file_line
 from heinzel.modules.heinzel._job_tools import short
-from heinzel.modules.heinzel._said_changes import SAID, without_repeating
+from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.services.core._logging import get_logger, log_event
+from heinzel.spec._files import FileChange, FileDraft
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -49,8 +54,14 @@ _CHAT: Final = frozenset({FIND, READ, MAKE, CHANGE})
 _RUN: Final = frozenset({FIND, READ})
 _CARD: Final = (
     "Nothing is done yet: it stands on a card right below your answer, with everything it would do, and only the "
-    "button on it counts. Say in one short sentence that the card waits for them. Don't repeat the card."
+    "button on it counts. If they asked for more, go on: it joins the same card. Then say in one short sentence that "
+    "the card waits for them. Don't repeat the card."
 )
+_ON_CARD: Final = (
+    "Nothing was done: this file stands on the card and is not made yet. Call drive_make again with the same name and "
+    "all that should be in it: that takes its place on the card."
+)
+_NO_FOLDER: Final = "Nothing was done: “{which}” is no folder."
 _MOST_TEXT: Final = 20_000
 _MOST_ROWS: Final = 200
 
@@ -191,8 +202,7 @@ class FilesKit(HandsKit):
         folder = self.file_named(wish.in_folder).ref if wish.in_folder else ""
         found = cast("FilesFound", self._read("heinzel", "files-find", query=wish.words, folder=folder)).files
         there = [each for each in found if not each.trashed]
-        if not all(self._own(each) for each in there):
-            self._note()
+        self._note()
         told = [
             {
                 "name": each.title,
@@ -210,8 +220,7 @@ class FilesKit(HandsKit):
         self._may_read("documents")
         file = self.file_named(wish.file, wish.in_folder)
         content = cast("FileContent", self._read("heinzel", "files-content", ref=file.ref))
-        if not self._own(content.file):
-            self._note()
+        self._note()
         rows = content.rows[:_MOST_ROWS]
         cut = content.cut or len(content.text) > _MOST_TEXT or len(rows) < len(content.rows)
         told: dict[str, object] = {"name": file.title, "link": file.url}
@@ -219,14 +228,8 @@ class FilesKit(HandsKit):
         return json.dumps(told | ({"there_is_more": True} if cut else {}), ensure_ascii=False)
 
     def _make(self, wish: _Make) -> str:
-        inside = self.file_named(wish.in_folder) if wish.in_folder and wish.in_folder != TOP else None
-        if inside is not None and inside.kind != "folder":
-            msg = f"Nothing was done: “{inside.title}” is no folder."
-            raise HeinzelError(msg)
-        draft = FileDraft(
-            title=wish.name, kind=wish.kind, folder=inside.ref if inside else None, text=wish.text, rows=wish.rows
-        )
-        where = "" if inside is None else f"{inside.title}{'; others can open it' if inside.others else ''}"
+        folder, where, alone = self._folder(wish.in_folder)
+        draft = FileDraft(title=wish.name, kind=wish.kind, folder=folder or None, text=wish.text, rows=wish.rows)
         arguments: dict[str, Any] = {
             "session_id": self.turn.session,
             "name": draft.title,
@@ -236,11 +239,35 @@ class FilesKit(HandsKit):
             "expected_file": draft.model_dump(mode="json"),
             "expected_request_id": self.turn.turn,
         }
-        return self._go("files-make", arguments, at_once=inside is None or (inside.mine and not inside.others))
+        words = [wish.name, wish.text, *(cell for row in wish.rows for cell in row)]
+        return self._go("files-make", arguments, f"“{draft.title}” is made.", alone=alone, words=words)
+
+    def _folder(self, which: str) -> tuple[str, str, bool]:
+        """The folder somebody means: how a file names it, how the card says it, and whether only its person sees it.
+
+        Raises:
+            HeinzelError: If it is none.
+        """
+        if not which or which == TOP:
+            return "", "", True
+        if (made := self.turn.card.made(which)) is not None:
+            number, name, kind = made
+            if kind != "folder":
+                raise HeinzelError(_NO_FOLDER.format(which=which))
+            return file_of(number), f"{name}, the new folder of step {number}", False  # it can only join the card
+        found = self.file_named(which)
+        if found.kind != "folder":
+            raise HeinzelError(_NO_FOLDER.format(which=which))
+        shown = f"{found.title}{'; others can open it' if found.others else ''}"
+        return found.ref, shown, found.mine and not found.others
 
     def _change(self, wish: _Change) -> str:
+        if self.turn.card.made(wish.file) is not None:
+            raise HeinzelError(_ON_CARD)
         file = self.file_named(wish.file, wish.in_folder)
         alone = file.mine and not file.others
+        if not self._own(file):  # hz's line above the answer names it, and later turns hear that
+            self.quote([file.title])
         seen: dict[str, Any] = {
             "session_id": self.turn.session,
             "name": file.title,
@@ -249,33 +276,38 @@ class FilesKit(HandsKit):
             "expected_request_id": self.turn.turn,
         }
         if wish.trash:
-            return self._go("files-trash", seen, at_once=alone)
+            told = "The file you named is in the trash."
+            return self._go("files-trash", seen, told, alone=alone, words=[wish.file])
         if not file.changeable:
-            msg = f"Nothing was done: this sign-in may not change “{file.title}”."
+            msg = f"Nothing was done: this sign-in may not change “{wish.file}”."
             raise HeinzelError(msg)
         folder = None
         if wish.move_to:
-            goal = self.file_named(wish.move_to) if wish.move_to != TOP else None
-            if goal is not None and goal.kind != "folder":
-                msg = f"Nothing was done: “{goal.title}” is no folder."
-                raise HeinzelError(msg)
-            folder, alone = (goal.ref, alone and not goal.others) if goal is not None else ("", alone)
+            folder, seen["into"], only_theirs = self._folder(wish.move_to)
+            alone = alone and only_theirs
         change = FileChange(
             title=wish.new_name, folder=folder, find=wish.find, put=wish.put, at=wish.cell.upper(), rows=wish.rows
         )
         says = {"expected_change": change.model_dump(mode="json"), "becomes": shown_change(change)}
-        return self._go("files-change", seen | says, at_once=alone)
+        new = [wish.new_name or "", wish.move_to, wish.put or "", *(cell for row in wish.rows for cell in row)]
+        told = "The file you named is changed."
+        return self._go("files-change", seen | says, told, alone=alone, words=[wish.file, wish.find, *new])
 
     # At once or on a card --------------------------------------------------------------------------------------------
 
-    def _go(self, operation: str, arguments: dict[str, Any], *, at_once: bool) -> str:
-        if not (at_once and self.turn.message.strip() and self._watched() and self.turn.fresh()):
+    def _go(self, operation: str, arguments: dict[str, Any], told: str, *, alone: bool, words: list[str]) -> str:
+        """Do it or put it on the card; `words` are what it would write and what it names, `alone`: nobody else sees it.
+
+        Once the talk holds a stranger's words, only what the person wrote themselves counts at once.
+        """
+        asked = self.turn.message.strip() and self._watched() and self.turn.fresh()
+        if not (alone and asked and (self.turn.clean or self._in_message(*words))):
             return self._card(operation, arguments)
         did = cast("FileDid", self._write(operation, arguments))
         line = file_line(did.done, self.turn.language())
         self.lines.append(line)
         log_event(log, "heinzel.hands.done", did=f"file-{did.done.did}", outcome="ok")
-        return f"Done. {SAID}\n{line}"
+        return f"Done. {told} {TOLD}"
 
     def _own(self, file: "StoredFile") -> bool:
         """Whether this Heinzel wrote all of it: theirs alone, and as it left it."""
@@ -323,6 +355,8 @@ class FileTools(CalendarTools):
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what hz did with the files."""
         done = self._files.lines if self._files is not None else []
+        if self._files is not None:
+            self._files.ends()
         return "\n\n".join(filter(None, [*done, super().with_changes(without_repeating(text) if done else text)]))
 
 

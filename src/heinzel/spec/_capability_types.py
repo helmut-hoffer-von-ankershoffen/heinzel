@@ -217,7 +217,7 @@ _CALENDAR_GROWN: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         "cancel_event": frozenset({"series"}),
     }
 )
-"""What the writes of a calendar learned later (ADR 0239)."""
+"""What the writes of a calendar learned later (ADR 0248)."""
 
 
 def _later_reads(sources: object) -> dict[str, Callable[..., object]]:

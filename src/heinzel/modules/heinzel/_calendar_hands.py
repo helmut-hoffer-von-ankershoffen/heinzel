@@ -1,4 +1,4 @@
-"""What hz does in its person's calendar for a Heinzel: put, change, cancel, and take that back (ADR 0239).
+"""What hz does in its person's calendar for a Heinzel: put, change, cancel, and take that back (ADR 0248).
 
 hz finds the entry itself, by the words its person used, and tells the Heinzel no other title: so "move the dentist"
 brings nobody else's words into the turn. Each thing that was done is kept with how the entry stood before and after.
@@ -9,9 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.org._agenda",
-    "heinzel.modules.org._free_time",
     "heinzel.modules.org._models",
-    "heinzel.modules.org._selection",
 ]
 
 import re
@@ -25,15 +23,14 @@ from zoneinfo import ZoneInfo
 from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
 from heinzel import Calendar, Event, EventChange, EventDraft, HeinzelError, NotSupportedError, Window
-from heinzel.modules.org._agenda import CALENDAR, Bindings, Chosen, effective_selection, local_now, week_sources
-from heinzel.modules.org._free_time import takes_time
+from heinzel.modules.org._agenda import CALENDAR, Bindings, local_now
 from heinzel.modules.org._models import OrgSettings
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel import CalendarSource
     from heinzel.kernel import CalendarSources
-    from heinzel.modules.org._agenda import CalendarWeekEvent
+    from heinzel.modules.org._agenda import CalendarWeekEvent, Chosen
 
 LOOKS_AHEAD: Final = 92
 """Days from today in which hz looks for an entry its person names without a day."""
@@ -213,7 +210,7 @@ class CalendarDesk:
     calendar: Calendar
     bindings: Bindings
     settings: OrgSettings
-    choice: Chosen
+    choice: "Chosen"
     clock: Callable[[], datetime] | None = None
 
     def now(self) -> datetime:
@@ -241,6 +238,9 @@ class CalendarDesk:
         if adapter is None or problem is not None:
             msg = f"Nothing was done: no calendar is connected. {self.bindings.fix(CALENDAR.capability)}"
             raise HeinzelError(msg)
+        # An hz in the middle of its update lacks them.
+        from heinzel.modules.org._agenda import effective_selection, week_sources  # noqa: PLC0415
+
         return week_sources(self.calendar, window, adapter, effective_selection(adapter, None, self.choice))
 
     def named(self, which: str, day: str = "") -> Event:
@@ -275,6 +275,8 @@ class CalendarDesk:
 
     def beside(self, start: datetime, end: datetime, but: str = "") -> tuple[int, bool]:
         """How many other entries take time then, and whether every calendar could be read."""
+        from heinzel.modules.org._free_time import takes_time  # noqa: PLC0415 - an hz in its update may lack its parts
+
         try:
             events, sources, warnings = self._read(Window(since=start, until=end))
         except HeinzelError:

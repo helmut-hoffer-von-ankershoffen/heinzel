@@ -1,4 +1,4 @@
-"""When a person is free: from every calendar they show, in their hours, with the way to a place (ADR 0239)."""
+"""When a person is free: from every calendar they show, in their hours, with the way to a place (ADR 0248)."""
 
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo

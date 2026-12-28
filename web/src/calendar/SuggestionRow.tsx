@@ -1,4 +1,4 @@
-// A Heinzel's suggestion among the entries of its day: dotted, because it is not in the calendar (ADR 0239).
+// A Heinzel's suggestion among the entries of its day: dotted, because it is not in the calendar (ADR 0248).
 import { Button } from "@/components/ui/button";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { t } from "@/i18n";

@@ -48,6 +48,20 @@ def test_a_tool_nobody_has_named_counts_as_a_stranger():
     assert not OWN_WORDS & SAYS_ITSELF
 
 
+@pytest.mark.parametrize("looks", ["drive_find", "drive_read"])
+def test_what_a_look_into_the_files_brings_is_a_strangers(looks):
+    rights = Marked()
+    assert is_named(looks)
+    assert heard(looks, rights)
+    assert rights.heard == ["tool"]
+    assert looks not in OWN_WORDS | SAYS_ITSELF
+
+
+@pytest.mark.parametrize("does", ["calendar_free", "calendar_put", "calendar_change", "drive_make", "drive_change"])
+def test_what_answers_in_hz_s_own_words_marks_the_turn_itself(does):
+    assert does in SAYS_ITSELF
+
+
 @pytest.mark.usefixtures("every_flag")
 def test_every_tool_of_hz_and_of_its_operations_is_named(make_kernel):
     kernel = make_kernel(builtins=True)

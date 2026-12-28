@@ -1,4 +1,4 @@
-"""When you are free, worked out by hz from every calendar you show (ADR 0239).
+"""When you are free, worked out by hz from every calendar you show (ADR 0248).
 
 An AI that is handed a week reads a gap out of it and forgets the way to the practice, the hour that summer time takes
 or the calendar that could not be read. So hz does the sum: your working hours and your time zone from your profile,
@@ -10,7 +10,11 @@ The answer names times only and no word of an entry, so nothing a stranger wrote
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.org._models", "heinzel.modules.org._selection"]
+__lazy_modules__ = [
+    "heinzel.modules.org._coming",
+    "heinzel.modules.org._models",
+    "heinzel.modules.org._selection",
+]
 
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
@@ -233,7 +237,7 @@ def render_free(found: FreeTimes) -> "RenderableType":
 def register_reads(module: Module) -> None:
     """Give the org module what it reads of your calendars for you: what is coming, and when you are free.
 
-    No Heinzel gets `free` as it stands: its own tool asks hz for it, and that marks a turn less (ADR 0239).
+    No Heinzel gets `free` as it stands: its own tool asks hz for it, and that marks a turn less (ADR 0248).
     """
     register_coming(module)
 

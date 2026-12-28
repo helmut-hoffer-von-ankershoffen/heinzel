@@ -1,4 +1,4 @@
-"""Files in a person's cloud folder (capability `files`, ADR 0239): find, read, make, change, move and trash them.
+"""Files in a person's cloud folder (capability `files`, ADR 0248): find, read, make, change, move and trash them.
 
 It stands beside `documents`, which only reads and may be served by several connectors at once: a file that is made or
 changed needs one address. No method deletes for good, and none shares a file with anybody.

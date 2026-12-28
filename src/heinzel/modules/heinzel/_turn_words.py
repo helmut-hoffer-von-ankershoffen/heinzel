@@ -11,7 +11,9 @@ __lazy_modules__ = [
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
+
+from pydantic import Field
 
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._turn_done import UNNAMED, in_words, quoted
@@ -21,6 +23,14 @@ if TYPE_CHECKING:
 
 TurnEnding = Literal["requests", "calls", "time", "tokens", "loop", "provider", "stopped", "restart"]
 """Why a turn ended before its work was finished."""
+ReachedOut = Annotated[
+    bool | None,
+    Field(
+        description="Whether it did something in its person's calendar or files in that turn; `hands` says what.",
+        exclude_if=lambda value: value is None,
+    ),
+]
+"""What a reply keeps of the hands (ADR 0248)."""
 STATUS: dict[TurnEnding, Literal["budget", "timeout", "failed", "interrupted"]] = {
     "requests": "budget",
     "calls": "budget",

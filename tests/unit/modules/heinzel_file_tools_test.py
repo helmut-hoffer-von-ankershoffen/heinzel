@@ -1,4 +1,4 @@
-"""What a Heinzel does with its person's files in whole turns: at once with Undo, or on a card (ADR 0239)."""
+"""What a Heinzel does with its person's files in whole turns: at once with Undo, or on a card (ADR 0248)."""
 
 import pytest
 
@@ -32,10 +32,13 @@ class Drive(Calendars):
     files: FileWorld
 
     def let_read(self) -> None:
-        self.do("What is in my reading list?", ("drive_read", {"file": "Reading list"}))
+        """The yes to their files, given before anything was read: reading one marks the talk."""
+        self.do("Rename my reading list.", ("drive_change", {"file": "Reading list", "new_name": "Books"}))
         turn = [each.turn for each in self.events(self.helmi) if each.kind == "data.asked"][-1]
         with self.user.local("web-session"):
-            press(self.crud, self.helmi, question_id(turn, "documents"), "always")
+            pressed = press(self.crud, self.helmi, question_id(turn, "documents"), "always")
+        assert pressed is not None
+        self.answer(self.helmi, pressed.request_id)
 
 
 @pytest.fixture
@@ -69,7 +72,7 @@ def test_a_folder_with_a_checklist_and_a_table_is_made_at_once_without_reading_a
     assert files.rows[made[1].ref] == [["What", "From"], ["Slip", "Work"]]
     assert said.startswith(f"Made: [Taxes 2026](https://drive.example.com/{folder}).")
     assert "find" not in files.calls
-    assert not drive.cards()[2]
+    assert not drive.cards()
 
 
 def test_the_links_in_an_entry_are_written_by_hz(drive, files):
@@ -82,7 +85,7 @@ def test_the_links_in_an_entry_are_written_by_hz(drive, files):
 
 def test_a_file_is_not_read_without_a_yes(drive, files):
     drive.do("What is in my reading list?", ("drive_read", {"file": "Reading list"}))
-    assert "Not read: hz now asks the person" in drive.heard_back
+    assert "Not read for this message: hz now asks the person" in drive.heard_back
     assert "find" not in files.calls
 
 
@@ -94,12 +97,12 @@ def test_what_stands_in_a_file_is_a_strangers_word(drive, files):
         ("drive_change", {"file": "packing.txt", "trash": True}),
     )
     assert not files.files[files.ref("packing.txt")].trashed
-    assert len(drive.cards()[2]) == 1
-    assert drive.confirm().status == "confirmed"
+    assert len(drive.cards()) == 1
+    assert drive.confirm().status == "done"
     assert "packing.txt" not in {each.title for each in files.files.values() if not each.trashed}
 
 
-def test_its_own_table_is_read_and_changed_in_one_answer(drive, files):
+def test_what_it_read_in_its_own_table_makes_the_change_a_card(drive, files):
     drive.do("Make them.", *MAKE_ALL)
     drive.let_read()
     drive.do(
@@ -108,8 +111,9 @@ def test_its_own_table_is_read_and_changed_in_one_answer(drive, files):
         ("drive_change", {"file": "What is missing", "cell": "A2", "rows": [["Rent", "Landlord"]]}),
     )
     ref = files.ref("What is missing")
+    assert files.rows[ref] == [["What", "From"], ["Slip", "Work"]], "others may have written into it since"
+    assert drive.confirm().status == "done"
     assert files.rows[ref] == [["What", "From"], ["Rent", "Landlord"]]
-    assert not drive.cards()[2]
     drive.do("No, take that back.", ("take_back", {}))
     assert files.rows[ref] == [["What", "From"], ["Slip", "Work"]]
 
@@ -118,7 +122,7 @@ def test_a_file_others_can_open_waits_on_a_card_that_says_so(drive, files):
     drive.let_read()
     drive.do("Add Nele to the guest list.", ("drive_change", {"file": "Guest list", "rows": [["Nele"]]}))
     assert not files.rows.get(files.ref("Guest list"))
-    (card,) = drive.cards()[2]
+    (card,) = drive.cards()
     assert "Others can open it and see the change" in card.model_dump_json()
     drive.confirm()
     assert files.rows[files.ref("Guest list")] == [["Nele"]]
@@ -139,6 +143,7 @@ def test_two_files_with_one_name_are_asked_about_and_told_apart_by_folder(drive,
     assert not [each for each in files.files.values() if each.title == "Old plan"]
     wish = {"file": "Larch plan", "in_folder": "Birch project", "new_name": "Old plan"}
     drive.do("The one in the Birch project.", ("drive_change", wish))
+    assert drive.confirm().status == "done", "hz looked through their files, and the new name isn't in this message"
     assert files.files[files.ref("Old plan")].folder == files.ref("Birch project")
 
 
@@ -146,7 +151,7 @@ def test_somebody_elses_file_is_never_changed(drive, files):
     drive.let_read()
     drive.do("Rename the Birch plan.", ("drive_change", {"file": "Birch plan", "new_name": "Mine"}))
     assert "may not change “Birch plan”" in drive.heard_back
-    assert not drive.cards()[2]
+    assert not drive.cards()
 
 
 def test_all_is_taken_back_in_the_right_order(drive, files):

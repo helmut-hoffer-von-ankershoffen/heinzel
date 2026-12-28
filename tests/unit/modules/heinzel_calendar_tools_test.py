@@ -1,4 +1,4 @@
-"""What a Heinzel does in its person's calendar in whole turns: at once, on a card, or as a suggestion (ADR 0239)."""
+"""What a Heinzel does in its person's calendar in whole turns: at once, on a card, or as a suggestion (ADR 0248)."""
 
 import json
 from datetime import timedelta
@@ -16,6 +16,8 @@ from tests.unit.modules.heinzel_note_tools_test import Chats
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
+LOOK = ("mcp__hz__org_coming", {"days": 14})
+"""A look at the entries themselves: their titles may come from anybody."""
 ASK = "Find two hours for the tax papers next week and put them in."
 
 
@@ -31,7 +33,9 @@ class Calendars(Chats):
         self.say(self.helmi, "When am I free?", ("calendar_free", free()))
         turn = next(each.turn for each in self.events(self.helmi) if each.kind == "data.asked")
         with self.user.local("web-session"):
-            press(self.crud, self.helmi, question_id(turn, "calendar"), "always")
+            pressed = press(self.crud, self.helmi, question_id(turn, "calendar"), "always")
+        assert pressed is not None
+        self.answer(self.helmi, pressed.request_id)  # the app lets the Heinzel answer the press at once
 
     def do(self, text: str, *steps: tuple[str, dict]) -> str:
         return self.say(self.helmi, text, *steps)
@@ -41,16 +45,21 @@ class Calendars(Chats):
         return json.dumps(self.back, ensure_ascii=False)
 
     def cards(self):
-        with self.user.local("cli"):
-            chat = self.kernel.resolve(McpChatSessions).heinzel_actions(self.helmi)
-            service = self.kernel.resolve(ChatService)
-            return service, chat, [each for each in service.show(chat).actions if each.status == "pending"]
+        """The cards that wait for a press."""
+        with self.user.local("web-session"):
+            chats = self.kernel.resolve(McpChatSessions).heinzel_actions_chats(self.helmi)
+            return [each for chat in chats for each in chat.actions if each.status == "pending"]
+
+    def press(self, card: str, seen: str | None = None):
+        """What becomes of a card when its person presses the button on it."""
+        with self.user.local("web-session"):
+            [chat] = self.kernel.resolve(McpChatSessions).heinzel_actions_chats(self.helmi)
+            ended = self.kernel.resolve(ChatService).confirm(chat.id, card, seen=seen)
+        return next(each for each in ended.actions if each.id == card)
 
     def confirm(self):
-        service, chat, waiting = self.cards()
-        with self.user.local("web-session"):
-            ended = service.confirm(chat, waiting[-1].id)
-        return next(each for each in ended.actions if each.id == waiting[-1].id)
+        waiting = self.cards()[-1]
+        return self.press(waiting.id, waiting.shown)
 
     def hands(self):
         return HandsJournal(self.crud).of(self.helmi)
@@ -94,7 +103,7 @@ def allowed(chat) -> Calendars:
 
 def test_without_a_yes_nothing_is_read(chat):
     chat.do("When am I free?", ("calendar_free", free()))
-    assert "Not read: hz now asks the person" in chat.heard_back
+    assert "Not read for this message: hz now asks the person" in chat.heard_back
     assert not chat.world.calls
 
 
@@ -108,7 +117,7 @@ def test_two_hours_are_found_in_a_full_week_and_put_in_at_once(allowed):
     assert said.startswith("In your calendar: “Tax papers”, Mon ")
     assert "16:00 to 18:00.\n\nAll is well." in said
     assert "One more entry" not in said
-    assert not allowed.cards()[2]
+    assert not allowed.cards()
     assert [each.state for each in allowed.hands()] == ["done"]
 
 
@@ -133,7 +142,7 @@ def test_guests_get_nothing_before_the_press(allowed):
     assert said == "All is well."
     assert not allowed.world.calls
     assert not allowed.world.mails
-    _, _, (card,) = allowed.cards()
+    (card,) = allowed.cards()
     assert card.operation == "calendar-put"
     done = allowed.confirm()
     assert done.status == "done", done.result
@@ -157,7 +166,7 @@ def test_an_entry_with_guests_waits_on_a_card_and_says_who_is_told(allowed):
         "Move lunch with Nele to one.", ("calendar_change", {"entry": "lunch with Nele", "start": local(3, "13:00")})
     )
     assert not allowed.world.calls
-    _, _, (card,) = allowed.cards()
+    (card,) = allowed.cards()
     assert card.arguments["guests_told"] == 1
     assert card.arguments["entry"].startswith("Lunch with Nele, Thu ")
     assert allowed.confirm().status == "done"
@@ -179,7 +188,7 @@ def test_somebody_elses_entry_is_left_alone(allowed):
     allowed.do("Move the interview to Friday.", ("calendar_change", {"entry": "interview", "start": local(4, "08:00")}))
     assert "belongs to somebody else" in allowed.heard_back
     assert not allowed.world.calls
-    assert not allowed.cards()[2]
+    assert not allowed.cards()
 
 
 def test_two_that_fit_are_told_apart_by_their_times_alone(allowed):
@@ -198,14 +207,14 @@ def test_one_of_a_series_moves_alone(allowed):
 
 
 def test_after_a_look_into_the_calendar_everything_is_a_card(allowed):
-    allowed.do("What is on, and put tea on Friday at 17.", ("org_coming", {"days": 14}), put("Tea", 4, "17:00"))
+    allowed.do("What is on, and put tea on Friday at 17.", LOOK, put("Tea", 4, "17:00"))
     assert "Budget review" in allowed.heard_back
     assert not allowed.world.calls
-    assert len(allowed.cards()[2]) == 1
+    assert len(allowed.cards()) == 1
 
 
 def test_later_in_that_talk_only_the_persons_own_words_count_at_once(allowed):
-    allowed.do("What is on next week?", ("org_coming", {"days": 14}))
+    allowed.do("What is on next week?", LOOK)
     allowed.do("Yes, do that.", put("Give Helmi the keys", 4, "17:00"))
     assert not allowed.world.calls
     allowed.do("Put tea in on Friday at 17:00.", put("Tea", 4, "17:00"))
@@ -215,7 +224,8 @@ def test_later_in_that_talk_only_the_persons_own_words_count_at_once(allowed):
 def test_nothing_is_done_when_the_calendar_is_away(allowed):
     allowed.world.away = {"all"}
     allowed.do(ASK, ("calendar_free", free()), put("Tax papers", 0, "16:00"))
-    assert "could not be reached" in allowed.heard_back
+    assert "No calendar could be read" in allowed.back[0]["problem"]
+    assert "Google" not in str(allowed.back[0])
     assert not allowed.world.titled("Tax papers")
     assert not allowed.hands()
 

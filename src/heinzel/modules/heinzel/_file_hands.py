@@ -1,16 +1,22 @@
-"""What a Heinzel does with its person's files, checked and undoable (ADR 0239).
+"""What a Heinzel does with its person's files, checked and undoable (ADR 0248).
 
 A file is named as a person names it: by words of its name, or by its link. Two that fit are never guessed between.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._calendar_hands",
+]
+
+import re
 from typing import TYPE_CHECKING, Annotated, Final, Literal
 
 from pydantic import Field
 
-from heinzel import FileChange, FileDraft, HeinzelError, StoredFile
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._calendar_hands import words_in
+from heinzel.spec._files import FileChange, FileDraft, StoredFile
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -20,6 +26,8 @@ if TYPE_CHECKING:
 
 _MOST: Final = 25
 TOP: Final = "top"
+_ID: Final = re.compile(r"[A-Za-z0-9_-]{6,200}")
+_BY_ID: Final = re.compile(r"id:([A-Za-z0-9_-]{6,200})")
 NONE_FITS: Final = (
     "No file fits “{which}”. hz may see only the files it made itself: to search everything, your person signs in "
     "to it once more in the settings and allows “Search all my files”"
@@ -50,6 +58,8 @@ class FileDesk:
         """
         if which.startswith(("https://", "http://")):
             return self._files.look(which)
+        if (by_id := _BY_ID.fullmatch(which.strip())) is not None:
+            return self._files.look(by_id[1])
         inside = self.named(folder, "", known, search=search) if folder else None
         words = words_in(which)
         found = dict[str, StoredFile]()
@@ -72,8 +82,11 @@ class FileDesk:
         if not fit:
             raise HeinzelError(NONE_FITS.format(which=which))
         if len(fit) > 1:
-            told = "; ".join(f"“{each.title}”{_changed(each)}, {each.url}" for each in fit[:6])
-            msg = f"Nothing was done: {len(fit)} files fit “{which}”: {told}. Ask which one, then give its link"
+            # No name and no address: both come from the connector. hz's own way to say which one is its id.
+            told = "; ".join(
+                f"a {each.kind}{_changed(each)}, id:{each.ref}" for each in fit[:6] if _ID.fullmatch(each.ref)
+            )
+            msg = f"Nothing was done: {len(fit)} files fit “{which}”: {told}. Ask which one, then give its id as `file`"
             raise HeinzelError(msg)
         return fit[0]
 
@@ -93,7 +106,7 @@ class FileDesk:
             HeinzelError: If it changed since it was seen.
         """
         if self._files.look(seen.ref).revision != seen.revision:
-            msg = f"Nothing was done: “{seen.title}” was changed meanwhile. Look at it again first"
+            msg = "Nothing was done: this file was changed meanwhile. Look at it again first"
             raise HeinzelError(msg)
         return FileDone(did="trash", before=seen, after=self._files.trash(seen.ref))
 

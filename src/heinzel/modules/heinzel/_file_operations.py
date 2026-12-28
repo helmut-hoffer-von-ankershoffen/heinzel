@@ -1,20 +1,26 @@
-"""The operations behind a Heinzel's hands in its person's files (ADR 0239); like the calendar's, none has a head.
+"""The operations behind a Heinzel's hands in its person's files (ADR 0248); like the calendar's, none has a head.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._file_hands", "heinzel.modules.heinzel._hands_journal"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._calendar_operations",
+    "heinzel.modules.heinzel._file_hands",
+    "heinzel.modules.heinzel._hands_journal",
+    "heinzel.modules.heinzel._hands_words",
+]
 
 from typing import Annotated, Any, Final
 
 from pydantic import Field
 
-from heinzel import FileChange, FileContent, FileDraft, Files, HeinzelError, Module, StoredFile
+from heinzel import HeinzelError, Module
 from heinzel.modules.heinzel._calendar_operations import Turn, Whose
 from heinzel.modules.heinzel._file_hands import FileDesk, FileDone, FileName
 from heinzel.modules.heinzel._hands_journal import Hand, HandId, HandsJournal
 from heinzel.modules.heinzel._hands_words import file_line
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.spec._files import FileChange, FileContent, FileDraft, Files, StoredFile
 from heinzel.spec._model import BaseModel
 
 _WRITES: Final[dict[str, Any]] = {
@@ -111,11 +117,12 @@ def register_file_operations(module: Module) -> None:
         expected_change: FileChange,
         becomes: Annotated[str, Field(max_length=70_000, description="What changes.")] = "",
         seen_by: Annotated[str, Field(max_length=200, description="Who else sees it.")] = "",
+        into: Annotated[str, Field(max_length=300, description="The folder it moves to, and who sees it.")] = "",
         expected_request_id: Turn = "",
     ) -> FileDid:
         """Change this file of yours."""
         same = name == expected_state.title and becomes == shown_change(expected_change)
-        _as_shown(same and seen_by == who_sees(expected_state))
+        _as_shown(same and seen_by == who_sees(expected_state) and bool(into) == bool(expected_change.folder))
         return keep(crud, session_id, expected_request_id, FileDesk(files).change(expected_state, expected_change))
 
     @module.operation(**_WRITES)

@@ -1,4 +1,4 @@
-"""How hz says what it did in its person's calendar, in the language of the chat (ADR 0239).
+"""How hz says what it did in its person's calendar, in the language of the chat (ADR 0248).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """

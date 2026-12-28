@@ -1,4 +1,4 @@
-// What Heinzels suggest for the calendar (ADR 0239): nothing of it is in the calendar until its person takes it.
+// What Heinzels suggest for the calendar (ADR 0248): nothing of it is in the calendar until its person takes it.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";

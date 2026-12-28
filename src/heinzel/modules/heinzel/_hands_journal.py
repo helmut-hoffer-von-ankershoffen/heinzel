@@ -1,4 +1,4 @@
-"""What a Heinzel did for its person outside hz, and what it only suggested: kept in its own journal (ADR 0239).
+"""What a Heinzel did for its person outside hz, and what it only suggested: kept in its own journal (ADR 0248).
 
 Each record holds how the thing stood before and after, so that one press takes it back. A suggestion is a record here
 and nothing in the calendar: only the person's yes makes an entry of it.
@@ -29,6 +29,8 @@ DID: Final = "hand.did"
 UNDONE: Final = "hand.undone"
 SUGGESTED: Final = "hand.suggested"
 ANSWERED: Final = "hand.answered"
+STEP: Final = "hand.step"
+"""A step of a card with several: that it begins, and how it ended."""
 MOST_WAITING: Final = 20
 """Suggestions of one Heinzel that may wait; more would hide the calendar."""
 NOT_THERE: Final = "There is nothing like this in the list any more; reload to see how it stands"
@@ -137,6 +139,20 @@ class HandsJournal:
             self.one(session, hand_id, "done" if take is None else "waits")
             answer: dict[str, Any] = {"hand_id": hand_id} | ({} if take is None else {"take": take})
             writer.append(UNDONE if take is None else ANSWERED, data=answer)
+
+    def steps(self, session: str, card: str) -> dict[int, tuple[str, str]]:
+        """How far the press on `card` came: each step's state (`begun`, `done`, `failed`) and its record."""
+        events = self._crud.repository.control_read(session).events
+        return {
+            int(str(each.data["step"])): (str(each.data["state"]), str(each.data.get("hand_id", "")))
+            for each in events
+            if each.kind == STEP and each.data.get("card") == card
+        }
+
+    def step(self, session: str, card: str, number: int, state: Literal["begun", "done", "failed"], hand: str) -> None:
+        """Note it before the step is done and after, so that a second press does nothing twice."""
+        with self._crud.repository.control_writer(session) as writer:
+            writer.append(STEP, data={"card": card, "step": number, "state": state, "hand_id": hand})
 
     def _write(self, session: str, turn: str, kind: str, what: Done | FileDone | HandSuggestion, line: str) -> str:
         hand_id = f"hand-{secrets.token_hex(6)}"
