@@ -1,11 +1,12 @@
 // One thing a Heinzel does by itself, as a person changes it: what, when, and how it tells them. What hardly anybody
-// changes (its short name, what it runs on) is behind one more press.
+// changes (its short name, its latest start, what it runs on) is behind one more press.
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { StableInput, StableSelect, StableTextarea } from "@/components/StableInput";
 import { Switch } from "@/components/ui/switch";
+import { SetupLines } from "@/heinzel/jobs/SetupLines";
 import { type HeinzelJob, type JobWhen, type Tell, WEEKDAYS, type Weekday } from "@/heinzel/jobs/types";
-import { everyDay, onWorkdays, usualWords, WORKDAYS } from "@/heinzel/jobs/when";
+import { everyDay, monthDayWords, onWorkdays, usualWords, WORKDAYS } from "@/heinzel/jobs/when";
 import { useSkills } from "@/heinzel/skills/queries";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
@@ -16,24 +17,34 @@ const MAX_TASK = 6000;
 const MAX_TITLE = 80;
 const MORNING = "07:00";
 const FIELD = "min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-base @lg:text-sm";
-const RHYTHMS = ["day", "weekdays", "week", "hour"] as const;
+const RHYTHMS = ["day", "weekdays", "week", "month", "hour"] as const;
 type Rhythm = (typeof RHYTHMS)[number] | "other";
+/** The days of a month to choose from; "the last Friday" and several days are said in the chat. */
+const MONTH_DAYS = [...Array.from({ length: 31 }, (_, index) => String(index + 1)), "last"];
 const TELLS: readonly Tell[] = ["every-time", "needs-you", "never"];
 
-/** Once a week is a choice here; other times that somebody said in the chat stay as they are. */
-function rhythmIn({ times, days, every_minutes: every, first }: JobWhen): Rhythm {
+/** Once a week or a month is a choice here; other times that somebody said in the chat stay as they are. */
+function rhythmIn({ times, days, every_minutes: every, first, of_month: month }: JobWhen): Rhythm {
   if (every === 60 && first === null) return "hour";
   if (every !== null || times.length !== 1) return "other";
+  if (month?.length) return month.length === 1 && MONTH_DAYS.includes(month[0] ?? "") ? "month" : "other";
   if (days.length === 1) return "week";
   return everyDay(days) ? "day" : onWorkdays(days) ? "weekdays" : "other";
 }
 
-function whenFor(rhythm: Rhythm, before: JobWhen, more: { time?: string; day?: Weekday } = {}): JobWhen {
+function whenFor(
+  rhythm: Rhythm,
+  before: JobWhen,
+  more: { time?: string; day?: Weekday; monthDay?: string } = {},
+): JobWhen {
   if (rhythm === "other") return before;
-  const always = { first: null, last: null, but: before.but };
-  if (rhythm === "hour") return { ...always, times: [], days: [], every_minutes: 60 };
+  const always = { first: null, last: null, but: before.but, of_month: null, not_after: before.not_after };
+  // A latest start goes with clock times only.
+  if (rhythm === "hour") return { ...always, not_after: null, times: [], days: [], every_minutes: 60 };
   const days = rhythm === "week" ? [more.day ?? before.days[0] ?? "mon"] : rhythm === "weekdays" ? WORKDAYS : [];
-  return { ...always, times: [more.time ?? before.times[0] ?? MORNING], days, every_minutes: null };
+  const month = rhythm === "month" ? [more.monthDay ?? before.of_month?.[0] ?? "1"] : null;
+  const times = [more.time ?? before.times[0] ?? MORNING];
+  return { ...always, of_month: month, times, days, every_minutes: null };
 }
 
 function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
@@ -163,6 +174,24 @@ export function JobWords({
             )}
           </Field>
         )}
+        {rhythm === "month" && (
+          <Field label={t("page.self.day")}>
+            {(id) => (
+              <StableSelect
+                id={id}
+                value={job.when.of_month?.[0] ?? "1"}
+                onValue={(monthDay) => onChange({ when: whenFor(rhythm, job.when, { monthDay }) }, false)}
+                className={FIELD}
+              >
+                {MONTH_DAYS.map((day) => (
+                  <option key={day} value={day}>
+                    {monthDayWords(day)}
+                  </option>
+                ))}
+              </StableSelect>
+            )}
+          </Field>
+        )}
         {timed && (
           <Field label={t("jobs.field.time")}>
             {(id) => (
@@ -206,6 +235,7 @@ export function JobWords({
         />
         <span id={today}>{t("page.self.today")}</span>
       </div>
+      <SetupLines setup={job.setup} name={name} />
       <details className="group" onToggle={(event) => setRare(event.currentTarget.open)}>
         <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-muted-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden className="size-4 group-open:rotate-90" />
@@ -225,6 +255,20 @@ export function JobWords({
               />
             )}
           </Field>
+          {job.when.times.length > 0 && (
+            <Field label={t("jobs.field.latest")}>
+              {(id) => (
+                <StableInput
+                  id={id}
+                  type="time"
+                  value={job.when.not_after ?? ""}
+                  onValue={(time) => onChange({ when: { ...job.when, not_after: time || null } }, true)}
+                  onBlur={onLeave}
+                  className={`${FIELD} w-32`}
+                />
+              )}
+            </Field>
+          )}
           {rare && <JobModelPick sessionId={sessionId} job={job} onChange={(change) => onChange(change, false)} />}
         </div>
       </details>

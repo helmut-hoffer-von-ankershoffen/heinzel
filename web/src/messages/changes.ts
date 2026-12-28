@@ -21,6 +21,7 @@ export const changes = {
   "changes.part.thinking": "How hard it thinks",
   "changes.part.runs_on": "What it runs on",
   "changes.part.skill": "Skill it goes by",
+  "changes.part.setup": "Fixed for each run",
   "changes.part.model": "The AI it talks with",
   "changes.part.effort": "How hard it thinks in the talk",
   "changes.part.today": "On your Today page",

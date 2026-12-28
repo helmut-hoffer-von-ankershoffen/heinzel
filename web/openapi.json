@@ -5203,6 +5203,7 @@
               "thinking",
               "skill",
               "runs_on",
+              "setup",
               "today",
               "state",
               "model",
@@ -14102,6 +14103,31 @@
         "title": "FirstRunNotice",
         "type": "object"
       },
+      "FixedWord": {
+        "additionalProperties": false,
+        "description": "One name and its value, as every command of a run finds it.",
+        "properties": {
+          "name": {
+            "description": "The name of the environment variable, such as REHEARSAL.",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value; `{run}` in it is hz's own sign of the run.",
+            "maxLength": 200,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "FixedWord",
+        "type": "object"
+      },
       "Folder": {
         "description": "One folder in a list.",
         "properties": {
@@ -16670,6 +16696,17 @@
               }
             ],
             "description": "The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`."
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSetup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What hz sets for the commands of each run and asks before it; null for nothing. A Heinzel can propose it, and only your yes on a card makes it count."
           },
           "skill": {
             "anyOf": [
@@ -19290,6 +19327,31 @@
         "title": "JobRun",
         "type": "object"
       },
+      "JobSetup": {
+        "additionalProperties": false,
+        "description": "What hz sets and asks for each run of a job, as its person approved it.",
+        "properties": {
+          "ask_first": {
+            "default": "",
+            "description": "A command that is asked before each run; ends it with another code than 0, the run is left out. Empty: none.",
+            "maxLength": 1000,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Ask First",
+            "type": "string"
+          },
+          "fixed": {
+            "description": "Words every command of a run has.",
+            "items": {
+              "$ref": "#/components/schemas/FixedWord"
+            },
+            "maxItems": 12,
+            "title": "Fixed",
+            "type": "array"
+          }
+        },
+        "title": "JobSetup",
+        "type": "object"
+      },
       "JobSource": {
         "description": "Where one kind of data comes from, as far as hz knows without asking the service.",
         "properties": {
@@ -19482,6 +19544,36 @@
             ],
             "description": "With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
             "title": "Last"
+          },
+          "not_after": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest start of a run that was missed or had to wait: the first such time after its own, one exactly then counts. Later it is left out, and hz says so. Null: it is made up for whenever it can be.",
+            "title": "Not After"
+          },
+          "of_month": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^([1-9]|[12]\\d|3[01]|last|(first|second|third|fourth|last) (mon|tue|wed|thu|fri|sat|sun|workday))$",
+                  "type": "string"
+                },
+                "maxItems": 31,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of weekdays, only on these days of each month: `1`, `last`, `last fri`, `first workday`. A month without a 31st has its last day for it.",
+            "title": "Of Month"
           },
           "times": {
             "description": "Clock times, HH:MM.",
@@ -46514,6 +46606,19 @@
       "heinzel_save_job_Input": {
         "additionalProperties": false,
         "properties": {
+          "ask_first": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A command that is asked before each run and can say no; empty: none. Left out: as before.",
+            "title": "Ask First"
+          },
           "at": {
             "anyOf": [
               {
@@ -46583,6 +46688,21 @@
             "title": "First",
             "type": "string"
           },
+          "fixed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. Left out: as before. Another value waits for a press in the app.",
+            "title": "Fixed"
+          },
           "job_id": {
             "default": "",
             "description": "The job this replaces; empty: a new one.",
@@ -46608,6 +46728,33 @@
             ],
             "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
             "title": "Model"
+          },
+          "not_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up for whenever it can be. Left out: as before.",
+            "title": "Not After"
+          },
+          "of_month": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of days: days of each month, like 1, 15, last, last fri or first workday; `none`: every day. Left out: as before, unless you name days.",
+            "title": "Of Month"
           },
           "saw": {
             "default": 0,
@@ -57745,7 +57892,7 @@
     },
     "/heinzel/save-job": {
       "post": {
-        "description": "Give a Heinzel a job, or write one anew; it counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
+        "description": "Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
         "operationId": "heinzel_save_job",
         "requestBody": {
           "content": {
@@ -57779,7 +57926,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Give a Heinzel a job, or write one anew; it counts at once.",
+        "summary": "Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.",
         "tags": [
           "heinzel"
         ]

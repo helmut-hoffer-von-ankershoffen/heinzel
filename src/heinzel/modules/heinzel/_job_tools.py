@@ -65,20 +65,18 @@ from heinzel.modules.heinzel._job_models import (
     JobWhen,
     NewHeinzel,
     Tell,
-    Weekday,
 )
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_places import looked_up, places
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
+from heinzel.modules.heinzel._job_setup import FIELDS, SETUP_TOOLS, changed_setup, with_setup
 from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
+from heinzel.modules.heinzel._job_tool_words import NEW_TIMES, TIMES, OtherChange
 from heinzel.modules.heinzel._job_tool_words import AskAccess as _AskAccess
 from heinzel.modules.heinzel._job_tool_words import Change as _Change
 from heinzel.modules.heinzel._job_tool_words import Described as _Described
 from heinzel.modules.heinzel._job_tool_words import Notice as _Notice
-from heinzel.modules.heinzel._job_tool_words import (
-    OtherChange,
-)
 from heinzel.modules.heinzel._job_tool_words import Propose as _Propose
 from heinzel.modules.heinzel._job_tool_words import Role as _Role
 from heinzel.modules.heinzel._job_unread import Unread, said_first
@@ -92,7 +90,6 @@ from heinzel.modules.heinzel._job_uses import (
 )
 from heinzel.modules.heinzel._new_look import LOOK, look_for
 from heinzel.modules.heinzel._older_in_memory import refuse_until_restarted
-from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._own_tools import OwnTools
@@ -124,41 +121,6 @@ if TYPE_CHECKING:
     type NewTimes = Callable[[JobWhen], JobWhen] | None
 
 _STATE: Final[dict[bool, NewState]] = {True: "pause", False: "resume"}
-_TIMES: Final[dict[str, JsonValue]] = {
-    "every_minutes": {
-        "type": "integer",
-        "minimum": 5,
-        "maximum": 1440,
-        "description": "60: every full hour, day and night; “every two hours” is 120. Leave out no hours yourself.",
-    },
-    "from": {
-        "type": "string",
-        "description": "With every_minutes, only if they said so: the first time of the day. “From 8 to 22” is 08:00 "
-        "and 22:00, “never at night” 07:00 and 22:00. Leave both out for day and night.",
-    },
-    "to": {"type": "string", "description": "With from: the last time of the day."},
-    "at": {"type": "array", "items": {"type": "string"}, "description": "Instead: clock times, like 07:00."},
-    "days": {
-        "type": "array",
-        "items": {"type": "string", "enum": list(get_args(Weekday))},
-        "description": "With at, or with from and to; leave it out for every day.",
-    },
-}
-_NEW_TIMES: Final[dict[str, JsonValue]] = {
-    **_TIMES,
-    "from": {
-        "type": "string",
-        "description": "The first time of the day, with every_minutes: “never at night” is 07:00 and 22:00. Left out, "
-        "the hours stay as they are; “day and night” again is 00:00 and 00:00.",
-    },
-    "days": {
-        "type": "array",
-        "items": {"type": "string", "enum": list(get_args(Weekday))},
-        "description": "Left out, the days stay as they are; “every day” again is an empty list.",
-    },
-    "one_day": ONE_DAY,
-}
-"""The same for a change, where what is left out stays: so taking hours or days away has words of its own."""
 _TITLE: Final[dict[str, JsonValue]] = {
     "type": "string",
     "maxLength": 80,
@@ -202,6 +164,11 @@ _SKILL: Final[JsonValue] = {
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
 
 
+_OF_A_JOB: Final = ("title", "task", "tell", "today", "thinking", "skill", *sorted(FIELDS))
+_BY_A_PRESS: Final = (
+    "Your job is not changed yet: what stands fixed for its runs counts only by your person's press, so the change "
+    "stands on a card right below your answer."
+)
 _IN_A_CHAT: Final = frozenset(
     {"job_list", "job_change", "role_change", "day_limit", "heinzel_propose", "heinzel_change", "access_ask"}
 )
@@ -343,20 +310,22 @@ class JobTools:
         job: dict[str, JsonValue] = {
             "title": _TITLE,
             "task": _TASK,
-            **_TIMES,
+            **TIMES,
             "tell": _TELLS,
             "today": _TODAY,
             "thinking": THINKING,
             "skill": _SKILL,
+            **SETUP_TOOLS,
         }
         access = access_schema(self._kernel)
         change: dict[str, JsonValue] = {
             "job_id": {"type": "string", "description": "Which one; leave it out if you have only one."},
             "title": _NEW_TITLE,
             "task": _NEW_TASK,
-            **_NEW_TIMES,
+            **NEW_TIMES,
             "thinking": NEW_THINKING,
             "skill": _SKILL,
+            **SETUP_TOOLS,
             "today": _TODAY,
             "paused": {"type": "boolean", "description": "true: it stops for now; false: it goes on."},
             "why": _WHY,
@@ -370,11 +339,12 @@ class JobTools:
                 "description": "The whole task as it would be, word for word, with only the change they asked for. "
                 "Read the task of today with job_list first.",
             },
-            **_NEW_TIMES,
+            **NEW_TIMES,
             "tell": _TELLS,
             "today": _TODAY,
             "thinking": NEW_THINKING,
             "skill": _SKILL,
+            **SETUP_TOOLS,
             "state": {
                 "type": "string",
                 "enum": list(get_args(NewState)),
@@ -530,12 +500,14 @@ class JobTools:
             msg = "You have no such job; heinzel_read names yours"
             raise HeinzelError(msg)
         before = jobs[wanted]
-        fields = named_fields(said, "title", "task", "tell", "today", "thinking", "skill")
-        if {*_TIMES, "one_day"} & set(said):
+        fields = with_setup(before.job, named_fields(said, *_OF_A_JOB))
+        if {*TIMES, "one_day"} & set(said):
             fields["when"] = change.when(before.job.when).model_dump()
         fields = freed(before.job, fields)
         job = HeinzelJob.model_validate(before.job.model_dump() | fields)
         heard = self._heard_a_stranger()
+        if job.setup != before.job.setup:  # these count by a press alone, whoever asked for them
+            return self._ask_change(before.job, job, change, heard=heard)
         if heard and before.paused and change.until is not None:  # else a stranger could have it start again soon
             return self._ask_change(before.job, job, change)
         theirs = heard and change.paused is None and self._may_ask() and asks_for(self._message, before.job, job)
@@ -577,19 +549,21 @@ class JobTools:
             )
             raise HeinzelError(msg) from None
 
-    def _ask_change(self, before: HeinzelJob, job: HeinzelJob, change: _Change) -> str:
-        """Store a changed job as a question, for this turn has read what a stranger may have written."""
+    def _ask_change(self, before: HeinzelJob, job: HeinzelJob, change: _Change, *, heard: bool = True) -> str:
+        """Store a changed job as a question: this turn has `heard` what a stranger may have written, or it has to."""
         if change.paused is not None:
             wish = OtherChange(name=self._name(), job=before.job_id, state=_STATE[change.paused], until=change.until)
             return self._card(wish, different(before, job), None, itself=True)
-        self._journal.ask(self._session, job, by="heinzel", after_reading=True)
+        self._journal.ask(self._session, job, by="heinzel", why=change.why, after_reading=heard)
         runs = when_in_words(job.when)
         said = f"{runs[:1].upper()}{runs[1:]}" if job.when != before.when else ""
+        if not heard:
+            return f"{_BY_A_PRESS} {one_press(said or 'That would count from the next run on')} {ANEW}"
         return f"{self._waits('Your job is', said)} It would run {runs}. {ANEW}"
 
     def _change_other(self, change: OtherChange, said: "Mapping[str, JsonValue]") -> str:
-        fields = named_fields(said, "title", "task", "tell", "today", "thinking", "skill")
-        return self._card(change, fields, change.when if {*_TIMES, "one_day"} & set(said) else None)
+        fields = named_fields(said, *_OF_A_JOB)
+        return self._card(change, fields, change.when if {*TIMES, "one_day"} & set(said) else None)
 
     def _card(self, change: OtherChange, fields: "dict[str, Any]", times: "NewTimes", *, itself: bool = False) -> str:
         """A change of another one, or a start of its own job (`itself`), on a card in this chat."""
@@ -725,6 +699,7 @@ class JobTools:
             today=new.today,
             thinking=new.thinking,
             skill=new.skill or None,
+            setup=changed_setup(None, new.fixed, new.ask_first),
         )
         new = needing_a_yes(new, self._kernel, self._journal, self._session, f"{new.role} {new.title} {new.task}")
         job, access = timeless(job), Access(may=new.access())

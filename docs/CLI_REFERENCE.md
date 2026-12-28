@@ -3129,7 +3129,7 @@ $ hz heinzel run-job-now [OPTIONS] {session_id} {job_id}
 
 ### `hz heinzel save-job`
 
-Give a Heinzel a job, or write one anew; it counts at once.
+Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.
 
 **Usage**:
 
@@ -3157,6 +3157,10 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--skill <str>`: The skill whose steps it goes by; empty: none. Left out: as before.
 * `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.
 * `--effort <low|medium|high|xhigh|max>`: How hard it thinks in every run, low to max; goes with `model`, or alone.
+* `--of-month <list[str]>`: Instead of days: days of each month, like 1, 15, last, last fri or first workday; `none`: every day. Left out: as before, unless you name days.
+* `--not-after <str>`: The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up for whenever it can be. Left out: as before.
+* `--fixed <list[str]>`: Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. Left out: as before. Another value waits for a press in the app.
+* `--ask-first <str>`: A command that is asked before each run and can say no; empty: none. Left out: as before.
 * `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.

@@ -16,6 +16,8 @@ const often = (every: number, first: string | null = null, last: string | null =
   days: [],
   every_minutes: every,
   but: null,
+  of_month: null,
+  not_after: null,
   first,
   last,
 });

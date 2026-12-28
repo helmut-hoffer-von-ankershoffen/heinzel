@@ -21,7 +21,7 @@ import { Saved } from "@/heinzel/jobs/Saved";
 import type { HeinzelJobs, JobView, JobWhen } from "@/heinzel/jobs/types";
 import { UndoChange } from "@/heinzel/jobs/UndoChange";
 import { useDraft } from "@/heinzel/jobs/useDraft";
-import { butWords, dayWords, momentWords, whenWords } from "@/heinzel/jobs/when";
+import { butWords, daysOf, latestWords, momentWords, whenWords } from "@/heinzel/jobs/when";
 import { OwnRow } from "@/heinzel/own/OwnSchedule";
 import { useOwnSchedule } from "@/heinzel/own/queries";
 import { comings } from "@/heinzel/own/WhenItComes";
@@ -45,7 +45,9 @@ function glance(
   const said = last && last.outcome !== "running" ? last : null;
   const wrong = said?.outcome === "failed" || said?.outcome === "skipped";
   return {
-    days: oneTime(job.when) ? `${dayWords(job.when.days)}${butWords(job.when.but)}` : whenWords(job.when),
+    days: oneTime(job.when)
+      ? `${daysOf(job.when)}${butWords(job.when.but)}${latestWords(job.when.not_after)}`
+      : whenWords(job.when),
     next:
       state === "paused"
         ? again

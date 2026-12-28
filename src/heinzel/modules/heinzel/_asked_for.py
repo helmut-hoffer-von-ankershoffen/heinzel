@@ -107,6 +107,8 @@ def _named(message: str) -> set[str]:
 
 
 def _times(message: str, old: JobWhen, new: JobWhen) -> bool:
+    if any(getattr(old, name, None) != getattr(new, name, None) for name in ("of_month", "not_after")):
+        return False
     if apart(old) != apart(new) or old.days != new.days or new.every_minutes is not None or not new.times:
         return False
     named = _named(message)

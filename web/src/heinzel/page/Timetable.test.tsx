@@ -10,7 +10,16 @@ import { Timetable } from "./Timetable";
 
 const NOW = new Date("2026-12-26T12:00:00+01:00");
 const DAILY = morning({
-  when: { times: ["09:00"], days: [], every_minutes: null, first: null, last: null, but: null },
+  when: {
+    times: ["09:00"],
+    days: [],
+    every_minutes: null,
+    first: null,
+    last: null,
+    but: null,
+    of_month: null,
+    not_after: null,
+  },
 });
 const on = (more: object = {}) => view({ job: DAILY, next_run: "2026-12-27T09:00:00+01:00", last_run: null, ...more });
 

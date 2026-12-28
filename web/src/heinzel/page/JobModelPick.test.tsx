@@ -81,7 +81,7 @@ function show(kept: Partial<HeinzelJob> = {}, more: Partial<SchemaJobModelView> 
 
 async function open() {
   await userEvent.click(await screen.findByRole("button", { name: "Look after the blog", expanded: false }));
-  await userEvent.click(screen.getByText("Short name, and what it runs on"));
+  await userEvent.click(screen.getByText("Short name, latest start, and what it runs on"));
   return screen.findByRole("combobox", { name: "What it runs on" });
 }
 
@@ -89,7 +89,7 @@ it("says which model each simple choice means, and asks hz only once somebody lo
   const { looked, container } = show();
   await userEvent.click(await screen.findByRole("button", { name: "Look after the blog", expanded: false }));
   expect(looked).toEqual([]);
-  await userEvent.click(screen.getByText("Short name, and what it runs on"));
+  await userEvent.click(screen.getByText("Short name, latest start, and what it runs on"));
   const choice = await screen.findByRole("combobox", { name: "What it runs on" });
   await waitFor(() => expect(choice).toHaveDisplayValue("Auto: Haiku 5.5"));
   expect(

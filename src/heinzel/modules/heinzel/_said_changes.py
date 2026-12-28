@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_model",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._one_day",
@@ -23,6 +24,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel.modules.heinzel._job_model import in_words
+from heinzel.modules.heinzel._job_setup import setup_of
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._one_day import apart, left_today
@@ -272,6 +274,8 @@ def _how_lines(language: str, who: str, old: "HeinzelJob", new: "HeinzelJob") ->
     if had != has:
         line = "{who} goes by the skill {skill} now." if has else "{who} no longer goes by the skill {skill}."
         said.append(say(language, line, who=who, skill=quoted(has or had or "", language)))
+    if setup_of(old) != setup_of(new):
+        said.append(say(language, "What stands fixed for each run of {who} is different now.", who=within(who)))
     return said
 
 

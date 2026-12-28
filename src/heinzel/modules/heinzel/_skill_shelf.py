@@ -35,12 +35,7 @@ from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder
 from heinzel.modules.heinzel._skill_laid import LAID, laid_out
 from heinzel.modules.heinzel._skill_list import alone
 from heinzel.modules.heinzel._skill_lock import nudge, stands
-from heinzel.modules.heinzel._skill_models import (
-    MAX_WHY,
-    SkillState,
-    SkillUse,
-    Went,
-)
+from heinzel.modules.heinzel._skill_models import MAX_WHY, SkillState, SkillUse, Went
 from heinzel.modules.heinzel._skill_reason import NO_REASON, Reason
 from heinzel.modules.heinzel._skill_records import (
     ChangedMeanwhileError,

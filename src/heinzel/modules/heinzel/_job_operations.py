@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_today",
@@ -72,6 +73,7 @@ from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_setup import changed_setup, setup_of
 from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
@@ -158,6 +160,13 @@ def _skill_of(kernel: Kernel, crud: SessionCrud, session: str, job_id: str, skil
         there = next((each.job for each in JobJournal(crud).standing(session).jobs if each.job.job_id == job_id), None)
         return getattr(there, "skill", None)
     return real_name(kernel, session, skill) if skill.strip() else None
+
+
+def _of_month(before: JobWhen, said: list[str] | None, *, named: bool, timed: bool) -> list[str] | None:
+    """The days of the month of a saved job; left out, they stay where it still has times and no weekdays."""
+    if said is not None:
+        return None if said in ([], ["none"]) else said
+    return before.of_month if timed and not named else None
 
 
 def _changed(service: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
@@ -297,18 +306,50 @@ def _register_jobs(module: Module) -> None:
         ] = None,
         model: ModelName = None,
         effort: JobEffort = None,
+        of_month: Annotated[
+            list[str] | None,
+            Field(
+                description="Instead of days: days of each month, like 1, 15, last, last fri or first workday; `none`: "
+                "every day. Left out: as before, unless you name days."
+            ),
+        ] = None,
+        not_after: Annotated[
+            str | None,
+            Field(
+                description="The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up "
+                "for whenever it can be. Left out: as before."
+            ),
+        ] = None,
+        fixed: Annotated[
+            list[str] | None,
+            Field(
+                description="Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. "
+                "Left out: as before. Another value waits for a press in the app."
+            ),
+        ] = None,
+        ask_first: Annotated[
+            str | None,
+            Field(
+                max_length=1000,
+                description="A command that is asked before each run and can say no; empty: none. Left out: as before.",
+            ),
+        ] = None,
         saw: Annotated[
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
     ) -> HeinzelJobs:
-        """Give a Heinzel a job, or write one anew; it counts at once.
+        """Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.
 
         Raises:
             HeinzelError: If it isn't you, or the times don't fit together.
         """
-        _owner(current)
+        way = _owner(current)
         named = title.strip() or " ".join(task.split())[:60].strip()
         try:
+            jobs = {each.job.job_id: each.job for each in JobJournal(service).jobs(session_id)} if job_id else {}
+            there = jobs.get(job_id)
+            before = there.when if there is not None else JobWhen()
+            timed = bool(at) or bool(first)
             when = JobWhen.model_validate(
                 {
                     "every_minutes": every_minutes,
@@ -316,13 +357,13 @@ def _register_jobs(module: Module) -> None:
                     "last": last or None,
                     "times": at or [],
                     "days": days or [],
+                    "of_month": _of_month(before, of_month, named=bool(days), timed=timed),
+                    "not_after": (not_after or None) if not_after is not None else before.not_after if timed else None,
                 }
             )
-            now = {each.job.job_id: each.job for each in JobJournal(service).jobs(session_id)} if job_id else {}
-            if job_id in now:  # the days that are different stay: this form knows nothing of them
-                when = when.model_copy(update={"but": now[job_id].when.but})
+            when = when.model_copy(update={"but": before.but})  # this form knows nothing of these days, so they stay
             chat = kernel.resolve(UserChatService)
-            runs_on = chosen_for(chat, service, session_id, model, effort, now.get(job_id), thinking)
+            runs_on = chosen_for(chat, service, session_id, model, effort, there, thinking)
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named),
                 title=named,
@@ -333,10 +374,17 @@ def _register_jobs(module: Module) -> None:
                 thinking=thinking if runs_on is None else None,
                 runs_on=runs_on,
                 skill=_skill_of(kernel, service, session_id, job_id, skill),
+                setup=changed_setup(setup_of(there), [] if fixed == ["none"] else fixed, ask_first),
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
         journal = JobJournal(service)
+        if way not in PRESSES and job.setup != setup_of(there):
+            if there is None:
+                msg = "Save the job first; then its fixed words, which wait for your press on a card in the app"
+                raise HeinzelError(msg)
+            journal.ask(session_id, job, by="person")
+            return jobs_view(service, kernel, session_id)
         journal.save_over(session_id, job, saw) if saw else journal.save(session_id, job)
         return _changed(service, kernel, session_id)
 

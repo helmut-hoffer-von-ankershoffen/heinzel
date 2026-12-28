@@ -10,11 +10,13 @@ from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
 from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_place_models import MayTools
+from heinzel.modules.heinzel._job_setup import JobSetup
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._model_names import TalkAsk
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._outside_agent_models import HearsAsk
 from heinzel.modules.heinzel._own_ask_models import WakeAsk
+from heinzel.modules.heinzel._own_months import MonthDay
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.modules.heinzel._skill_models import SkillAsk, SkillWord
 from heinzel.spec._model import BaseModel
@@ -86,6 +88,17 @@ class JobWhen(_Fixed):
     but: list[OneDay] | None = Field(
         default=None, max_length=31, description="Single days with other times; every other day stays as it is."
     )
+    of_month: list[MonthDay] | None = Field(
+        default=None,
+        max_length=31,
+        description="Instead of weekdays, only on these days of each month: `1`, `last`, `last fri`, `first workday`. "
+        "A month without a 31st has its last day for it.",
+    )
+    not_after: ClockTime | None = Field(
+        default=None,
+        description="The latest start of a run that was missed or had to wait: the first such time after its own, one "
+        "exactly then counts. Later it is left out, and hz says so. Null: it is made up for whenever it can be.",
+    )
 
     @model_validator(mode="after")
     def one_way(self) -> "JobWhen":
@@ -95,6 +108,7 @@ class JobWhen(_Fixed):
             ValueError: If both are set, days stand without times, something is there twice, or times are too close.
         """
         self._between()
+        self._in_a_month()
         if self.every_minutes is not None and (self.times or (self.days and self.first is None)):
             msg = "Choose clock times or every so many minutes, not both"
             raise ValueError(msg)
@@ -110,6 +124,25 @@ class JobWhen(_Fixed):
             msg = f"Leave at least {MINUTES_APART} minutes between two times"
             raise ValueError(msg)
         return self
+
+    def _in_a_month(self) -> None:
+        """Days of the month and a latest start go with times, and leave a run some minutes to begin.
+
+        Raises:
+            ValueError: If they stand alone or beside weekdays, or the latest start is a time of the job itself.
+        """
+        if self.of_month and self.days:
+            msg = "Choose weekdays or days of the month: of_month stands instead of days"
+            raise ValueError(msg)
+        if self.not_after is None:
+            return
+        if not self.times and self.first is None:
+            msg = "A latest start goes with clock times, or with the first and the last time of the day"
+            raise ValueError(msg)
+        latest = int(self.not_after[:2]) * 60 + int(self.not_after[3:])
+        if any((latest - int(at[:2]) * 60 - int(at[3:])) % (24 * 60) < MINUTES_APART for at in self.times):
+            msg = f"Leave at least {MINUTES_APART} minutes between a time and the latest start after it"
+            raise ValueError(msg)
 
     def _between(self) -> None:
         """The first and the last time of the day belong together, and to an interval that meets the clock.
@@ -151,6 +184,11 @@ class HeinzelJob(_Fixed):
     runs_on: JobModel | None = Field(
         default=None,
         description="The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`.",
+    )
+    setup: JobSetup | None = Field(
+        default=None,
+        description="What hz sets for the commands of each run and asks before it; null for nothing. A Heinzel can "
+        "propose it, and only your yes on a card makes it count.",
     )
 
 

@@ -285,6 +285,14 @@ Helmi", under Customize: press its picture beside the chat, then the time and pi
 new Heinzel has three examples there; a press on one sets it up, and Undo takes it back. What it is there for counts at
 once too: "from now on answer me in German" holds for every answer and every run.
 
+A job can come on days of the month too: "on the first of the month", "on the last Friday". Where a late run is of no
+use, say so: "if you miss it, not after nine". Then it is left out, and the chat says so.
+
+For a job that runs programs of your own, ask the Heinzel to set a few words for each of its runs, such as `REHEARSAL=1`
+or `RUN={run}`, hz's own name for the run, and one command that is asked first: if it says no, the run is left out at no
+cost, and you read why. hz sets the words, not the AI, and only after your press on a card; each other value is a new
+press, and so is taking one back: press Undo on its page. They are plain text and no place for a password.
+
 You can say it to any other Heinzel too: "Anton should only come every two hours, and never at night". A card shows how
 Anton's job would be and how it is, and one press changes it. Pausing Anton, starting him again and retiring him are
 such cards as well. If nobody or more than one is called so, you are asked whom you mean.
@@ -373,6 +381,7 @@ From the CLI:
 ```bash
 hz heinzel save-job <session-id> "Say what time it is now." --every-minutes 60 --tell every-time
 hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00 --today
+hz heinzel save-job <session-id> "Say that the rent is due." --at 06:00 --of-month 1 --not-after 09:00
 hz heinzel job-reports                          # the reports that stand on Today
 hz org calendars                                # the calendars it reads, by name
 hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use

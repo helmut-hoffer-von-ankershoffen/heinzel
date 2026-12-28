@@ -6,6 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._next_run",
     "heinzel.modules.heinzel._one_day",
+    "heinzel.modules.heinzel._own_months",
 ]
 
 import os
@@ -17,7 +18,8 @@ from typing import Any, Final
 
 from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
-from heinzel.modules.heinzel._one_day import apart, but_words, own_moments, with_days
+from heinzel.modules.heinzel._one_day import apart, but_words, in_its_month, moment_on, own_moments, with_days
+from heinzel.modules.heinzel._own_months import month_words
 from heinzel.spec._timezones import is_timezone
 
 _WEEK: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -26,6 +28,9 @@ _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _DAY: Final = 24 * 60
 _BY_DAY: Final = ("08:00", "22:00")
 """What “only by day” means until the person says other times."""
+_BACK: Final = 40
+"""So many days back lies the last day of the month a job came on, at most."""
+_MONTHS_A_WEEK: Final = 12 * 7 / 365.25
 
 
 def _minutes(clock: str) -> int:
@@ -114,6 +119,54 @@ def usual_on(when: JobWhen, day: date) -> list[str]:
 
 
 def _usual(when: JobWhen, now: datetime) -> datetime | None:
+    """The next of its times on a day of the month it comes on."""
+    slot = _on_the_clock(when, now)
+    while slot is not None and not in_its_month(when, day := slot.astimezone().date()):
+        midnight = datetime.combine(day + timedelta(days=1), clock_time()).astimezone()
+        slot = _on_the_clock(when, midnight - timedelta(microseconds=1))
+    return slot
+
+
+def last_time(when: JobWhen, now: datetime) -> datetime | None:
+    """The latest of its usual times up to `now` on a day of the month; None for one without such days.
+
+    The background service wakes such a job every day, for a schedule can't say “the first workday”. So a time that was
+    missed is found by the next wake, however many days later.
+    """
+    if not getattr(when, "of_month", None):
+        return None
+    today = now.astimezone().date()
+    for day in (today - timedelta(days=back) for back in range(_BACK)):
+        if day not in apart(when) and in_its_month(when, day):
+            came = [at for clock in usual_on(when, day) if (at := moment_on(day, clock)) <= now]
+            if came:
+                return came[-1]
+    return None
+
+
+def latest_start(when: JobWhen, slot: datetime) -> datetime | None:
+    """Until when a run for this time may begin; None: whenever it can."""
+    if (clock := getattr(when, "not_after", None)) is None:
+        return None
+    day, soon = slot.astimezone().date(), slot + timedelta(minutes=MINUTES_APART)
+    # A single day may have a time of its own that is just this one: then it is the same time of the day after.
+    return next(at for back in range(3) if (at := moment_on(day + timedelta(days=back), clock)) >= soon)
+
+
+def too_late(when: JobWhen, slot: datetime | None, now: datetime) -> str:
+    """Why a run for this time is of no use any more, for the person; empty while it is."""
+    latest = latest_start(when, slot) if slot is not None else None
+    if slot is None or latest is None or now < latest + timedelta(minutes=1):  # that minute itself still counts
+        return ""
+    meant, today = slot.astimezone(), now.astimezone()
+    day = "" if meant.date() == today.date() else f" on {meant:%A}, {meant.day} {meant:%B}"
+    return (
+        f"It was left out: it was meant for {meant:%H:%M}{day} and could begin only at {today:%H:%M}, but not after "
+        f"{latest.astimezone():%H:%M}, as its times say."
+    )
+
+
+def _on_the_clock(when: JobWhen, now: datetime) -> datetime | None:
     if (every := interval(when)) is not None:
         return _EPOCH + every * ((now - _EPOCH) // every + 1)
     found = [slot for cron in crons(when).values() if (slot := next_run(cron, now)) is not None]
@@ -131,14 +184,16 @@ def times_between(when: JobWhen, after: datetime, until: datetime, most: int = 1
 
 def runs_a_week(when: JobWhen) -> float:
     """How often it comes in a week."""
-    if when.every_minutes is not None and _from(when) is None:
-        return 7 * _DAY / when.every_minutes
-    return len(clock_times(when)) * (len(when.days) or 7)
+    a_day = _DAY / when.every_minutes if when.every_minutes is not None and _from(when) is None else None
+    days = min(7, len(month) * _MONTHS_A_WEEK) if (month := getattr(when, "of_month", None)) else len(when.days) or 7
+    return (len(clock_times(when)) if a_day is None else a_day) * days
 
 
 def by_day(when: JobWhen) -> JobWhen | None:
     """The other choice for a job that comes more than once a day: only by day, or day and night; else None."""
     if when.every_minutes is None or when.every_minutes > _DAY // 2 or when.every_minutes % MINUTES_APART or when.days:
+        return None
+    if getattr(when, "of_month", None):
         return None
     first, last = _BY_DAY if _from(when) is None else (None, None)
     return JobWhen(every_minutes=when.every_minutes, first=first, last=last)
@@ -158,10 +213,23 @@ def _changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
     `said` has the words of the Heinzel's tool: `every_minutes`, `from`, `to`, or `at`, and `days`. The same time twice
     as `from` and `to` is day and night, and no days at all are every day.
     """
+    month = said.get("of_month", None if "days" in said else getattr(before, "of_month", None)) or None
+    latest = said.get("not_after", getattr(before, "not_after", None)) or None
+    times = _new_clock(before, {**said, "days": []} if month else said)
+    if "not_after" not in said and not times.times and times.first is None:
+        latest = None  # day and night there is always a next one
+    if (month, latest) == (getattr(times, "of_month", None), getattr(times, "not_after", None)):
+        return times
+    return JobWhen.model_validate(times.model_dump() | {"of_month": month, "not_after": latest})
+
+
+def _new_clock(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
+    """Its clock times or its interval after a change, and its weekdays."""
     if said.get("at"):
         return JobWhen(times=said["at"], days=said.get("days", before.days))
     if not {"every_minutes", "from", "to"} & set(said):
-        return JobWhen.model_validate(before.model_dump() | {"days": said.get("days", before.days)})
+        kept = before.model_dump(exclude={"of_month", "not_after"})
+        return JobWhen.model_validate(kept | {"days": said.get("days", before.days)})
     row = sorted(before.times) if _full_hours_in_a_row(before.times) else []
     first = said.get("from", row[0] if row else before.first)
     last = said.get("to", row[-1] if row else before.last)
@@ -201,11 +269,15 @@ def _full_hours_in_a_row(times: list[str]) -> bool:
 
 def when_in_words(when: JobWhen) -> str:
     """The times as a person says them, for the terminal and for the Heinzel."""
-    return f"{usual_in_words(when)}{but_words(when)}"
+    latest = getattr(when, "not_after", None)
+    return f"{usual_in_words(when)}{but_words(when)}{f', if missed not after {latest}' if latest else ''}"
 
 
 def usual_in_words(when: JobWhen) -> str:
     """The same without the days that are different."""
+    if type(when) is JobWhen and (month := getattr(when, "of_month", None)):  # its own schedule says them itself
+        clocks = usual_in_words(when.model_copy(update={"of_month": None})).removeprefix("every day").lstrip(", ")
+        return f"on {month_words(month)}{'' if clocks.startswith('at ') else ','} {clocks}"
     days = ", ".join(day.capitalize() for day in _WEEK if day in when.days) or "every day"
     if when.every_minutes is not None:
         if when.every_minutes == _DAY and _from(when) is None:
