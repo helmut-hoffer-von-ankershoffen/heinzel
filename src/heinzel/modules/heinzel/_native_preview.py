@@ -34,7 +34,7 @@ from heinzel.modules.heinzel._artifact_models import Artifact, ArtifactId, Given
 from heinzel.modules.heinzel._artifact_refresh import keep_page
 from heinzel.modules.heinzel._artifact_view import person_only
 from heinzel.modules.heinzel._job_operations import HEADS, Identity
-from heinzel.modules.heinzel._job_operations import _pressed as pressed
+from heinzel.modules.heinzel._job_operations import _pressed as pressed  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
 from heinzel.modules.heinzel._native_card import Cards, DeviceCard, is_german
 from heinzel.modules.heinzel._native_pictures import Pictures
 from heinzel.modules.heinzel._native_repeat import stopped
@@ -150,7 +150,7 @@ def register_native_preview(module: Module) -> None:
         def change(now: Artifact) -> Artifact:
             if on and design_of(now) != design:
                 raise HeinzelError(_CHANGED)
-            there: set[Place] = {*now.places, "device"} if on else {*now.places} - {"device"}
+            there: set[Place] = {*now.places, "device"} if on else {each for each in now.places if each != "device"}
             came = datetime.now(UTC) if on and "device" not in now.places else now.device_at
             places = [each for each in get_args(Place) if each in there]
             return now.model_copy(update={"places": places, "device_at": came})

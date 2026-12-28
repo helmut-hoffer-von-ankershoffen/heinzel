@@ -59,7 +59,7 @@ class Pictures:
             HeinzelError: If it isn't there, or can't be opened.
         """
         raw = GivenFolder(str(self._folder)).read(path)
-        kind = next((kind for begins, kind in _KINDS.items() if raw.startswith(begins)), None)
+        kind: Opens | None = next((kind for begins, kind in _KINDS.items() if raw.startswith(begins)), None)
         if kind is None:
             msg = "This file is no picture hz can open"
             raise HeinzelError(msg)

@@ -15,10 +15,10 @@ import re
 from collections.abc import Iterator
 from typing import Final
 
-from heinzel.modules.heinzel._artifact_word import _CHANGES as CHANGES
-from heinzel.modules.heinzel._artifact_word import _OTHERS as OTHERS
-from heinzel.modules.heinzel._artifact_word import _QUOTED as QUOTED
-from heinzel.modules.heinzel._artifact_word import _clauses as clauses
+from heinzel.modules.heinzel._artifact_word import _CHANGES as CHANGES  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
+from heinzel.modules.heinzel._artifact_word import _OTHERS as OTHERS  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
+from heinzel.modules.heinzel._artifact_word import _QUOTED as QUOTED  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
+from heinzel.modules.heinzel._artifact_word import _clauses as clauses  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
 
 _MINE: Final = r"(?:(?:my|our|the|all\s+my|mein\w*|unser\w*|de[nmr]|die|das|alle[n]?\s+mein\w*)\s+)"
 _NAME: Final = (

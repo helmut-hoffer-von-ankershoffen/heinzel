@@ -176,14 +176,14 @@ class Word:
 
     def may_change_there(self, title: str, *, colours: bool = False) -> bool:
         """Whether they ask for another look of what stands on their devices already; `colours`: of those alone."""
-        typed: object = self.message
+        typed = cast("object", self.message)
         if not isinstance(typed, str) or not typed.strip():
             return False
         return self._typed(lambda message: asks_for_a_look(message, title, colours=colours), stays=True)
 
     def addresses(self) -> list[str]:
         """The addresses they typed in this turn."""
-        typed: object = self.message
+        typed = cast("object", self.message)
         return typed_addresses(typed) if isinstance(typed, str) else []
 
 

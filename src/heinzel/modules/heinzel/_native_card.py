@@ -24,7 +24,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from pydantic import AwareDatetime, Field, JsonValue
 
@@ -184,7 +184,7 @@ def composed(  # noqa: PLR0913 - what a card is of, and whose it is
         Later(at=at, faces={size: _plain(each.face) for size, each in one.faces(memory, at).items()})
         for at in one.moments(memory, now, _AHEAD_PRIVATE if private else _AHEAD)
     )
-    shown = {size: _plain(each.face) for size, each in faces.items()}
+    shown: dict[Face, JsonValue] = {size: _plain(each.face) for size, each in faces.items()}
     later = _within(shown, looks)
     said = json.dumps([artifact.title, shown, [each.model_dump(mode="json") for each in later]], sort_keys=True)
     card = DeviceCard(
@@ -209,7 +209,7 @@ def composed(  # noqa: PLR0913 - what a card is of, and whose it is
 def _leads_to_waiting(face: Node) -> bool:
     root = face["root"]
     return face.get("opens") == "waiting" or any(
-        each.get("to") == "waiting" for each in (walk(root) if isinstance(root, dict) else ())
+        each.get("to") == "waiting" for each in (walk(cast("Node", root)) if isinstance(root, dict) else ())
     )
 
 
@@ -381,7 +381,7 @@ class Composer:
         Raises:
             TreeError: If it names none, or there are too many.
         """
-        for each in walk(root) if isinstance(root, dict) else ():
+        for each in walk(cast("Node", root)) if isinstance(root, dict) else ():
             if each.get("is") != "picture":
                 continue
             file = each.pop("file", None)
@@ -402,7 +402,7 @@ class Composer:
 
 def _root(made: Filled) -> Node:
     root = made.face["root"]
-    return root if isinstance(root, dict) else {}
+    return cast("Node", root) if isinstance(root, dict) else {}
 
 
 def check_design(

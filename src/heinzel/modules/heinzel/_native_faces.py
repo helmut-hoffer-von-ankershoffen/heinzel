@@ -230,10 +230,10 @@ class Faces:
 
     def _yes_or_no(self, one: _One | None) -> bool:
         """Whether each day of it is only done or not: a run, a glass, a page read."""
-        rows = self._sources[one.name].rows if one is not None else []
+        rows: Sequence[Row] = self._sources[one.name].rows if one is not None else []
         if one is not None and self._days_of(one) is None:  # by the hour a 1 is a count, not a day that was done
             return False
-        found = {number_of(row.get(one.number)) for row in rows} if one is not None else set()
+        found: set[float | None] = {number_of(row.get(one.number)) for row in rows} if one is not None else set()
         return len(rows) >= _WEEK and found <= {0, 1, None} and 1 in found
 
     def _days_of(self, one: _One) -> list[str] | None:
@@ -268,7 +268,7 @@ class Faces:
     def _with_a_number(self, number: _One, series: _One | None, rows: _One | None) -> dict[Face, object]:
         """What the number stands for decides: days of a habit, a goal, what waits, one thing beside others."""
         if number is series and self._yes_or_no(series):
-            return self._of_days(series)
+            return self._of_days(number)
         if (aim := self._goals.get(number.name)) is not None:
             return self._of_a_ring(number, aim)
         lists = [each for each in self._all if each.shape in {"rows", "nothing"}]

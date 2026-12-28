@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Final, cast
+from typing import Any, Final, cast
 
 from heinzel.modules.heinzel._artifact_models import Cell, Row
 from heinzel.modules.heinzel._native_models import LOCK, Memory, Native, Paint
@@ -174,8 +174,11 @@ class Filler:
         Raises:
             TreeError: If it names a value that isn't there, or a value stands where none may.
         """
-        self._presses, self._shown, self._links_ok, self._left_out = {}, {}, links, False
-        said = dict(cast("Mapping[str, object]", template)) if isinstance(template, Mapping) else {"root": template}
+        self._presses, self._shown = dict[str, Press](), dict[str, object]()
+        self._links_ok, self._left_out = links, False
+        said: dict[str, object] = (
+            dict(cast("Mapping[str, object]", template)) if isinstance(template, Mapping) else {"root": template}
+        )
         if "root" not in said:
             said = {"root": template}
         root = self._node(said["root"], at, None)
@@ -318,7 +321,7 @@ class Filler:
             TreeError: If it isn't one.
         """
         asked = said["when"]
-        ways = cast("Mapping[str, object]", asked) if isinstance(asked, Mapping) else {}
+        ways: Mapping[str, object] = cast("Mapping[str, object]", asked) if isinstance(asked, Mapping) else {}
         name = ways.get("value", ways.get("$"))
         if isinstance(name, Mapping):
             name = cast("Mapping[str, object]", name).get("$")
@@ -411,7 +414,7 @@ class Filler:
         if name == "series":
             return self._series(value, at)
         if name == "values" and kind == "days" and isinstance(value, str | Mapping):
-            return self._squares(value, at)
+            return self._squares(cast("object", value), at)
         return self._value(value, f"{at}: {name}", row)
 
     def _chosen(self, value: object, at: str, row: _Row | None) -> _Said:
@@ -428,7 +431,7 @@ class Filler:
         if value is None:
             return _Said(None, private)
         if isinstance(value, str) or (isinstance(value, Mapping) and "$" in value):
-            value = {"is": "text", "words": value}
+            value = {"is": "text", "words": cast("object", value)}
         if not isinstance(value, Mapping):
             msg = f'{at}: a part is an object like {{"is": "text", "words": "…"}}'
             raise TreeError(msg)
@@ -474,7 +477,7 @@ class Filler:
                         break
                     found += [node] if node is not None else []
                 continue
-            node = self._node(each, here, row)
+            node = self._node(cast("Any", each), here, row)
             found += [node] if node is not None else []
         private, self._left_out = private or self._left_out, before
         self._over = min(over, MAX_MORE)  # last: the parts of each row have counted their own
@@ -607,7 +610,7 @@ def _words(value: object) -> str:
     if value is None:
         return "–"  # noqa: RUF001 - a missing value is a dash and no zero
     if isinstance(value, float):
-        return f"{value:.0f}" if value == int(value) and abs(value) < 1e15 else f"{value:.2f}".rstrip("0").rstrip(".")  # noqa: PLR2004
+        return f"{value:.0f}" if value.is_integer() and abs(value) < 1e15 else f"{value:.2f}".rstrip("0").rstrip(".")  # noqa: PLR2004
     return str(value) if not isinstance(value, Mapping | list) else ""
 
 

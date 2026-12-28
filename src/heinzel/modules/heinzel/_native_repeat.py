@@ -61,7 +61,7 @@ def going_on(  # noqa: PLR0913 - the values of the page, what was read just now,
     every: int | None,
 ) -> set[str]:
     """The values hz reads again by itself because the person typed that they want this card on a device."""
-    typed: object = word.message
+    typed = cast("object", word.message)
     if not isinstance(typed, str) or not wants_it_there(typed, marked=word.marked is not False):
         return set()
     there = sum(each.read is not None and each.read.there for each in values.values())

@@ -353,6 +353,7 @@ extend-ignore-re = [
   '\[!c\]o[n]fig', # the path glob `[!t]*[!c]onfig.ts` in scripts/release_policy.json (not a word)
   '\|und\|i[s]t\||\|e[i]n\|eine\|', # the small German words by which a job's language is told (_job_language.py)
   '"Lies meine Mails [^"]*"', # a job in German, in the test of that
+  '"ma[p]pin(\.and\.ellipse)?"', # an icon of Apple's, by its own name
 ]
 
 [tool.typos.files]
@@ -362,6 +363,8 @@ extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "do
 extend-glob = [
   "SettingsFound.test.tsx",
   "heinzel_undo_button_test.py",
+  "HeinzelCard.swift",
+  "HeinzelCardTests.swift",
   "_undo_words.py",
   "heinzel_native_tool_test.py",
   "heinzel_native_repeat_test.py",

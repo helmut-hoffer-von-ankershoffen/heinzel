@@ -8,7 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 from collections.abc import Iterator, Mapping
-from typing import Final, cast
+from typing import Any, Final, cast
 
 from heinzel.modules.heinzel._native_models import LOCK, Face
 from heinzel.modules.heinzel._native_tree import Node, TreeError, inside
@@ -252,7 +252,7 @@ def readable(face: Face, made: Mapping[str, object]) -> None:
         colour, least = node.get("color") or "ink", _LARGE if _role(node) in {"hero", "title"} else _READ
         if isinstance(colour, str) and not isinstance(ground, Mapping):
             continue  # both by role: the theme sees to it
-        for one, other, when in zip(_pair(colour), _pair(ground), ("light", "dark"), strict=True):
+        for one, other, when in zip(_pair(colour), _pair(cast("Any", ground)), ("light", "dark"), strict=True):
             if contrast(one, other) < least:
                 msg = (
                     f"{face}: “{_spelled(node)[:30] or node.get('name')}” can't be read in {when} mode: {one} on "

@@ -15,7 +15,7 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from heinzel.modules.heinzel._artifact_models import Page
 from heinzel.modules.heinzel._artifact_reading import Reading
@@ -85,8 +85,8 @@ class OpenWords:
 
     def _noted(self) -> frozenset[str]:
         told: object = getattr(self._rights, "strangers_from", None)
-        found: object = told(self._of_a_plugin) if callable(told) else frozenset()
-        return found if isinstance(found, frozenset) else frozenset({_UNKNOWN})
+        found: object = told(self._of_a_plugin) if callable(told) else frozenset[str]()
+        return cast("frozenset[str]", found) if isinstance(found, frozenset) else frozenset({_UNKNOWN})
 
     def begin(self, word: "Word") -> None:
         """Before the tool does anything: a mark that nobody accounts for stays one hz can't tell."""

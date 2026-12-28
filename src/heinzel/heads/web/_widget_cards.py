@@ -29,7 +29,7 @@ from starlette.concurrency import run_in_threadpool
 
 from heinzel import Config, Settings
 from heinzel.heads.web._widget import NO_STORE, conditional_tag
-from heinzel.heads.web._widget_fence_routes import RequestTooLargeError, _read_body
+from heinzel.heads.web._widget_fence_routes import RequestTooLargeError, _read_body  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
 from heinzel.kernel import (
     KERNEL_SECTION,
     CallIdentity,

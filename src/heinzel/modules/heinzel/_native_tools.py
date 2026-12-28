@@ -46,7 +46,7 @@ from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from heinzel.kernel import Kernel
     from heinzel.modules.heinzel._artifact_pages import Made, Word
@@ -144,7 +144,8 @@ _DIGIT: Final = re.compile(r"\d")
 
 
 def _is_a_counter(said: object) -> bool:
-    return isinstance(said, dict) and bool(said) and set(cast("Mapping[str, object]", said)) <= set(Memory.model_fields)
+    cell: Mapping[str, object] = cast("Mapping[str, object]", said) if isinstance(said, dict) else {}
+    return bool(cell) and set(cell) <= set(Memory.model_fields)
 
 
 class NativeWish(BaseModel):
@@ -176,7 +177,9 @@ class NativeWish(BaseModel):
             memory = named.get("memory")
             named = {name: each for name, each in named.items() if name not in cells}
             named["memory"] = {**(cast("Mapping[str, object]", memory) if isinstance(memory, dict) else {}), **cells}
-        return {**named, "faces": {**(faces if isinstance(faces, dict) else {}), **sizes}}
+        given: Mapping[str, object] = cast("Mapping[str, object]", faces) if isinstance(faces, dict) else {}
+        every: dict[str, object] = {**given, **{str(size): each for size, each in sizes.items()}}
+        return {**named, "faces": every}
 
 
 def wish_of(said: object) -> NativeWish | None:
@@ -524,7 +527,7 @@ def _meant(value: str, sources: dict[str, Source]) -> str:
     name = value.partition(".")[0]
     if name not in sources and len(sources) == 1 and "." in value:
         name = next(iter(sources))
-    rows = sources[name].rows if name in sources else []
+    rows: Sequence[Row] = sources[name].rows if name in sources else []
     if not rows or value in {f"{name}.{each}" for each in rows[-1]}:
         return value
     numbers = [each for each in rows[-1] if any(number_of(row.get(each)) is not None for row in rows)]

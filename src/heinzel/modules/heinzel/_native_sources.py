@@ -17,7 +17,7 @@ __lazy_modules__ = [
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final
 
 import heinzel
 from heinzel import ChartWidget, HeinzelError, ListWidget, MetricWidget, OperationLet, Widget
@@ -230,7 +230,7 @@ def _dates(kernel: "Kernel", many: int, *, german: bool) -> tuple[list[Row], lis
     if coming is None:
         msg = "No calendar can be read here"
         raise HeinzelError(msg)
-    read = cast("Any", kernel.invoke(coming, days=_AHEAD))
+    read: Any = kernel.invoke(coming, days=_AHEAD)
     if read.problem:
         raise HeinzelError(read.problem)
     ahead: Sequence[Any] = [each for each in read.entries if each.state != "over"][: many + 24]

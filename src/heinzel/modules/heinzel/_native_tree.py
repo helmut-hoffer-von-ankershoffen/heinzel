@@ -12,7 +12,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from functools import cache
 from pathlib import Path
-from typing import Final, cast
+from typing import Any, Final, cast
 from urllib.parse import urlsplit
 
 import heinzel.spec
@@ -173,7 +173,7 @@ def _ground(value: object) -> object:
         shade = cast("Mapping[str, object]", value)
         angle = _number(0, 360)(shade.get("angle", 0))
         return {"from": colour(shade["from"]), "to": colour(shade.get("to")), "angle": angle}
-    return colour(value)
+    return colour(cast("Any", value))
 
 
 def _moment(value: object) -> object:
@@ -209,7 +209,7 @@ def _series(value: object) -> object:
         raise ValueError(msg)
     found, many = list[object](), 0
     for each in rows:
-        one = cast("Mapping[str, object]", each) if isinstance(each, Mapping) else {}
+        one: Mapping[str, object] = cast("Mapping[str, object]", each) if isinstance(each, Mapping) else {}
         points = one.get("points")
         if not isinstance(points, list) or not set(one) <= {"name", "color", "points"}:
             msg = "needs name, color and points, or name, color, data, x and y"
@@ -363,7 +363,7 @@ class _Walker:
             if each is None and name in {"value", "level"}
         }
         kind = said.pop("is", None)
-        if kind not in KINDS:
+        if not isinstance(kind, str) or kind not in KINDS:
             msg = f"{at}: there is no part {str(kind)[:30]}; there are {', '.join(KINDS)}"
             raise TreeError(msg)
         self._many += 1
@@ -438,7 +438,7 @@ def finished(face: Face, value: object) -> Node:
     Raises:
         TreeError: If something of it doesn't fit; the text says where.
     """
-    said = dict(cast("Mapping[str, object]", value)) if isinstance(value, Mapping) else {}
+    said: dict[str, object] = dict(cast("Mapping[str, object]", value)) if isinstance(value, Mapping) else {}
     if "root" not in said:
         said = {"root": value}
     if more := sorted(set(said) - {"root", "ground", "tint", "opens", "private"}):
