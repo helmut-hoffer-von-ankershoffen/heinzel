@@ -133,6 +133,11 @@ def test_a_night_ends_first(helmi: Removal, monkeypatch):  # noqa: F811
         def __init__(self, *_: object) -> None:
             pass
 
+        def fits(self, *_: object) -> bool:
+            return True
+
+        has_room = fits
+
         async def ask(self, *_: object) -> Gathered:
             await asyncio.to_thread(helmi.go, rounds=6)
             meanwhile.append(helmi.places())
