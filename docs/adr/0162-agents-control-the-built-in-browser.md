@@ -346,14 +346,18 @@ window size, and any tool that drives the YouTube player.
      else, and the secrecy check judges all of it by the same rules, whichever way a name is given. In doubt the value
      is left out: of a field that nothing names, one with a name that says "code", "key" or "digits" and not which (a zip
      or country code is known to be none), one whose label, `name` or `id` has the word "pass" or "card", one that holds a card number
-     whatever its name, and one that has a secret part. So `text` lacks what stands in an editor without a name, and
+     whatever its name, and one that has a secret part. Every class of a field counts as a name of its own. Where a card
+     is typed in, in an input, a text area, an editable element or a text box a page draws itself, no filled field of
+     that page shows what it holds: it is such a page by the name of that field or by the number in it, whatever else is
+     secret about it. So `text` lacks what stands in an editor without a name, and
      `read` gives no value for a field called "Promo code" or "Card title".
    - *Limits.* The words are English and German; a secret text field named in another language is known only by its
      type, `autocomplete` or a card number in it. A field whose own words do not say what it is shows its value: one that
      says "Type here", with "Verification code" beside it and not linked to it. No script finds a field or a frame in a
      closed shadow root: what it shows stands in a picture, not in `read` or `text`. What a stylesheet draws beside a
      field (a `text-shadow`, a pseudo-element with `attr()`) is not covered in a picture. What a page itself writes
-     outside a field, such as a copy of its digits, is text of the page.
+     outside a field, such as a copy of its digits, is text of the page. A page whose card stands in a frame is known
+     as one only by the name, title or address of the frame.
    - *Tabs.* An agent's tab uses the same store, proxy, content rules and address check as the person's; its page opens
      no windows. It has 1280 by 800 until the panel shows it. It closes after 30 minutes without a call. A click, a key
      or a button of the panel on the tab takes it over, and a call that was running then ends as refused. While the
@@ -386,7 +390,7 @@ window size, and any tool that drives the YouTube player.
   sign-in is read; another agent's and the person's tab, http, private addresses and a redirect to one are refused;
   take over by button, click, key and reload; Stop; secret fields in text, reading and picture: every way to name one, times
   password, card, code and key, times input, text area and `contenteditable`, on the page, in a shadow tree and in a
-  frame, with a field that is no secret as the counter-check; fields in doubt; a page that replaces built-in functions; refs; the limits; a page that hangs; clicking and typing refused. The app itself is not started.
+  frame, with a field that is no secret as the counter-check; what stands beside a card, times 13 ways to have one; fields in doubt; a page that replaces built-in functions; refs; the limits; a page that hangs; clicking and typing refused. The app itself is not started.
 - **Desktop e2e (real Electron):** a hidden agent tab is captured non-blank; trusted click and typing reach a fixture
   page; the indicator bar and Take over work; the product window cannot be reached.
 - **Journey with a fake agent**, run twice: as a Heinzel in a chat turn (fake model, direct tools, MCP endpoint off)
