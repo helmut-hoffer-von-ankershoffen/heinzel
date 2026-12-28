@@ -120,9 +120,11 @@ list is short, and the list is short enough to be read.
     before the run starts, without network and for a minute at most. Any other answer than its yes ends the run before an
     AI is asked, with the reason in the chat; so does a Mac on which commands are off. The record itself refuses both
     without the person's yes: a Heinzel proposes them on a card, a changed value is a new yes, and `hz` at a terminal asks
-    too, because an agent types there as well. No name that means something to hz, a shell or a program is taken, nor one
-    that sounds like a secret: the values are plain text. They tell the job's own programs what they may do; they are no
-    fence, for a command line can set a name anew for what it starts.
+    too, because an agent types there as well. An Undo that would change them is a press on its button in the app; said
+    in a chat or typed at a terminal, it takes back nothing. No name that hz sets itself is taken, nor many by which a
+    shell or a program would load something else, nor one that sounds like a secret: the values are plain text. They
+    tell the job's own programs what they may do; they are no fence, for a command line can set a name anew for what it
+    starts.
 13. **No preview flag** (ADR 0115): without a job nothing runs, and without a yes nothing is used.
 
 ### Consequences

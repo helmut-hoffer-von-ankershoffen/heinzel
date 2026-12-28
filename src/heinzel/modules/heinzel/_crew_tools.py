@@ -760,7 +760,8 @@ class CrewTools(NoteTools):
         Raises:
             HeinzelError: If its name is somebody's, or this answer has made enough; the text is for the model.
         """
-        if not isinstance(asked, NewHeinzel) or access.may or asked.jobs[0].setup or not self._at_once():
+        fixes = isinstance(asked, NewHeinzel) and any(job.setup for job in asked.jobs)
+        if not isinstance(asked, NewHeinzel) or access.may or fixes or not self._at_once():
             return super()._ask(asked, access, why, needs)
         self._crew.refuse_taken(asked.name)
         if sum(told.before is None for told in self._did.values()) >= MOST:

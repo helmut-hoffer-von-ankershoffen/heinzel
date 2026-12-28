@@ -5,10 +5,12 @@ into the environment of each command of a run; the model never sets them. And on
 begins: ends it with anything but 0, the run is left out, at no cost.
 
 A Heinzel can propose both. They count only by its person's yes on a card, and another value is a new yes: `needs_a_yes`
-is asked where a job is saved, whoever wants to save it.
+is asked where a job is saved, whoever wants to save it, and `undo_needs_a_press` where a change is taken back.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
+
+__lazy_modules__ = ["heinzel.modules.heinzel._job_records"]
 
 import re
 from collections.abc import Mapping, Sequence
@@ -17,6 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final
 from pydantic import ConfigDict, Field, JsonValue, StringConstraints, ValidationError, field_validator, model_validator
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._job_records import PRESSES
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -54,6 +57,7 @@ _OF_HZ: Final = frozenset(
 )
 _OF_PROGRAMS: Final = re.compile(
     r"(?:HZ|HEINZEL|GIT|LC|LD|DYLD|BASH|PYTHON|NODE|PERL|PERL5|RUBY|NPM|SSH)(?:_.*|OPT|LIB|HOME|PATH)?"
+    r"|PYTHON.*|(?:GNU)?MAKEFLAGS|MFLAGS"
 )
 """How the names begin that hz sets itself, or by which a program would load something else."""
 _A_SECRET: Final = re.compile(r"(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?)(?:_|$)")
@@ -157,18 +161,33 @@ def with_setup(before: "HeinzelJob | None", fields: Mapping[str, Any]) -> dict[s
     return rest | {"setup": now.model_dump() if now is not None else None}
 
 
-def needs_a_yes(before: "HeinzelJob | None", job: "HeinzelJob", author: "Author") -> None:
-    """Refuse to save other fixed words than its person has seen, whoever forgot to ask.
+def needs_a_yes(before: "HeinzelJob | None", job: "HeinzelJob", author: "Author", way: str) -> None:
+    """Refuse to save other fixed words than its person has seen, whoever forgot to ask. `way`: how this one came in.
 
     Raises:
-        HeinzelError: If a Heinzel wrote them, or a talk with one, and nobody pressed yes on a card with them.
+        HeinzelError: If they come from a Heinzel, a talk with one or a terminal, without a yes on a card with them.
     """
     if setup_of(before) == setup_of(job) or author.asked or author.born_in is not None:
         return
-    if author.by == "person" and author.turn is None and author.said_to is None and not author.birth:
+    by_hand = author.by == "person" and author.turn is None and author.said_to is None and not author.birth
+    if by_hand and way in PRESSES:
         return
     msg = "What stands fixed for the runs of a job changes only by your person's yes on a card; propose it there"
     raise HeinzelError(msg)
+
+
+def undo_needs_a_press(way: str, *, same: bool) -> None:
+    """Refuse an Undo that brings other fixed words, unless it is a press. `way`: how it came in; `same`: it does not.
+
+    Raises:
+        HeinzelError: If it was said in a chat or typed at a terminal; the text is for whoever did.
+    """
+    if not same and way not in PRESSES:
+        msg = (
+            "Nothing was taken back: with it, other words would stand fixed for the runs of a job, and only your "
+            "person's press does that. The Undo button is with this change on the Heinzel's page in the app"
+        )
+        raise HeinzelError(msg)
 
 
 def words_for(job: "HeinzelJob", run: "JobRun") -> dict[str, str]:
@@ -206,6 +225,7 @@ __all__ = [
     "needs_a_yes",
     "setup_lines",
     "setup_of",
+    "undo_needs_a_press",
     "with_setup",
     "words_for",
 ]

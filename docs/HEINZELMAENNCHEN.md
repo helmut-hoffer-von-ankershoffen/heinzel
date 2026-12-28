@@ -285,7 +285,7 @@ use, say so: "if you miss it, not after nine". Then it is left out, and the chat
 For a job that runs programs of your own, ask the Heinzel to set a few words for each of its runs, such as `REHEARSAL=1`
 or `RUN={run}`, hz's own name for the run, and one command that is asked first: if it says no, the run is left out at no
 cost, and you read why. hz sets the words, not the AI, and only after your press on a card; each other value is a new
-press. They are plain text and no place for a password.
+press, and so is taking one back: press Undo on its page. They are plain text and no place for a password.
 
 You can say it to any other Heinzel too: "Anton should only come every two hours, and never at night". A card shows how
 Anton's job would be and how it is, and one press changes it. Pausing Anton, starting him again and retiring him are

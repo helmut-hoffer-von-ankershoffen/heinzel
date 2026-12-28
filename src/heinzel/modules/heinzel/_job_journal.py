@@ -395,7 +395,7 @@ class JobJournal:
             before = self._job(session, facts.jobs[job.job_id]) if job.job_id in facts.jobs else None
             if before == job:
                 return job
-            needs_a_yes(before, job, author)
+            needs_a_yes(before, job, author, self.crud.repository.authentication)
             if before is None and len(facts.jobs) >= MAX_JOBS:
                 msg = f"A Heinzel can have {MAX_JOBS} jobs; remove one first"
                 raise HeinzelError(msg)
@@ -435,7 +435,7 @@ class JobJournal:
                 self._job(session, facts.jobs[job_id]), job_id in facts.paused, until=facts.until.get(job_id)
             )
             job = seen(HeinzelJob.model_validate(before.job.model_dump() | fields))
-            needs_a_yes(before.job, job, author)
+            needs_a_yes(before.job, job, author, self.crud.repository.authentication)
             if saw is not None:
                 still_as_seen(before.job, saw, job)
             now = StandingJob(

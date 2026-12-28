@@ -8,12 +8,15 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _job_runs
 from heinzel.modules.heinzel._change_models import Author
+from heinzel.modules.heinzel._changes import Changes
+from heinzel.modules.heinzel._crew_undo import take_back
 from heinzel.modules.heinzel._job_fields import as_stored
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen, NewHeinzel
 from heinzel.modules.heinzel._job_setup import JobSetup, changed_setup, needs_a_yes, setup_lines, words_for
+from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from tests.unit.modules.heinzel_change_test import helga
-from tests.unit.modules.heinzel_crew_test import WATER, crew
+from tests.unit.modules.heinzel_crew_test import NIGHT, WATER, crew
 from tests.unit.modules.heinzel_job_operations_test import (
     TASK,
     TITLE,
@@ -40,7 +43,11 @@ def change(house, **said) -> str:
 
 def of(crew, name: str) -> HeinzelJob:
     with crew.helga.user.local("cli"):
-        return JobJournal(crew.helga.crud).jobs(crew.named(name).session)[0].job
+        return JobJournal(crew.helga.crud).jobs(person(crew, name).session)[0].job
+
+
+def person(crew, name: str):
+    return crew.helga if name == "Helga" else crew.named(name)
 
 
 def yes(house) -> None:
@@ -61,6 +68,8 @@ def yes(house) -> None:
         (["BASH_ENV=x"], "means something to hz"),
         (["NODE_OPTIONS=x"], "means something to hz"),
         (["HZ_STATE_DIR=x"], "means something to hz"),
+        (["PYTHONSTARTUP=x"], "means something to hz"),
+        (["MAKEFLAGS=x"], "means something to hz"),
         (["SITE_TOKEN=x"], "sounds like a secret"),
         (["API_KEY=x"], "sounds like a secret"),
         (["lower=x"], "pattern"),
@@ -108,13 +117,26 @@ def test_a_job_without_any_is_stored_as_before():
 )
 def test_the_journal_itself_lets_nobody_but_the_person_write_it(author, counts):
     new = JOB.model_copy(update={"setup": REHEARSAL})
-    needs_a_yes(new, new, author)
+    needs_a_yes(new, new, author, "web-session")
     if counts:
-        needs_a_yes(JOB, new, author)
+        needs_a_yes(JOB, new, author, "web-session")
         return
     for before, after in ((JOB, new), (new, JOB), (None, new)):
         with pytest.raises(HeinzelError, match="only by your person's yes"):
-            needs_a_yes(before, after, author)
+            needs_a_yes(before, after, author, "web-session")
+
+
+@pytest.mark.parametrize(("way", "counts"), [("web-session", True), ("web-device", True), ("cli", False)])
+def test_the_journal_itself_knows_a_terminal_from_a_press(house, way, counts):
+    house.job()
+    with house.user.local(way):
+        if counts:
+            house.journal.update(house.session, "blog", {"setup": REHEARSAL}, Author())
+        else:
+            with pytest.raises(HeinzelError, match="only by your person's yes"):
+                house.journal.update(house.session, "blog", {"setup": REHEARSAL}, Author())
+        house.journal.update(house.session, "blog", {"task": "Say it shorter."}, Author())
+    assert house.journal.jobs(house.session)[0].job.setup == (REHEARSAL if counts else None)
 
 
 def test_a_heinzel_proposes_it_for_its_own_job_and_each_other_value_is_a_new_yes(house):
@@ -196,6 +218,97 @@ def test_a_terminal_makes_no_new_job_that_would_run_without_it(through):
     with pytest.raises(HeinzelError, match="Save the job first"):
         through("save-job", way="cli", task=TASK, at=["08:00"], fixed=["REHEARSAL=1"])
     assert through("jobs").jobs == []
+
+
+# Undo -----------------------------------------------------------------------------------------------------------------
+
+
+def press(crew, name: str, fixed: list[str] | None) -> HeinzelJob:
+    """Its person saves these fixed words for its one job in the app."""
+    job = of(crew, name).model_copy(update={"setup": changed_setup(None, fixed, None) if fixed else None})
+    with crew.helga.user.local("web-session"):
+        return JobJournal(crew.helga.crud).save(crew.named(name).session, job)
+
+
+@pytest.mark.parametrize("name", ["Helga", "Anton"])
+@pytest.mark.parametrize("by_id", [False, True])
+def test_undo_in_the_chat_leaves_what_stands_fixed_and_names_the_button(crew, name, by_id):
+    """An undo in words took the rehearsal away at once, so the next run would have been a real one."""
+    wish = {"fixed": ["REHEARSAL=1"]} | ({} if name == "Helga" else {"name": name})
+    crew.tools()("heinzel_change", **wish)
+    [ask] = crew.helga("jobs").asks
+    crew.helga("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
+    one = person(crew, name)
+    [change] = one.changes()
+    undo = {"undo": change.change_id if by_id else "last"} | ({} if name == "Helga" else {"name": name})
+    with pytest.raises(HeinzelError, match="The Undo button is with this change"):
+        crew.tools("undo that please")("heinzel_change", **undo)
+    assert setup_lines(of(crew, name).setup) == ["REHEARSAL=1"]
+    assert len(one.changes()) == 1
+    one.undo(change)
+    assert of(crew, name).setup is None
+
+
+@pytest.mark.parametrize("by", [Author(), Author(turn="turn-9"), Author(said_to=("s", "turn-9"))])
+def test_an_undo_said_in_a_chat_of_the_app_is_no_press(crew, by):
+    press(crew, "Anton", ["REHEARSAL=1"])
+    anton = crew.named("Anton")
+    [change] = anton.changes()
+    with crew.helga.user.local("web-session"), pytest.raises(HeinzelError, match="Undo button"):
+        take_back(None, crew.helga.crud, anton.session, change.change_id, [], by)
+    assert setup_lines(of(crew, "Anton").setup) == ["REHEARSAL=1"]
+
+
+def test_undo_at_a_terminal_leaves_what_stands_fixed_and_a_press_brings_it_back(crew):
+    for way in ("REHEARSAL=0", "REHEARSAL=1"):
+        wish = {"name": "Anton", "fixed": [way]}
+        crew.tools()("heinzel_change", **wish)
+        [ask] = crew.helga("jobs").asks
+        crew.helga("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
+    anton = crew.named("Anton")
+    change = anton.changes()[0]
+    with pytest.raises(HeinzelError, match="Undo button"):
+        anton.undo(change, way="cli")
+    assert setup_lines(of(crew, "Anton").setup) == ["REHEARSAL=1"]
+    anton.undo(change, way="web-device")
+    assert setup_lines(of(crew, "Anton").setup) == ["REHEARSAL=0"]
+
+
+def test_undo_of_anything_else_counts_at_once_and_leaves_what_stands_fixed(crew):
+    press(crew, "Anton", ["REHEARSAL=1"])
+    before = of(crew, "Anton")
+    crew.tools()("heinzel_change", name="Anton", every_minutes=120)
+    assert of(crew, "Anton") != before
+    crew.tools("undo")("heinzel_change", undo="last")
+    assert of(crew, "Anton") == before
+
+
+def test_a_removed_job_comes_back_in_the_chat_with_what_stood_fixed(crew):
+    press(crew, "Anton", ["REHEARSAL=1"])
+    before = of(crew, "Anton")
+    crew.tools()("heinzel_change", name="Anton", job_is="gone")
+    crew.tools("undo")("heinzel_change", undo="last")
+    assert of(crew, "Anton") == before
+
+
+def test_the_first_fixed_words_of_a_job_made_later_have_an_undo(crew):
+    """Its first record said nothing of them, so hz took them for what was always there."""
+    session = crew.helga.session
+    with crew.helga.user.local("web-session"):
+        journal = JobJournal(crew.helga.crud)
+        journal.save(session, JOB)
+        journal.update(session, "blog", {"setup": REHEARSAL, "thinking": "quick"}, Author("heinzel", asked=True))
+        change = Changes(crew.helga.crud, session).seen().changes[0]
+        assert change.no_undo == ""
+        Changes(crew.helga.crud, session).undo(change.change_id, [])
+        assert next(each.job for each in journal.jobs(session) if each.job.job_id == "blog") == JOB
+
+
+def test_a_heinzel_made_without_a_card_gets_no_fixed_words_in_any_of_its_jobs(crew):
+    jobs = [JOB, JOB.model_copy(update={"job_id": "two", "title": "Two", "setup": REHEARSAL})]
+    new = NewHeinzel(name="Nele", role=NIGHT["role"], appearance=HeinzelAppearance(), jobs=jobs)
+    with crew.helga.user.local("web-session"), pytest.raises(HeinzelError, match="only by your person's yes"):
+        JobJournal(crew.helga.crud).make("said-1", new, after_reading=False)
 
 
 # In a run -------------------------------------------------------------------------------------------------------------

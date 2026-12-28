@@ -14,6 +14,7 @@ back. A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_undo",
+    "heinzel.modules.heinzel._change_traces",
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
@@ -31,7 +32,6 @@ __lazy_modules__ = [
 ]
 
 import contextlib
-import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -52,11 +52,12 @@ from heinzel.modules.heinzel._change_models import (
     UndoOffer,
     What,
 )
+from heinzel.modules.heinzel._change_traces import LOST, still_there, words_in
 from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
-from heinzel.modules.heinzel._job_setup import setup_lines, setup_of
+from heinzel.modules.heinzel._job_setup import setup_lines, setup_of, undo_needs_a_press
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
@@ -79,10 +80,6 @@ TOGETHER: Final = timedelta(minutes=5)
 _JOB_KINDS: Final = frozenset({SAVED, PAUSED, RESUMED, REMOVED})
 _COMES_AND_GOES: Final = frozenset({"job", "entry", "artifact"})
 _SHORT: Final = 120
-_LONG: Final = 4
-"""A word of so many letters is also found inside another one: “dinner” in “dinners”."""
-_WIDE: Final = "\u2e80"
-"""From here on a sign is a word or nearly one, as in Chinese or Japanese, and no blank stands between them."""
 
 type Thing = tuple[Literal["role", "profile", "job", "entry", "talk", "artifact"], str]
 """What a record is about; a job, an entry of its own schedule and an artifact with its id."""
@@ -246,34 +243,6 @@ def _steps(
     return list(found.values()), state
 
 
-def _words(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.casefold()))
-
-
-def _still_there(words: set[str], text: str) -> set[str]:
-    """Those of `words` that stand in `text`, also with a letter more or less.
-
-    A long word is still there as long as one half of it is: so in a language without spaces, or in a title of one
-    word, a sign put anywhere does not make it another text.
-    """
-    text = text.casefold()
-    now = _words(text)
-
-    if _LOST in words:  # nobody can tell which words it brought, so it may be any of them
-        return now
-
-    def there(word: str) -> bool:
-        half = len(word) // 2
-        least = 2 if any(each >= _WIDE for each in word) else 5
-        return (
-            word in now
-            or (len(word) >= _LONG and word in text)
-            or (half >= least and (word[:half] in text or word[half:] in text))
-        )
-
-    return {word for word in words if there(word)}
-
-
 def _undone(steps: Sequence[_Step], more: Iterable[str] = ()) -> frozenset[str]:
     """The changes that were taken back, and `more`; an Undo that was itself taken back takes nothing back any more."""
     undone = set(more)
@@ -308,8 +277,6 @@ _HAS: Final["dict[str, tuple[What, ...]]"] = {
     "artifact": ("called", "shows", "place", "size", "order", "every"),
 }
 """What there is of each thing, for a record whose words can't be read any more."""
-_LOST: Final = ""
-"""Stands for the words of a text that was written after a read and can't be read any more."""
 _SHOWN: Final["tuple[What, ...]"] = ("role", "name", "look", *_HAS["job"], *_HAS["talk"], *_HAS["artifact"])
 _TELLS: Final = {
     "needs-you": "a notification when something needs you",
@@ -542,13 +509,13 @@ class Changes:
                 text, was = after.get(what, _NOTHING)[1], read.before.get(what, _NOTHING)[1]
                 marked, brought = step.marked("after_reading") or (named and what == "name"), left.get(key, set())
                 if what not in after and read.damaged:
-                    left[key] = brought | ({_LOST} if marked and not after else set())
+                    left[key] = brought | ({LOST} if marked and not after else set())
                     continue
                 if not read.damaged:
                     stood[*key, was] = brought
                 if (*key, text) not in stood:
-                    now = _words(text)
-                    stood[*key, text] = _still_there(brought, text) | ((now - _words(was) or now) if marked else set())
+                    now = words_in(text)
+                    stood[*key, text] = still_there(brought, text) | ((now - words_in(was) or now) if marked else set())
                 left[key] = stood[*key, text]
             for what, (_, text) in after.items():
                 # Also what is no difference: a job is born without a level of thinking, and that stands from then on.
@@ -604,14 +571,18 @@ class Changes:
 
     # Undo -------------------------------------------------------------------------------------------------------------
 
-    def undo(self, change_id: str, also: Sequence[str], *, newest: str = "", by: Author = THE_PERSON) -> HeinzelChanges:
+    def undo(
+        self, change_id: str, also: Sequence[str], *, newest: str = "", by: Author | None = None
+    ) -> HeinzelChanges:
         """Bring back what was there before one change; `also` names the later ones that go with it, as they were shown.
 
         Twice is once. `newest`: the newest change of all that was shown, so that a press sent again much later does
         not undo what the person has brought back since. `by`: in which chat and turn they said it, if not with a press.
+        What stands fixed for the runs of a job comes back by a press alone.
 
         Raises:
-            HeinzelError: If there is no such change or no Undo for it, or others would go than the ones named.
+            HeinzelError: If there is no such change or no Undo for it, others would go than the ones named, or only a
+                press may do it.
         """
         with self._crud.repository.control_writer(self._session) as writer:
             events = self._crud.repository.control_read(self._session).events
@@ -637,7 +608,8 @@ class Changes:
                     named = " ".join(f"--also {each}" for each in going)
                     msg = f"With it goes: {more}. Say so to undo it: {named}" if going else _LOOK_AGAIN
                     raise HeinzelError(msg)
-                author = replace(by, undoes=(change_id, *going), after_reading=plan.read)
+                self._pressed_if_fixed(steps, plan, said=by is not None)
+                author = replace(by or THE_PERSON, undoes=(change_id, *going), after_reading=plan.read)
                 self._write(writer, plan, self._now(steps[at].thing, now), author)
         return self.seen()
 
@@ -684,18 +656,30 @@ class Changes:
         old, last = dict(today), dict["What", _Step]()
         for what in touched if today else _SHOWN:
             made = (self._read(each) for each in reversed(left))
-            source = next((read for read in made if read.damaged or what in read.differs), None)
+            source = next(
+                (read for read in made if read.damaged or what in read.differs or read.step.kind == "made"), None
+            )
             if (words := source or self._read(first)).damaged:
                 return _GONE
             if (value := (words.after if source else words.before).get(what)) is not None:
                 old[what] = value
-            if source:
+            if source and what in source.differs:
                 last[what] = source.step
         differs: list[What] = [what for what in _SHOWN if what in old and old[what][0] != today.get(what, _NOTHING)[0]]
         if not differs:
             return "It is like before again already"
         read = any(last[what].marked("after_reading") for what in differs if what in last)
         return _Plan(step, also, old, differs, today, read=read)
+
+    def _pressed_if_fixed(self, steps: Sequence[_Step], plan: "_Plan", *, said: bool) -> None:
+        """Hold an Undo that would leave other fixed words for the runs of a job than stand, or stood when it went."""
+        if plan.step.thing[0] != "job" or plan.old is None:
+            return
+        last = next(each for each in reversed(steps) if each.thing == plan.step.thing)
+        stood = self._now(last.thing, lambda _: last.after if last.after.saved is not None else last.before)
+        way = "" if said else self._crud.repository.authentication
+        same = "setup" in stood and stood["setup"][0] == plan.old.get("setup", _NOTHING)[0]
+        undo_needs_a_press(way, same=same)
 
     def _write(self, writer: SessionWriter, plan: "_Plan", today: Fields, author: Author) -> None:
         """Write the old words as a new record.
