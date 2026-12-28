@@ -49,10 +49,14 @@ _MORE: Final = {
         r"soll|sollte|wird|werden|hat|hast|habe|haben|bin|bist|war|in|am|bei|nach|über|einem|einer|kein|keine|hallo|"
         r"danke|ja|nein|auch|noch|schon|dann|aber|oder|wenn|dass|gib|viel|viele|schreib|lies|finde|schick|nenne|hilf|bis|"
         r"steht|stehen|liegt|liegen|zeige|unser|unsere|unseren|unserer|moin|servus|"
-        r"guten?\s+(?:morgen|tag|abend|nacht))\b|\w*[äöüß]\w*"
+        r"guten?\s+(?:morgen|tag|abend|nacht))\b|\b[^\Wäöüß]*+[äöüß]\w*"
     ),
 }
-"""More of them, for a short question such as “How are you?”."""
+"""More of them, for a short question such as “How are you?”.
+
+A word with an umlaut is looked for from its beginning only. From each of its letters a pasted key of 4,000 signs took
+15 ms, and each question asks this of many messages.
+"""
 _OTHERS: Final = re.compile(
     r"\b(?:le|la|les|une|est|que|quoi|quel|quelle|pour|dans|je|tu|vous|qui|pas|avec|et|ce|el|los|las|una|por|para|con|"
     r"como|cómo|qué|está|yo|il|gli|che|non|sono|di|het|een|wat|niet|ik|je|voor|hoe|os|não|uma|você|isso|jest|nie|co|"
