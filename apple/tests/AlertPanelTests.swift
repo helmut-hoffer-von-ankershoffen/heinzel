@@ -20,6 +20,8 @@ final class MadeUpHz {
     var opened: [String] = []
     var veiled = false
     var meeting = false
+    var present = true
+    var hidesTitles = false
     var now = Date(timeIntervalSince1970: 1_800_000_000)
 
     func answer(_ path: String, _ body: String?, _ post: Bool) -> Data? {
@@ -30,12 +32,12 @@ final class MadeUpHz {
             let ids = said["alert_ids"] as? [String] ?? []
             up.removeAll { ids.contains($0["alert_id"] as? String ?? "") }
         }
-        return try? JSONSerialization.data(withJSONObject: ["up": up, "next": NSNull()])
+        return try? JSONSerialization.data(withJSONObject: ["up": up, "next": NSNull(), "hide_titles": hidesTitles])
     }
 
     func model() -> AlertModel {
         AlertModel(wiring: AlertWiring(request: { self.answer($0, $1, $2) }, open: { self.opened.append($0) },
-                                       veiled: { self.veiled }, waits: { self.meeting }),
+                                       veiled: { self.veiled }, waits: { self.meeting }, present: { self.present }),
                    clock: { self.now })
     }
 
@@ -60,6 +62,11 @@ struct AlertPanelTests {
         await shieldAndAnswers()
         await opening()
         await staysAway()
+        await openingUnanswered()
+        await hiddenByTheSetting()
+        await unseen()
+        try await othersRead()
+        await tallList()
         await lostHz()
         window()
         if CommandLine.arguments.count > 1 { try await pictures(URL(filePath: CommandLine.arguments[1])) }
@@ -129,10 +136,108 @@ struct AlertPanelTests {
         precondition(model.windowShown && !model.ready)
         model.locked = true
         precondition(!model.windowShown)
+        wake(hz, model)
+        precondition(model.ready)
+        // Back from the lock screen the buttons rest again.
         model.locked = false
+        model.tick()
+        precondition(model.windowShown && !model.ready)
+        await model.say(.gotIt)
+        precondition(hz.answers.isEmpty)
         hz.veiled = true
         model.tick()
         precondition(model.veiled && model.windowShown)
+    }
+
+    @MainActor static func openingUnanswered() async {
+        let hz = MadeUpHz()
+        let model = hz.model()
+        hz.up = [MadeUpHz.alert("a")]
+        await model.refresh()
+        wake(hz, model)
+        hz.reachable = false
+        await model.open(model.up[0])
+        precondition(hz.answers == [["open", "a"]] && hz.opened.isEmpty && model.windowShown && !model.busy)
+    }
+
+    /// The countdown has read nothing, or is off: the setting comes with the alerts.
+    @MainActor static func hiddenByTheSetting() async {
+        let hz = MadeUpHz()
+        let model = hz.model()
+        hz.up = [MadeUpHz.alert("a")]
+        hz.hidesTitles = true
+        await model.refresh()
+        precondition(model.windowShown && model.veiled && model.shown.isEmpty)
+        model.tick()
+        precondition(model.veiled)
+        hz.hidesTitles = false
+        await model.refresh()
+        precondition(!model.veiled && model.shown.count == 1)
+    }
+
+    /// Nobody at the Mac: the notice stays open, so a phone still gets it.
+    @MainActor static func unseen() async {
+        let hz = MadeUpHz()
+        let model = hz.model()
+        hz.up = [MadeUpHz.alert("a", notice: "n1")]
+        hz.present = false
+        await model.refresh()
+        precondition(model.windowShown && !hz.asked.contains { $0.path.hasPrefix("/api/system/notify") })
+        hz.present = true
+        await model.acknowledge()
+        precondition(hz.asked.contains { $0.path == "/api/system/notify/ack?ids=n1" })
+    }
+
+    /// The window's picture before others is the same whatever the private words are.
+    @MainActor static func othersRead() async throws {
+        func look(_ alerts: [[String: Any]], veiled: Bool) async -> (heading: String, picture: Data) {
+            let hz = MadeUpHz()
+            hz.up = alerts
+            hz.veiled = veiled
+            let model = hz.model()
+            await model.refresh()
+            wake(hz, model)
+            return (model.heading, picture(model, .light))
+        }
+        let one = [MadeUpHz.alert("a")]
+        let other = [MadeUpHz.alert("a", title: "Salaries", line: "a secret", writer: "Somebody")]
+        let two = one + [MadeUpHz.alert("b", title: "Price", writer: nil)]
+        let others = other + [MadeUpHz.alert("b", title: "Another", line: "more secrets", writer: nil)]
+        for (plain, secret, heading) in [(one, other, "Helmi has something for you"),
+                                         (two, others, "Helmi has something for you")] {
+            let first = await look(plain, veiled: true)
+            let second = await look(secret, veiled: true)
+            precondition(first.heading == heading && second.heading == heading)
+            precondition(first.picture == second.picture)
+            let seen = await look(plain, veiled: false)
+            let told = await look(secret, veiled: false)
+            precondition(seen.picture != told.picture)
+        }
+        let seen = await look(two, veiled: false)
+        precondition(seen.heading == "2 things you asked to be alerted to")
+    }
+
+    @MainActor static func tallList() async {
+        _ = NSApplication.shared
+        let hz = MadeUpHz()
+        var long = MadeUpHz.alert("a")
+        let words = String(repeating: "words that fill more than one line of the window ", count: 4)
+        long["line"] = words
+        long["before"] = (1...6).map { ["writer": "Nele", "line": words, "at": "2027-01-15T08:0\($0):00Z"] }
+        hz.up = [long]
+        let model = hz.model()
+        await model.refresh()
+        let height = NSHostingView(rootView: AlertView(model: model)).fittingSize.height
+        precondition(height > AlertView.listHeight && height < AlertView.listHeight + 300, "\(height)")
+    }
+
+    @MainActor static func picture(_ model: AlertModel, _ scheme: ColorScheme, art: CountdownArt = .shared) -> Data {
+        let renderer = ImageRenderer(content: AlertView(model: model, art: art).environment(\.colorScheme, scheme))
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { preconditionFailure("no picture") }
+        return png
     }
 
     @MainActor static func lostHz() async {
@@ -173,12 +278,8 @@ struct AlertPanelTests {
                 let model = hz.model()
                 await model.refresh()
                 wake(hz, model)
-                let renderer = ImageRenderer(content: AlertView(model: model, art: art).environment(\.colorScheme, scheme))
-                renderer.scale = 2
-                guard let image = renderer.cgImage,
-                      let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-                else { preconditionFailure("no picture") }
-                try png.write(to: directory.appending(path: "alert-\(name)-\(scheme == .dark ? "dark" : "light").png"))
+                try picture(model, scheme, art: art)
+                    .write(to: directory.appending(path: "alert-\(name)-\(scheme == .dark ? "dark" : "light").png"))
             }
         }
     }
