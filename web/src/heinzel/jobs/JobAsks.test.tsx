@@ -59,7 +59,7 @@ it("asks for access with what is new, and one press allows exactly this text", a
     digest: "a".repeat(64),
     yes: true,
   });
-  expect(screen.getByRole("region", { name: "Pip asks you" })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("region", { name: "Pip asks you" })).toHaveFocus());
 });
 
 it("tells what is new from what it has, and names what it would lose", async () => {

@@ -2977,8 +2977,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.
-         * @description Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.
+         * Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.
+         * @description Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.
          */
         post: operations["heinzel_profile"];
         delete?: never;

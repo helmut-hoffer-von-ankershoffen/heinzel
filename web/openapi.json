@@ -55809,7 +55809,7 @@
     },
     "/heinzel/profile": {
       "post": {
-        "description": "Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.",
+        "description": "Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.",
         "operationId": "heinzel_profile",
         "requestBody": {
           "content": {
@@ -55843,7 +55843,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.",
+        "summary": "Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.",
         "tags": [
           "heinzel"
         ]

@@ -94,7 +94,7 @@ def register_profile(module: Module) -> None:
             ),
         ] = None,
     ) -> SessionSnapshot:
-        """Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name."""
+        """Save this Heinzel's name or look over the profile revision you saw, or only the parts you name."""
         only: dict[str, Any] = {} if parts is None else {"parts": parts}  # an hz in memory may know none yet
         change = service.profile(session_id, request_id, expected_revision, name=name, appearance=appearance, **only)
         return _told(kernel, change)

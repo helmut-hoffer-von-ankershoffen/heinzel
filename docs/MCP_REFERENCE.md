@@ -688,7 +688,7 @@ Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind:
 
 ## `heinzel_profile`
 
-Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.
+Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.
 
 Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null}`.
 

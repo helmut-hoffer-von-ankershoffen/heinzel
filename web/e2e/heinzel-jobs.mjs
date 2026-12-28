@@ -383,7 +383,8 @@ function workspace({
     },
     "/api/heinzel/restore": ({ session_id }) => {
       now.done = now.done.map((one) => (one.session_id === session_id ? { ...one, stands: "undone" } : one));
-      return { ...session(), session_id, name: now.done.find((one) => one.session_id === session_id)?.name ?? "Pip" };
+      const { name = "Pip", look = null } = now.done.find((one) => one.session_id === session_id) ?? {};
+      return { ...session(), session_id, name, ...(look && { appearance: look }) };
     },
     "/api/heinzel/own-schedule": (_, query) => ({
       session_id: query.get("session_id"),

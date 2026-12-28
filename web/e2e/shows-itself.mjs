@@ -249,7 +249,7 @@ async function desk() {
   const list = await beside("/heinzel", 2, ["{name}"]);
   await press(mine, "Change Helmi");
   await mine.getByText("Saved: a blue hat.").first().waitFor();
-  took.hat = await everywhere(hz, "hat", [{ ...own, words: ["A blue hat"] }, list]);
+  took.hat = await everywhere(hz, "hat", [{ ...own, words: ["a blue hat"] }, list]);
   assert.equal(hz.now.look.hat, "blue");
   await picture("1-hat");
   await press(mine, "Undo: A blue hat");
@@ -326,7 +326,7 @@ async function phone() {
   await page.goto(at_(`/?chat=${helmi}`));
   await press(page, "Change Helmi");
   await page.getByText("Saved: a blue hat.").first().waitFor();
-  took["on a phone"] = await everywhere(hz, "phone-chat", [{ page, many: 3, words: ["A blue hat"] }]);
+  took["on a phone"] = await everywhere(hz, "phone-chat", [{ page, many: 3, words: ["a blue hat"] }]);
   if (pictures) await page.screenshot({ path: `${pictures}/phone-chat-${engine}.png` });
   await press(page, "Open Helmi");
   await page.getByRole("heading", { level: 1, name: "Helmi" }).waitFor();
