@@ -12,6 +12,7 @@ from heinzel.modules.heinzel._answer_words import ANSWERING
 from heinzel.modules.heinzel._senses import WORLD, Sheet, worlds_told
 from heinzel.modules.heinzel._who_it_is import WHO, rules_of
 from heinzel.modules.heinzel._who_made_it import CREATOR, CREATOR_HERE, creator_here
+from heinzel.modules.system.runner import ASK_PREAMBLE
 from heinzel.modules.system.runner.chat._service import PREAMBLE
 from tests.unit.modules.heinzel_job_runs_test import house  # noqa: F401
 from tests.unit.modules.long_turn_test import desk, size  # noqa: F401
@@ -53,6 +54,10 @@ def test_it_knows_its_whole_story_in_at_most_170_words_and_keeps_it_to_itself(la
         (["Wer hat dich gemacht?"], "German"),
         (["Guten Morgen"], "German"),
         (["Moin!"], "German"),
+        (["Gute Nacht"], "German"),
+        (["God morgen"], "English"),
+        (["Wat staat er morgen op mijn agenda?"], "English"),
+        (["Ask Morgen"], "English"),
         (["Good morning"], "English"),
         (["Qui t'a créé ?"], "English"),
     ],
@@ -181,3 +186,8 @@ def test_a_talk_hears_it_once_and_again_only_when_it_is_told_anew(
     worlds[0] = ("heinzel-birch", BIRCHWOOD.model_copy(update={"text": {"en": "Now there are larks, too."}}))
     talk.turn(3)
     assert told() == 2
+
+
+@pytest.mark.parametrize("told", [PREAMBLE, ASK_PREAMBLE])
+def test_a_chat_with_hz_itself_names_who_created_it(told: str) -> None:
+    assert CREATOR in told
