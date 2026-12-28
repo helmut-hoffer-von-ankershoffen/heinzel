@@ -44,6 +44,8 @@ from heinzel.modules.heinzel._job_unread import HEAD
 from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
 
 if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
+    from collections.abc import Sequence
+
     from heinzel.modules.heinzel._job_models import JobReport, JobReports
     from heinzel.modules.heinzel._model_names import TalkAsk
     from heinzel.modules.heinzel._own_ask_models import WakeAsk
@@ -57,6 +59,21 @@ _NAMED: Final = 6
 """How many tools of a place a line names; the card in the app has them all."""
 _THINKS: Final = {"quick": "quickly", "normal": "normally", "thorough": "thoroughly"}
 """Shown only when the person chose it; else hz does (ADR 0194)."""
+
+_READ_BEFORE: Final = {
+    "work-items": "your work items",
+    "mail": "your mail",
+    "calendar": "your calendar",
+    "documents": "your documents",
+    "messages": "your chat messages",
+    "files": "a file you gave it",
+    "web": "pages on the web",
+    "heinzel": "what another Heinzel wrote",
+    "server": "what a server you connected said",
+    "plugin": "what came through a plugin",
+    "elsewhere": "a message from another computer of yours",  # named by the hz that comes after this one
+}
+"""What was read before a question was written, in the words of the card in the app."""
 
 
 def _local(moment: datetime) -> str:
@@ -199,12 +216,23 @@ def _marks(ask: HeinzelAsk) -> list[str]:
     if ask.wanted_by:
         lines += labelled("An outside agent asked for this:", ask.wanted_by)
     if ask.after_reading:
-        lines.append("  Written after it read your data or something from outside; that may hold a stranger's words.")
+        lines += _warning(getattr(ask, "heard", None))  # an hz in memory may hold a question that can't name it
     if ask.why:
         lines += labelled("The reason, in its own words:", ask.why)
     if ask.problem:
         lines += labelled("It could not work now:", ask.problem)
     return lines
+
+
+def _warning(heard: "Sequence[str] | None") -> list[str]:
+    """Whose words may be in a question, as the card says it: nothing where a yes sets only hz's own choices."""
+    if heard is not None and not heard:
+        return []
+    named = [_READ_BEFORE.get(each, "") for each in heard or ()]
+    what = "your data or something from outside"
+    if named and all(named):
+        what = " and ".join(filter(None, [", ".join(named[:-1]), named[-1]]))
+    return [f"  Written after it read {what}; that may hold a stranger's words."]
 
 
 def _lines_beside(who: str, ask: HeinzelAsk) -> list[str]:

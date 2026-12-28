@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 
@@ -9,7 +10,9 @@ from heinzel import SessionEvent
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._data_journal import READ, STRANGER
 from heinzel.modules.heinzel._heard_before import heard_before, with_what_was_heard
+from heinzel.modules.heinzel._job_models import Heard
 from heinzel.modules.heinzel._job_records import JOB_ASKED
+from heinzel.modules.heinzel._job_render import _READ_BEFORE, render_ask
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_test import Crew, crew  # noqa: F401
 
@@ -79,3 +82,28 @@ def test_a_hat_after_a_mail_has_no_warning_and_words_have_one_that_names_the_mai
     crew.tools(stranger=True)("heinzel_change", role="Be funny.")
     [words] = [each for each in crew.helga("jobs").asks if each.role is not None]
     assert (words.after_reading, words.heard) == (True, ["mail"])
+
+
+def test_the_terminal_warns_as_the_card_does(crew):  # noqa: F811
+    """It said “may hold a stranger's words” below a hat's colour too, and never whose they could be."""
+    reads_mail(crew)
+    crew.tools(stranger=True)("heinzel_change", look={"hat": "teal"})
+    [hat] = crew.helga("jobs").asks
+    assert "stranger" not in str(render_ask(hat))
+    crew.tools(stranger=True)("heinzel_change", role="Be funny.")
+    [words] = [each for each in crew.helga("jobs").asks if each.role is not None]
+    assert "Written after it read your mail; that may hold a stranger's words." in str(render_ask(words))
+    several = words.model_copy(update={"heard": ["mail", "calendar", "web"]})
+    assert "it read your mail, your calendar and pages on the web; that may" in str(render_ask(several))
+
+
+@pytest.mark.parametrize("heard", [None, ["mail", "a place this hz doesn't know"]])
+def test_the_terminal_warns_in_general_where_hz_cannot_name_it_all(crew, heard):  # noqa: F811
+    crew.tools(stranger=True)("heinzel_change", role="Be funny.")
+    [words] = crew.helga("jobs").asks
+    said = str(render_ask(words.model_copy(update={"heard": heard})))
+    assert "Written after it read your data or something from outside; that may hold a stranger's words." in said
+
+
+def test_the_terminal_has_words_for_every_place():
+    assert set(get_args(Heard)) <= set(_READ_BEFORE)
