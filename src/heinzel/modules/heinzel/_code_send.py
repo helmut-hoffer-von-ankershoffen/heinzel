@@ -1,8 +1,9 @@
 """The commits of a Heinzel leave this Mac: on a card first, and only the press of its person sends them (ADR 0224).
 
 The card names the commit, where it goes and what is different, all of it as hz found it, not as the Heinzel says. The
-press looks again: another commit, another place or a folder that was taken back sends nothing. hz pushes that commit to
-a branch of its own name, never with force, and opens the pull request with the person's own `gh`.
+press looks again: another commit, another place or a folder that was taken back sends nothing. It also asks that place
+what it has, for all it lacks goes along at a push: if that is more than the card names, nothing is sent. hz pushes the
+commit to a branch of its own name, never with force, and opens the pull request with the person's own `gh`.
 
 Nothing of the copy runs meanwhile: no hook, also none of the person's, which would obey files that a command wrote.
 
@@ -17,6 +18,7 @@ __lazy_modules__ = [
 
 import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Annotated, Final
 from urllib.parse import urlsplit
 
@@ -50,6 +52,10 @@ _SHOWN: Final = 60_000
 _GITHUB: Final = re.compile(r"(?:https://|ssh://git@|git@)github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?")
 _SCP: Final = re.compile(r"(?:[^@/]+@)?([^/:@]+):(.+)")
 _SIGNED_IN: Final = re.compile(r"://\S*@")
+_ASKED: Final = "hz-place"
+"""What hz calls the place a branch goes to while it asks what is there."""
+_THERE: Final = ("refs/heads/*", "refs/tags/*")
+"""What counts as being at a place: what its branches and tags lead to."""
 _OUT: Final = GitRunner()
 """git and gh as the person has them, with their own sign-in."""
 
@@ -131,8 +137,8 @@ def _changes(copy: CodeCopy, head: str) -> str:
     for path in copy.git(*plain, "log", "--format=", "--name-only", *how, span, "--").split("\n"):
         if path:
             files.setdefault(path, f"{path}  (changed and put back; its state in between goes along)")
-    every = copy.commits()
-    commits = [each if len(each) <= _LINE else f"{each[:_LINE]}…" for each in every[:_COMMITS]]
+    every = copy.commits(_LINE)
+    commits = every[:_COMMITS]
     if len(every) > _COMMITS:
         commits.append(f"… and {len(every) - _COMMITS} older ones, not shown")
     below = "\n".join(["", f"{_many(len(every), 'commit')}, the newest first:", *commits])
@@ -199,7 +205,9 @@ def leave(kernel: Kernel, copy: CodeCopy, title: str, text: str, *, ask: bool) -
 
 
 def _nothing_else(copy: CodeCopy) -> None:
-    """Refuse to send commits of the person's own along that nobody has outside of this Mac yet.
+    """Refuse a card for work on commits of the person's own that nobody has outside of this Mac yet.
+
+    By what their folder remembers, and without the network: only a press asks the place itself (`_all_there`).
 
     Raises:
         HeinzelError: If there are any.
@@ -217,6 +225,58 @@ def _nothing_else(copy: CodeCopy) -> None:
         raise HeinzelError(msg)
 
 
+def _exactly(to: str) -> tuple[str, ...]:
+    """Settings with which git goes to this very address: the person's may send a push elsewhere than a question."""
+    return ("-c", f"url.{to}.insteadOf={to}", "-c", f"url.{to}.pushInsteadOf={to}")
+
+
+def _all_there(copy: CodeCopy, to: str) -> None:
+    """Refuse to send anything if the place lacks a commit the copy began with: it would go along, on no card.
+
+    What the person's folder remembers of its origin can't tell: git keeps it when the address changes.
+
+    Raises:
+        HeinzelError: If it lacks any, or can't be asked.
+    """
+    try:
+        lacks = _lacking(copy, to)
+    except (CommandFailed, OSError, ValueError) as exc:
+        why = _said(exc) if isinstance(exc, CommandFailed) else "its answer could not be read"
+        msg = f"hz can't tell which commits {to} has already, so nothing was sent: {why}"
+        raise HeinzelError(msg) from None
+    if lacks:
+        msg = (
+            f"{to} does not have {_many(lacks, 'older commit')} this work is built on. They would go along, and the "
+            "card doesn't name them, so nothing was sent. If they may go there, push them yourself first, then ask for "
+            "a new card"
+        )
+        raise HeinzelError(msg)
+
+
+def _lacking(copy: CodeCopy, to: str) -> int:
+    """How many of the commits the copy began with no branch and no tag of the place leads to.
+
+    If the place has commits the copy doesn't know, hz gets those into a folder of its own for as long as it counts,
+    without their files where the place can leave them out.
+    """
+    asks = (*QUIET, *_exactly(to))
+    there = _OUT(git_command(*asks, "ls-remote", "--quiet", "--", to, *_THERE), Path("/"))
+    if copy.base in {line.split("\t")[0] for line in there.splitlines()}:
+        return 0
+    with TemporaryDirectory(prefix="heinzel-code-", ignore_cleanup_errors=True) as folder:
+        own, known, it = Path(folder), Path(copy.path) / ".git", f"--git-dir={folder}"
+        kind = f"--object-format={copy.git('rev-parse', '--show-object-format')}"
+        _OUT(git_command(*QUIET, "init", "--quiet", "--bare", "--template=", kind, folder), own)
+        (own / "objects/info").mkdir(exist_ok=True)
+        (own / "objects/info/alternates").write_text(f"{known / 'objects'}\n", encoding="utf-8")
+        if (known / "shallow").is_file():  # the person's folder has only the newest commits
+            (own / "shallow").write_bytes((known / "shallow").read_bytes())
+        get = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=tree:0", _ASKED)
+        refs = [f"+{each}:{each}" for each in _THERE]
+        _OUT(git_command(*asks, "-c", f"remote.{_ASKED}.url={to}", it, *get, *refs), own)
+        return int(_OUT(git_command(*QUIET, it, "rev-list", "--count", copy.base, "--not", "--all"), own))
+
+
 def _sent(copy: CodeCopy, to: str, commit: str) -> str:
     """Push exactly this commit to the branch of the copy; where it is now.
 
@@ -229,10 +289,11 @@ def _sent(copy: CodeCopy, to: str, commit: str) -> str:
     if copy.head() != commit:
         msg = "There are other commits in the copy now than the card says, so nothing was sent. Ask for a new card"
         raise HeinzelError(msg)
-    _nothing_else(copy)
-    push: Sequence[str | Path] = (f"--git-dir={copy.path}/.git", "push", "--quiet", "--", to)
+    _all_there(copy, to)
+    alone = ("--no-follow-tags", "--recurse-submodules=no")  # whatever the person's settings add to a push
+    push: Sequence[str | Path] = (f"--git-dir={copy.path}/.git", "push", "--quiet", *alone, "--", to)
     try:
-        _OUT(git_command(*QUIET, *push, f"{commit}:refs/heads/{copy.branch}"), Path("/"))
+        _OUT(git_command(*QUIET, *_exactly(to), *push, f"{commit}:refs/heads/{copy.branch}"), Path("/"))
     except CommandFailed as exc:
         msg = f"git could not push {copy.branch}: {_said(exc)}"
         raise HeinzelError(msg) from None

@@ -55,12 +55,16 @@ def git(folder: Path, *words: str) -> str:
     return done.stdout.strip()
 
 
+def bare(place: Path) -> Path:
+    subprocess.run(["git", "init", "-q", "-b", "main", "--bare", str(place)], check=True, timeout=process_hang())
+    return place
+
+
 @pytest.fixture
 def shop(tmp_path):
     """A repository of its person with a bug, the issue about it, and a place it sends to."""
     top = Path(os.path.realpath(Path.home())) / "shop"
-    away = tmp_path / "away.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(away)], check=True, timeout=process_hang())
+    away = bare(tmp_path / "away.git")
     (top / ".beads").mkdir(parents=True)
     git(top, "init", "-q", "-b", "main")
     (top / ".beads/issues.jsonl").write_text(json.dumps(BUG) + "\n")
@@ -155,7 +159,8 @@ def test_a_bug_goes_from_the_issue_to_a_tested_commit_and_waits_for_a_press(ada,
     assert card.arguments["commit"] == git(at, "rev-parse", "HEAD")
     first, named, _, commits, commit = card.arguments["changes"].splitlines()
     assert (first, named) == ("1 file, 1 line added and 1 removed:", "price.py  +1 -1")
-    assert (commits, commit.split(" ", 1)[1]) == ("1 commit, the newest first:", "fix: the third piece is free")
+    assert commits == "1 commit, the newest first:"
+    assert commit.split(" ", 1)[1] == "fix: the third piece is free (its message has more lines)"
 
 
 def test_a_press_sends_the_commit_to_a_branch_of_its_own(ada, shop):
@@ -310,6 +315,102 @@ def test_what_the_person_has_not_pushed_never_goes_along(ada, shop):
     assert cards(ada) == []
 
 
+def sends(ada):
+    """Fix the bug, leave the card and press it; what became of it, and what the card said."""
+    fixes(ada)
+    [said] = does(ada, ("code_send", {"title": "fix", "text": "x"}))
+    assert "it stands on a card" in said
+    [card] = cards(ada)
+    assert card.arguments["changes"].startswith("1 file, 1 line added and 1 removed:\nprice.py  +1 -1\n\n1 commit,")
+    return press(ada, card)
+
+
+@pytest.mark.parametrize("way", ["never fetched", "fetched", "main was there and fetched", "written alike"])
+def test_what_only_the_old_place_has_never_goes_along_to_a_new_one(ada, shop, tmp_path, way):
+    git(shop, "switch", "-q", "-c", "summer")
+    (shop / "secret.txt").write_text("only for the old place")
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "Not for the new place")
+    git(shop, "push", "-q", "origin", "summer")
+    new = bare(tmp_path / ("away" if way == "written alike" else "new.git"))
+    if way == "main was there and fetched":
+        git(shop, "push", "-q", str(new), "main")
+    if way == "written alike":  # gets from `away.git` and sends to `away`, which hz takes for one place
+        git(shop, "remote", "set-url", "--push", "origin", str(new))
+    else:
+        git(shop, "remote", "set-url", "origin", str(new))
+    if "fetched" in way.split():
+        git(shop, "fetch", "-q", "origin")
+    before = git(new, "for-each-ref")
+    begins(ada)
+    pressed = sends(ada)
+    assert pressed.status == "failed", pressed.result
+    count = 1 if way == "main was there and fetched" else 2
+    assert f"does not have {count} older commit" in pressed.result
+    assert git(new, "for-each-ref") == before
+    assert "secret.txt" not in git(new, "log", "--all", "--name-only", "--format=")
+
+
+@pytest.mark.parametrize("deep", [True, False], ids=["whole", "only the newest commit"])
+def test_a_place_with_newer_commits_than_the_folder_knows_gets_the_branch(ada, shop, tmp_path, deep):
+    if not deep:
+        git(shop, "commit", "-q", "--allow-empty", "-m", "More")
+        git(shop, "push", "-q", "origin", "main")
+        shop.rename(tmp_path / "before")
+        subprocess.run(
+            ["git", "clone", "-q", "--depth=1", f"file://{ada.away}", str(shop)], check=True, timeout=process_hang()
+        )
+        git(shop, "remote", "set-url", "origin", str(ada.away))
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", str(ada.away), str(other)], check=True, timeout=process_hang())
+    (other / "newer.txt").write_text("x")
+    git(other, "add", "-A")
+    git(other, "commit", "-q", "-m", "Newer")
+    git(other, "push", "-q", "origin", "HEAD:main")
+    (Path.home() / ".gitconfig").write_text("[safe]\n\tbareRepository = explicit\n")
+    before = git(shop, "for-each-ref")
+    at = begins(ada)
+    pressed = sends(ada)
+    (Path.home() / ".gitconfig").unlink()  # it would stop the test's own git in `away.git`
+    assert pressed.status == "done", pressed.result
+    assert git(ada.away, "rev-parse", "heinzel/shop-7") == git(at, "rev-parse", "HEAD")
+    assert git(shop, "for-each-ref") == before  # hz asks for itself: neither folder hears what is new there
+    assert "newer.txt" not in git(at, "log", "--all", "--name-only", "--format=")
+
+
+def test_a_place_that_does_not_answer_gets_nothing(ada, monkeypatch):
+    begins(ada)
+    real, ran = _code_send._OUT, []
+
+    def silent(command, cwd):
+        ran.append(command)
+        if "ls-remote" in command:
+            raise CommandFailed(command, f"no way to https://ada:{SECRET}@git.example.org/shop.git")
+        return real(command, cwd)
+
+    monkeypatch.setattr(_code_send, "_OUT", silent)
+    pressed = sends(ada)
+    assert pressed.status == "failed"
+    assert "so nothing was sent" in pressed.result
+    assert SECRET not in pressed.result
+    assert not [each for each in ran if "push" in each]
+
+
+def test_the_place_that_is_asked_is_the_one_that_gets_the_branch(ada, shop, tmp_path):
+    """The person's git may send what goes to one address to another, which would then never have been asked."""
+    other = bare(tmp_path / "other.git")
+    git(shop, "remote", "set-url", "origin", "https://git.example.org/shop.git")
+    (Path.home() / ".gitconfig").write_text(
+        f'[url "{ada.away}"]\n\tinsteadOf = https://git.example.org/shop.git\n'
+        f'[url "{tmp_path}/other"]\n\tpushInsteadOf = {tmp_path}/away\n'
+    )
+    begins(ada)
+    pressed = sends(ada)
+    assert pressed.status == "done", pressed.result
+    assert git(ada.away, "branch", "--list", "heinzel/*") == "heinzel/shop-7"
+    assert git(other, "branch", "--list") == ""
+
+
 SECRET = "larch-4711"
 ADDRESSES = [
     f"http://ada:{SECRET}@git.example.org/shop.git",
@@ -400,10 +501,10 @@ def test_the_card_names_every_file_before_the_commits_however_long_those_are(ada
     commits(ada, "a" * 3500)
     (at / "passing.txt").unlink()
     (at / "zoë.txt").write_text("x\n")
-    commits(ada, "b" * 3500)
+    commits(ada, f"{'b' * 3000}\n\nmore")
     for each in range(150):
         (at / f"a-new-file-with-a-long-name-{each:03}.txt").write_text("x\n")
-    commits(ada, "many")
+    commits(ada, "many\n\n\n")
     does(ada, ("code_send", {"title": "fix", "text": "x"}))
     changes = cards(ada)[0].arguments["changes"]
     first, *lines = changes.splitlines()
@@ -412,7 +513,10 @@ def test_the_card_names_every_file_before_the_commits_however_long_those_are(ada
     new = {f"a-new-file-with-a-long-name-{each:03}.txt" for each in range(150)}
     assert named == {"price.py", "zoë.txt", "passing.txt", *new}
     assert "passing.txt  (changed and put back; its state in between goes along)" in lines
-    assert [len(line) for line in lines[lines.index("") + 2 :]][1:] == [101, 101]
+    newest, middle, oldest = lines[lines.index("") + 2 :]
+    assert newest.endswith(" many")  # empty lines are no more lines
+    assert (len(oldest), oldest[-2:]) == (101, "a…")
+    assert (middle[:101][-2:], middle[101:]) == ("b…", " (its message has more lines)")
 
 
 def test_the_card_says_how_many_files_it_does_not_name(ada, monkeypatch):
@@ -510,7 +614,9 @@ def test_only_its_person_sees_the_work_and_what_is_different(ada):
     with ada.user.local("web-session"):
         [work] = show.func(ada.kernel, ada.crud, ada.user, ada.session, "shop-7")
     assert (work.name, work.branch, work.new) == ("shop-7", "heinzel/shop-7", ["new.txt"])
-    assert [each.split(" ", 1)[1] for each in work.commits] == ["fix: the third piece is free"]
+    assert [each.split(" ", 1)[1] for each in work.commits] == [
+        "fix: the third piece is free (its message has more lines)"
+    ]
     assert "+    free = pieces // 3" in work.difference
     with ada.user.local("mcp-stdio"), pytest.raises(HeinzelError, match="Only you see and send"):
         show.func(ada.kernel, ada.crud, ada.user, ada.session, "")

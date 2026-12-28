@@ -14209,6 +14209,12 @@
             "title": "Change",
             "type": "boolean"
           },
+          "history": {
+            "default": false,
+            "description": "Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.",
+            "title": "History",
+            "type": "boolean"
+          },
           "name": {
             "description": "What it is called.",
             "title": "Name",

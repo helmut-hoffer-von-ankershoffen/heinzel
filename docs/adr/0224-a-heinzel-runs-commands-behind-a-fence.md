@@ -87,8 +87,9 @@ together until 0195 names it.
     folder under git, `code_copy` makes a clone of the branch that is checked out, with a branch of its own
     (`heinzel/NAME`), in `~/Heinzel/Code`. Only what is committed comes along, and that is more than the given folder
     shows: hidden files that were committed, and every older version, so also what was deleted since. hz says so before
-    the press that gives such a folder. The person's folder stays as it is. Every copy closes as soon as they take that
-    folder back. While commands are off none of this is there, also not in an answer that is at work.
+    the press that gives such a folder, and beside it in the list of given folders. The person's folder stays as it is.
+    Every copy closes as soon as they take that folder back. While commands are off none of this is there, also not in
+    an answer that is at work.
     - A command that begins in the copy sees that copy, what its Heinzel's commands printed, and nothing else: no
       network, no `Files`, no notes. So it runs there also after a stranger's words, unlike in a folder of the person,
       but only in a turn that somebody watches. What it prints is marked as that turn is.
@@ -97,12 +98,19 @@ together until 0195 names it.
       settings, and only while no command runs in there. `code_change` replaces words that stand in a file exactly once.
     - Nothing leaves the Mac without a press. `code_send` leaves a card with the commit, the address, the text, and the
       files that are different, also those that one commit changed and a later one put back. It names them up to 20,000
-      characters, and says first how many there are and how many it does not name. At most three such cards wait at once.
+      characters, and says first how many there are and how many it does not name. Of a commit it shows the first line
+      of the message, and says so if there are more. At most three such cards wait at once.
       The press looks at the commit, the address and the folder again, pushes that commit to the copy's branch, never
-      with force, and opens a pull request with the person's own `gh`. Commits of the person that are only on this Mac
-      never go along, and a folder that gets from one place and sends to another sends nothing. An address hz can't use
-      is not repeated, for a password may stand in it. The person's own hooks don't run at that push, for one could obey
-      a file that a command wrote.
+      with force, and opens a pull request with the person's own `gh`. An address hz can't use is not repeated, for a
+      password may stand in it. The person's own hooks don't run at that push, for one could obey a file that a command
+      wrote.
+    - A push takes along every older commit the other place lacks. So no card is made for work on commits that are only
+      on this Mac by what the person's folder remembers of its origin, nor for a folder that gets from one place and
+      sends to another. That memory can be wrong: git keeps it when the address of origin changes, also after a fetch.
+      So the press asks the place itself, before anything is pushed: if no branch and no tag there leads to the commit
+      the copy began with, or the place can't be asked, nothing is sent and the person reads why. To count, hz gets
+      commits it doesn't know into a folder of its own that goes at once; the copy and the person's folder stay as they
+      are.
 
     ADR 0192 hosts the person's own coding program instead; both can stand side by side.
 
