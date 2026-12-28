@@ -55,15 +55,18 @@ function shown({ role = "My day.", jobs = [view()], state = "awake", refused = f
 }
 
 describe("the top of a Heinzel's page", () => {
-  it("shows its tags, each of which opens what has it, and no empty list without one", async () => {
-    const { container, unmount } = shown({ tags: ["garden", "early riser"] });
+  it("shows its tags, each of which opens the notes that have it, and no empty list without one", async () => {
+    const { container, router, unmount } = shown({ tags: ["garden", "early riser"] });
     const list = await screen.findByRole("list", { name: `The tags of ${snapshot.name}` });
-    const links = within(list).getAllByRole("link");
-    expect(links.map((each) => [each.textContent, each.getAttribute("href")])).toEqual([
-      ["#garden", "/heinzel/notes?tag=garden"],
-      ["#early riser", "/heinzel/notes?tag=early%20riser"],
-    ]);
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map(({ textContent }) => textContent),
+    ).toEqual(["#garden", "#early riser"]);
     await expectAccessible(container);
+    await userEvent.click(within(list).getByRole("button", { name: "#early riser" }));
+    const { pathname, search } = router.state.location;
+    expect(`${pathname}${search}`).toBe("/heinzel/notes?tag=early%20riser");
     unmount();
     shown();
     expect(screen.queryByRole("list", { name: /tags/ })).toBeNull();

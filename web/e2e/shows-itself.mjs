@@ -286,7 +286,7 @@ async function desk() {
     { ...own, words: ["#choir", "#garden"] },
     { ...note, words: ["#garden"] },
   ]);
-  assert.equal(await main.getByRole("list", { name: "The tags of Fritz" }).getByRole("link").count(), 2);
+  assert.equal(await main.getByRole("list", { name: "The tags of Fritz" }).getByRole("button").count(), 2);
   await picture("5-tags");
 
   // The CLI, a phone, another Heinzel: nothing was pressed here and nobody touches the window. hz says so on its stream.

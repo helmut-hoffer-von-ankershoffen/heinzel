@@ -25,7 +25,7 @@ __lazy_modules__ = [
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from heinzel import CalendarHeinzel, Config, NoticeKind, Notifications
+from heinzel import Config, NoticeKind, Notifications
 from heinzel.modules.heinzel._about_itself import LEFT_OUT
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._chat_places import off_here, servers_of
@@ -97,7 +97,7 @@ def _data(crud: "SessionCrud", events: "Sequence[SessionEvent]") -> _Part:
             now.setdefault(WORDS[kind], f"until {clock_words(ends)}")
     return {
         "without_asking": now or UNSAID,
-        "else": "hz asks them on a card when you want to read it",
+        "else": "a card asks them when you want to read it",
         "changed": f"{_PAGE}may look at; stop_reading ends what has a time",
     }
 
@@ -152,6 +152,9 @@ def _off(kernel: "Kernel", session: str, events: "Sequence[SessionEvent]") -> _P
 
 def _calendar(kernel: "Kernel", session: str) -> _Part:
     """Whether it is the one that counts down to the meetings."""
+    # Imported here: a published process finishing its update on this tree may not have the name yet.
+    from heinzel import CalendarHeinzel  # noqa: PLC0415
+
     speaker = kernel.resolve(CalendarHeinzel).speaker()
     who = "nobody" if speaker is None else "you" if speaker.session == session else speaker.name
     return {"now": who, "changed": "in a terminal, with hz heinzel calendar-heinzel-choose"}
