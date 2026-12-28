@@ -202,7 +202,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what your Heinzels wrote to each other, word for word. | `hz heinzel messages` | — | — | `GET /api/heinzel/messages` |  |  |
 | Give a Heinzel a task as an outside agent; it answers at once with the task's id. | `hz heinzel task-give` | — | — | — | yes | expert |
 | Answer a Heinzel's question about a task of an outside agent, or add something to the task. | `hz heinzel task-say` | — | — | — | yes | expert |
-| Wait until a task of an outside agent is over or wants something; exit 0 done, 1 not, 2 asks, 75 time over. | `hz heinzel task-wait` | — | — | — |  | expert |
+| Wait until a task of an outside agent is over or wants something. | `hz heinzel task-wait` | — | — | — |  | expert |
 | List the outside agents that give your Heinzels tasks, with their last use and what they may hear. | `hz heinzel outside-agents` | — | — | `GET /api/heinzel/outside-agents` |  |  |
 | Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more. | `hz heinzel take-away-agent` | — | — | `POST /api/heinzel/take-away-agent` | yes |  |
 | Let an outside agent work with your Heinzels again; what it may hear is asked anew. | `hz heinzel let-agent-in` | — | — | `POST /api/heinzel/let-agent-in` | yes |  |

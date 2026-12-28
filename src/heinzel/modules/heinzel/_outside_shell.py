@@ -139,7 +139,9 @@ def register_outside_shell(module: Module) -> None:
         most: Annotated[int, Field(ge=0, le=86_400, description="Wait so many seconds at most.")] = 3_600,
         program: Program = "",
     ) -> Task:
-        """Wait until a task of an outside agent is over or wants something; exit 0 done, 1 not, 2 asks, 75 time over.
+        """Wait until a task of an outside agent is over or wants something.
+
+        Ends with 0 when it is done, 1 when it is not, 2 when it wants something, and 75 when the time is over.
 
         Raises:
             HeinzelError: If hz refuses, or does not run.

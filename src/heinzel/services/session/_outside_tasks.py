@@ -149,55 +149,55 @@ class Found(BaseModel):
 class Step(BaseModel):
     """One thing it did."""
 
-    at: datetime
-    what: str
+    at: datetime = Field(description="When it did it.")
+    what: str = Field(description="What it did, by its kind only.")
 
 
 class ResultFile(BaseModel):
     """A file of a result."""
 
-    name: str
+    name: str = Field(description="How the file is called.")
 
 
 class Result(BaseModel):
     """What came out."""
 
-    text: str
-    files: list[ResultFile] = Field(default_factory=list[ResultFile])
-    at: datetime
+    text: str = Field(description="Its answer.")
+    files: list[ResultFile] = Field(default_factory=list[ResultFile], description="Files that belong to it.")
+    at: datetime = Field(description="When it answered.")
 
 
 class Said(BaseModel):
     """One word of the talk about a task."""
 
-    by: str
-    text: str
-    at: datetime
+    by: str = Field(description="Who said it: you or the Heinzel.")
+    text: str = Field(description="What was said.")
+    at: datetime = Field(description="When it was said.")
 
 
 class Waits(BaseModel):
     """Something only the person can decide."""
 
-    what: str
+    what: str = Field(description="What it is about.")
 
 
 class Task(BaseModel):
     """How one task stands."""
 
-    task: str
-    to: str
-    state: TaskState
-    asked: str
-    given_at: datetime
-    changed_at: datetime
+    task: str = Field(description="Its id.")
+    to: str = Field(description="The Heinzel that has it.")
+    state: TaskState = Field(description="How it stands.")
+    asked: str = Field(description="What you asked.")
+    given_at: datetime = Field(description="When you gave it.")
+    changed_at: datetime = Field(description="When something about it changed last.")
     doing: str | None = Field(default=None, description="What it does right now.")
-    did: list[Step] = Field(default_factory=list[Step])
+    did: list[Step] = Field(default_factory=list[Step], description="What it did so far.")
     question: str | None = Field(default=None, description="What it asks you; answer with task_say.")
-    waits_for: list[Waits] = Field(default_factory=list[Waits])
-    result: Result | None = None
+    waits_for: list[Waits] = Field(default_factory=list[Waits], description="What only the person can decide.")
+    result: Result | None = Field(default=None, description="What came out.")
     held_back: str | None = Field(default=None, description="Why its answer waits for the person, in one sentence.")
     why: str | None = Field(default=None, description="Why it failed, what it waits for, or what the person said.")
-    talk: list[Said] = Field(default_factory=list[Said])
+    talk: list[Said] = Field(default_factory=list[Said], description="What you and the Heinzel said about it.")
 
 
 class Tasks(BaseModel):
