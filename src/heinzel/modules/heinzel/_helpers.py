@@ -11,8 +11,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._call_id",
     "heinzel.modules.heinzel._done_copies",
-    "heinzel.modules.heinzel._done_hidden",
     "heinzel.modules.heinzel._helper_run",
+    "heinzel.modules.heinzel._message_models",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
@@ -34,8 +34,8 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel import _helper_record as record
 from heinzel.modules.heinzel._call_id import call_id
 from heinzel.modules.heinzel._done_copies import calls_only
-from heinzel.modules.heinzel._done_hidden import hidden
 from heinzel.modules.heinzel._helper_run import PACE, Asked, Caller, Done, Hears, work
+from heinzel.modules.heinzel._message_models import MAX_NEWS
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_progress import Titles
@@ -53,6 +53,8 @@ STOP_WAIT: Final = 6.0
 """So long a Stop waits for the helper's end before it goes back without it."""
 _LOOK: Final = 0.1
 _NAME: Final = 60
+_MORE: Final = 200
+"""So many letters the line about what was cut takes at most."""
 _WAKES: Final = "heinzel.modules.heinzel._message_wakes"
 
 
@@ -197,9 +199,10 @@ class _Work:
         if done is None or find_spec(_WAKES) is None:
             return  # it is told with the next turn (`news`)
         wakes = caller.kernel.resolve(import_module(_WAKES).MessageWakes)
-        found = shown(done.answer, self.asked.id)
-        # It stands in the chat like a message, so it holds no key, as nothing does that a person looks back on.
-        text = hidden(f"Your sub-Heinzel “{name_of(self.asked.task)}” has ended. {done.words} {found}".strip())
+        head = f"Your sub-Heinzel “{name_of(self.asked.task)}” has ended. {done.words}"
+        # As it is, links and all, like the answer of one it waited for. Keys are taken out where its person reads it
+        # (`messages_view`).
+        text = f"{head} {shown(done.answer, self.asked.id, most=MAX_NEWS - len(head) - _MORE)}".strip()
         try:
             wakes.ended(caller.session, text, outside=done.outside, private=done.private, mark=self.asked.id, wait=True)
         except (HeinzelError, TypeError) as exc:  # an older way of waking has no `wait`
@@ -208,12 +211,12 @@ class _Work:
         _mark_told(caller.chat._crud.repository, caller.session, self.asked.id)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
 
 
-def shown(answer: str, helper: str, *, start: int = 0, letters: int = 0) -> str:
+def shown(answer: str, helper: str, *, start: int = 0, letters: int = 0, most: int = 0) -> str:
     """What of an answer the Heinzel reads at once, from `start` on, and how it gets what follows.
 
-    `answer` may be only the first part of one that has `letters` letters.
+    `answer` may be only the first part of one that has `letters` letters. `most`: so many come at once.
     """
-    part = answer[start : start + record.ANSWER]
+    part = answer[start : start + (most or record.ANSWER)]
     upto, letters = start + len(part), max(letters, len(answer))
     if upto >= letters:
         return part

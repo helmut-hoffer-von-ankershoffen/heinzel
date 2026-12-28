@@ -14,7 +14,8 @@ from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_progress import Titles, seconds_since
 from heinzel.modules.heinzel._turn_stop import TurnWork
-from heinzel.modules.heinzel._turn_words import closing_text
+from heinzel.modules.heinzel._turn_words import activity_name, closing_text
+from heinzel.spec._chat_tool_contracts import HEAD
 from heinzel.testing._timing import scaled
 from tests.unit.modules.long_turn_test import desk, look, say, size  # noqa: F401 - fixtures
 from tests.unit.modules.turn_stop_test import hammer, hangs, run, told  # noqa: F401 - fixtures
@@ -115,6 +116,15 @@ def test_every_tool_of_a_turn_has_words(desk):  # noqa: F811
     titles = Titles(desk.chat._tools_kernel)
     assert titles("agent:propose") == "Suggest what this Heinzel does"
     assert titles("hz:desk-look") == "Look at one page on the desk"
+
+
+def test_every_tool_of_hz_that_a_turn_is_offered_has_its_own_words(make_kernel):
+    kernel = make_kernel(builtins=True)
+    titles = Titles(kernel)
+    offered = {item.name: item.operation.summary for item in exposed(kernel, HEAD)}
+    assert {"ui_browser_click", "graph", "system_doctor"} <= set(offered)
+    unnamed = [name for name in offered if titles(activity_name(f"mcp__hz__{name}")) == "Use a tool hz does not know"]
+    assert unnamed == []
 
 
 @pytest.mark.parametrize("tool", ["fetch", "read", "search"])

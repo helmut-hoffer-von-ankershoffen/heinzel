@@ -193,8 +193,13 @@ def _broke_off(
     asked = {interactive_turn_id(message.id): message.seq for message in read if message.role == "user"}
     begun = {event.key for event in events if event.kind == "interactive.started"}
     replied = {event.key for event in events if event.kind == "message.replied"}
-    left = [turn for turn in asked if turn in begun and turn not in replied]
-    return {asked[turn]: turn for turn in left if not record_and_running(crud.repository, session, turn)[1]}
+    left = {seq: turn for turn, seq in asked.items() if turn in begun and turn not in replied}
+    # Only the answer begun last can still run. To ask takes the chat's writer for a moment, so nothing else is asked.
+    last = next((event.key for event in reversed(events) if event.kind == "interactive.started"), None)
+    set_aside = any(event.kind == "interactive.abandoned" and event.key == last for event in events)
+    if last in left.values() and not set_aside and record_and_running(crud.repository, session, str(last))[1]:
+        del left[asked[str(last)]]
+    return left
 
 
 def with_did(

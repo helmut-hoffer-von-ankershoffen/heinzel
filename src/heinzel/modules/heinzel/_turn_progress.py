@@ -35,7 +35,9 @@ from heinzel.modules.heinzel._turn_done import UNNAMED
 from heinzel.modules.heinzel._turn_now import SAY
 from heinzel.modules.heinzel._turn_stop import stop_wanted
 from heinzel.modules.heinzel._turn_words import activity_name
+from heinzel.spec._chat_tool_contracts import HEAD
 from heinzel.spec._model import BaseModel
+from heinzel.spec._own_turns import OWN_TURN
 
 MOST_STEPS = 200
 """How many steps one answer lists; a chat turn makes 160 calls at most, unless the person set more requests."""
@@ -170,7 +172,8 @@ class Titles:
                 with contextlib.suppress(HeinzelError):  # words are never worth a failed turn
                     self._operations = {
                         activity_name(f"mcp__hz__{item.name}"): item.operation.summary.rstrip(". ")
-                        for item in exposed(self._kernel, "mcp-stdio")
+                        for head in (HEAD, OWN_TURN)  # what a turn is offered (`chat_tools`)
+                        for item in exposed(self._kernel, head)
                     }
         return self._operations
 

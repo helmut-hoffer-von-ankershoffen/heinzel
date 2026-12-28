@@ -12,6 +12,7 @@ import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
 from heinzel import CurrentUser
+from heinzel.kernel import exposed
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_reader import for_its_reader, for_who_waited
@@ -24,6 +25,7 @@ from heinzel.modules.heinzel._turn_did import did_so_far
 from heinzel.modules.heinzel._turn_progress import _UNKNOWN, _WORDS, Titles
 from heinzel.modules.heinzel._turn_said import MOST_LETTERS, words_beside
 from heinzel.modules.heinzel._turn_talk import SPEAK
+from heinzel.spec._chat_tool_contracts import HEAD
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_places_test import LIBRARY, Reader, library
 from tests.unit.modules.heinzel_job_places_test import look as at_the_library
@@ -324,6 +326,14 @@ def test_every_title_of_hz_has_a_german_twin():
     assert [title for title in {*_WORDS.values(), _UNKNOWN} if title not in _STEPS] == []
     assert step_title("German", "Look at one page on the desk") == "Look at one page on the desk", "a plugin's own"
     assert step_title("", "Search the web") == "Search the web"
+
+
+def test_every_everyday_operation_of_hz_has_a_german_title(make_kernel):
+    """Without a desk or a plugin: what is there is hz's own. A new title in English needs one in `_OPERATIONS`."""
+    own = exposed(make_kernel(builtins=True), HEAD)
+    titles = {each.name: each.operation.summary.rstrip(". ") for each in own if each.operation.audience == "everyday"}
+    assert {"system_doctor", "system_update", "team_show", "heinzel_sessions", "ui_browser_click"} <= set(titles)
+    assert [name for name, title in titles.items() if step_title("German", title) == title] == []
 
 
 def test_a_long_answer_with_hundreds_of_steps_stays_quick(desk):  # noqa: F811

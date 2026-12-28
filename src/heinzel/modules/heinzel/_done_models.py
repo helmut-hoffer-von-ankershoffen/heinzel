@@ -212,6 +212,9 @@ class DoneAnswer(BaseModel):
 
     why: DoneFor = Field(description="What the answer was for.")
     calls: list[DoneCall] = Field(description="The calls, in their order.")
+    began: datetime | None = Field(
+        default=None, description="When the Heinzel began to work on it; told only for one answer."
+    )
 
 
 class DoneField(BaseModel):

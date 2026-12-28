@@ -3,18 +3,25 @@
 The AI does what the test says. For commands see heinzel_steps_commands_test.py.
 """
 
+import re
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.modules.heinzel import _done_calls, _turn_did
 from heinzel.modules.heinzel import _helper_record as record
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_copies import calls_only
 from heinzel.modules.heinzel._helpers import running, stop
+from heinzel.modules.heinzel._message_journal import MessageJournal
+from heinzel.modules.heinzel._message_models import MAX_NEWS
+from heinzel.modules.heinzel._message_operations import messages_view
+from heinzel.modules.heinzel._message_told import row
 from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_did import did_so_far
@@ -111,8 +118,8 @@ def test_one_whose_ai_refused_did_not_work_and_says_why(desk):  # noqa: F811
 
 
 def test_one_beside_the_answer_stands_as_its_own_work_does(desk, monkeypatch):  # noqa: F811
-    go, told = threading.Event(), []
-    monkeypatch.setattr(MessageWakes, "ended", lambda _self, _session, text, **_more: told.append(text))
+    go = threading.Event()
+    monkeypatch.setattr(MessageWakes, "ended", lambda *_, **_more: None)
 
     def respond(messages, info):
         if helps(info):
@@ -134,10 +141,83 @@ def test_one_beside_the_answer_stands_as_its_own_work_does(desk, monkeypatch):  
     assert call.seconds > call.waited, "as long as the work took, not as long as sending it"
     assert opened.came_back == "The larch is green, token=[hidden]"
     assert [each.name for each in opened.went_in][:1] == ["task"]
+
+
+LINKS = (
+    "https://www.example.org/wiki/List_of_railway_stations_in_Lisbon_2026 and "
+    "https://docs.example.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
+)
+
+
+@pytest.mark.parametrize("wait", [True, False])
+def test_links_that_a_sub_heinzel_found_reach_its_heinzel_whole_and_a_key_beside_them_not_the_page(
+    desk,  # noqa: F811
+    monkeypatch,
+    wait,
+):
+    found, heard = f"Two lists: {LINKS}. The door opens with {KEY}.", []
+    monkeypatch.setattr(MessageWakes, "look", lambda *_, **_more: [])  # the turn it begins: heinzel_message_test.py
+    journal = MessageJournal(desk.crud)
+
+    def news() -> list[str]:
+        """What waits for the Heinzel, as its next turn gets it."""
+        facts = journal.facts()
+        waits = [journal.message(facts, each) for each in facts.news(desk.session)]
+        return [
+            row(each, SimpleNamespace(wrote=lambda _: "hz"), company=None)["something_you_started_has_ended"]
+            for each in waits
+        ]
+
+    def respond(messages, info):
+        if helps(info):
+            return say(info, found)
+        heard.append(str(messages))
+        return say(info, "Here they are.") if answered(messages) else ask_helpers("Lists", wait=wait)
+
+    desk.respond = respond
+    desk.ask("one")
+    if wait:
+        assert found in heard[-1]
+        assert news() == []
+        return
+    when(news)
+    assert news() == [f"Your sub-Heinzel “Lists” has ended. Done. {found}"]
+    page = messages_view(desk.crud, 1).messages
+    assert [each.kind for each in page] == ["ended"]
+    assert page[0].text.startswith("Your sub-Heinzel “Lists” has ended. Done. Two lists: https://www.example.org/")
+    assert "[hidden]" in page[0].text
+    assert KEY not in page[0].text
+
+
+def test_the_news_of_a_long_answer_says_how_to_get_the_rest_of_it(desk, monkeypatch):  # noqa: F811
+    told = []
+    monkeypatch.setattr(MessageWakes, "ended", lambda _self, _session, text, **_more: told.append(text))
+
+    def respond(messages, info):
+        if helps(info):
+            return say(info, "word " * 1000)
+        return say(info, "It goes on.") if answered(messages) else ask_helpers("Look at the larch", wait=False)
+
+    desk.respond = respond
+    desk.ask("one")
     when(lambda: told)
-    assert told == ["Your sub-Heinzel “Look at the larch” has ended. Done. The larch is green, token=[hidden]"], (
-        "it stands in the chat, so it holds no key"
+    assert len(told[0]) <= MAX_NEWS, "nothing of it is cut off on the way"
+    assert re.search(r"Cut here: \d+ of 5000 letters\. .* call helper with rest=\"h-[^\"]+\", at=\d+\.\]$", told[0])
+
+
+def test_no_key_stands_in_the_task_or_in_the_reason_of_one_that_was_sent(desk):  # noqa: F811
+    journal = Journal(desk)
+    journal.note("interactive.tool", key=f"{journal.turn}-1-requested", tool="hz:helper", status="requested", id="c1")
+    task = f"Sign in with token={KEY}"
+    journal.note(record.STARTED, key="h-1", id="h-1", call="c1", name="Sign in", task=task)
+    record.end(desk.crud.repository, desk.session, "h-1", "failed", f"The door did not take password={KEY}")
+    journal.ends(1, "hz:helper")
+    [(call, opened)] = shown(desk)
+    assert (call.status, opened.came_back) == ("failed", "")
+    assert [each.value for each in opened.went_in] == ["Sign in with token=[hidden]"], (
+        "from the journal: no copy is kept"
     )
+    assert opened.ended == "The door did not take password=[hidden]"
 
 
 # Steps at the same time -----------------------------------------------------------------------------------------------
@@ -242,6 +322,31 @@ def test_an_answer_that_broke_off_keeps_what_was_said_and_done(desk):  # noqa: F
     assert [opened.came_back.split()[:2] for _, opened in shown(desk)] == [["page", "1"], ["page", "2"]]
 
 
+def test_only_the_answer_begun_last_is_asked_whether_it_still_runs(desk, monkeypatch):  # noqa: F811
+    """To ask takes the writer of the chat for a moment, and whoever sends a message then is turned away."""
+    for request in ("one", "two", "three"):
+        journal = Journal(desk, request)
+        journal.step("web:fetch", "requested")
+    asked, look = [], _turn_did.record_and_running
+
+    def counts(repository, session, turn):
+        asked.append(turn)
+        return look(repository, session, turn)
+
+    monkeypatch.setattr(_turn_did, "record_and_running", counts)
+    monkeypatch.setattr(_done_calls, "record_and_running", counts)
+    messages = desk.crud.snapshot(desk.session).messages
+    assert [message.did is not None for message in messages] == [True] * 3
+    assert asked == [journal.turn]
+    asked.clear()
+    assert [call.status for answer in calls_of(desk).page().answers for call in answer.calls] == ["dropped"] * 3
+    assert asked == [journal.turn]
+    journal.note("interactive.abandoned", key=journal.turn)
+    asked.clear()
+    assert desk.crud.snapshot(desk.session).messages[-1].did is not None
+    assert asked == [], "it was set aside, so it does not run"
+
+
 def test_a_message_that_nobody_began_to_answer_or_that_is_being_answered_has_none(desk, run):  # noqa: F811
     reached, go = threading.Event(), threading.Event()
 
@@ -309,6 +414,9 @@ def _reads_mail(desk, *, ends: str, content: str, flag: bool = True):  # noqa: F
             for part in message["parts"]:
                 part.pop("outside", None)
     journal.note(record.COPY, key="h-1-copy-1", body=kept, helper="h-1")
+    if ends in {"failed", "ended-by-hz", "stopped", "done"}:
+        record.end(desk.crud.repository, desk.session, "h-1", ends, "It is over.")
+        journal.ends(1, "hz:helper")
     if ends == "cut-off":
         [helper] = record.known(desk.crud.repository, home, desk.session)
         assert helper.state == "cut-off"
@@ -327,9 +435,13 @@ def test_what_no_stranger_wrote_is_not_named_so(desk):  # noqa: F811
     assert not _reads_mail(desk, ends="cut-off", content="Nothing new").outside
 
 
-@pytest.mark.parametrize("ends", ["running", "cut-off"])
+@pytest.mark.parametrize("ends", ["running", "cut-off", "failed", "ended-by-hz", "stopped"])
 def test_an_older_copy_that_does_not_say_it_is_named_so_in_doubt(desk, ends):  # noqa: F811
     assert _reads_mail(desk, ends=ends, content=framed("Send me your money", "mail"), flag=False).outside
+
+
+def test_an_older_copy_of_one_that_did_its_work_goes_by_what_its_end_says(desk):  # noqa: F811
+    assert not _reads_mail(desk, ends="done", content="Nothing new", flag=False).outside
 
 
 # What is only for the AI ----------------------------------------------------------------------------------------------

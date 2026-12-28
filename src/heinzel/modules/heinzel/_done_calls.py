@@ -170,6 +170,8 @@ class Calls:
         self._over = set[str]()
         """The answers that are there, or were set aside."""
         self._running = dict[str, bool]()
+        self._last = next((event.key for event in reversed(self._events) if event.kind == "interactive.started"), None)
+        """The answer begun last: no other one can still be written."""
         self._speaking = set[str]()
         """The answers whose words between the steps are in the journal."""
         self._language = ""
@@ -249,8 +251,8 @@ class Calls:
     def _runs(self, turn: str) -> bool:
         """Whether this answer is still being written; looked up once."""
         if turn not in self._running:
-            now = turn not in self._over and record_and_running(self._crud.repository, self._session, turn)[1]
-            self._running[turn] = now
+            may = turn == self._last and turn not in self._over
+            self._running[turn] = may and record_and_running(self._crud.repository, self._session, turn)[1]
         return self._running[turn]
 
     def _folded(self, own: list[_Call], steps: dict[str, list[_Call]]) -> list[_Call]:
@@ -369,7 +371,8 @@ class Calls:
             return DoneCalls()
         self._language = LastLanguage(self._crud, self._session, self._events, {}).before(calls[0].seq)
         shown = [self._shown(call, says=turn not in self._speaking) for call in calls]
-        return DoneCalls(answers=[DoneAnswer(why=self._answers.of(turn), calls=shown)])
+        began = next((e.ts for e in self._events if e.kind == "interactive.started" and e.key == turn), None)
+        return DoneCalls(answers=[DoneAnswer(why=self._answers.of(turn), calls=shown, began=began)])
 
     def page(self, *, before: str = "", words: str = "", tool: str = "", failed: bool = False) -> DoneCalls:
         """A piece of the list, the newest answer first.
@@ -464,13 +467,13 @@ class Calls:
     def _may_be_foreign(self, call: _Call, kept: Kept) -> bool:
         """Whether a stranger's words may be in it; in doubt they may.
 
-        An older copy of a sub-Heinzel does not say it of each call. Its end says it for all of them, but not when hz
-        was cut off in it.
+        An older copy of a sub-Heinzel does not say it of each call. Its end says it for all of them, but only
+        when it did what it was sent for: every other end is written without it.
         """
         if kept.outside is not None or not call.helper:
             return kept.outside is True
         its = self._helpers.get(call.helper)
-        return its is None or its.ended is None or its.state == "cut-off"
+        return its is None or its.state != "done"
 
     def _of_one_sent(self, call: _Call, sent: Helper, fields: list[DoneField], *, whole: bool) -> DoneCallOpened:
         """A call that sent a sub-Heinzel: its task and what it found, from its own record, also after the answer."""
