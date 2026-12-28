@@ -182,8 +182,7 @@ class UserChatService(TurnAccess):
         self._runner_settings = runner_settings
         self._connected = connected
         self._notifications = notifications
-        self.playbook_kernel = playbook_kernel
-        """What knows what a talk hears first: the profile, the skills and the folders."""
+        self._playbook_kernel = playbook_kernel
         self._tools_kernel = tools_kernel
         """Gives a turn hz's tools, the browser and found MCP servers in-process (ADR 0162); None gives none."""
         self._ends = ends
@@ -191,6 +190,11 @@ class UserChatService(TurnAccess):
         self.titles = Titles(tools_kernel)
         self.questions: QuestionRelay | None = None
         """Asks a turn's question in chat too, when the owner switched that on (ADR 0160); None asks nothing."""
+
+    @property
+    def playbook_kernel(self) -> "Kernel | None":
+        """What knows what a talk hears first: the profile, the skills and the folders."""
+        return self._playbook_kernel
 
     def connected_grants(self) -> ConnectedReadGrants:
         """Resolve owner-bound connected grants only inside an authenticated host call.
@@ -467,7 +471,7 @@ class UserChatService(TurnAccess):
             limits=limits,
             allow_ungranted_tools=False,
             user_proposal_policy=unchanged if user_proposals else None,
-            playbook_kernel=self.playbook_kernel if user_proposals else None,
+            playbook_kernel=self._playbook_kernel if user_proposals else None,
             prepare=prepare,
             connected=connected,
             connected_set=connected_set,

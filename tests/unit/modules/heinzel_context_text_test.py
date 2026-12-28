@@ -279,7 +279,7 @@ def test_an_answer_says_which_hz_wrote_it_and_no_time_nobody_saw(chat):
 @pytest.fixture
 def known(chat):
     """The same talk in the hz of its person, who can leave a profile there."""
-    kernel = chat.chat.playbook_kernel = chat.chat._tools_kernel
+    kernel = chat.chat._playbook_kernel = chat.chat._tools_kernel
     chat.room = ChatRoom(chat.chat, chat.crud, chat.current)
     chat.reader = lambda turn=None: ContextReader(
         kernel, chat.crud, chat.current, chat.room, chat.session, interactive_turn_id(turn) if turn else None

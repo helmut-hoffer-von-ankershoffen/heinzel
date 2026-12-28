@@ -1018,7 +1018,7 @@ async function full(browser, options) {
   await tab(page, "Customize").click();
   await page.getByRole("heading", { name: "What Helmi does by itself" }).waitFor();
   assert.deepEqual(await panel(page).getByRole("heading", { level: 2 }).allTextContents(), [
-    ...["Inside Helmi", "Helmi", "What Helmi does by itself", "What Helmi works with", "Retire"],
+    ...["Inside Helmi", "Helmi", "What Helmi does by itself", "What Helmi goes by", "What Helmi works with", "Retire"],
   ]);
   await picture("3-customize");
   await sound("the tab Customize", PANEL);
