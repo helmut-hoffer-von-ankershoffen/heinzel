@@ -52,7 +52,10 @@ export function JobCosts({ sessionId, job, was }: { sessionId: string; job: Hein
   const says = isError || data?.problem ? t("jobs.costs.unknown") : data?.warning;
   return (
     <>
-      {data?.now && <p className="text-muted-foreground">{t("jobs.costs.now", { model: runsOnWords(data.now) })}</p>}
+      {/* Not twice: the model named above as "until now" is mostly the one that does it now. */}
+      {data?.now && data.now.title !== was.runs_on?.title && (
+        <p className="text-muted-foreground">{t("jobs.costs.now", { model: runsOnWords(data.now) })}</p>
+      )}
       {says && <p className="text-warn">{says}</p>}
     </>
   );

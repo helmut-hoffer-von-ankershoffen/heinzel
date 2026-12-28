@@ -167,6 +167,23 @@ it.each([
   await expectAccessible(card);
 });
 
+it.each([
+  ["once when it was chosen by name", { ...opus, model: "haiku", title: "Haiku 5.5", effort: null }, "Haiku 5.5", 0],
+  ["when only the effort was chosen", { model: null, title: "", effort: "low" as const, access: null }, "Low", 1],
+])("a card names what does the job now %s", async (_, runs_on, before, more) => {
+  mockApi({
+    "/api/heinzel/jobs": heinzelJobs({
+      asks: [change({ was: morning({ runs_on }), job: morning({ runs_on: opus }) })],
+    }),
+    "/api/heinzel/job-model": { now: HAIKU, costs_more: true, warning: DEAR, problem: null },
+  });
+  show();
+  const card = await screen.findByRole("region", { name: CHANGE });
+  expect(await within(card).findByText(DEAR)).toBeVisible();
+  expect(within(card).getByText(`Until now: ${before}`)).toBeVisible();
+  expect(within(card).queryAllByText("Now it runs on Haiku 5.5.")).toHaveLength(more);
+});
+
 it("names another level of a job, for the yes covers it too", async () => {
   hz(heinzelJobs({ asks: [change({ job: morning({ thinking: "thorough" }) })] }), () => heinzelJobs());
   show();
