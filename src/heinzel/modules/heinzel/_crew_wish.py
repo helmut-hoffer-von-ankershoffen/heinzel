@@ -3,12 +3,15 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._one_day"]
+
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import MAX_WHY
+from heinzel.modules.heinzel._one_day import refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.spec._model import BaseModel
 
@@ -31,8 +34,8 @@ class Wish(BaseModel):
     why: str = Field(default="", max_length=MAX_WHY)
 
 
-def fitting(wish: Wish, about_job: dict[str, JsonValue]) -> Wish:
-    """The wish, when what it says goes together.
+def fitting(wish: Wish, about_job: dict[str, JsonValue], words: str) -> Wish:
+    """The wish, when what it says goes together, and with the `words` of its person.
 
     Raises:
         HeinzelError: If it says nothing, or too little or too much of one thing; the text is for the model.
@@ -50,6 +53,7 @@ def fitting(wish: Wish, about_job: dict[str, JsonValue]) -> Wish:
         if wish.state not in {None, "pause"}:
             msg = "pause_until goes with a pause alone"
             raise HeinzelError(msg)
+        refuse_a_pause_for_one_day(words)
         wish = wish.model_copy(update={"state": "pause"})
     return wish
 

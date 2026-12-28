@@ -6,6 +6,7 @@ after, and the tablets of today were never spoken of.
 A file of its own, which no published hz has loaded (ADR 0180): an hz in memory may hold times that know no such day.
 """
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, cast
@@ -45,6 +46,32 @@ ONE_DAY: Final[JsonValue] = {
     "call to get up tomorrow. If every day could be meant, take the one and say so. "
     "Leave the other times out of the call, and never pause for this.",
 }
+
+
+_A_DAY: Final = (
+    r"(?:today|tonight|tomorrow|(?:on\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day|heute|morgen|"
+    r"montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)"
+)
+_ONE_DAY_SAID: Final = re.compile(
+    rf"\b(?:just|only|nur)\s+(?:(?:for|am|für)\s+)?{_A_DAY}\b|\b{_A_DAY}\s+only\b|\b(?:instead\s+of|statt)\s+(?:um\s+)?\d",
+    re.IGNORECASE,
+)
+_A_REST_SAID: Final = re.compile(r"\b(?:pause\w*|break|quiet|silent|holiday|ruhe|still|urlaub)\b", re.IGNORECASE)
+
+
+def refuse_a_pause_for_one_day(words: str) -> None:
+    """A pause begins now and takes today's times with it: not for “just tomorrow at 8 instead”.
+
+    Raises:
+        HeinzelError: If the person spoke of one day and of no rest; the text is for the model.
+    """
+    if _ONE_DAY_SAID.search(words) and not _A_REST_SAID.search(words):
+        msg = (
+            "Nothing has changed yet. Your person spoke of one day, and a pause would leave out today's times too. "
+            "Change that day with one_day, with every time it comes then (empty: not at all), without pause; every "
+            "other day stays"
+        )
+        raise HeinzelError(msg)
 
 
 def _padded(said: object) -> object:
@@ -162,6 +189,7 @@ __all__ = [
     "left_today",
     "moment_on",
     "own_moments",
+    "refuse_a_pause_for_one_day",
     "same_but_days",
     "with_days",
 ]

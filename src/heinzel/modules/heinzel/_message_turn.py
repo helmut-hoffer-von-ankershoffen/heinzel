@@ -274,6 +274,8 @@ class WakeTools(TalkTools):
         """How many changes of this step have not come out as made: what was written beside them can't know it."""
         self._on_a_card = False
         """Whether something it was to change waits for the person."""
+        self._sent_before = list[_Send]()
+        """What it answered before hz knew that something waits."""
 
     def begins_step(self, calls: Sequence[str]) -> None:
         """What the model asks for at once: whatever it says there, it has not heard yet what its changes came to."""
@@ -415,6 +417,7 @@ class WakeTools(TalkTools):
         said = super()._do(name, arguments)
         if name in _MAY and _ON_A_CARD in said:
             self._on_a_card = True
+            self._say_that_it_waits()
         elif name in _MAY:
             self._unknown = max(0, self._unknown - 1)
         return said.replace(SAID, _TELL_THEM)
@@ -483,10 +486,29 @@ class WakeTools(TalkTools):
     def _send(self, asked: _Send) -> str:
         """As in every turn; hz adds that something waits for the person, whatever the answer says of it."""
         if self._on_a_card:
-            language = named("\n".join(each.text for each in self._news))
-            waits = say(language, _NOT_YET, who=self.others.me.name or "this Heinzel")
+            waits = self._not_yet()
             asked = asked.model_copy(update={"text": f"{asked.text.strip()[: MAX_TEXT - len(waits) - 1]}\n{waits}"})
-        return super()._send(asked)
+            return super()._send(asked)
+        owed = {each.message_id for each in self._open()}
+        said = super()._send(asked)
+        if asked.answers in {each.message_id for each in self._news} or owed - {
+            each.message_id for each in self._open()
+        }:
+            self._sent_before.append(asked)
+        return said
+
+    def _not_yet(self) -> str:
+        language = named("\n".join(each.text for each in self._news))
+        return say(language, _NOT_YET, who=self.others.me.name or "this Heinzel")
+
+    def _say_that_it_waits(self) -> None:
+        """Tell those who were answered before the card was there: what they heard was not so yet."""
+        before, self._sent_before = self._sent_before, []
+        for each in before:
+            try:
+                super()._send(each.model_copy(update={"text": self._not_yet()}))
+            except HeinzelError as exc:  # the talk is at its end; its person still has the card
+                log_event(logger, "heinzel.message.waits.not.said", level=logging.WARNING, error=broke(exc))
 
     @override
     def _heard_a_stranger(self) -> bool:

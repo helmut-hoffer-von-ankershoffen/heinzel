@@ -325,7 +325,7 @@ class CrewTools(NoteTools):
             alone = set(rest) <= {"name", "job", "why"}
             heard = "" if alone else self._change_one(rest)
             return once_said([*filter(None, [heard]), self._tag(wish.name, wish.tags)])
-        wish = fitting(wish, about_job)
+        wish = fitting(wish, about_job, self._message)
         if self._is_itself(wish.name):
             return with_a_doubt(self._change_itself(wish, about_job), wish.state)
         if (away := self._away(wish.name)) is not None:

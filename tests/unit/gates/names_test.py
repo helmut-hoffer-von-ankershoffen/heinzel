@@ -48,6 +48,7 @@ from heinzel.modules.heinzel import (
     _model_policy_operations,
     _model_ready,
     _never_answered,
+    _one_day,
     _own_files,
     _render,
     _session_crud,
@@ -319,6 +320,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _team._refuse_existing,
         _team._refuse_duplicate,
         Crew.refuse_taken,
+        _one_day.refuse_a_pause_for_one_day,  # points the model to one day; no words, nothing to point out
         _schedule_retry._network_ready,
         plugin._refuse_restart,
         daemon.allow_background,
