@@ -568,7 +568,6 @@ function useDurableChat({
   const draft = handedOver ? "" : besideMessage(composer);
   // They count from the beginning of the kept text; an older version kept a message on its way in front of it.
   const signs = (draft === composer.text && composer.signs) || NO_SIGNS;
-  const fieldDisabled = composerDisabled && !sending && (busy || !pending || !draft);
   const headShown = !!foreignHead && pages.messages.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
@@ -971,6 +970,7 @@ function useDurableChat({
     if (joinsIn)
       return void meanwhile.say(draft, (sending && onItsWay.current?.taken.promise) || Promise.resolve(null));
     if (stopping) return setHeld(draft.trim() !== "" || things.any); // it goes out by itself as soon as the stopped answer has its end
+    if (runsThere) return; // with something beside them the words stay in the field, as in the window that asked
     if (meanwhile.held.length && !composerDisabled && (draft.trim() || things.any)) {
       // What waits since a Stop goes first, and the words written now are read along with it.
       meanwhile.release();
@@ -1102,6 +1102,9 @@ function useDurableChat({
         : null;
   // What is known of the running answer. On an older page the message says so itself.
   const told = ownWaits === "answering" ? turnState : headWaits === "answering" ? headState : null;
+  // hz says that it runs: words written now go to it from every window, also after a reload.
+  const runsThere = !sending && told?.data?.running === true && !ownRun && !agentPending && !recoveryBlocked;
+  const fieldDisabled = composerDisabled && !sending && !runsThere && (busy || !pending || !draft);
   const work = sending
     ? live
     : handedOver

@@ -129,6 +129,12 @@ async function journey(page, width) {
   await group(other, "2 pages read, 1 step still running").waitFor(waits);
   assert.deepEqual(await told(other), folded);
   await lineOf(other).getByText("reads trains.fixture.net").waitFor(waits);
+  // Words written there go to the answer that runs, as in the window that asked. It reads them at its next step.
+  await heinzelComposer(other).fill("And a quiet place for lunch.");
+  await heinzelComposer(other).press("Enter");
+  const waiting = chatOf(other).getByText("Will be read at the next step");
+  await waiting.waitFor(waits);
+  assert.equal(await heinzelComposer(other).inputValue(), "");
   if (pictures) await other.screenshot({ path: `${pictures}/second-window-${engine}-${width}.png` });
   await page.reload();
   await page.locator("#splash").waitFor({ state: "hidden" });
@@ -147,6 +153,7 @@ async function journey(page, width) {
   await group(page, "1 question to you").waitFor(waits);
   await lineOf(page).getByText("thinks …").waitFor(waits); // only the window that asked hears that it is written
   await group(other, "1 question to you").waitFor(waits); // it asks hz on its own beat
+  await waiting.waitFor({ state: "detached", ...waits });
   const [before, theirs] = [await told(page), await told(other)];
   await picture("written");
   looked("answer");
