@@ -62,7 +62,7 @@ export const inside = {
   "room.what.other-heinzels": "The other Heinzels it knows",
   "room.what.rules": "Its rules and its manners",
   "room.what.aroundBeside": "Beside “{words}”",
-  "room.what.around": "Time, weather, its Mac and how it is",
+  "room.what.around": "What hz told it beside your message",
   "room.what.note": "What hz says before the talk",
   "room.what.answer-form": "How it hands over its answer",
   "room.what.notes": "Notes that fit",

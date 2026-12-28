@@ -29,6 +29,7 @@ export const reading = {
   "about.used": "What it used",
   "about.used.fresh": "{read} tokens read, {written} written.",
   "about.used.tokens": "{read} tokens read, {memory} of them from its AI’s memory. {written} written.",
+  "about.cost.unknown": "What it cost is not known.",
   "about.cost.anew": "More than usual: its AI had to read {count} tokens into its memory anew.",
   "about.hz": "Version of hz",
   "about.had": "What it had in mind",

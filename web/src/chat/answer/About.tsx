@@ -148,7 +148,8 @@ const MANY = 10_000;
 /** Where a key pays by use: what it cost, and why it was more than usual. On a plan nobody is billed. */
 function Cost({ message }: { message: SchemaSessionMessage }) {
   const { billing, cost_usd: usd, used } = message;
-  if (billing !== "api" || usd == null) return null;
+  if (billing !== "api") return null;
+  if (usd == null) return <p data-cost="">{t("about.cost.unknown")}</p>;
   const anew = used?.cache_write_tokens ?? 0;
   return (
     <>
@@ -187,17 +188,19 @@ function Changed({ sessionId, message }: { sessionId: string; message: SchemaSes
   const mine = (pages.data ?? []).filter(
     ({ session_id, turns }) => session_id === sessionId && turns?.includes(turn ?? ""),
   );
-  const { did = [], notes = [] } = done.data ?? {};
+  const { did = [], notes = [], cards_left_out: leftOut } = done.data ?? {};
   const reads = [changes, chats, pages, done];
+  // A list of cards says nothing of a file it had to leave out; this one does.
+  const unread = leftOut || reads.some((read) => read.isError);
   const none =
     !made?.length && did.length + notes.length === 0 && own.length + others.length + cards.length + mine.length === 0;
   if (none && reads.some((read) => read.isPending && read.fetchStatus !== "idle")) return t("state.loading");
-  if (none && reads.some((read) => read.isError)) return t("about.changed.unread");
+  if (none && unread) return t("about.changed.unread");
   // hz knows that it changed something, though not in these lists what.
   if (none) return t(changed ? "about.changed.steps" : "about.changed.nothing");
   return (
     <div className="flex flex-col gap-1.5">
-      {reads.some((read) => read.isError) && <p>{t("about.changed.part")}</p>}
+      {unread && <p>{t("about.changed.part")}</p>}
       {did.length > 0 && <p>{t("about.changed.did", { what: did.join(", ") })}</p>}
       <MadeFiles sessionId={sessionId} made={made} />
       <ul className="flex flex-col gap-1.5 empty:hidden">

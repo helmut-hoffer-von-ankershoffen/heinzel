@@ -92,8 +92,9 @@ Chosen option: **three tabs of parts that are built once**.
     part was gone that is back, is not used.
 16. **What the Heinzel did stays done**, and the question before says so and names it: the steps of that part that did more
     than look, and what was done since after a yes on a card, also on one from before. It names a card that nobody knows
-    the end of as such, and says so when the cards can't be read. Files, jobs and sent things have ways back of their
-    own. A message that an answer took in while it was written belongs to that answer's question.
+    the end of as such. When the file of a card is damaged, can't be read or is from a newer hz, it names the cards that
+    can be read and says that others can't, and so does "What it changed". Files, jobs and sent things have ways back of
+    their own. A message that an answer took in while it was written belongs to that answer's question.
 17. Going back waits until nothing is being answered, and can be undone until the person writes again. No agent has it: a
     Heinzel that could make its person's talk forget would hide what it said.
 

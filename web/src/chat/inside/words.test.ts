@@ -168,5 +168,5 @@ it("names a message by its words, without the signs of Markdown", () => {
 it("tells what it sensed apart by the message it stood beside", () => {
   const sensed = { what: "around", id: "m1", name: null } as never;
   expect(itemName(sensed, "Helmi", () => "Plums?")).toBe("Beside “Plums?”");
-  expect(itemName(sensed, "Helmi", () => "")).toBe("Time, weather, its Mac and how it is");
+  expect(itemName(sensed, "Helmi", () => "")).toBe("What hz told it beside your message");
 });
