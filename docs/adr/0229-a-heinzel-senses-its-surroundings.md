@@ -74,7 +74,8 @@ Chosen option: **a sheet kept ready, told by its differences**.
     it, it hid the whole talk from Claude's cache: a request marks its last block, and the next question finds only what
     was marked. A test counts the letters.
 13. **When a company answers with another model than hz asked for**, its answer names it. The Heinzel hears that behind
-    its next tool's result, and at the latest with its next turn.
+    its next tool's result, and at the latest with its next turn. A web search runs on a small model of its own; that
+    one is counted with the turn and never named as the one that answers.
 14. **Reading the Mac costs an answer less than a millisecond.** What needs a program of macOS (charging, Wi-Fi or
     cable, language, screens) is read in the background. No permission is asked for and no network is named. The rest,
     such as the system, memory and disk, stands only in its own profile, under `your_mac`.
@@ -86,8 +87,9 @@ Chosen option: **a sheet kept ready, told by its differences**.
     the level macOS publishes to every program: `pmset -g therm` said "no warning" of a MacBook Air it held back.
 16. **Each turn's record has no words in it** and is read from what the journal holds: model asked for and answering,
     effort, way, version of hz, time, first word, tokens, cost, tool calls, end, and what the person did about it. A
-    field an old turn lacks is "not recorded". `turns_compare` counts turns alike together, for the Heinzel and for
-    people, and says when there are fewer than ten.
+    field an old turn lacks is "not recorded". Whether the model takes an effort is written down as the turn starts,
+    for an answer without one may only have had none chosen. `turns_compare` counts turns alike together, for the
+    Heinzel and for people, and says when there are fewer than ten.
 
 **What it does to its mood**
 

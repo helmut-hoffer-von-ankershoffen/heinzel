@@ -21,17 +21,17 @@ __lazy_modules__ = [
 
 import contextlib
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.tools import ToolDefinition
 
-from heinzel import HeinzelError, SessionEvent
+from heinzel import HeinzelError, SessionEvent, UsageEntry
 from heinzel.kernel import Effort
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, key_pays
 from heinzel.modules.heinzel._engine import TurnDeps
@@ -54,8 +54,12 @@ BEGINS: Final = "You, this turn: "
 UNKNOWN: Final = "not known"
 _NONE: Final = "none, this model takes none"
 _RUN: Final = "job.started"
+_FAMILIES: Final = frozenset({"fable", "opus", "sonnet", "haiku"})
 _FAMILY: Final = re.compile(r"claude-([a-z]+)-\d")
 _ALIAS: Final = re.compile(r"\D*")
+_DATED: Final = re.compile(r"-(?:\d{8}|\d{4}-\d\d-\d\d|\d\d-\d\d|\d{4}|00\d)(?:-v\d+(?:-\d+)?)?$")
+"""What a company puts behind a model's name for one state of it: a date, or a number like 001."""
+_LATEST: Final = "-latest"
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,19 +112,28 @@ class RunsOn:
         return f"{self.name}{version}, {effort}, through {self.through or UNKNOWN}"
 
 
+def _plain(model: str) -> str:
+    """The name without its maker's, in the one way of writing it: `anthropic/claude-opus-5.6` is `claude-opus-5-6`."""
+    name = re.sub(r"[.:@]", "-", model.rpartition("/")[2].casefold())
+    return name[name.find("claude-") :] if "claude-" in name else name
+
+
 def another(asked: str | None, named: str | None) -> bool:
     """Whether the model that answered is not the one that was asked for.
 
     A word without a number (`sonnet`, `acme-large`) stands for whatever its provider runs under it, except that a
-    family of Claude stays a family. A name may have a date or its maker's name around it.
+    family of Claude stays a family. One of the two names may have a date or `latest` behind it, and nothing else:
+    `gpt-6-mini` is not `gpt-6`. A local model asked for without its size (`qwen3`) may answer with it: `qwen3:8b`.
     """
     if not asked or not named or asked == named:
         return False
-    one, other = (each.rpartition("/")[2].casefold() for each in (asked, named))
-    family = _FAMILY.match(other)
+    one, other = (_plain(each).removesuffix(_LATEST) for each in (asked, named))
+    if ":" not in asked and one == _plain(named.partition(":")[0]):
+        return False
     if _ALIAS.fullmatch(one):
-        return family is not None and one in {"fable", "opus", "sonnet", "haiku"} and family[1] != one
-    return not (one.startswith(other) or other.startswith(one))
+        family, wanted = _FAMILY.match(other), one.removeprefix("claude-")
+        return family is not None and wanted in _FAMILIES and family[1] != wanted
+    return one not in {other, _DATED.sub("", other)} and _DATED.sub("", one) != other
 
 
 def runs_on(binding: "BackendBinding", plugin: "PluginTurnChoice | None", seen: Callable[[], dict[str, str]]) -> RunsOn:
@@ -207,8 +220,12 @@ def last_answer(crud: "SessionCrud", session: str, events: "list[SessionEvent]",
     return None
 
 
-def as_it_ran(reply: "SessionMessage | None") -> RunsOn | None:
-    """What an answer ran on, by its record; None for one from before that was kept."""
+def as_it_ran(reply: "SessionMessage | None", *, takes_effort: bool | None = None) -> RunsOn | None:
+    """What an answer ran on, by its record; None for one from before that was kept.
+
+    `takes_effort`: whether its model takes one, as the start of its turn says. The answer itself only says that none
+    was chosen, and that may be so with a model that takes one.
+    """
     if reply is None or (binding := reply.backend_binding) is None:
         return None
     used = getattr(reply, "used", None)  # an hz that began before an update may know no such field
@@ -220,12 +237,18 @@ def as_it_ran(reply: "SessionMessage | None") -> RunsOn | None:
         title=(binding.title or "") if not another(binding.model, wrote) else "",
         version=wrote,
         effort=binding.effort,
-        takes_effort=False if binding.effort is None and binding.mode == "api" else None,
+        takes_effort=takes_effort if binding.effort is None else True,
         access=binding.backend,
         through=_way(binding, None),
         paid=paid_by(binding),
         answered=True,
     )
+
+
+def takes_one(began: "Mapping[str, JsonValue]") -> bool | None:
+    """Whether the model takes an effort, as the start of a turn says; None for one from before that was kept."""
+    takes = began.get("takes_effort")
+    return takes if isinstance(takes, bool) else None
 
 
 def _changed(now: RunsOn, before: RunsOn) -> bool:
@@ -272,7 +295,10 @@ def line_of(now: RunsOn, before: RunsOn | None = None, mac: str | None = None) -
 
 def told_in(crud: "SessionCrud", session: str, events: "list[SessionEvent]", turn: str, now: RunsOn) -> str:
     """The line for this `turn` of a chat or a job."""
-    return line_of(now, as_it_ran(last_answer(crud, session, events, turn)))
+    last = last_answer(crud, session, events, turn)
+    before = last.turn_id if last is not None else None
+    began = next((each for each in events if each.kind == "interactive.started" and each.key == before), None)
+    return line_of(now, as_it_ran(last, takes_effort=takes_one(began.data) if began is not None else None))
 
 
 # While it works -----------------------------------------------------------------------------------------------------
@@ -301,7 +327,9 @@ class NamedAtWork(AbstractCapability[TurnDeps]):
 
     def line(self) -> str:
         """Which model it is by its provider's own name; empty when that was said, or nobody names one."""
-        named = self.meter.entries[-1].model if self.meter.entries else None
+        # A meter from before an update doesn't keep the answer's own requests apart from a search's (ADR 0180).
+        own: list[UsageEntry] = getattr(self.meter, "own", [])
+        named = own[-1].model if own else None
         if named in {None, self.now.version, self.now.model, *self._said} or named is None:
             return ""
         self._said.add(named)
@@ -321,6 +349,7 @@ __all__ = [
     "last_answer",
     "line_of",
     "runs_on",
+    "takes_one",
     "told_in",
     "would_run_on",
 ]

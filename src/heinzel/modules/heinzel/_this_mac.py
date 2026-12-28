@@ -169,7 +169,9 @@ def in_a_line(now: float | None = None) -> str:
     if began is not None and began <= now:
         said.append(f"on for {span(now - began)}")
     if (woke := slept(began, now)) is not None:
-        said.append(f"awake for {span(now - woke[0])}{f' after {span(woke[1])} of sleep' if woke[1] else ''}")
+        # After a row of short wakes macOS knows only the last few seconds of a night; in a line nobody explains that.
+        whole = f" after {span(woke[1])} of sleep" if woke[1] is not None and woke[1] >= _MINUTE else ""
+        said.append(f"awake for {span(now - woke[0])}{whole}")
     heat = warmth()
     warm = _mac_heat.in_a_line(heat, fahrenheit=bool(_fahrenheit)) if heat is not None else ""
     return "; ".join([*said, *filter(None, [power(), warm])])

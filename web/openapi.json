@@ -38900,7 +38900,7 @@
             "type": "integer"
           },
           "refused_cards": {
-            "description": "How many cards the person said no to.",
+            "description": "How many cards the person said no to: those that ask for leave to change, make or read something or to search. A draft that was sent back is none.",
             "title": "Refused Cards",
             "type": "integer"
           },

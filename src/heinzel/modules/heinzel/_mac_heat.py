@@ -236,7 +236,7 @@ class Sensors:
         """What each sensor said last, how many times in a row, and when that was counted."""
 
     def read(self) -> Heat:
-        """How warm it is now. It takes about two thousandths of a second, and what can't be read is not known."""
+        """How warm it is now. It takes a few thousandths of a second, and what can't be read is not known."""
         now = clock()
         if sys.platform != "darwin" or platform.machine() != "arm64":
             return Heat(now)

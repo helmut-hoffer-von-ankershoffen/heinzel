@@ -391,7 +391,7 @@ class InteractiveTurn(TurnRecords):
                         data={
                             "message_id": request_id,
                             **({"billing": paid_by(backend_binding)} if backend_binding else {}),
-                            **begins_on(backend_binding, job=job is not None),
+                            **begins_on(backend_binding, runs, job=job is not None),
                         },
                     )
 

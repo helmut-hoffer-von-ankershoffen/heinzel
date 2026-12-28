@@ -30,7 +30,7 @@ from pydantic import Field, JsonValue, ValidationError
 import heinzel
 from heinzel import HeinzelError, SessionEvent
 from heinzel.kernel import Effort
-from heinzel.modules.heinzel._runs_on import another
+from heinzel.modules.heinzel._runs_on import another, takes_one
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_words import steps_of
 from heinzel.spec._model import BaseModel
@@ -45,8 +45,11 @@ Ended = Literal["done", "stopped", "limit", "failed", "refused"]
 _FAILED: Final = frozenset({"failed", "denied"})
 _REFUSALS: Final = ("The provider refused", "The provider rejected", "your Claude subscription reached its usage limit")
 """How hz says, in words of its own, that an AI company did not take a request (`model_failure`, `why_it_failed`)."""
-_ASKED: Final = frozenset({"heinzel.asked", "job.asked", "own.asked", "talk.asked"})
-_ANSWERED: Final = "heinzel.answered"
+_ASKED: Final = frozenset(
+    {"heinzel.asked", "job.asked", "own.asked", "talk.asked", "skill.asked", "search.asked", "data.asked"}
+)
+"""The cards with which a Heinzel asks for its person's leave. A search and data have an answer of their own kind."""
+_ANSWERED: Final = frozenset({"heinzel.answered", "search.answered", "data.answered"})
 _REWOUND, _REWIND_UNDONE = "talk.rewound", "talk.rewind-undone"
 """The person took the talk back to before a message of theirs, and took that back again."""
 
@@ -85,7 +88,12 @@ class TurnRan(BaseModel):
     asked_again: bool = Field(default=False, description="The person asked the same once more right after it.")
     question_changed: bool = Field(default=False, description="The person went back and wrote the question anew.")
     undone: int = Field(default=0, ge=0, description="How many of its changes the person took back.")
-    refused_cards: int = Field(default=0, ge=0, description="How many of its cards the person said no to.")
+    refused_cards: int = Field(
+        default=0,
+        ge=0,
+        description="How many cards the person said no to: those that ask for leave to change, make or read "
+        "something or to search. A draft that was sent back is none.",
+    )
 
     @property
     def ran_on(self) -> str | None:
@@ -101,11 +109,16 @@ class TurnRan(BaseModel):
 # Written down -------------------------------------------------------------------------------------------------------
 
 
-def begins_on(binding: "BackendBinding | None", *, job: bool) -> dict[str, JsonValue]:
-    """What the start of a turn says beside whose it is, so that a turn that never answered is known too."""
+def begins_on(binding: "BackendBinding | None", runs: "RunsOn | None", *, job: bool) -> dict[str, JsonValue]:
+    """What the start of a turn says beside whose it is, so that a turn that never answered is known too.
+
+    Whether the model takes an effort is known only now: an answer without one may just have had none chosen.
+    """
     said: dict[str, JsonValue] = {"hz": heinzel.__version__, "of": "job" if job else "chat"}
     if binding is not None:
         said |= {"access": binding.backend, "model": binding.model, "effort": binding.effort}
+    if runs is not None:
+        said["takes_effort"] = runs.takes_effort
     return said
 
 
@@ -135,10 +148,22 @@ def _paid(value: object) -> Literal["plan", "api"] | None:
     return "plan" if value == "plan" else "api" if value == "api" else None
 
 
-def ended_as(reply: "SessionMessage") -> Ended:
-    """How a turn ended, by its answer."""
+_BY_STATUS: Final[dict[str, Ended]] = {
+    "completed": "done",
+    "failed": "failed",
+    "interrupted": "failed",
+    "timeout": "limit",
+    "budget": "limit",
+}
+
+
+def ended_as(reply: "SessionMessage") -> Ended | None:
+    """How a turn ended, by its answer; None when that can't be read any more.
+
+    A run whose AI never answered, or that was cut off when the app closed, has no `ending`: only its status says so.
+    """
     if reply.ending is None:
-        return "done"
+        return _BY_STATUS.get(reply.status)
     if reply.ending == "stopped":
         return "stopped"
     if reply.limit is not None or reply.problem.startswith(_REFUSALS):
@@ -159,9 +184,7 @@ def of_answer(reply: "SessionMessage") -> dict[str, Any]:
     }  # an hz that began before an update may know a reply without some of these (ADR 0180)
     if binding is not None:
         found |= {"asked_model": binding.model, "effort": binding.effort, "access": binding.backend}
-        if binding.effort is None and binding.mode == "api":
-            found["takes_effort"] = False
-        elif binding.effort is not None:
+        if binding.effort is not None:
             found["takes_effort"] = True
     return found | (_counts(used.model_dump()) if used is not None else {})
 
@@ -227,6 +250,7 @@ def turns_of(
         ran: dict[str, Any] = {
             "asked_model": _text(data.get("model")),
             "effort": _effort(data.get("effort")),
+            "takes_effort": takes_one(data),
             "access": _text(data.get("access")),
             "paid": _paid(data.get("billing")),
             "hz_version": _text(data.get("hz")),
@@ -288,7 +312,7 @@ def _helpers(events: Sequence[SessionEvent], since: datetime | None) -> list[Tur
                 "access": _text(data.get("access")),
                 "paid": _paid(data.get("paid")),
                 "hz_version": _text(data.get("hz")),
-                "takes_effort": data.get("takes_effort") if exact else None,
+                "takes_effort": takes_one(data),
             }
         elif event.kind == "helper.step":
             steps[one][(event.key or "").rsplit("-", 1)[0]] = str(data.get("status"))
@@ -308,6 +332,10 @@ def _helpers(events: Sequence[SessionEvent], since: datetime | None) -> list[Tur
 
 
 # Signs of the person ------------------------------------------------------------------------------------------------
+
+
+def _said_no(answer: SessionEvent) -> bool:
+    return answer.data.get("yes") is False or answer.data.get("answer") == "no"
 
 
 class _Signs:
@@ -398,16 +426,16 @@ class _Signs:
                 self._count(turn, "undone")
 
     def _cards(self, events: Sequence[SessionEvent]) -> None:
-        """Which turns left a card the person said no to. A card names no turn; it lies between a start and its end."""
+        """Which turns left a card the person said no to. Most name no turn: they lie between a start and its end."""
         now, whose = "", dict[str, str]()
         for event in events:
             if event.kind == "interactive.started":
                 now = event.key or ""
             elif event.kind in {"message.replied", "interactive.abandoned"} and event.key == now:
                 now = ""
-            elif event.kind in _ASKED and event.key and now:
-                whose[event.key] = now
-            elif event.kind == _ANSWERED and event.data.get("yes") is False and event.key in whose:
+            elif event.kind in _ASKED and event.key and (turn := event.turn or now):
+                whose[event.key] = turn
+            elif event.kind in _ANSWERED and event.key in whose and _said_no(event):
                 self._count(whose[event.key], "refused_cards")
 
 

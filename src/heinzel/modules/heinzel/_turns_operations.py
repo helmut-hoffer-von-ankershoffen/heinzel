@@ -29,10 +29,12 @@ from heinzel.modules.heinzel._turns_compared import DAYS, MOST_DAYS, TurnsAlike,
 HEADS: Final = frozenset({"cli", "web", "api-private", "mcp-stdio"})
 _KINDS: Final[dict[Kind, str]] = {"chat": "In the chat", "job": "Job", "helper": "Sub-Heinzels"}
 
+_NO_EFFORT: Final = {False: "takes no effort", True: "no effort chosen", None: "effort not recorded"}
+
 
 def _lines(group: TurnsAlike) -> list[str]:
     where = f"{_KINDS[group.kind]}{f' “{group.job}”' if group.job else ''}"
-    effort = group.effort or ("takes no effort" if group.takes_effort is False else "effort not recorded")
+    effort = group.effort or _NO_EFFORT[group.takes_effort]
     version = f" ({group.version})" if group.version and group.version != group.model else ""
     lines = [f"{where}: {group.model}{version}, {effort}", f"  {group.turns} turn{'s' if group.turns != 1 else ''}"]
     if group.seconds is not None:
