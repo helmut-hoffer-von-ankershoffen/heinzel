@@ -12,8 +12,12 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._context_had",
     "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._instruction_kept",
+    "heinzel.modules.heinzel._instruction_turn",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._never_answered",
+    "heinzel.modules.heinzel._person_profile",
+    "heinzel.modules.heinzel._skill_tools",
     "heinzel.modules.heinzel._summed_ahead",
     "heinzel.modules.heinzel._talk_length",
     "heinzel.modules.heinzel._thing_journal",
@@ -27,6 +31,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import SessionEvent
@@ -44,8 +49,13 @@ from heinzel.modules.heinzel._context_kept import (
     last_kept,
 )
 from heinzel.modules.heinzel._context_models import ChatContext, ContextItem, ContextPart, Kind, TalkLength, What
+from heinzel.modules.heinzel._instruction_kept import InstructionBook
+from heinzel.modules.heinzel._instruction_turn import ROOM, folders_line
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._never_answered import answerable
+from heinzel.modules.heinzel._person_profile import BEGINS as PROFILE
+from heinzel.modules.heinzel._person_profile import profile_line
+from heinzel.modules.heinzel._skill_tools import skills_line
 from heinzel.modules.heinzel._summed_ahead import in_use
 from heinzel.modules.heinzel._talk_length import LENGTHS, chosen_length
 from heinzel.modules.heinzel._thing_journal import ThingJournal
@@ -64,6 +74,7 @@ from heinzel.modules.heinzel._turn_pace import TurnPace, files_for, fitting
 from heinzel.modules.heinzel._turn_talk import in_front
 
 if TYPE_CHECKING:
+    from heinzel import Kernel
     from heinzel.modules.heinzel._plugin_choice import PluginTurnChoice
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -82,6 +93,8 @@ _BY_PLAN: Final = timedelta(hours=1)
 _CLAUDE: Final = "claude-code"
 _LEAST: Final = 4_000
 """A talk shorter than this has nothing to gain from a summary."""
+_ITSELF: Final = '{"your_name"'
+"""How the data begins that a Heinzel hears of itself (`_about_itself.py`)."""
 _ROLES: Final[dict[str, What]] = {"user": "yours", "assistant": "its"}
 
 
@@ -119,11 +132,21 @@ class Talk:
         return sum(_takes(entry) for entry in self.told.entries)
 
 
-def talk_of(crud: "SessionCrud", session: str, events: list[SessionEvent], room: int) -> Talk:
-    """The talk as the next turn hears it; while an answer is being written, as that turn has heard it."""
+def talk_of(
+    crud: "SessionCrud", session: str, events: list[SessionEvent], room: int, kernel: "Kernel | None" = None
+) -> Talk:
+    """The talk as the next turn hears it; while an answer is being written, as that turn has heard it.
+
+    `kernel`: what knows the profile, the skills and the folders; without one the talk hears nothing of them.
+    """
     upto = first_unanswered(events) or (events[-1].model_copy(update={"seq": events[-1].seq + 1}) if events else None)
     earlier = messages_before(events, upto, crud.repository.principal_id) if upto is not None else []
-    front = in_front(about_itself(crud, session, room))
+    front = in_front(
+        profile_line(kernel),
+        about_itself(crud, session, room),
+        skills_line(kernel, session),
+        folders_line(kernel, crud, session) if kernel is not None else None,
+    )
     room = max(0, room - _takes(front))
     told = newest_that_fit(crud, session, events, earlier, room, kept_summary(crud, session, events))
     return Talk(told, front, room, earlier)
@@ -232,11 +255,46 @@ def _asked_now(parts: _Parts, crud: "SessionCrud", session: str, waiting: Sessio
     return [parts.item("yours", _size({"role": message.role, "text": message.text}), **said)]
 
 
+def said_of_itself(front: Iterable[str]) -> dict[str, Any]:
+    """What a Heinzel hears of itself, as data, among all that hz says before the talk."""
+    for text in front:
+        at = text.find(_ITSELF)
+        if at >= 0 and not text.startswith(PROFILE):  # what a person wrote may look like it
+            return cast("dict[str, Any]", json.loads(text[at:]))
+    return {}
+
+
+def with_instructions(crud: "SessionCrud", session: str, turn: str, length: int) -> tuple[list[dict[str, Any]], int]:
+    """The instruction files an answer had, each with its length, and how much else its tools gave back."""
+    book, items = InstructionBook(crud, session), list[dict[str, Any]]()
+    for each in book.heard(turn) or []:
+        size = min(len(book.text(each.digest) or ""), ROOM, length)
+        length -= size
+        items.append(
+            {
+                "length": size,
+                "name": f"{PurePath(each.folder).name}/{each.path}",
+                "ref": f"instructions:{each.digest}",
+            }
+        )
+    return items, length
+
+
+def _at_work(  # noqa: PLR0913, PLR0917 - the chat, its question, and what was measured
+    parts: _Parts, crud: "SessionCrud", session: str, asked: SessionEvent, worked: int, rate: float
+) -> list[ContextItem]:
+    """What it read in this answer until now: the instruction files by name, and all else its tools gave back."""
+    turn = interactive_turn_id(str(asked.data.get("message_id")))
+    files, _ = with_instructions(crud, session, turn, round(worked / rate) if rate else 0)
+    found = [parts.item("instructions", can="see-instructions", **each) for each in files]
+    rest = max(0, worked - sum(each.tokens for each in found))
+    return [*found, ContextItem(what="tool-answers", tokens=rest, **_known({"ref": "work"}))]
+
+
 def _of_itself(parts: _Parts, crud: "SessionCrud", session: str, talk: Talk) -> list[ContextItem]:
     """What the Heinzel hears about itself: its role and its jobs, one by one."""
     rest = _size(talk.front)
-    heard = next((note["text"] for note in talk.front if "{" in note["text"]), "")
-    said = cast("dict[str, Any]", json.loads(heard[heard.index("{") :])) if heard else {}
+    said = said_of_itself(note["text"] for note in talk.front)
     ids = {each.job.title: each.job.job_id for each in JobJournal(crud).standing(session).jobs} if said else {}
     found = (
         [parts.item("role", _size(said["you_are_there_for"]), can="change-role", ref="role")]
@@ -248,6 +306,9 @@ def _of_itself(parts: _Parts, crud: "SessionCrud", session: str, talk: Talk) -> 
         lengths.append(_size(job))
         about = {"name": job["title"], "id": ids.get(job["title"]), "ref": f"job:{at}"}
         found.append(parts.item("job", lengths[-1], can="open-job", **about))
+    if (profile := next((note for note in talk.front if note["text"].startswith(PROFILE)), None)) is not None:
+        lengths.append(_size(profile))
+        found.append(parts.item("profile", lengths[-1], can="change-profile", ref="profile"))
     if "other_heinzels" in said:
         lengths.append(_size(said["other_heinzels"]))
         found.append(parts.item("other-heinzels", lengths[-1], ref="others"))
@@ -333,6 +394,7 @@ def context_of(  # noqa: PLR0913 - the chat, and what answers it next
     *,
     known: bool = True,
     every: bool = False,
+    kernel: "Kernel | None" = None,
 ) -> ChatContext:
     """How full the AI's memory of this chat is; `room`: how much of the talk goes along, `choice`: a plugin's model.
 
@@ -343,7 +405,7 @@ def context_of(  # noqa: PLR0913 - the chat, and what answers it next
     now, waiting = datetime.now(UTC), first_unanswered(events)
     live = ANSWERING.get(session) if waiting is not None else None
     seen = (live.last if live is not None else None) or last_kept(crud, session, events)
-    talk = talk_of(crud, session, events, room)
+    talk = talk_of(crud, session, events, room, kernel)
     places = seen.places if seen is not None else [Place(name=OWN, tools=_TOOLS[0], length=_TOOLS[1])]
     same = seen is not None and (live is not None or not known or _answers_next(seen, choice))
     until = _cached_until(seen if same else None, by_key=choice is not None and choice.source.billing != "plan")
@@ -351,8 +413,8 @@ def context_of(  # noqa: PLR0913 - the chat, and what answers it next
     parts = _Parts(seen.rate if seen is not None else _RATE, every=every)
     in_talk = parts.add("talk", [*_of_the_talk(parts, talk.told), *_asked_now(parts, crud, session, waiting)])
     in_talk += parts.add("around", _around(parts, talk.told))  # it stands between the messages and takes their room
-    if live is not None and seen is not None and live.last is seen and seen.worked:
-        parts.add("work", [ContextItem(what="tool-answers", tokens=seen.worked, **_known({"ref": "work"}))])
+    if live is not None and waiting is not None and seen is not None and live.last is seen and seen.worked:
+        parts.add("work", _at_work(parts, crud, session, waiting, seen.worked, seen.rate))
     chosen = choice.offer.context_window if choice is not None else CLAUDE_WINDOW
     held = seen.files if seen is not None else {}
     if live is None or live.last is not seen:  # the next question takes them as `Things` does, whoever answered before

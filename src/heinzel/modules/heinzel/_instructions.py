@@ -8,11 +8,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._context_had",
     "heinzel.modules.heinzel._done_hidden",
     "heinzel.modules.heinzel._thing_mark",
 ]
 
-import hashlib
 import os
 import posixpath
 import re
@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 from heinzel import HeinzelError, clean_text
+from heinzel.modules.heinzel._context_had import sum_of
 from heinzel.modules.heinzel._done_hidden import hidden
 from heinzel.modules.heinzel._thing_folder import DEEPEST, GivenFolder, is_here, is_hidden
 from heinzel.modules.heinzel._thing_mark import read_marked
@@ -95,11 +96,6 @@ class Instructs:
     def above(self) -> str:
         """The folder it speaks for."""
         return self.path.rpartition("/")[0]
-
-
-def sum_of(text: str) -> str:
-    """The fingerprint of a text."""
-    return hashlib.sha256(text.encode(errors="replace")).hexdigest()[:24]
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,6 +397,5 @@ __all__ = [
     "Instructs",
     "Named",
     "Why",
-    "sum_of",
     "without_code",
 ]

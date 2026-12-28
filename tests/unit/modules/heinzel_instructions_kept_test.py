@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._context_had import sum_of
 from heinzel.modules.heinzel._data_journal import STRANGER, turns_that_heard_a_stranger
 from heinzel.modules.heinzel._instruction_kept import NOTICED, TAKEN, InstructionBook, Stands
 from heinzel.modules.heinzel._instruction_turn import BEGINS, TurnInstructions
-from heinzel.modules.heinzel._instructions import sum_of
 from heinzel.modules.heinzel._interactive_turn import interactive_turn_id
 from heinzel.testing import process_hang
 from tests.unit.modules.heinzel_code_test import does
@@ -73,6 +73,9 @@ def test_what_a_command_changed_waits_and_the_text_from_before_goes_on(kiosk):  
     looks(kiosk)
     [noticed] = events(kiosk, NOTICED)  # once for a file and a text
     assert (noticed.data["path"], noticed.data["heinzel"]) == ("AGENTS.md", kiosk.session)
+    with kiosk.user.local("web-session"):
+        replies = [each for each in kiosk.crud.snapshot(kiosk.session).messages if each.role == "assistant"]
+    assert [each.noticed for each in replies if each.noticed] == [[found.file.digest]]
 
     with kiosk.user.local("web-session"):
         book = turn_of(kiosk).book()

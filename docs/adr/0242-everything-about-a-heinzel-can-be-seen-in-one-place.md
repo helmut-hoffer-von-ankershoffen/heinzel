@@ -128,6 +128,21 @@ over the message field goes; and that a tab "Customize" takes the place of the H
     used. Closed it reads nothing and speaks of no money. New in the record are the time to the first word, where
     somebody read along, and the version of hz.
 
+**What it goes by** (2026-12-28)
+
+23. **Customize lists all that says how a Heinzel works, in the order it counts**: the person's profile, hz's rules, what
+    it is there for, what it learned, its skills, then the instruction files of each folder it was given (ADR 0214). What
+    the person says in the chat comes before all of it, and that stands above the list. The list writes nothing, and to
+    look at a file takes none.
+24. **Each file says how it stands**: how large it is, who changed it last as far as hz can tell, whether the last answer
+    had it, all or a part, whether it waits for a yes, or in plain words why hz does not take it. Each has a switch, on by
+    default. A file is read in the view of point 18, and what is different from the text that counted before is one press
+    away. A yes names the text that was read; hz refuses it for any other.
+25. **The profile and the files stand by themselves in what an answer had.** Of the profile the record keeps its length and
+    fingerprint and no copy: the versions of the profile itself say how it was, and where none fits the view shows the one
+    of today and says so. The text of an instruction file is kept once by its fingerprint.
+26. A changed file that waits is also one quiet line below the answer that met it first, and no card.
+
 ### Consequences
 
 - Good, because a new part of a Heinzel has a place: a tab and a size, no page of its own.
@@ -151,3 +166,4 @@ sizes, the tabs, the lines, the addresses and what is read when. `heinzel_rewind
 search finds and what the sum says after going back and after Undo; `Rewind.test.tsx` holds the row, the question and what
 comes back. `heinzel_context_text_test.py` compares every line of an old answer with what the model was sent, and
 `About.test.tsx` holds the rows and that a closed one reads nothing.
+`heinzel_goes_by_test.py` and `GoesBy.test.tsx` hold what it goes by.

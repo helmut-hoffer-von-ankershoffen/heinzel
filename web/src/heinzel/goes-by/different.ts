@@ -38,6 +38,7 @@ function matched(before: readonly string[], after: readonly string[]): Line[] {
 /** The changed lines in their order; empty when the texts are the same. */
 export function different(before: string, after: string): Piece[] {
   if (before === after) return [];
+  if (!before) return [{ kind: "new", lines: after.split("\n") }];
   const [old, now] = [before.split("\n"), after.split("\n")];
   let start = 0;
   while (start < old.length && start < now.length && old[start] === now[start]) start++;

@@ -116,7 +116,7 @@ function Text({ text, source, path, can }: Pick<Props, "source" | "path" | "can"
     text.raw || [text.text, ...(text.fields ?? []).map(({ name, text: says }) => `${name}: ${says}`)].join("\n");
   const empty = !text.text && !text.fields?.length && !text.entries?.length;
   const notes = [
-    ...keptWords(text, source.turnId),
+    ...keptWords(text, source.turnId, source.name),
     ...(text.hidden ? [t("reading.hidden")] : []),
     ...(text.whole === false ? [t("reading.cut")] : []),
   ];

@@ -57,6 +57,7 @@ export const reading = {
   "reading.onDemand": "Its AI knows only the name, and fetches this when it needs it.",
   "reading.kept.words": "These are the words. What stood around them for its AI is not kept.",
   "reading.kept.file": "This is what hz can read in it. A long file goes along in part.",
+  "reading.kept.part": "Not all of this fit into the answer: {name} had the beginning.",
   "reading.kept.noWords": "It has no words that hz can show here.",
   "reading.kept.today": "As it is today: hz has no copy from then.",
   "reading.kept.now": "As it is now.",
@@ -80,6 +81,8 @@ export const reading = {
   "reading.from.note": "hz tells it this before your talk.",
   "reading.from.around": "hz sensed this beside a message of yours.",
   "reading.from.notes": "From the notes all your Heinzels share.",
+  "reading.from.profile": "You wrote it for every Heinzel, or a Heinzel wrote it down for you.",
+  "reading.from.instructions": "From the folder “{place}”. hz gives it to {name} once it works in there.",
   "reading.from.hzTool": "A tool of this app.",
   "reading.from.tool": "A tool of {place}.",
 } as const;

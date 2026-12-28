@@ -7,17 +7,23 @@ import { useNavigate } from "react-router";
 import { NotYet } from "@/chat/inside/Block";
 import { toTop } from "@/chat/inside/holdPlace";
 import { LINES, type PartProps } from "@/chat/inside/parts";
+import { useReadingPath } from "@/chat/reading/path";
+import { backTo, Reading } from "@/chat/reading/Reading";
 import { NavRow } from "@/components/ui/nav-row";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { SKILLS } from "@/heinzel/skills/words";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
-import { FileRow, refOf } from "./FileRow";
-import { FileText } from "./FileText";
+import { cn } from "@/lib/utils";
+import { Changes } from "./Changes";
+import { FileRow } from "./FileRow";
 import { type All, changedWords, type Row, sizeWords, useGoesBy, usePressFile } from "./list";
 
 const LIST =
   "flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card text-sm @lg:text-base";
+
+/** What is read in this place; everything else has a place of its own. */
+const READ_HERE: readonly Row["kind"][] = ["rules", "role", "file"];
 
 type Props = Pick<PartProps, "sessionId" | "name" | "newest" | "leave"> & {
   /** An address leads here. */
@@ -57,83 +63,90 @@ function Things({
   leave,
   openRow,
 }: Pick<Props, "name" | "newest" | "leave" | "openRow"> & { all: All }) {
-  const press = usePressFile(all.session_id, newest);
+  const press = usePressFile(all.session_id);
   const zone = useCalendarZone();
+  const path = useReadingPath();
+  const { at, left } = path;
+  /** The row whose text was opened to see what is different in it. */
+  const [compared, setCompared] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<{ ref: string; changes: boolean } | null>(null);
-  const [left, setLeft] = useState<string | null>(null);
-  const files = all.rows.filter(({ kind }) => kind === "file");
-  const reading = files.find((row) => refOf(row) === open?.ref);
+  const text = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (left === null) return;
-    // Back: the row one came from has the focus again.
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-ref]") ?? [])];
-    const row = rows.find((one) => one.dataset.ref === left);
-    row?.focus({ preventScroll: true });
-    row?.scrollIntoView?.({ block: "nearest" });
-    setLeft(null);
-  }, [left]);
-  const back = () => {
-    setLeft(open?.ref ?? null);
-    setOpen(null);
+    if (left && at === null) backTo(list.current, left);
+    else if (at !== null && text.current) toTop(text.current);
+  }, [left, at]);
+  const files = all.rows.filter(({ kind }) => kind === "file");
+  const refs = all.rows.flatMap(({ kind, ref }) => (ref && READ_HERE.includes(kind) ? [ref] : []));
+  const read = (ref: string | null, changes = false) => {
+    if (!ref) return;
+    setCompared(changes ? ref : "");
+    path.open(ref, refs);
   };
-  if (open && reading)
-    return (
-      <FileText
-        key={open.ref}
-        sessionId={all.session_id}
-        name={name}
-        row={reading}
-        changes={open.changes}
-        onBack={back}
-        onYes={(yes) => {
-          press.mutate(yes);
-          back();
-        }}
-      />
-    );
+  const reading = files.find(({ ref }) => ref !== null && ref === at);
   const folders = [...new Set(files.map(({ folder }) => folder))];
   return (
-    <div ref={list} className="flex flex-col gap-3">
-      <p className="text-muted-foreground text-sm">{t("goesBy.first")}</p>
-      <ul className={LIST}>
-        {all.rows
-          .filter(({ kind }) => kind !== "file")
-          .map((row) => (
-            <Own key={row.kind} {...{ row, name, zone, leave, openRow }} />
-          ))}
-      </ul>
-      {folders.map((folder) => {
-        const its = files.filter((row) => row.folder === folder);
-        return (
-          <Folder key={folder} title={t("goesBy.in", { folder: its[0]?.folder_name ?? "" })}>
-            {its.map((row) => (
-              <FileRow
-                key={`${row.named_in}:${row.path}`}
-                {...{ row, name, zone }}
-                busy={press.isPending}
-                onRead={(changes) => setOpen({ ref: refOf(row), changes })}
-                onPress={(one) => press.mutate(one)}
+    <>
+      <div ref={text} className={cn(at === null && "hidden")}>
+        <Reading
+          source={{ sessionId: all.session_id, name, turnId: null, newest }}
+          path={path}
+          can={() =>
+            reading && (
+              <Changes
+                key={at}
+                sessionId={all.session_id}
+                {...{ name, row: reading, opened: compared === at, busy: press.isPending }}
+                onYes={(yes) => {
+                  press.mutate(yes);
+                  path.back();
+                }}
               />
+            )
+          }
+          className="rounded-lg border border-border"
+        />
+      </div>
+      <div ref={list} className={cn("flex flex-col gap-3", at !== null && "hidden")}>
+        <p className="text-muted-foreground text-sm">{t("goesBy.first")}</p>
+        <ul className={LIST}>
+          {all.rows
+            .filter(({ kind }) => kind !== "file")
+            .map((row) => (
+              <Own key={row.kind} {...{ row, name, zone, leave, openRow }} onRead={() => read(row.ref)} />
             ))}
-          </Folder>
-        );
-      })}
-      {all.closed.map(({ name: folder, why }) => (
-        <p key={folder} className="text-sm">
-          {folder}: {why}
-        </p>
-      ))}
-      {files.length === 0 && all.closed.length === 0 && (
-        <p className="text-sm">{t(all.folders > 0 ? "goesBy.noFiles" : "goesBy.noFolder", { name })}</p>
-      )}
-      {!all.whole && <p className="text-muted-foreground text-xs">{t("goesBy.notAll")}</p>}
-      {press.isError && (
-        <p role="alert" className="text-sm">
-          {t("goesBy.pressFailed", { reason: reasonOf(press.error) })}
-        </p>
-      )}
-    </div>
+        </ul>
+        {folders.map((folder) => {
+          const its = files.filter((row) => row.folder === folder);
+          return (
+            <Folder key={folder} title={t("goesBy.in", { folder: its[0]?.folder_name ?? "" })}>
+              {its.map((row) => (
+                <FileRow
+                  key={`${row.named_in}:${row.path}`}
+                  {...{ row, name, zone }}
+                  busy={press.isPending}
+                  onRead={(changes) => read(row.ref, changes)}
+                  onPress={(one) => press.mutate(one)}
+                />
+              ))}
+            </Folder>
+          );
+        })}
+        {all.closed.map(({ name: folder, why }) => (
+          <p key={folder} className="text-sm">
+            {folder}: {why}
+          </p>
+        ))}
+        {files.length === 0 && all.closed.length === 0 && (
+          <p className="text-sm">{t(all.folders > 0 ? "goesBy.noFiles" : "goesBy.noFolder", { name })}</p>
+        )}
+        {!all.whole && <p className="text-muted-foreground text-xs">{t("goesBy.notAll")}</p>}
+        {press.isError && (
+          <p role="alert" className="text-sm">
+            {t("goesBy.pressFailed", { reason: reasonOf(press.error) })}
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -154,13 +167,13 @@ const counted = (kind: "learned" | "skills", number: number | null): string =>
 
 /** What a row that is no file says below its name. */
 function ownWords(row: Row, zone: string | undefined): string {
-  if (row.kind === "rules") return t("goesBy.rules.says");
   if (row.kind === "file") return "";
+  if (row.kind === "rules") return t("goesBy.rules.says");
   if (row.kind === "profile" && row.state === "off") return t("goesBy.profile.off");
   if (row.state === "none") return t(`goesBy.${row.kind}.none`);
-  if (row.kind === "skills") return counted("skills", row.number);
-  const size = row.kind === "learned" ? counted("learned", row.number) : sizeWords(row.letters);
-  return [size, changedWords(row, zone)].filter(Boolean).join(" · ");
+  const size = row.kind === "learned" || row.kind === "skills" ? counted(row.kind, row.number) : sizeWords(row.letters);
+  const changed = row.changed && t("goesBy.last.other");
+  return [size, changedWords(row, zone), changed].filter(Boolean).join(" · ");
 }
 
 function Own({
@@ -169,27 +182,30 @@ function Own({
   zone,
   leave,
   openRow,
-}: Pick<Props, "name" | "leave" | "openRow"> & { row: Row; zone: string | undefined }) {
+  onRead,
+}: Pick<Props, "name" | "leave" | "openRow"> & { row: Row; zone: string | undefined; onRead: () => void }) {
   const navigate = useNavigate();
   const to = (path: string) => leave(() => navigate(path));
+  const { kind, ref } = row;
   const go = {
     profile: to("/profile"),
-    rules: null,
-    role: null,
-    learned: row.ref ? to(`/heinzel/note/${row.ref.replace(/^note:/, "")}`) : null,
+    rules: onRead,
+    role: ref ? onRead : null,
+    learned: ref ? to(`/heinzel/note/${ref.replace(/^note:/, "")}`) : null,
     skills: (LINES as readonly string[]).includes("skills") ? () => openRow("skills") : to(SKILLS),
     file: null,
-  }[row.kind];
+  }[kind];
+  if (kind === "file") return null;
   const words = (
     <span className="min-w-0 flex-1">
-      <span className="block">{t(`goesBy.${row.kind as "profile"}`, { name })}</span>
+      <span className="block">{t(`goesBy.${kind}`, { name })}</span>
       <span className="block text-muted-foreground text-xs [overflow-wrap:anywhere]">{ownWords(row, zone)}</span>
     </span>
   );
   return (
     <li className="px-3 py-1">
       {go ? (
-        <NavRow onClick={go} className="-mx-2 w-[calc(100%+1rem)] py-1.5">
+        <NavRow data-ref={ref ?? undefined} onClick={go} className="-mx-2 w-[calc(100%+1rem)] py-1.5">
           {words}
           <ChevronRight aria-hidden className="size-4 shrink-0 text-icon" />
         </NavRow>

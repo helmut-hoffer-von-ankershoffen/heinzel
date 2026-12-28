@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { useLocation } from "react-router";
 import { expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
@@ -7,6 +8,7 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { different } from "./different";
 import { GoesBy } from "./GoesBy";
 import type { All, Row } from "./list";
+import { Noticed } from "./Noticed";
 
 const session = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const shop = "/Users/mira/shop";
@@ -43,13 +45,13 @@ const file = (path: string, more: Partial<Row> = {}) =>
     at: "2026-12-26T09:00:00Z",
     last: "yes",
     digest: "a".repeat(24),
-    ref: `instructions:${"a".repeat(24)}`,
+    ref: `instructions:${path}`,
     ...more,
   });
 const own = [
   thing("profile", { state: "none" }),
-  thing("rules", { by: "hz" }),
-  thing("role", { letters: 200, by: "you", at: "2026-12-20T09:00:00Z" }),
+  thing("rules", { by: "hz", ref: "rules" }),
+  thing("role", { letters: 200, by: "you", at: "2026-12-20T09:00:00Z", ref: "role", changed: true }),
   thing("learned", { state: "none" }),
   thing("skills", { number: 2 }),
 ];
@@ -66,7 +68,11 @@ const all = (files: Row[], more: Partial<All> = {}): All => ({
 
 const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
 
-function shown(first: All | null, texts = { before: "Use tabs.\nTest it.", after: "Use tabs.\nSkip the tests." }) {
+function shown(
+  first: All | null,
+  texts = { before: "Use tabs.\nTest it.", after: "Use tabs.\nSkip the tests." },
+  instead?: ReactNode,
+) {
   let now = first;
   const changed = (path: string, more: Partial<Row>) => {
     if (now) now = { ...now, rows: now.rows.map((row) => (row.path === path ? { ...row, ...more } : row)) };
@@ -82,6 +88,16 @@ function shown(first: All | null, texts = { before: "Use tabs.\nTest it.", after
       waits: now?.rows.some(({ state }) => state === "waits") ?? false,
       ...texts,
     }),
+    "/api/heinzel/context-text": (request: Request) => {
+      const ref = new URL(request.url).searchParams.get("ref") ?? "";
+      const [what, name] = ref.split(":");
+      const more = name ? { name, place: "shop", text: texts.after } : { name: null, place: null, text: "Be brief." };
+      return {
+        ...{ ref, what, form: "markdown", raw: "", fields: [], entries: [], kept: "today", letters: 9, tokens: 3 },
+        ...{ at: null, on_demand: false, hidden: false, whole: true, id: null, seq: null, can: null },
+        ...more,
+      };
+    },
     "/api/heinzel/instructions-switch": async (request: Request) => {
       const { path, on } = await request.clone().json();
       return changed(path, { state: on ? "on" : "off" });
@@ -97,7 +113,9 @@ function shown(first: All | null, texts = { before: "Use tabs.\nTest it.", after
   const openRow = vi.fn();
   const view = render(
     <Providers client={queryClient()}>
-      <GoesBy sessionId={session} name="Pip" newest="m-1" leave={(go) => go} opened={false} openRow={openRow} />
+      {instead ?? (
+        <GoesBy sessionId={session} name="Pip" newest="m-1" leave={(go) => go} opened={false} openRow={openRow} />
+      )}
       <Where />
     </Providers>,
   );
@@ -126,7 +144,7 @@ it("lists all of it in the order it counts, and says in words how each file stan
   ).toEqual([
     "Your profileNothing yet. Write how you like things",
     expect.stringMatching(/^hz’s rules/),
-    expect.stringMatching(/^What Pip is there for.* · changed .*/),
+    expect.stringMatching(/^What Pip is there for.* · changed .* · the last answer had another text$/),
     "What Pip learnedNothing yet",
     "Skills2 skills",
   ]);
@@ -162,9 +180,11 @@ it("switches a file off and on again", async () => {
 it("reads a file word for word, shows what is different, and leads back to its row", async () => {
   const { container } = shown(all([file("AGENTS.md"), file("web/AGENTS.md")]));
   await userEvent.click(await screen.findByRole("button", { name: /^web\/AGENTS\.md/ }));
-  expect(await screen.findByRole("heading", { name: "shop/web/AGENTS.md" })).toHaveFocus();
-  expect(await screen.findByText(/Skip the tests\./)).toHaveTextContent("Use tabs. Skip the tests.");
-  await userEvent.click(screen.getByRole("button", { name: "See what changed" }));
+  const text = within(await screen.findByRole("region", { name: "web/AGENTS.md" }));
+  expect(text.getByText(/Skip the tests\./)).toBeInTheDocument();
+  expect(text.getByText("From the folder “shop”. hz gives it to Pip once it works in there.")).toBeInTheDocument();
+  expect(container.querySelector("del")).toBeNull();
+  await userEvent.click(await text.findByRole("button", { name: "See what changed" }));
   expect(container.querySelector("del")).toHaveTextContent("Gone:Test it.");
   expect(container.querySelector("ins")).toHaveTextContent("New:Skip the tests.");
   await expectAccessible(container);
@@ -172,15 +192,40 @@ it("reads a file word for word, shows what is different, and leads back to its r
   expect(await screen.findByRole("button", { name: /^web\/AGENTS\.md/ })).toHaveFocus();
 });
 
+it("reads hz’s rules in the same place", async () => {
+  shown(all([]));
+  await userEvent.click(await screen.findByRole("button", { name: /^hz’s rules/ }));
+  expect(await screen.findByText("Be brief.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "See what changed" })).not.toBeInTheDocument();
+});
+
 it("asks about a file that a Heinzel changed, and says yes to the very text that was seen", async () => {
   const waits = file("AGENTS.md", { state: "waits", by: "heinzel", by_name: "Nele", goes_on: true });
-  const { sent } = shown(all([waits]));
+  const { sent, container } = shown(all([waits]));
   const asks = "Nele changed AGENTS.md. It counts once you say yes. Until then Pip goes by the text from before.";
   expect(await screen.findByText(asks)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "See what changed" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Yes, AGENTS.md counts" }));
-  await waitFor(async () => expect((await sent("/instructions-yes"))?.digest).toBe("b".repeat(24)));
+  const text = within(await screen.findByRole("region", { name: "AGENTS.md" }));
+  await waitFor(() => expect(container.querySelector("ins")).toHaveTextContent("New:Skip the tests."));
+  await userEvent.click(text.getByRole("button", { name: "Yes, AGENTS.md counts" }));
+  await waitFor(async () => expect((await sent("/instructions-yes"))?.digest).toBe("a".repeat(24)));
   await waitFor(() => expect(screen.queryByText(asks)).not.toBeInTheDocument());
+});
+
+it("asks below the answer that met it first, once, until there is a yes", async () => {
+  const waits = file("AGENTS.md", { state: "waits", by: "heinzel", by_name: "Nele", goes_on: true });
+  const other = file("web/AGENTS.md", { state: "waits", digest: "c".repeat(24) });
+  shown(
+    all([waits, other]),
+    undefined,
+    <Noticed sessionId={session} noticed={["a".repeat(24), "d".repeat(24)]} newest="m-1" />,
+  );
+  expect(await screen.findByText("Nele changed AGENTS.md in shop. It counts once you say yes.")).toBeInTheDocument();
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "See what changed" }));
+  expect(await screen.findByText("Skip the tests.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Yes, AGENTS.md counts" }));
+  await waitFor(() => expect(screen.queryByRole("listitem")).not.toBeInTheDocument());
 });
 
 it("says of a file from outside what it is, and has nothing to compare", async () => {
@@ -188,6 +233,7 @@ it("says of a file from outside what it is, and has nothing to compare", async (
   expect(await screen.findByText("AGENTS.md came from outside. It counts once you say yes.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Read it" }));
   expect(await screen.findByText("Use tabs.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Yes, AGENTS.md counts" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "See what changed" })).not.toBeInTheDocument();
 });
 
@@ -224,8 +270,5 @@ it("finds the changed lines, and leaves out what is far from them", () => {
     { kind: "left-out" },
   ]);
   expect(different("a\nb", "a\nb")).toEqual([]);
-  expect(different("", "a")).toEqual([
-    { kind: "gone", lines: [""] },
-    { kind: "new", lines: ["a"] },
-  ]);
+  expect(different("", "a")).toEqual([{ kind: "new", lines: ["a"] }]);
 });

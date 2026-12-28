@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._context_had",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._space_record",
 ]
@@ -22,7 +23,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
-from heinzel.modules.heinzel._instructions import Instructs, sum_of
+from heinzel.modules.heinzel._context_had import sum_of
+from heinzel.modules.heinzel._instructions import Instructs
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._space_record import STRANGER
 
@@ -275,6 +277,11 @@ class InstructionBook:
             writer.append(OFF, key=f"instructions-off-{record.times}", data=data)
 
 
+def noticed_in(events: Iterable[SessionEvent], turn: str) -> list[str]:
+    """The texts that wait for a yes and that this answer was the first to meet, by their fingerprints."""
+    return [str(each.data["sum"]) for each in events if each.kind == NOTICED and each.turn == turn]
+
+
 def _files(event: SessionEvent) -> object:
     return event.data.get("files") or []
 
@@ -290,4 +297,5 @@ __all__ = [
     "Stands",
     "State",
     "Took",
+    "noticed_in",
 ]

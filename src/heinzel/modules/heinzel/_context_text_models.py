@@ -38,7 +38,9 @@ class ContextText(BaseModel):
     ref: str = Field(description="Which one.")
     what: What | Literal["tool"] = Field(description="What it is; the app has the words.")
     name: str | None = Field(default=None, description="Its own name, where it has one.")
-    place: str | None = Field(default=None, description="Of a tool the place it belongs to, of a file its kind.")
+    place: str | None = Field(
+        default=None, description="Of a tool the place it belongs to, of a file its kind, of instructions their folder."
+    )
     text: str = Field(description="The words, to read.")
     form: Literal["plain", "markdown"] = Field(default="plain", description="How the words are written.")
     raw: str = Field(default="", description="Letter for letter as the AI gets it, where that looks different.")

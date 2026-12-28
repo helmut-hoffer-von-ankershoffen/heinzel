@@ -9396,7 +9396,9 @@
                   "open-job",
                   "plugin-settings",
                   "connection-settings",
-                  "remove"
+                  "remove",
+                  "change-profile",
+                  "see-instructions"
                 ],
                 "type": "string"
               },
@@ -9428,7 +9430,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its own name: of a file, a job, a plugin or an MCP server.",
+            "description": "Its own name: of a file, a job, a plugin or an MCP server; an instruction file with its folder.",
             "title": "Name"
           },
           "on_demand": {
@@ -9512,7 +9514,9 @@
               "note",
               "around",
               "answer-form",
-              "notes"
+              "notes",
+              "profile",
+              "instructions"
             ],
             "title": "What",
             "type": "string"
@@ -9601,7 +9605,9 @@
                   "open-job",
                   "plugin-settings",
                   "connection-settings",
-                  "remove"
+                  "remove",
+                  "change-profile",
+                  "see-instructions"
                 ],
                 "type": "string"
               },
@@ -9703,7 +9709,7 @@
                 "type": "null"
               }
             ],
-            "description": "Of a tool the place it belongs to, of a file its kind.",
+            "description": "Of a tool the place it belongs to, of a file its kind, of instructions their folder.",
             "title": "Place"
           },
           "raw": {
@@ -9767,7 +9773,9 @@
                   "note",
                   "around",
                   "answer-form",
-                  "notes"
+                  "notes",
+                  "profile",
+                  "instructions"
                 ],
                 "type": "string"
               },
@@ -15466,7 +15474,7 @@
           },
           "changed": {
             "default": false,
-            "description": "Whether it is different from what the last answer had.",
+            "description": "Whether hz knows that the last answer had another text of it.",
             "title": "Changed",
             "type": "boolean"
           },
@@ -33536,6 +33544,14 @@
               "$ref": "#/components/schemas/MadeFile"
             },
             "title": "Made",
+            "type": "array"
+          },
+          "noticed": {
+            "description": "The changed instruction files this answer was the first to meet, by the fingerprints of their texts; `goes-by` says which of them still wait for a yes. Absent when there are none.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Noticed",
             "type": "array"
           },
           "origin": {

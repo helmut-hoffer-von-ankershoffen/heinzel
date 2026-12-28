@@ -8,6 +8,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._context",
+    "heinzel.modules.heinzel._context_had",
     "heinzel.modules.heinzel._dream_heard",
     "heinzel.modules.heinzel._given_folders",
     "heinzel.modules.heinzel._instruction_kept",
@@ -19,11 +22,14 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._skill_shelf",
+    "heinzel.modules.heinzel._skill_tools",
     "heinzel.modules.heinzel._space_changes",
+    "heinzel.modules.heinzel._turn_talk",
     "heinzel.modules.heinzel._who_it_is",
 ]
 
 import contextlib
+import json
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -35,19 +41,24 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field, ValidationError
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._about_itself import LEFT_OUT, about_itself
+from heinzel.modules.heinzel._context import said_of_itself
+from heinzel.modules.heinzel._context_had import Had, had_by, sum_of, words_of
 from heinzel.modules.heinzel._dream_heard import learned
 from heinzel.modules.heinzel._given_folders import folders_of
 from heinzel.modules.heinzel._instruction_kept import HeardOf, Stands
 from heinzel.modules.heinzel._instruction_turn import TurnInstructions, tops
-from heinzel.modules.heinzel._instructions import Instructs, Why, sum_of
+from heinzel.modules.heinzel._instructions import Instructs, Why
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._older_in_memory import profile_of
-from heinzel.modules.heinzel._person_profile import person_profile
+from heinzel.modules.heinzel._person_profile import person_profile, profile_line
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.modules.heinzel._skill_tools import skills_line
 from heinzel.modules.heinzel._space_changes import YOU
+from heinzel.modules.heinzel._turn_talk import line
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -83,7 +94,7 @@ class GoesByRow(BaseModel):
     last: Literal["yes", "part", "no", "unknown"] = Field(
         default="unknown", description="Whether the last answer had it; `unknown`: hz has not kept that."
     )
-    changed: bool = Field(default=False, description="Whether it is different from what the last answer had.")
+    changed: bool = Field(default=False, description="Whether hz knows that the last answer had another text of it.")
     ref: str | None = Field(default=None, description="What `context-text` takes to show it word for word.")
     digest: str = Field(default="", description="The fingerprint of the text; a yes names it.")
 
@@ -146,7 +157,8 @@ class GoesByReader:
     def all(self) -> GoesBy:
         """Everything, in its order."""
         given = folders_of(self.crud, self.session)
-        rows, whole = [self._profile(), self._rules(), self._role(), self._learned(), self._skills()], True
+        own = [self._profile(), self._rules(), self._role(), self._learned(), self._skills()]
+        rows, whole = [each.model_copy(update=self._last(each)) for each in own], True
         for folder in tops(each.path for each in given if not each.why):
             files, seen = self.instructions.files(folder).everywhere()
             whole = whole and seen
@@ -154,7 +166,7 @@ class GoesByReader:
         return GoesBy(
             session_id=self.session,
             turn_id=self.turn,
-            recorded=self._heard is not None,
+            recorded=self._had is not None or self._heard is not None,
             folders=len(given),
             whole=whole,
             closed=[GoesByClosed(name=each.name, why=each.why) for each in given if each.why],
@@ -181,6 +193,43 @@ class GoesByReader:
             ref="profile",
             digest=sum_of(now.heard),
         )
+
+    @cached_property
+    def _had(self) -> Had | None:
+        """What stood before the AI for the last answer, as far as hz has kept it."""
+        return had_by(self.crud, self.session, self._events, self.turn) if self.turn is not None else None
+
+    @cached_property
+    def _said(self) -> list[str]:
+        """Hz's sentences among it."""
+        lines = [each.sum for each in self._had.lines if each.whose == "said"] if self._had is not None else []
+        kept = (words_of(self.crud, self.session, self._events, each) for each in lines)
+        return [str(json.loads(each)["text"]) for each in kept if each]
+
+    def _last(self, row: GoesByRow) -> dict[str, object]:
+        """Whether the last answer had this, and had it as it is now."""
+        if self._had is None:
+            return {}
+        had, now = "", ""
+        if row.kind == "rules":
+            had = now = self._had.rules.sum  # they come with hz, and no row says that hz is another one
+        elif row.kind == "profile":
+            had = next((each.sum for each in self._had.lines if each.whose == "profile"), "")
+            now = _sum_of_line(profile_line(self.kernel))
+        elif row.kind == "learned":
+            had = next((each.sum for each in self._had.lines if (each.whose, each.id) == ("notes", "learned")), "")
+            lessons = learned(NoteBook(self.kernel), self.session) if had else None
+            now = sum_of(line(lessons)) if lessons is not None else ""
+        elif row.kind == "role":
+            had = str(said_of_itself(self._said).get("you_are_there_for", ""))
+            now = str(said_of_itself([about_itself(self.crud, self.session) or ""]).get("you_are_there_for", ""))
+            if had == LEFT_OUT or had.endswith("(heinzel_read has the rest)"):
+                now = had  # nobody can tell from this whether it was another one
+        elif row.kind == "skills":
+            now = skills_line(self.kernel, self.session) or ""
+            begins = now.partition("\n- ")[0]
+            had = next((each for each in self._said if begins and each.startswith(begins)), "")
+        return {"last": "yes" if had else "no", "changed": bool(had and row.state == "on" and had != now)}
 
     @staticmethod
     def _rules() -> GoesByRow:
@@ -226,7 +275,9 @@ class GoesByReader:
     def _heard(self) -> dict[str, HeardOf] | None:
         """The files the last answer had, by their places; None when hz has not kept it."""
         found = self.instructions.book().heard(self.turn) if self.turn is not None else None
-        return {each.place: each for each in found} if found is not None else None
+        if found is None:  # an answer that is kept and says nothing of files had none
+            return {} if self._had is not None else None
+        return {each.place: each for each in found}
 
     def _files(self, folder: Path, files: list[Instructs]) -> Iterator[GoesByRow]:
         for each in self.instructions.book().stands(folder, files):
@@ -320,6 +371,10 @@ class GoesByReader:
             digest=each.file.digest,
             waits=each.state == "waits",
         )
+
+
+def _sum_of_line(text: str | None) -> str:
+    return sum_of(line({"role": "system", "text": text})) if text else ""
 
 
 __all__ = ["GoesBy", "GoesByClosed", "GoesByReader", "GoesByRow", "InstructionChanges"]

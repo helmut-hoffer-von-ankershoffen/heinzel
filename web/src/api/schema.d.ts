@@ -14467,7 +14467,7 @@ export interface components {
              * Can
              * @description What the person can do with it; null is nothing.
              */
-            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove") | null;
+            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove" | "change-profile" | "see-instructions") | null;
             /**
              * Id
              * @description Of the message, job, file, plugin or server, where it has one.
@@ -14475,7 +14475,7 @@ export interface components {
             id?: string | null;
             /**
              * Name
-             * @description Its own name: of a file, a job, a plugin or an MCP server.
+             * @description Its own name: of a file, a job, a plugin or an MCP server; an instruction file with its folder.
              */
             name?: string | null;
             /**
@@ -14514,7 +14514,7 @@ export interface components {
              * @description What it is; the app has the words.
              * @enum {string}
              */
-            what: "yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes";
+            what: "yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes" | "profile" | "instructions";
         };
         /**
          * ContextPart
@@ -14559,7 +14559,7 @@ export interface components {
              * Can
              * @description What the person can do with it; null is nothing.
              */
-            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove") | null;
+            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove" | "change-profile" | "see-instructions") | null;
             /**
              * Entries
              * @description What is in it, each to read by itself.
@@ -14614,7 +14614,7 @@ export interface components {
             on_demand: boolean;
             /**
              * Place
-             * @description Of a tool the place it belongs to, of a file its kind.
+             * @description Of a tool the place it belongs to, of a file its kind, of instructions their folder.
              */
             place?: string | null;
             /**
@@ -14647,7 +14647,7 @@ export interface components {
              * What
              * @description What it is; the app has the words.
              */
-            what: ("yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes") | "tool";
+            what: ("yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes" | "profile" | "instructions") | "tool";
             /**
              * Whole
              * @description Whether that is all of it.
@@ -18098,7 +18098,7 @@ export interface components {
             by_name: string;
             /**
              * Changed
-             * @description Whether it is different from what the last answer had.
+             * @description Whether hz knows that the last answer had another text of it.
              * @default false
              */
             changed: boolean;
@@ -28580,6 +28580,11 @@ export interface components {
              * @description The files the turn of this reply made or changed; absent when there are none.
              */
             made?: components["schemas"]["MadeFile"][];
+            /**
+             * Noticed
+             * @description The changed instruction files this answer was the first to meet, by the fingerprints of their texts; `goes-by` says which of them still wait for a yes. Absent when there are none.
+             */
+            noticed?: string[];
             /**
              * Origin
              * @description Authenticated acceptance channel if recorded; not proof of human authorship or permission.

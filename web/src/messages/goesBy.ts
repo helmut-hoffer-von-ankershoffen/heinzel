@@ -46,6 +46,7 @@ export const goesBy = {
 
   "goesBy.asks": "{who} changed {file}. It counts once you say yes.",
   "goesBy.asksOutside": "{file} came from outside. It counts once you say yes.",
+  "goesBy.fileIn": "{file} in {folder}",
   "goesBy.goesOn": "Until then {name} goes by the text from before.",
   "goesBy.see": "See what changed",
   "goesBy.read": "Read it",
@@ -58,12 +59,9 @@ export const goesBy = {
     "{name} has no folder. Give it one with the plus beside your message, and it goes by the AGENTS.md in it.",
   "goesBy.notAll": "There are more folders in there than hz looks through. What is missing here counts all the same.",
 
-  "goesBy.back": "Back",
-  "goesBy.text.failed": "This file can’t be read now.",
-  "goesBy.text.now": "This is what the file says now. hz has taken out what looks like a key.",
-  "goesBy.text.before": "What is different from the text {name} went by before.",
-  "goesBy.text.same": "It says what it said before.",
-  "goesBy.text.whole": "Read all of it",
+  "goesBy.seeLess": "Only the text",
+  "goesBy.changesFailed": "What changed can’t be read now.",
+  "goesBy.before": "Compared with the text {name} went by before.",
   "goesBy.text.gone": "Gone:",
   "goesBy.text.new": "New:",
 } as const;

@@ -78,6 +78,8 @@ export const inside = {
   "room.what.answer-form": "How it hands over its answer",
   "room.what.notes": "Notes that fit",
   "room.what.tool": "A tool",
+  "room.what.profile": "Your profile",
+  "room.what.instructions": "Instructions of a folder",
   "room.can.read": "Read",
   "room.can.change": "Change",
   "room.can.open": "Open",

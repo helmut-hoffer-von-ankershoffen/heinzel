@@ -11,13 +11,19 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._chat_room",
     "heinzel.modules.heinzel._chat_rules",
+    "heinzel.modules.heinzel._context",
     "heinzel.modules.heinzel._context_had",
     "heinzel.modules.heinzel._context_kept",
     "heinzel.modules.heinzel._context_text_models",
     "heinzel.modules.heinzel._done_calls",
     "heinzel.modules.heinzel._done_hidden",
+    "heinzel.modules.heinzel._given_folders",
+    "heinzel.modules.heinzel._instruction_kept",
+    "heinzel.modules.heinzel._instruction_turn",
+    "heinzel.modules.heinzel._instructions",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_shown",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._record_index",
     "heinzel.modules.heinzel._thing_journal",
     "heinzel.modules.heinzel._tool_words",
@@ -28,9 +34,10 @@ __lazy_modules__ = [
 
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from pathlib import Path, PurePath
 from typing import Any, Final, cast
 
 from heinzel import CurrentUser, HeinzelError, Kernel, SessionEvent
@@ -38,14 +45,21 @@ from heinzel.kernel import FoundMcpServers
 from heinzel.modules.heinzel._beside import BESIDE, as_said, beside_key, lines_of
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._chat_rules import Rules, rules_now
+from heinzel.modules.heinzel._context import said_of_itself, with_instructions
 from heinzel.modules.heinzel._context_had import FORM, HAD, Had, Line, had_by, sum_of, words_of
 from heinzel.modules.heinzel._context_kept import OWN
 from heinzel.modules.heinzel._context_models import ContextItem, ContextPart, Kind, What
 from heinzel.modules.heinzel._context_text_models import AnswerContext, ContextEntry, ContextField, ContextText, Kept
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_hidden import hidden, hidden_in
+from heinzel.modules.heinzel._given_folders import folders_of
+from heinzel.modules.heinzel._instruction_kept import InstructionBook
+from heinzel.modules.heinzel._instruction_turn import TurnInstructions, tops
+from heinzel.modules.heinzel._instructions import Instructs
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_shown import shown
+from heinzel.modules.heinzel._person_profile import BEGINS as PROFILE
+from heinzel.modules.heinzel._person_profile import kept_profile_lines
 from heinzel.modules.heinzel._record_index import RecordIndex
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._thing_journal import ThingJournal
@@ -140,8 +154,11 @@ class ContextReader:
             said = self._at(seq)
             message = said.data.get("message_id") if said is not None else None
             add("around", "around", length, id=message, seq=seq, ref=f"beside:{seq}")
-        if had.work:
-            add("work", "tool-answers", had.work, ref="work")
+        files, rest = with_instructions(self.crud, self.session, self.turn, had.work)
+        for file in files:
+            add("work", "instructions", **file)
+        if rest:
+            add("work", "tool-answers", rest, ref="work")
         parts = [
             ContextPart(
                 kind=kind,
@@ -186,8 +203,9 @@ class ContextReader:
                 return "files", "file", {"id": each.id, "name": thing.name if thing else None, "ref": f"file:{each.id}"}
             case "notes":
                 return "memory", "notes", {"tools": None, "ref": f"notes:{each.sum}"}
-            case "said":
-                return "itself", "note", {"ref": f"said:{each.sum}"}
+            case "said" | "profile" as whose:
+                said, ref = whose == "said", f"said:{each.sum}"
+                return "itself", "note" if said else "profile", {"ref": ref if said else "profile"}
             case _:
                 return "talk", "note", {}
 
@@ -210,6 +228,7 @@ class ContextReader:
         whole: dict[str, Callable[[], ContextText]] = {
             "rules": self._rules_text,
             "front": self._front,
+            "profile": self._profile,
             "role": lambda: self._of_itself("you_are_there_for", "role", can="change-role"),
             "others": lambda: self._of_itself("other_heinzels", "other-heinzels"),
             "summary": self._summary,
@@ -225,6 +244,7 @@ class ContextReader:
             "said": self._said,
             "notes": self._notes,
             "note": self._note,
+            "instructions": self._instructions,
             "call": self._call,
         }
         if self.turn is not None and self._had is None:
@@ -418,8 +438,70 @@ class ContextReader:
         return [each["text"] for each in self.room.talk(self.session).front]
 
     def _about(self) -> dict[str, Any]:
-        heard = next((text for text in self._in_front if "{" in text), "")
-        return cast("dict[str, Any]", json.loads(heard[heard.index("{") :])) if heard else {}
+        return said_of_itself(self._in_front)
+
+    def _profile(self) -> ContextText:
+        """What the person wants of every Heinzel; the versions of their profile say how it was for an old answer.
+
+        Raises:
+            HeinzelError: If the AI has, or had, none before it.
+        """
+        had = next((each for each in self._had.lines if each.whose == "profile"), None) if self._had else None
+        if self.turn is None:
+            now = next((text for text in self._in_front if text.startswith(PROFILE)), None)
+            if now is None:
+                raise HeinzelError(_GONE)
+            wanted, can = sum_of(_of_hz(now)), "change-profile"
+        elif had is None:
+            raise HeinzelError(_GONE)
+        else:
+            wanted, can = had.sum, None
+        kept = list(kept_profile_lines(self.kernel))
+        for said, at, text in kept:
+            if sum_of(_of_hz(said)) == wanted:
+                more: dict[str, Any] = {"raw": _of_hz(said), "form": "markdown", "at": at, "can": can}
+                return self._shown("profile", "profile", text, "exact", **more)
+        if not kept:
+            return self._shown("profile", "profile", "", "no")
+        _, at, text = kept[0]
+        return self._shown("profile", "profile", text, "today", form="markdown", at=at, can=can)
+
+    def _instructions(self, name: str) -> ContextText:
+        """One instruction file of a folder: the very text an answer had, or how the file is now.
+
+        Raises:
+            HeinzelError: If that answer had no such text, or nothing has it now.
+        """
+        book, there = InstructionBook(self.crud, self.session), None
+        if self.turn is not None:
+            there = next((each for each in book.heard(self.turn) or [] if each.digest == name), None)
+            if there is None:
+                raise HeinzelError(_GONE)
+        ref, text = f"instructions:{name}", book.text(name)
+        more: dict[str, Any] = {"form": "markdown", "can": "see-instructions" if self.turn is None else None}
+        if there is not None:
+            more |= {"name": there.path, "place": PurePath(there.folder).name}
+            if text is not None:  # one that was too long for the answer is shown whole, and says so
+                return self._shown(ref, "instructions", text, "exact" if there.whole else "words", **more)
+        for folder, file in self._instruction_files():
+            if file.digest == name and not file.why:
+                more |= {"name": file.path, "place": folder.name}
+                return self._shown(ref, "instructions", file.text, "today" if text is None else "exact", **more)
+        if text is not None:
+            return self._shown(ref, "instructions", text, "exact", **more)
+        if there is None:
+            raise HeinzelError(_GONE)
+        return self._shown(ref, "instructions", "", "no", **more)
+
+    def _instruction_files(self) -> Iterator[tuple[Path, Instructs]]:
+        """Those in the folders this Heinzel has now.
+
+        Yields:
+            Each with its folder.
+        """
+        now = TurnInstructions(self.kernel, self.crud, self.session, None, sees=lambda _whose: None)
+        for folder in tops(each.path for each in folders_of(self.crud, self.session) if not each.why):
+            yield from ((folder, file) for file in now.files(folder).everywhere()[0])
 
     def _of_itself(self, field: str, what: What, **more: Any) -> ContextText:  # noqa: ANN401 - fields of the text
         found = self._about().get(field)
@@ -443,7 +525,7 @@ class ContextReader:
         return self._data(f"job:{at}", "job", job, name=str(job["title"]), can="open-job")
 
     def _front(self) -> ContextText:
-        return self._from_hz("front", [line({"role": "system", "text": text}) for text in self._in_front])
+        return self._from_hz("front", [_of_hz(text) for text in self._in_front if not text.startswith(PROFILE)])
 
     def _said(self, name: str) -> ContextText:
         text = words_of(self.crud, self.session, self._events, name) if name in self._sums else None
@@ -513,6 +595,11 @@ class ContextReader:
         more: dict[str, Any] = {"name": Titles(self.kernel)(call.name), "at": call.at, "fields": fields}
         kept: Kept = "exact" if opened.copy_kept == "yes" else "no"
         return self._shown(f"call:{at}", "tool-answers", opened.came_back, kept, **more)
+
+
+def _of_hz(text: str) -> str:
+    """A sentence of hz's before the talk, as it goes to the AI."""
+    return line({"role": "system", "text": text})
 
 
 def _fields_of(found: object) -> list[ContextField]:

@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._few_tools",
     "heinzel.modules.heinzel._first_word",
     "heinzel.modules.heinzel._go_on",
+    "heinzel.modules.heinzel._instruction_kept",
     "heinzel.modules.heinzel._instruction_reads",
     "heinzel.modules.heinzel._instruction_turn",
     "heinzel.modules.heinzel._long_turn",
@@ -84,6 +85,7 @@ from heinzel.modules.heinzel._few_tools import as_wanted
 from heinzel.modules.heinzel._first_word import first_word_after
 from heinzel.modules.heinzel._go_on import GOES_ON, WENT_ON, begins, kept, know_again, waits_for_hz
 from heinzel.modules.heinzel._host_tools import HostToolCatalog
+from heinzel.modules.heinzel._instruction_kept import noticed_in
 from heinzel.modules.heinzel._instruction_reads import reads
 from heinzel.modules.heinzel._instruction_turn import folders_line
 from heinzel.modules.heinzel._job_turn import JobTurn
@@ -608,6 +610,7 @@ class InteractiveTurn(TurnRecords):
                 **(price_of(meter, backend_binding) if again is None else {}),
                 first_word_seconds=first_word_after(record, turn) if again is None else None,
                 hz_version=__version__,
+                noticed=noticed_in(record, turn),
                 **end,
             )
             self._check_owner()

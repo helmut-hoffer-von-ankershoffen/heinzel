@@ -6,10 +6,7 @@ import { Button } from "@/components/ui/button";
 import { NavRow } from "@/components/ui/nav-row";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
-import { changedWords, type Press, type Row, sizeWords, standsWords, whoChanged, whyWords } from "./list";
-
-/** By which its row is found again. */
-export const refOf = ({ folder, path }: Pick<Row, "folder" | "path">): string => `${folder}/${path}`;
+import { asksWords, changedWords, type Press, type Row, sizeWords, standsWords, whyWords } from "./list";
 
 type Props = {
   row: Row;
@@ -36,7 +33,7 @@ export function FileRow({ row, name, zone, busy, onRead, onPress }: Readonly<Pro
   const says = [sizeWords(row.letters), changedWords(row, zone), standsWords(row)].filter(Boolean).join(" · ");
   return (
     <li className="flex flex-col px-3 py-1">
-      <NavRow data-ref={refOf(row)} onClick={() => onRead(false)} className="-mx-2 py-1.5">
+      <NavRow data-ref={row.ref ?? undefined} onClick={() => onRead(false)} className="-mx-2 py-1.5">
         <Sheet aria-hidden className="ml-2 size-4 shrink-0 text-icon" />
         <span className="min-w-0 flex-1">
           <span id={`${id}file`} className="block [overflow-wrap:anywhere]">
@@ -49,9 +46,7 @@ export function FileRow({ row, name, zone, busy, onRead, onPress }: Readonly<Pro
       {row.state === "waits" && (
         <div className="mb-1 ml-7 flex flex-col gap-2 rounded-lg bg-muted px-3 py-2">
           <p className="[overflow-wrap:anywhere]">
-            {row.by === "heinzel"
-              ? t("goesBy.asks", { who: whoChanged(row), file: path })
-              : t("goesBy.asksOutside", { file: path })}
+            {asksWords(row)}
             {row.goes_on && ` ${t("goesBy.goesOn", { name })}`}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -66,6 +61,7 @@ export function FileRow({ row, name, zone, busy, onRead, onPress }: Readonly<Pro
             </Button>
             <Button
               type="button"
+              variant="solid"
               className="min-h-11"
               disabled={busy}
               aria-label={t("goesBy.yesName", { file: path })}

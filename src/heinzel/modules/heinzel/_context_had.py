@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._summed_ahead",
     "heinzel.modules.heinzel._turn_talk",
@@ -30,6 +31,7 @@ from pydantic import Field, JsonValue, ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._beside import BESIDE, beside_key, lines_of
 from heinzel.modules.heinzel._context_kept import ANSWERING, Measured, Place
+from heinzel.modules.heinzel._person_profile import BEGINS as PROFILE
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._summed_ahead import in_use
 from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, length_of
@@ -51,7 +53,7 @@ _SUMMARY: Final = "summary_of_older_messages"
 _NOTES: Final = frozenset({"notes", "learned"})
 """What a turn hears of notes: they are files of their person's, who may take them away, so no copy of them is kept."""
 
-type Whose = Literal["message", "beside", "summary", "content", "said", "notes", "unknown"]
+type Whose = Literal["message", "beside", "summary", "content", "said", "notes", "profile", "unknown"]
 
 
 class Words(BaseModel):
@@ -73,7 +75,8 @@ class Line(Words):
 
     whose: Whose = Field(
         description="`message` and `beside` are at `seq` in the journal, `summary` is the one written at `seq`, "
-        "`content` is what is in the file `id`, `said` is kept as words, and of `notes` and `unknown` nothing is kept."
+        "`content` is what is in the file `id`, `said` is kept as words, "
+        "and of `notes`, `profile` and `unknown` nothing is kept."
     )
     seq: int | None = Field(default=None, exclude_if=lambda value: value is None)
     id: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -199,6 +202,8 @@ class _Lines:
             line.whose = "summary" if line.seq is not None else "unknown"
         elif (at := self._is_message(role, text, waiting)) is not None:
             line.whose, line.seq = "message", at
+        elif role == "system" and isinstance(text, str) and text.startswith(PROFILE):
+            line.whose = "profile"  # the person's own words are in their profile and its versions, and not here
         elif role == "system" and isinstance(text, str) and beside.get(text):
             line.whose, line.seq = "beside", beside[text].popleft()
         elif role in _NOTES:

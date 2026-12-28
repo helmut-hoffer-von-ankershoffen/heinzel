@@ -34,7 +34,7 @@ export const useFileText = (sessionId: string, { folder, path, digest }: Where &
     retry: false,
   });
 
-export function usePressFile(sessionId: string, newest: string) {
+export function usePressFile(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ folder, path, ...press }: Press) => {
@@ -45,7 +45,7 @@ export function usePressFile(sessionId: string, newest: string) {
     },
     onSuccess: async (now) => {
       await client.cancelQueries({ queryKey: keys.heinzel.goesBy(sessionId, "all") });
-      client.setQueryData(keys.heinzel.goesBy(sessionId, "all", newest), now);
+      client.setQueriesData({ queryKey: keys.heinzel.goesBy(sessionId, "all") }, now);
     },
     // A yes to a text that is another one by now: the list shows the new one.
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.goesBy(sessionId, "all") }),
@@ -74,6 +74,12 @@ export function standsWords({ state, last, changed }: Pick<Row, "state" | "last"
   if (state === "off") return t("goesBy.off");
   if (changed) return t("goesBy.last.other");
   return t(`goesBy.last.${last}`);
+}
+
+/** The question a changed file waits with; `where`: said outside of the list of its folder. */
+export function asksWords(row: Row, where = false): string {
+  const file = where ? t("goesBy.fileIn", { file: row.path, folder: row.folder_name }) : row.path;
+  return row.by === "heinzel" ? t("goesBy.asks", { who: whoChanged(row), file }) : t("goesBy.asksOutside", { file });
 }
 
 /** Why a file is not taken, in a sentence; empty where it is. */
