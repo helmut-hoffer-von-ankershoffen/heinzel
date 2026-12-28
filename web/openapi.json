@@ -57941,7 +57941,7 @@
     },
     "/heinzel/sound-own-entry": {
       "post": {
-        "description": "Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again.\n\nRaises:\n    HeinzelError: If hz set it for every Heinzel, or it sends no notification.",
+        "description": "Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.\n\nRaises:\n    HeinzelError: If hz set it for every Heinzel, or it sends no notification.",
         "operationId": "heinzel_sound_own_entry",
         "requestBody": {
           "content": {
@@ -57975,7 +57975,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again.",
+        "summary": "Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.",
         "tags": [
           "heinzel"
         ]

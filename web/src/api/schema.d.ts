@@ -4205,8 +4205,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again.
-         * @description Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again.
+         * Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.
+         * @description Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.
          *
          *     Raises:
          *         HeinzelError: If hz set it for every Heinzel, or it sends no notification.
