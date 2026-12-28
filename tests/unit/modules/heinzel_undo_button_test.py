@@ -419,7 +419,7 @@ def test_a_change_from_a_pressed_card_has_one(crew):  # noqa: F811
 
 def test_a_turn_nobody_typed_gets_none(crew):  # noqa: F811
     crew.tools()("heinzel_change", look={"hat": "blue"})
-    with pytest.raises(HeinzelError, match="page"):
+    with pytest.raises(HeinzelError, match="press the Undo button"):
         says(crew, "")
     assert buttons(crew) == []
 
