@@ -3,7 +3,9 @@
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._model_names import of_reply, remember, title_of
+from heinzel.modules.heinzel import _talk_tool
+from heinzel.modules.heinzel._model_names import of_reply, ran_on, remember, title_of
+from heinzel.modules.heinzel._said_language import Called
 from heinzel.modules.heinzel._session_models import BackendBinding
 from heinzel.modules.heinzel._talk_model import CHOSEN, Wanted, choose_for_talk
 from heinzel.modules.heinzel._talk_tool import NAME, TalkTool
@@ -99,6 +101,13 @@ def test_a_press_is_a_change_with_undo(nele):
     ]
     nele.undo(change)
     assert runs(nele("chat-model")) == ("sonnet", "medium")
+
+
+def test_a_german_line_about_the_talk_has_a_german_level():
+    low, high = (ran_on("m", "M", effort) for effort in ("low", "high"))
+    pip = Called("Pip", "German")
+    assert _talk_tool._line(pip, low, high) == "Pip denkt ab jetzt gründlicher nach: Hoch."
+    assert _talk_tool._line(pip, high, low) == "Pip denkt ab jetzt weniger nach: Niedrig."
 
 
 def test_a_heinzel_thinks_harder_at_once_and_undo_takes_it_back(nele):

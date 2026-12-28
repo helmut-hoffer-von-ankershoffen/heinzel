@@ -165,10 +165,6 @@ class Crew:
         """`today`'s look with what is new in the wished one."""
         return type(today).model_validate(today.model_dump() | self.new_in(today, look))
 
-    def tagged(self, session: str, tags: list[str]) -> None:
-        """Tell what a Heinzel goes by now."""
-        self._tags = {**(self._tags or {}), session: tags}
-
     # Who is there -----------------------------------------------------------------------------------------------------
 
     def everybody(self, about: str = "", elsewhere: Sequence[dict[str, Any]] = ()) -> str:

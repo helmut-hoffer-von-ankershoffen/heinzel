@@ -220,3 +220,14 @@ def test_only_itself_hears_how_it_is_set_and_not_with_a_time(crew):  # noqa: F81
 def test_no_tags_and_no_own_times_are_said_too(crew):  # noqa: F811
     said = json.loads(crew.tools("Which tags do you have?")("heinzel_read"))
     assert (said["tags"], said["wakes_itself"]) == ("none", "none")
+
+
+@pytest.mark.parametrize(("key", "marked"), [("topic:garden", False), ("rule:1", True)])
+def test_the_words_of_a_rule_it_may_alert_to_mark_the_turn(crew, key, marked):  # noqa: F811
+    helga = crew.helga  # noqa: F811
+    with helga.user.local("cli"):
+        Alerts(helga.kernel, helga.crud).allow(helga.session, key, "Tulips late", watched=True, stranger=False)
+    tools = crew.tools("How are you set?")
+    said = json.loads(tools("heinzel_read"))
+    assert said["set_for_you"]["you_may_alert_them_to"]["now"] == ["Tulips late"]
+    assert (tools.heard(), "whose_words" in said) == (marked, marked)

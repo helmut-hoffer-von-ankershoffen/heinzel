@@ -84,7 +84,7 @@ from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._own_look import its_look_alone, look_of_a_new_one
 from heinzel.modules.heinzel._plain_order import PlainOrder
-from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, would
+from heinzel.modules.heinzel._said_changes import SAID, one_press, would
 from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
@@ -291,8 +291,13 @@ class CrewTools(NoteTools):
         more["what_you_sense"] = sensed(self._journal.crud, self._session, one.events)
         if (thinks := or_none(self._talk.stands)) is not None:
             more["you_think_here"] = thinks
+
+        def foreign() -> None:
+            more["whose_words"] = _NOT_AN_ORDER
+            self.hears_a_stranger()
+
         more["set_for_you"] = what_holds(
-            self._kernel, self._journal.crud, self._session, one.events, hears_all=self._hears_all
+            self._kernel, self._journal.crud, self._session, one.events, hears_all=self._hears_all, foreign=foreign
         )
         return json.dumps(heard.said | more, ensure_ascii=False)
 
@@ -362,12 +367,11 @@ class CrewTools(NoteTools):
             raise HeinzelError(msg)
         by = NoteBy(heinzel=self._session, name=self._name(), turn=self._turn or "")
         now = tag(self._kernel, one.session, tags, by)
-        self._crew.tagged(one.session, now)
         line = tags_line(Called(one.name, language_of(self._name())), now)
         self._tagged[one.session] = line
         self.recorded["heinzel:change"] = "heinzel:changed"
         self._changed()
-        return f"Done, and it counts at once. {line} {SAID_FOR_GOOD}"
+        return f"Done, and it counts at once. {line} {SAID}"
 
     def _wear(self, wish: Wish) -> str:
         """Change its own look at once; why, in free words, is kept only when they can be nobody else's."""

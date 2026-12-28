@@ -127,3 +127,7 @@ def test_the_list_and_heinzel_read_say_the_tags_of_this_moment(crew):  # noqa: F
     tools("heinzel_change", undo="last")
     assert '"tags": "none"' in tools("heinzel_read")
     assert "garden" not in tools("heinzel_list")
+
+
+def test_the_model_hears_that_there_is_an_undo(crew):  # noqa: F811
+    assert "with an Undo" in crew.tools("Your tag is garden.")("heinzel_change", tags=["garden"])

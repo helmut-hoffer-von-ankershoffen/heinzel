@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._effort_words",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._said_changes",
@@ -25,6 +26,7 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError
 from heinzel import HeinzelError
 from heinzel.kernel import Effort
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
+from heinzel.modules.heinzel._effort_words import effort_said
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._levels import EFFORT_ORDER
 from heinzel.modules.heinzel._said_changes import SAID, one_press
@@ -174,7 +176,8 @@ def _line(name: str, before: "RanOn | None", now: "RanOn") -> str:
         return ""
     more = before.effort is None or EFFORT_ORDER.index(now.effort) > EFFORT_ORDER.index(before.effort)
     line = "{who} thinks harder from now on: {effort}." if more else "{who} thinks less from now on: {effort}."
-    return say(language_of(name), line, who=unmarked(name), effort=now.effort_title or now.effort)
+    language = language_of(name)
+    return say(language, line, who=unmarked(name), effort=effort_said(now, language))
 
 
 __all__ = ["AT_ONCE", "NAME", "TalkTool"]
