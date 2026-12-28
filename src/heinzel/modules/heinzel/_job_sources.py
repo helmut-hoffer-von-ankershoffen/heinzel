@@ -136,7 +136,8 @@ def _sign_in(read: _Read, capability: str, kind: DataKind) -> str:
         return ""
     if _signed_out(said) or said.problem:
         return f"You are not signed in to {name}. Sign in there in Settings."
-    refused = _may(said, capability, {"missing"})
+    # The grant to write may read too, and is missing where the person let it only read.
+    refused = _may(said, capability, {"missing"}) and not _may(said, capability, _LET)
     return f"{name} does not let hz read your {called(kind)} yet. Allow it in Settings." if refused else ""
 
 

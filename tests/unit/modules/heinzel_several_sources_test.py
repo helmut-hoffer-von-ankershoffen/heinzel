@@ -106,12 +106,19 @@ def test_one_that_is_signed_out_is_no_problem_of_the_others(make_kernel, monkeyp
 
 
 READ = Grant(id="read", title="Read", explanation="Reads documents.", capability="documents", modes=["read"])
+CHANGE = Grant(
+    id="change",
+    title="Change",
+    explanation="Reads and changes documents.",
+    capability="documents",
+    modes=["read", "write"],
+)
 
 
 class Accounts:
     """The sign-in of a connector with the accounts given: whether each is signed in, and whether it may be read.
 
-    None instead: nobody can let it, as documents of an added account.
+    None instead: nobody can let it, as documents of an added account. None of them may change anything.
     """
 
     def __init__(self, **accounts: tuple[bool, bool | None]) -> None:
@@ -122,7 +129,8 @@ class Accounts:
 
     def for_account(self, name: str) -> SimpleNamespace:
         there, lets = self.each[name]
-        states = [] if lets is None else [GrantStatus(grant=READ, state="granted" if lets else "missing", needed=False)]
+        given = [(READ, "granted" if lets else "missing"), (CHANGE, "missing")] if lets is not None else []
+        states = [GrantStatus(grant=grant, state=state, needed=False) for grant, state in given]
         return SimpleNamespace(status=lambda **_: SignInStatus(signed_in=there, grants=states))
 
     def status(self, **_) -> SignInStatus:
@@ -136,7 +144,7 @@ def with_accounts(make_kernel, monkeypatch):
     def made(**connectors: Accounts):
         modules = {name: shelf(name) for name in connectors}
         for name, provider in connectors.items():
-            modules[name].sign_in(grants=[READ])(lambda provider=provider: provider)
+            modules[name].sign_in(grants=[READ, CHANGE])(lambda provider=provider: provider)
         return make_kernel(config=Config(files=(), data={"capabilities": {"documents": list(connectors)}}), **modules)
 
     return made
