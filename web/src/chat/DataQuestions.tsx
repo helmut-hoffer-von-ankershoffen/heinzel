@@ -8,6 +8,7 @@ import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { CARD, CardHead } from "@/heinzel/jobs/QuestionCard";
 import { t } from "@/i18n";
+import { notRead } from "@/lib/notRead";
 import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
 
@@ -79,7 +80,7 @@ export function DataQuestions({
   const rights = useDataRights(sessionId, newest);
   const answer = useAnswerDataQuestion(sessionId);
   const box = useRef<HTMLElement>(null);
-  if (rights.isError) return <p role="alert">{t("data.unavailable")}</p>;
+  if (notRead(rights)) return <p role="alert">{t("data.unavailable")}</p>;
   const open = busy ? [] : (rights.data?.questions ?? []);
   if (open.length === 0 && !answer.isSuccess && !answer.isError) return null;
   return (

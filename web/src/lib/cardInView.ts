@@ -1,6 +1,7 @@
 /**
  * A card that waits for the person stands below the newest message: when it comes, bring it into view as far as its
- * buttons, or its beginning where it is taller than the list. Never while the person scrolls or types (it comes once
+ * buttons, or its beginning where it is taller than the list. Where only a little is missing, that little goes at its
+ * top: its buttons are what the person needs. Never while the person scrolls or types (it comes once
  * they pause), and not at all while they read further up.
  *
  * One card at a time: while one is before the person, nothing that comes or grows around it moves it. What waits out of
@@ -12,6 +13,8 @@ import { ASKS, CARD_THAT_ASKS } from "@/lib/steadyPress";
 const SLACK = 24;
 /** The room left under the card. */
 const ROOM = 12;
+/** How much of a card's top may go for its buttons: its edge and the small line above its name. */
+const TOP = 48;
 /** How long after the last scroll or letter a person counts as done with it. */
 const PAUSE_MS = 2000;
 
@@ -45,6 +48,8 @@ export function cardInView(
   /** The card before the person, and where its beginning stands in the list's view. */
   let front: Element | null = null;
   let stands = 0;
+  /** The card whose top went for its buttons; null once the person did something themselves. */
+  let cut: Element | null = null;
   /** Whether its buttons were in view. */
   let could = false;
   let height = list.clientHeight;
@@ -84,8 +89,13 @@ export function cardInView(
   };
   const place = (one: Element) => {
     const { top, bottom, view } = within(one);
-    const down = Math.min(bottom - view + ROOM, top - ROOM);
-    if (down > 0) list.scrollTop += down;
+    const over = bottom - top + ROOM - view;
+    const slightly = over > 0 && over <= TOP;
+    // Whole pixels, for WebKit drops the rest, and the buttons' edge with it.
+    const down = slightly ? Math.ceil(bottom - view) : Math.min(bottom - view + ROOM, top - ROOM);
+    // One that has become too tall for that shows its beginning again.
+    if (down > 0 || (cut === one && !slightly)) list.scrollTop += down;
+    cut = slightly ? one : null;
     placed = list.scrollTop;
     front = one;
     note();
@@ -151,9 +161,11 @@ export function cardInView(
   const busy = () => {
     quietAt = Date.now() + PAUSE_MS;
     placed = null;
+    cut = null;
   };
   const touched = () => {
     placed = null;
+    cut = null;
   };
   const scrolled = () => {
     // Turned: the lines have wrapped anew, and the observer is about to see it and to put the card where it belongs.

@@ -12,6 +12,7 @@ import { UnsureCard } from "@/chat/UnsureCard";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { notRead } from "@/lib/notRead";
 import { cn } from "@/lib/utils";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -198,7 +199,7 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
       .filter(({ chat, action }) => !isEnded(chat.id, action.id))
       .map(({ chat, action }) => cardKey(chat.id, action)),
   );
-  if (chats.isError) return <p role="alert">{t("durable.heinzelActionsUnavailable")}</p>;
+  if (notRead(chats)) return <p role="alert">{t("durable.heinzelActionsUnavailable")}</p>;
   if (shown.length === 0 && lapsed.length === 0 && !ended) return null;
   return (
     <section aria-label={t("durable.heinzelActionsTitle")} className="space-y-2 text-sm">

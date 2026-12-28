@@ -93,6 +93,40 @@ it("shows the beginning of a card taller than the list, also after a look at the
   expect(list.scrollTop).toBe(1000 - 12);
 });
 
+it("lets the top of a card go for its buttons where only a little is missing", () => {
+  const { size, draw, view } = chat(600, () => true);
+  const card = draw(404);
+  view.arrived();
+  expect(card.getBoundingClientRect().bottom).toBe(400);
+  size.cards = [430.4]; // its last line loads
+  resized();
+  const { bottom } = card.getBoundingClientRect();
+  expect(bottom).toBeLessThanOrEqual(400);
+  expect(bottom).toBeGreaterThan(399);
+  size.cards = [500]; // and then it is too tall for that: its beginning
+  resized();
+  expect(card.getBoundingClientRect().top).toBe(12);
+  size.cards = [430];
+  resized();
+  expect(card.getBoundingClientRect().bottom).toBe(400);
+  size.list = 460; // the field below is lower again: all of it
+  resized();
+  expect(card.getBoundingClientRect().top).toBeGreaterThanOrEqual(12);
+  expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(460);
+});
+
+it("leaves a card whose top went where the person has put it", () => {
+  const { list, size, draw, view } = chat(600, () => true);
+  draw(430);
+  view.arrived();
+  list.dispatchEvent(new Event("pointerdown"));
+  list.scrollTop = 1010; // they look at its top
+  list.dispatchEvent(new Event("scroll"));
+  size.cards = [500]; // and open something in it
+  resized();
+  expect(list.scrollTop).toBe(1010);
+});
+
 it.each(["append", "prepend"] as const)(
   "never moves the card before the person for another one (%s)",
   async (where) => {

@@ -9,6 +9,7 @@ import { HearsAsk } from "@/heinzel/outside/HearsAsk";
 import { WakeAsk } from "@/heinzel/own/WakeAsk";
 import { SkillAsk } from "@/heinzel/skills/SkillAsk";
 import { t } from "@/i18n";
+import { notRead } from "@/lib/notRead";
 import { useFollows } from "@/lib/useFollows";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
@@ -120,7 +121,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
   const kind = (ask: HeinzelAsk) => (ask.access ? "access" : "jobs");
   const open = (jobs?.asks ?? []).filter((ask) => ask.state === "open" && (!about || kind(ask) === about));
   const steady = useSteadyCards(open.map(place));
-  if (query.isError && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
+  if (notRead(query) && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
   const gone = refused && !open.some((ask) => place(ask) === refused.place);
   if (!jobs || (open.length === 0 && !said && !gone)) return null;
   const press = (ask: HeinzelAsk, yes: boolean, digest: string) => {

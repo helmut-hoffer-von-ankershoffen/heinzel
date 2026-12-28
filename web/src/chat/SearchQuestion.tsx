@@ -9,6 +9,7 @@ import { CARD, CardHead } from "@/heinzel/jobs/QuestionCard";
 import { seen } from "@/heinzel/jobs/words";
 import { SearchedFor } from "@/heinzel/SearchedFor";
 import { t } from "@/i18n";
+import { notRead } from "@/lib/notRead";
 import { cn } from "@/lib/utils";
 
 /**
@@ -35,7 +36,7 @@ export function SearchQuestion({
   const box = useRef<HTMLElement>(null);
   const title = useId();
   const goes = useId();
-  if (searches.isError) return <p role="alert">{t("data.unavailable")}</p>;
+  if (notRead(searches)) return <p role="alert">{t("data.unavailable")}</p>;
   const question = busy ? null : (searches.data?.question ?? null);
   if (!question && !answer.isSuccess && !answer.isError) return null;
   const asks = question ? (`data.${question.kind}` as const) : "data.search";
