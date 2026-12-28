@@ -1194,7 +1194,7 @@ async function filled(browser, options) {
 /** The one view, small and large: the picture leads into it, it grows and goes back as it is, and never stands twice. */
 async function large(browser, options) {
   const { page, context, hz, errors, picture, sound, touch } = await opened(browser, options, "full");
-  const { width } = options;
+  const { width, mode } = options;
   const views = page.locator("[data-inside-view]");
   const face = page.getByRole("button", { name: "Customize Helmi" });
   // The price changes at the moment its AI forgets the talk, with nothing pressed, and says why it is more.
@@ -1254,7 +1254,7 @@ async function large(browser, options) {
   await tab(page, "Customize").waitFor();
   if (touch) {
     // A link to it has the whole screen, and so has the chat one goes on to: nothing of the view shows through it.
-    await page.goto(`${page.url()}&large`);
+    await page.goto(`${base}/e2e/chat-inside.html?mode=${mode}&heinzel=${helmi}&large`);
     await page.locator('[data-inside-view][data-size="page"]').waitFor();
     await page.getByRole("button", { name: "To the chat" }).click();
     await page.getByRole("button", { name: /Switch Heinzel$/ }).click({ trial: true });

@@ -1,8 +1,9 @@
 // What a Heinzel remembers: only what somebody has written, read at one press, changed without losing a word.
+import { notifyManager } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { linkedText } from "@/heinzel/mind";
 import { posted, renderPage, sessionId } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -115,7 +116,13 @@ it("keeps the person's words when the Heinzel wrote there meanwhile, and shows b
   expect(await posted(calls, "/heinzel/note-section-save")[1]?.json()).toMatchObject({ before: "You moved house." });
 });
 
-it("takes a part away with its last word, and keeps the keyboard among the others", async () => {
+afterEach(() => notifyManager.setScheduler((flush) => setTimeout(flush, 0)));
+
+it.each([
+  ["once it is saved", (flush: () => void) => setTimeout(flush, 0)],
+  ["also where its line is gone before the save has ended", queueMicrotask],
+])("takes a part away with its last word, and keeps the keyboard among the others, %s", async (_, scheduler) => {
+  notifyManager.setScheduler(scheduler);
   shown(page(), ({ text }) => page(text));
   await open();
   await userEvent.click(await screen.findByRole("button", { name: /^What Helmi knows about you/ }));
