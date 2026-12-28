@@ -149,9 +149,8 @@ class SkillButtons:
             known = self._there.get(skill)
             if known is None or known.version != last["version"] or (known.state == "retired") is not (did == "retire"):
                 return None
-            if did != "retire" and not set(range(first["was"] + 1, last["version"] + 1)) <= {
-                each.data.get("version") for each in of
-            }:
+            written = [each.data.get("version") for each in of]
+            if did != "retire" and any(each not in written for each in range(first["was"] + 1, last["version"] + 1)):
                 return None  # a press would take away what the person wrote in between, too
             found.append(Did(known, did, int(first["was"])))
         if not found:

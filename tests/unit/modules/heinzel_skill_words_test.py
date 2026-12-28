@@ -3,6 +3,8 @@
 All people, places and messages are made up (ADR 0237).
 """
 
+import time
+
 import pytest
 
 from heinzel.modules.heinzel._skill_words import (
@@ -15,6 +17,7 @@ from heinzel.modules.heinzel._skill_words import (
     wish,
     with_their_links,
 )
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -118,6 +121,9 @@ def test_their_own_links_stay_and_quoted_ones_go():
         "Das soll ein Skill werden.",
         "Das sollte ein eigener Skill sein.",
         "Skill bitte!",
+        "New skill: the weekly report.",
+        "Bitte als Skill speichern.",
+        "Kannst du dir das als Skill merken?",
         "Bitte einen Skill daraus.",
     ],
 )
@@ -142,6 +148,10 @@ def test_who_asks_for_a_skill(message):
         "Mach eine Liste meiner Skills.",
         "Improve my writing skills.",
         "I want to learn a new skill.",
+        "Create a plan to learn a skill.",
+        "Make the text match the skill.",
+        "Write that this skill was used.",
+        "Rename the file, not the skill.",
         "Mach es wie im Skill.",
         "Mach es nach dem Skill.",
         "Schreib den Bericht mit dem Skill.",
@@ -250,3 +260,14 @@ def test_the_site_of_a_place_they_wrote_is_theirs_and_no_longer_name_is():
     assert not is_among("ample.com", known)
     assert not is_among("example.com/how/much", known)
     assert not is_among("garden.example", known)
+
+
+@pytest.mark.parametrize(
+    "piece", ["x.", "a@b ", "\n", "From: x\n", "remember how we ", "make about a skill x ", "<a@b "]
+)
+def test_a_long_message_is_read_quickly(piece):
+    message = piece * (40_000 // len(piece))
+    began = time.process_time()
+    assert (wish(message), allows_again(message)) == ("", False)
+    places(message)
+    assert time.process_time() - began < scaled(3)

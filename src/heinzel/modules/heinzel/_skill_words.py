@@ -51,6 +51,7 @@ _HEAD: Final = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 """One line of the head as Outlook and Apple Mail write it."""
+_EMPTY: Final = re.compile(r"\n(?:[ \t\r]*\n){2,}")
 _WRITER: Final = frozenset({"from", "von"})
 _TOGETHER: Final = 4
 """Two such lines with no more lines between them are a head, whichever comes first."""
@@ -58,6 +59,7 @@ _TOGETHER: Final = 4
 
 def _cut(message: str) -> str:
     """The message up to where a mail begins that was put into it."""
+    message = _EMPTY.sub("\n\n", message)
     places = [found.start() for form in (_PASSED_ON, _MAIL_BELOW) if (found := form.search(message)) is not None]
     heads = list(_HEAD.finditer(message))
     for at, head in enumerate(heads):
@@ -89,13 +91,13 @@ _CLAUSE: Final = re.compile(
 )
 """Where another thought begins: “make this shorter, and leave the skill alone”."""
 _ONE: Final = (
-    r"(?:(?:an?|one|another|the|this|that|your|my|our|new|separate|own|small|short|little|ein|eine[nm]?|den|dem|diese[nm]?"
+    r"(?:(?!that\s+(?:the|an?|this)\b)(?:an?|one|another|the|this|that|your|my|our|new|separate|own|small|short|little|ein|eine[nm]?|den|dem|diese[nm]?"
     r"|deine[nm]?|meine[nm]?|unsere[nm]?|neue[nmr]?|eigene[nmr]?|kleine[nmr]?|kurze[nmr]?)\s+)"
 )
 _PLAIN: Final = (
     r"(?:(?!(?:about|over|like|than|with|without|by|per|using|for|of|from|what|which|who|how|where|when|whether|if|because"
     r"|so|until|sure|certain|but|except|every|each|über|wie|mit|ohne|nach|laut|für|von|vom|bei|beim|zum|was|welche\w*|ob"
-    r"|weil|damit|dass|außer|jeden|jeder|as(?!\s+(?:an?|another|one|your|my|new)\b)|that\s+(?:the|a|this)|zu(?!\s+eine))\b)"
+    r"|weil|damit|dass|außer|jeden|jeder|as(?!\s+(?:an?|another|one|your|my|new)\b)|that\s+(?:the|an?|this)|learn|match|fit|zu(?!\s+eine))\b)"
     r"[\w'’-]+\s+)"  # noqa: RUF001 - the apostrophe people write
 )
 """A word that begins nothing the skill only stands beside."""
@@ -125,6 +127,7 @@ _MADE_OF_IT: Final = (
     rf"\b{_CHANGE}\s+{_BETWEEN}(?:{_THIS_SKILL}|{_SOME_SKILLS})",
     rf"\b{_KEEP}\s+{_BETWEEN}{_INTO}\s+(?:{_THIS_SKILL}|{_SOME_SKILLS})",
     rf"\b(?:{_CHANGE}|{_KEEP})\s+{_BETWEEN}(?:als|as)\s+(?:neue[nr]\s+|new\s+)?skill\b",
+    rf"\b(?:als|as)\s+(?:neue[nr]\s+)?skill\s+{_VERB_LAST}\b",
     rf"\b{_THIS_SKILL}\s+(?:(?!wie\b|mit\b|nach\b)\w+\s+){{0,4}}?{_VERB_LAST}\b",
     (
         r"\b(?:want|need|(?:would|['’]d)\s+like|will|möchte|brauch(?:e|en)?|hätte|hätten)\s+"  # noqa: RUF001 - as above
@@ -144,13 +147,16 @@ _WISHES: Final = tuple(re.compile(each, re.IGNORECASE) for each in _MADE_OF_IT)
 _ONLY_THAT: Final = re.compile(
     rf"^\W*(?:please\W+|bitte\W+)?{_ONE}{{0,2}}skill"
     r"(?:\W+(?:of|from|out\s+of|for|aus|für)\W+(?:this|that|it|these|dies\w*|das)|\W+(?:daraus|draus|davon|dafür))?"
-    r"(?:\W+(?:please|bitte))?\W*$",
+    r"(?:\W+(?:please|bitte))?\W*$"
+    r"|^\W*(?:new|neue[nr])\s+skill\s*:",
     re.IGNORECASE,
 )
-"""“Skill please!”, “Bitte einen Skill daraus.”: nothing else stands there, and one of the two words does."""
+"""“Skill please!”, “Bitte einen Skill daraus.”: only what it is of, or a word of asking, stands there, too.
+
+Or it begins with “New skill: ...”."""
 _OF_IT: Final = re.compile(r"\b(?:please|bitte|of|from|daraus|draus|davon|dafür)\b", re.IGNORECASE)
 _NOT_THAT_ONE: Final = re.compile(
-    r"^\s+(?:says?|said|tells?|told|does|did|shows?|has|had|sets?|levels?|lists?|gaps?|pages?|profiles?|tables?|overview|matrix|tree"
+    r"^\s+(?:says?|said|tells?|told|does|did|shows?|has|had|sets?|levels?|lists?|gaps?|pages?|profiles?|tables?|overview|matrix|tree|trainer|coach"
     r"|tests?|sagt|zeigt|macht|vorgibt|vorschreibt|beschreibt|steht)\b|^-\w",
     re.IGNORECASE,
 )
@@ -208,7 +214,7 @@ def _asks_for_a_skill(piece: str) -> bool:
         return not _OTHERS.search(piece[: found.start()])
     if (named := _SKILL.search(piece)) is None or _OTHERS.search(piece[: named.start()]) or _AT_WORK.search(piece):
         return False
-    if _ONLY_THAT.search(piece) and _OF_IT.search(piece):
+    if _ONLY_THAT.search(piece) and (_OF_IT.search(piece) or ":" in piece):
         return True
     return any(_wishes_one(each) for each in _CLAUSE.split(_PLEASE.sub(" ", piece)))
 
@@ -299,9 +305,9 @@ _A_FILE: Final = (
 )
 _DATE: Final = r"(?:\d{1,2}[./]\s?\d{1,2}[./]\s?\d{2,4}|\d{4}-\d{1,2}-\d{1,2})(?!\d)"
 _PLACE: Final = re.compile(
-    r"\b[a-z][a-z0-9+.-]*://[^\s<>()\"'“”„`]+|\b(?:mailto|tel|sms|facetime|skype):[^\s<>()\"'“”„`]+"
-    r"|\bwww\.[^\s<>()\"'“”„`]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
-    rf"|\b(?:[\w-]+\.)+(?!{_A_FILE}\b(?!/))(?:xn--[\w-]+|[^\W\d_]{{2,}})\b(?:/[^\s<>()\"'“”„`]*)?"
+    r"\b[a-z][a-z0-9+.-]{0,30}://[^\s<>()\"'“”„`]+|\b(?:mailto|tel|sms|facetime|skype):[^\s<>()\"'“”„`]+"
+    r"|\bwww\.[^\s<>()\"'“”„`]+|[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+"
+    rf"|(?<![\w-])(?:[\w-]{{1,63}}\.){{1,8}}(?!{_A_FILE}\b(?!/))(?:xn--[\w-]+|[^\W\d_]{{2,}})\b(?:/[^\s<>()\"'“”„`]*)?"
     r"|\b\d{1,3}(?:\.\d{1,3}){3}\b(?:[:/][^\s<>()\"'“”„`]*)?",
     re.IGNORECASE,
 )
