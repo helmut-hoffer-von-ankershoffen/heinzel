@@ -20,6 +20,8 @@ from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _thing_folder
 from heinzel.modules.heinzel._news_parts import KINDS, PARTS, QUIET_STORES
+from heinzel.modules.heinzel._note_models import NoteBy
+from heinzel.modules.heinzel._note_profile import Profiles
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.services.core import _heinzel_news as news
 from heinzel.services.session._tool_places import McpPlace, McpPlaces, Renewed
@@ -457,3 +459,22 @@ def test_the_open_questions_of_the_news_are_those_of_its_page(hands):
     hands.of("answer-ask", ask_id=asked.ask_id, digest=asked.digest, yes=False)
     [row] = [one for one in hands("news", since=0).heinzels if one.now.session_id == hands.pip]
     assert row.asks == [ask.ask_id for ask in hands.of("jobs").asks] == []
+
+
+def test_a_new_look_reads_no_page_anew_and_a_new_word_on_it_does(hands):
+    """hz keeps the look on the page, too, where no window shows it: told as a new page it cost three reads a press."""
+
+    def told_by(write: Callable[[], object]) -> set[str]:
+        before = news.number(hands.root)
+        write()
+        words = [word for word in news.since(hands.root, before) or () if word.session == hands.pip]
+        return {part for word in words for part in word.parts}
+
+    with hands.user.using(CallIdentity(hands.user.owner(), "web-session", "session", "hz-web", ALL)):
+        pages = Profiles(hands.kernel)
+        pages.refresh(hands.pip)
+        hands.once("profile", appearance=LOOK, expected_revision=hands.revision)
+        assert told_by(lambda: pages.refresh(hands.pip)) == set()
+        assert pages.of(hands.pip).facts["look"]["hat"] == "blue"
+        assert {"mind", "todo"} <= told_by(lambda: pages.lived(hands.pip, "I began today."))
+        assert {"self", "mind"} <= told_by(lambda: pages.own(hands.pip, tags=["garden"], by=NoteBy()))

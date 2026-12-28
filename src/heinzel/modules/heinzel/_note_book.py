@@ -158,7 +158,7 @@ class NoteBook:
         self._same = False
         """Whether whoever writes found that all of it stands there already, so that nobody is told."""
         self._pages = set[str]()
-        """The Heinzels whose pages are written, for the news about them."""
+        """The Heinzels whose pages say something else now, for the news about them."""
 
     @contextlib.contextmanager
     def writing(self) -> Generator[None]:
@@ -446,7 +446,6 @@ class NoteBook:
             HeinzelError: If the page can't be read or written.
         """
         with self.writing(), self.looking() as look:
-            self._pages.add(session)
             found = look.page_of(session)
             title = self._free(look, name, found)
             before = self.opened(found) if found is not None else None
@@ -458,6 +457,8 @@ class NoteBook:
             if before is not None and (title, text, head) == (before.note.title, before.text, before.head):
                 self._same = True
                 return before  # nearly always: it is asked for at the beginning of each answer
+            if before is None or (title, text, head.tags) != (before.note.title, before.text, before.head.tags):
+                self._pages.add(session)  # not for what hz knows of it, as its look, which its journal has told
             if before is None:
                 self._put(path, title, head, text, whose, before=None)
             elif title != before.note.title:

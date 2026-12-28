@@ -16,6 +16,7 @@ related: 0180, 0188, 0194, 0198, 0245
 A person says "wear a grey hat", the chat answers "a grey hat", and the figure beside it is still red. The windows heard only
 that something had changed, once a second, and then read some twenty answers anew, each window for itself. An older read came
 late and put the old look back. Moods, notes, topics and the AI were told to nobody, for each press had to remember to tell.
+
 With six windows open nothing worked any more: a browser opens six connections to one address, and each window kept one for its
 stream. How does every window show each change at once, and how can no later change be forgotten?
 
@@ -53,7 +54,7 @@ Chosen option: **tell each change where it is written, with a number, and send h
 - **Every answer** carries the number up to which hz had told when it was read (`X-Heinzel-News`); the answer to a press the one
   of its own change. So the page takes an answer for new only when it is: an older one that comes late never goes over it.
 - **One door in the page.** News are laid over every answer that shows the Heinzel, and only what the change is about is read
-  anew, three at a time. What the person has just pressed lies on top until hz has answered.
+  anew, three at a time. What the person pressed lies on top until hz has answered.
 - **One stream for each browser.** The windows ask for one lock, named after the sign-in. The holder reads the stream and passes
   it on over a channel of the same name. When it closes, the next one goes on; when it says nothing for eight seconds, another
   one takes the lock. A page a Heinzel made has an origin of its own and hears nothing.
