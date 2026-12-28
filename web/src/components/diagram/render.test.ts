@@ -60,7 +60,7 @@ it("refuses a picture in which anything could run or load, whoever made it", () 
 });
 
 it("says why there is no drawing, with the line", async () => {
-  const wrong = await draw("flowchart TD\n  A[Offen --> B");
+  const wrong = await draw("flowchart TD\n  A[Open --> B");
   expect(wrong).toMatchObject({ why: "wrong", line: 2, said: expect.stringMatching(/^[^`]+$/) });
   expect(await draw("Dear Ada,\nthank you")).toEqual({ why: "kind" });
   expect(await draw(`flowchart TD\n${"A --> B\n".repeat(LIMITS.maxSourceLength)}`)).toEqual({ why: "much" });

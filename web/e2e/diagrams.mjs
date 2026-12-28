@@ -123,9 +123,9 @@ async function walk(page, { engine, size, mode, outside, broken }) {
   assert.equal(await page.locator("pre").count(), 0);
 
   // One that is wrong shows its text, why, and a way to have it mended.
-  await show(block("flowchart TD\n  A[Offen --> B"));
+  await show(block("flowchart TD\n  A[Open --> B"));
   await page.getByText(/can't be drawn\. Line 2: /).waitFor();
-  assert.match(await page.locator("pre").textContent(), /A\[Offen --> B/);
+  assert.match(await page.locator("pre").textContent(), /A\[Open --> B/);
   await page.getByRole("button", { name: "Ask for a repair" }).waitFor();
   await clean("a wrong diagram");
   await shot("wrong");
