@@ -17,7 +17,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._code_copy",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
     "heinzel.modules.heinzel._session_crud",
@@ -48,7 +48,6 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel import _command_kept as kept
-from heinzel.modules.heinzel._code_copy import copy_at
 from heinzel.modules.heinzel._command_ending import (
     FOLDER,
     KEEPER,
@@ -64,6 +63,7 @@ from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
 from heinzel.modules.heinzel._command_models import OF_ALL, OF_ONE, WAIT, Asked, Command, Ended
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
+from heinzel.modules.heinzel._repository_copy import copy_at
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._skill_closed import skills_for_commands, skills_place

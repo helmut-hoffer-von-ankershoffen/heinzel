@@ -9,7 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._code_copy",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_keeper",
     "heinzel.modules.heinzel._command_mark",
@@ -27,10 +27,10 @@ from typing import TYPE_CHECKING, Final
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._code_copy import forget_copies
 from heinzel.modules.heinzel._command_ending import FOLDER, STOPPING, alone, end, keeper_of
 from heinzel.modules.heinzel._command_keeper import again
 from heinzel.modules.heinzel._command_mark import end_inside
+from heinzel.modules.heinzel._repository_copy import forget_copies
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._space_record import NOBODY, RECORDS
 

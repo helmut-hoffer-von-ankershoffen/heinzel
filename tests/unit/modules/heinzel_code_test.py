@@ -12,10 +12,10 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _code_send, _commands
-from heinzel.modules.heinzel._code_copy import copies_of, copy_named
 from heinzel.modules.heinzel._command_forget import forget
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._data_journal import STRANGER, note_stranger
+from heinzel.modules.heinzel._repository_copy import copies_of, copy_named
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.testing import process_hang
 from tests.unit.modules.heinzel_command_card_test import cards, press

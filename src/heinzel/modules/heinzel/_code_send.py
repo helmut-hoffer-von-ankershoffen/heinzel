@@ -10,7 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._code_copy",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -22,7 +22,7 @@ from pydantic import Field
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.kernel import ActionGate, McpChatSessions
-from heinzel.modules.heinzel._code_copy import QUIET, CodeCopy, copies_of, copy_named
+from heinzel.modules.heinzel._repository_copy import QUIET, CodeCopy, copies_of, copy_named
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.services.core._git import CommandFailed, GitRunner, check_repository_url, git_command
@@ -97,7 +97,7 @@ def leave(kernel: Kernel, copy: CodeCopy, title: str, text: str, *, ask: bool) -
                 tool="heinzel_code_send",
                 arguments={
                     "session_id": copy.session,
-                    "copy": copy.name,
+                    "work": copy.name,
                     "to": to,
                     "title": title,
                     "text": text,
@@ -187,12 +187,12 @@ def register_code_operations(module: Module) -> None:
         service: SessionCrud,
         current: CurrentUser,
         session_id: Annotated[SessionId, Field(description="Which Heinzel.")],
-        copy: Annotated[str, Field(max_length=60, description="Only this copy, with the difference itself.")] = "",
+        work: Annotated[str, Field(max_length=60, description="Only this copy, with the difference itself.")] = "",
     ) -> list[CodeWork]:
         """List the copies of your code a Heinzel works in, with its commits and what is different."""
         _person_only(current)
         settings = kernel.settings
-        named = [copy_named(settings, service, session_id, copy)] if copy else []
+        named = [copy_named(settings, service, session_id, work)] if work else []
         return [
             CodeWork(
                 name=each.name,
@@ -202,7 +202,7 @@ def register_code_operations(module: Module) -> None:
                 commits=each.commits(),
                 changed=each.difference(short=True),
                 new=each.new_files(),
-                difference=each.difference()[:_SHOWN] if copy else "",
+                difference=each.difference()[:_SHOWN] if work else "",
             )
             for each in named or copies_of(settings, service, session_id)
         ]
@@ -213,7 +213,7 @@ def register_code_operations(module: Module) -> None:
         service: SessionCrud,
         current: CurrentUser,
         session_id: Annotated[SessionId, Field(description="Whose work it is.")],
-        copy: Annotated[str, Field(min_length=1, max_length=60, description="Which copy of the code.")],
+        work: Annotated[str, Field(min_length=1, max_length=60, description="Which copy of the code.")],
         to: Annotated[str, Field(min_length=1, max_length=2048, description="Where the branch goes.")],
         title: Annotated[str, Field(min_length=1, max_length=200, description="The title of the pull request.")],
         text: Annotated[str, Field(min_length=1, max_length=20_000, description="What the pull request says.")],
@@ -227,7 +227,7 @@ def register_code_operations(module: Module) -> None:
             HeinzelError: If something is not as the card says, or it can't be sent.
         """
         _person_only(current)
-        found = copy_named(kernel.settings, service, session_id, copy)
+        found = copy_named(kernel.settings, service, session_id, work)
         said = _sent(found, to, commit)
         return f"{said} {_opened(found, to, title, text)}" if pull_request else said
 

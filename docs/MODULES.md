@@ -231,6 +231,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Put a skill away: no Heinzel finds it any more, and it stays in the trash for 30 days. | `hz heinzel skill-retire` | — | — | `POST /api/heinzel/skill-retire` | yes |  |
 | Take a skill out of the trash. | `hz heinzel skill-bring-back` | — | — | `POST /api/heinzel/skill-bring-back` | yes |  |
 | Delete a skill in the trash for good, with all its versions; this can't be taken back. | `hz heinzel skill-drop` | — | — | `POST /api/heinzel/skill-drop` | yes |  |
+| List the copies of your code a Heinzel works in, with its commits and what is different. | `hz heinzel code-work` | — | — | `GET /api/heinzel/code-work` |  |  |
 | List the files a Heinzel made, changed and removed, the newest first: who, when and how often. | `hz heinzel done-files` | — | — | `GET /api/heinzel/done-files` |  |  |
 | List the commands and sub-Heinzels of a Heinzel: how each ended, how long it took and what it cost. | `hz heinzel done-work` | — | — | `GET /api/heinzel/done-work` |  |  |
 | List every call a Heinzel made of a tool, under the answer it was for, the newest first. | `hz heinzel done-calls` | — | — | `GET /api/heinzel/done-calls` |  |  |
@@ -319,6 +320,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show the newest lines a command of a Heinzel has printed. | — | — | — | `GET /api/heinzel/command-printed` |  |  |
 | List which files in the shared folder were changed, when and by which Heinzel, since the first day. | — | — | — | `GET /api/heinzel/space-changes` |  |  |
 | Bring back what a shared file was before a change; what is there now is kept as well. | — | — | — | `POST /api/heinzel/space-restore` | yes |  |
+| Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request. | — | — | — | `POST /api/heinzel/code-send` | yes |  |
 | Show on which Mac a Heinzel lives, in which town, and since when. | — | — | — | `GET /api/heinzel/home` |  |  |
 | Show what a Heinzel heard of its surroundings with your messages, and what it senses now. | — | — | — | `GET /api/heinzel/heard` |  |  |
 | Give one file of this chat whole, to save it on this device. | — | — | — | `GET /api/heinzel/made-file` |  |  |

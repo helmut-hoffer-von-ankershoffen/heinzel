@@ -8,7 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._code_copy",
+    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._code_send",
     "heinzel.modules.heinzel._given_folders",
     "heinzel.modules.heinzel._made_files",
@@ -26,7 +26,11 @@ from typing import TYPE_CHECKING, Final
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._code_copy import (
+from heinzel.modules.heinzel._code_send import leave
+from heinzel.modules.heinzel._given_folders import folders_of
+from heinzel.modules.heinzel._made_files import MadeThings
+from heinzel.modules.heinzel._make_file import MOST_TEXT, Swap, replaced
+from heinzel.modules.heinzel._repository_copy import (
     CodeCopy,
     can_be_copied,
     commit,
@@ -34,10 +38,6 @@ from heinzel.modules.heinzel._code_copy import (
     copy_named,
     make_copy,
 )
-from heinzel.modules.heinzel._code_send import leave
-from heinzel.modules.heinzel._given_folders import folders_of
-from heinzel.modules.heinzel._made_files import MadeThings
-from heinzel.modules.heinzel._make_file import MOST_TEXT, Swap, replaced
 from heinzel.modules.heinzel._space_record import GIVEN, Whose
 from heinzel.modules.heinzel._thing_folder import SharedFolder
 from heinzel.modules.heinzel._thing_mark import read_marked

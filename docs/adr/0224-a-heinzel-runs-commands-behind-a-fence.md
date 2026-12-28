@@ -65,6 +65,22 @@ together until 0195 names it.
    files stay: they are their person's. What hz's own tools write into the shared folder stands in the same list.
 8. **It is off** (`heinzel_hands`), and the network has a switch of its own (`heinzel_hands_network`). The owner decides
    when each is turned on.
+9. **Code is worked on in a copy.** In a given folder everything hidden is closed, so there is no git in there. For a
+   folder under git, `code_copy` makes a clone of the branch that is checked out, with a branch of its own
+   (`heinzel/NAME`), in `~/Heinzel/Code`. Only what is committed comes along, also hidden files that are; the person's
+   folder stays as it is. Every copy closes as soon as they take that folder back.
+   - A command that begins in the copy sees that copy, what its Heinzel's commands printed, and nothing else: no
+     network, no `Files`, no notes. So it runs there also after a stranger's words, unlike in a folder of the person,
+     but only in a turn that somebody watches. What it prints is marked as that turn is.
+   - It reads whatever is called `.git` and never writes it. Else a git that hz or the person starts in the copy would
+     run what a command wrote into its settings. hz commits (`code_commit`), with no hook and nobody's settings, and
+     only while no command runs in there. `code_change` replaces words that stand in a file exactly once.
+   - Nothing leaves the Mac without a press. `code_send` leaves a card with the commit, the address, the files that
+     are different and the text. The press looks at all of it again, pushes that commit to the copy's branch, never
+     with force, and opens a pull request with the person's own `gh`. Commits of the person that are only on this Mac
+     never go along. The person's own hooks don't run then, for one could obey a file that a command wrote.
+
+   ADR 0192 hosts the person's own coding program instead; both can stand side by side.
 
 ### Consequences
 
@@ -79,8 +95,10 @@ Known limits:
 - The limits for the disk and the memory are looked at once a second; a command can go over them for that long.
 - `diff <(a) <(b)` does not work: Apple's `diff` copies to a folder that all programs share, which stays closed.
 - Two commands that run at the same time both stand behind a change that one of them made.
+- In a copy of code, programs that lie in the person's home folder (`uv`, a virtual environment, `node_modules`) are not
+  there, and nothing can be downloaded into it. Git can't rebase, switch or stash there.
 
 ### Confirmation
 
 `tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py` and
-`tests/unit/modules/heinzel_command_card_test.py`.
+`tests/unit/modules/heinzel_command_card_test.py`; for code `tests/unit/modules/heinzel_code_test.py`.
