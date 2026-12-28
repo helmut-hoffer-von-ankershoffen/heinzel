@@ -5,9 +5,13 @@ import { covers, type MayTools, nameOfPlace, placeWords } from "./places";
 import type { Access, DataKind, May } from "./types";
 import { seen, shortFolder } from "./words";
 
-/** What tells one entry from another: a kind of data, a folder, or a place with what it does there. */
+/** What tells one entry from another: a kind of data, a folder with whether it only rehearses there, or a place with what it does there. */
 export const nameOf = (may: May): string =>
-  may.kind === "read" ? may.data : may.kind === "folder" ? may.folder : nameOfPlace(may);
+  may.kind === "read"
+    ? may.data
+    : may.kind === "folder"
+      ? `${may.folder}${may.rehearsal ? " (rehearsal)" : ""}`
+      : nameOfPlace(may);
 
 export const holds = ({ may }: Access, one: May): boolean =>
   may.some((each) =>
@@ -27,7 +31,9 @@ export const accessWords = (may: May, home?: string): string =>
   may.kind === "read"
     ? t(answers(may) ? "jobs.access.answers" : `jobs.access.${may.data}`)
     : may.kind === "folder"
-      ? t("jobs.access.folder", { folder: seen(shortFolder(may.folder, home)) })
+      ? t(may.rehearsal ? "jobs.access.rehearsal" : "jobs.access.folder", {
+          folder: seen(shortFolder(may.folder, home)),
+        })
       : placeWords(may);
 
 /** Everything on it is data, and nothing but reading. */

@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { changeOf } from "./access";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
+import { FolderFacts } from "./Folder";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import type { Access, Source } from "./types";
 
@@ -45,6 +46,8 @@ export function AccessAsk({ access, home, sources = [], ...question }: QuestionP
   return (
     <QuestionCard
       {...question}
+      problem={question.problem ?? ask.problem}
+      unable={Boolean(ask.problem)}
       asks={t(ask.by === "heinzel" ? "jobs.may.asks" : "jobs.may.yours", { name })}
       yes={t("jobs.may.yes")}
       no={t("jobs.new.notNow")}
@@ -56,6 +59,7 @@ export function AccessAsk({ access, home, sources = [], ...question }: QuestionP
       {several && <hr className="border-border" />}
       <ul className="flex flex-col gap-2">
         <ReadsFact access={access} />
+        <FolderFacts access={{ may: added }} />
         <BetweenFact access={access} />
         <Fact icon={Undo2}>{t("jobs.may.all", { name })}</Fact>
       </ul>

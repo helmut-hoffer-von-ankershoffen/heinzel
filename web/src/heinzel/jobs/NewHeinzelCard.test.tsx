@@ -117,8 +117,8 @@ it("says before the press what can't be read here yet, with the way to mend it",
 });
 
 it("promises nothing about reading alone where a Heinzel works in a folder", () => {
-  show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog" }] } });
-  expect(facts()).toContain("Works in ~/blog and may run any command there, with your rights");
+  show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog", rehearsal: false }] } });
+  expect(facts()).toContain("Works in ~/blog by itself, with your rights and internet");
   expect(screen.queryByText(/Only reads/)).toBeNull();
 });
 

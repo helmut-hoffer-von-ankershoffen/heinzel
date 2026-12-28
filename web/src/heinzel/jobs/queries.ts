@@ -169,6 +169,16 @@ export function useSaveJob(sessionId: string) {
 }
 
 /** Ask for more access: a card with what is new, and nothing of it counts before the press there. */
+/** Stop the run that goes on, as in the chat: its command ends within a second or two, and the job's row says so. */
+export function useStopRun(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (run_id: string) =>
+      unwrap(api.POST("/heinzel/stop-chat-turn", { body: { session_id: sessionId, request_id: run_id } })),
+    onSettled: () => settle(client, sessionId),
+  });
+}
+
 export function useAskAccess(sessionId: string) {
   const client = useQueryClient();
   return useMutation({

@@ -27,6 +27,7 @@ from heinzel.modules.heinzel._change_models import ChangePart, HeinzelChange, He
 from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
+from heinzel.modules.heinzel._job_folder import agreed_to
 from heinzel.modules.heinzel._job_limit import dollars
 from heinzel.modules.heinzel._job_models import (
     Access,
@@ -131,10 +132,8 @@ def _entry_lines(may: May, *, new: bool) -> list[str]:
         return [f"  May{mark}: read your {WORDS[may.data]} by itself{answers}"]
     if isinstance(may, MayTools):
         return _place_lines(may, mark)
-    return [
-        *labelled(f"May{mark}: work by itself, with your rights, in the folder", may.folder),
-        "  With files, any command and the network. hz can't see what a program does.",
-    ]
+    how = "rehearse by itself in a copy of the folder" if may.rehearsal else "work by itself in the folder"
+    return [*labelled(f"May{mark}: {how}", may.folder), *(f"  {line}" for line in agreed_to(may))]
 
 
 _NEW_STATE: Final[dict[NewState, str]] = {"pause": "pause", "resume": "go on", "retire": "retire"}

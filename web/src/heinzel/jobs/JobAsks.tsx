@@ -12,6 +12,7 @@ import { useFollows } from "@/lib/useFollows";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
 import { DayAsk } from "./DayAsk";
+import { AsksYou } from "./Folder";
 import { JobAsk, RoleAsk } from "./JobAsk";
 import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
 import { ChangedOther, OtherAsk } from "./OtherAsk";
@@ -263,6 +264,10 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       onAnswer={(yes, digest) => press(ask, yes, digest)}
                     />
                   )}
+                  <AsksYou
+                    ask={ask}
+                    pressed={answer.isPending && answer.variables.yes && answer.variables.ask_id === ask.ask_id}
+                  />
                 </AskBoundary>
               </Waiting>
             );

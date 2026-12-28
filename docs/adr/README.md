@@ -181,6 +181,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0194](0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md) A Heinzel has jobs, and you approve what it may use | proposed · 25 Dec<br>partial |  |
 | [0197](0197-a-heinzel-uses-the-tools-of-a-place-you-named.md) A Heinzel uses the tools of a place you named | proposed · 25 Dec<br>partial |  |
 | [0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md) A Heinzel changes itself, and every change can be undone | proposed · 25 Dec<br>partial |  |
+| [0199](0199-a-folder-needs-you-yourself-so-your-mac-asks-for-your-finger-or-password.md) A folder needs you yourself, so your Mac asks for your finger or password | proposed · 25 Dec<br>partial |  |
 | [0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md) A Heinzel works through any AI that can run it | proposed · 25 Dec<br>partial |  |
 | [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |
 | [0206](0206-a-heinzel-wakes-itself-at-times-it-sets-and-its-person-sees-them.md) A Heinzel wakes itself at times it sets, and its person sees them | proposed · 26 Dec<br>partial |  |

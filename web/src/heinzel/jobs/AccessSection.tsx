@@ -92,6 +92,9 @@ function JobAccess({ sessionId, name, jobs, retired }: AccessProps & { jobs: Hei
       {failed && <p role="alert">{reasonOf(failed)}</p>}
       {!retired && !inFolder && <PlaceRows access={access} busy={busy} ask={askFor} />}
       {!retired && inFolder && <p className="text-muted-foreground">{t("jobs.may.folderOnly")}</p>}
+      {!retired && !inFolder && jobs.folders && (
+        <p className="text-muted-foreground">{t("jobs.may.folderAsk", { name })}</p>
+      )}
       {!retired && !inFolder && missing.length > 0 && (
         <p className="text-muted-foreground">
           {t("jobs.may.notYet", { name, kinds: together(missing.map((data) => t(`jobs.may.kind.${data}`))) })}

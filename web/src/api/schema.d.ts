@@ -650,8 +650,10 @@ export interface paths {
          * Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.
          * @description Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.
          *
+         *     A yes to a folder waits up to a minute, while the Mac hz runs on asks for your finger or password.
+         *
          *     Raises:
-         *         HeinzelError: If it isn't you in the app, or the question is closed or changed.
+         *         HeinzelError: If it isn't you in the app, you did not confirm it, or the question is closed or changed.
          */
         post: operations["heinzel_answer_ask"];
         delete?: never;
@@ -9844,6 +9846,12 @@ export interface components {
              */
             created?: string | null;
             /**
+             * Folders
+             * @description Whether a Heinzel can be given a folder to work in here now.
+             * @default false
+             */
+            folders: boolean;
+            /**
              * Home
              * @description Your home folder in this workspace; a folder may start with `~/` for it.
              */
@@ -17765,6 +17773,12 @@ export interface components {
              */
             asks?: components["schemas"]["HeinzelAsk"][];
             /**
+             * Folders
+             * @description Whether a Heinzel can be given a folder to work in here now.
+             * @default false
+             */
+            folders: boolean;
+            /**
              * Home
              * @description Your home folder in this workspace; a folder may start with `~/` for it.
              */
@@ -20126,6 +20140,12 @@ export interface components {
              * @enum {string}
              */
             kind: "folder";
+            /**
+             * Rehearsal
+             * @description Whether each run only rehearses: it works in a fresh copy of the folder, without any network and without a sign-in, so the folder stays as it is and no command sends anything from this Mac.
+             * @default false
+             */
+            rehearsal: boolean;
         };
         /**
          * MayRead

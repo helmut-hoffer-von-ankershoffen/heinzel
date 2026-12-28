@@ -16,6 +16,11 @@ export const reads = (...kinds: Extract<May, { kind: "read" }>["data"][]): Acces
   may: kinds.map((data) => ({ kind: "read", data, answers: false })),
 });
 
+/** The blog's own folder, or only a copy of it. */
+export const inFolder = (rehearsal = false): Access => ({
+  may: [{ kind: "folder", folder: "/Users/ada/blog", rehearsal }],
+});
+
 /** The town library: a place whose tools Pip may use. */
 export const library = (more: Partial<Extract<May, { kind: "tools" }>> = {}): Extract<May, { kind: "tools" }> => ({
   kind: "tools",
@@ -187,6 +192,7 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   zone: "Europe/Berlin",
   home: "/Users/ada",
   readable: ["work-items", "calendar"],
+  folders: false,
   sources: [],
   ...more,
 });

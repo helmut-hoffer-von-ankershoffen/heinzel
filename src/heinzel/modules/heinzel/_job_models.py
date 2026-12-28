@@ -181,6 +181,11 @@ class MayFolder(_Fixed):
     folder: Folder = Field(
         description="The folder, as a full path; `~/` is your home folder, and hz keeps the real path it leads to."
     )
+    rehearsal: bool = Field(
+        default=False,
+        description="Whether each run only rehearses: it works in a fresh copy of the folder, without any network and "
+        "without a sign-in, so the folder stays as it is and no command sends anything from this Mac.",
+    )
 
 
 May = Annotated[MayFolder | MayRead | MayTools, Field(discriminator="kind")]
@@ -380,6 +385,7 @@ class HeinzelJobs(BaseModel):
     readable: list[DataWord] = Field(
         description="The kinds of data a Heinzel can read here now; asking for another one is refused."
     )
+    folders: bool = Field(default=False, description="Whether a Heinzel can be given a folder to work in here now.")
     sources: list[JobSource] = Field(
         default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
     )
