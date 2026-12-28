@@ -1272,7 +1272,7 @@ private struct WorkspaceCommands: Commands {
                 command("Restart Background Service…", .daemon)
             }
             Divider()
-            // The page points and sends it to the person's own tracker; where none takes it, the public issues do.
+            // The page asks who gets it, then points; where that is switched off or no page answers, the public issues.
             Button("Suggest a Change…") {
                 WorkspaceMenuRequest.send(.suggest) { open(repository + "/issues/new") }
             }

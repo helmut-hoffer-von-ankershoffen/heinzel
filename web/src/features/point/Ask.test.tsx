@@ -92,6 +92,22 @@ it("asks from the key and the menu too, and closing it chooses nothing", async (
   expect(sets(calls)).toEqual([]);
 });
 
+it("says beside Send where it goes, and nothing of the makers when that is the tracker of the person's work", async () => {
+  hz(open, { ...ready, tracker: "Office", adapter: "office", project: "work" });
+  setPoint({
+    draft: {
+      ...{ text: "Larger letters", kind: "wish", picture: "failed", bare: false, marks: [], unanswered: false },
+      place: { page: "Today", element: "Today", sort: "part", window: "", theme: "dark" },
+    },
+  });
+  renderAt("/");
+  await press();
+  await userEvent.click(within(await question()).getByRole("button", { name: WORK }));
+  const sheet = await screen.findByRole("dialog", { name: "Suggest a change" });
+  expect(within(sheet).getByText(/^It goes to Office and nowhere else\./)).toBeVisible();
+  expect(sheet).not.toHaveTextContent(/makers/);
+});
+
 it("goes back to words that were written before", async () => {
   hz(open);
   setPoint({
@@ -116,7 +132,8 @@ it("says where to add one when none is installed", async () => {
   expect(asked).toHaveTextContent("Nothing installed here takes suggestions yet");
   await expectAccessible(asked);
   await userEvent.click(within(asked).getByRole("link", { name: "Open Plugins" }));
-  expect(router.state.location.search).toBe("?settings=plugins");
+  expect(router.state.location.search).toBe("?settings=plugins&plugins=discover");
+  expect(await screen.findByRole("tab", { name: "Discover" })).toHaveAttribute("aria-selected", "true");
   expect(point().stage).toBe("off");
 });
 

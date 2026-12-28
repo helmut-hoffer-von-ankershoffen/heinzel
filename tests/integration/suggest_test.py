@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from heinzel import Config, HeinzelError, Issue, JobInactive, Kernel, Module, NothingDue
 from heinzel.heads._exposure import exposed
-from heinzel.kernel import CAPABILITIES, ConfigFile, CurrentUser
+from heinzel.kernel import CAPABILITIES, CapabilityView, ConfigFile, CurrentUser
 from heinzel.modules import suggest
 from heinzel.modules.suggest import BODY_LIMIT, FEATURE, Suggestions, SuggestSettings, progress
 from heinzel.modules.system.capability._service import CapabilityService
@@ -472,6 +472,7 @@ def test_an_older_hz_that_updates_itself_files_nothing_until_it_is_restarted(boo
     monkeypatch.setattr(suggest, "OWN_TRACKER", False)
     monkeypatch.setattr(SuggestSettings, "own_adapters", {})
     kernel = booted(acme())
+    monkeypatch.delattr(CapabilityView, "takers")  # it came with the tracker of a module's own
     restart = "Heinzel was updated: restart it, then suggest a change."
     assert refused(kernel) == (restart, restart, None)
     assert set(WorkTracker.asked) == {"built"}  # by that kernel for `send`, which then asked it for nothing

@@ -1,5 +1,5 @@
 // Before the first suggestion: who gets them. It names the trackers that take new issues, chooses none by itself, and
-// goes on to pointing once one is chosen (ADR 0141). Where none is installed it says so and leads to the plugins.
+// goes on to pointing once one is chosen (ADR 0141). Where none is installed it says so and leads to those to add.
 import { ChevronRight, Loader2, Puzzle, Settings, X } from "lucide-react";
 import { useEffect, useId } from "react";
 import { usePointAnswer, useSetSetting } from "@/api/queries";
@@ -79,7 +79,7 @@ export function Ask({
           <PaneAction
             key="settings"
             icon={page === "plugins" ? Puzzle : Settings}
-            to={`?settings=${page}`}
+            to={page === "plugins" ? "?settings=plugins&plugins=discover" : `?settings=${page}`}
             onClick={onClose}
           >
             {t(page === "plugins" ? "point.ask.plugins" : "point.list.settings")}

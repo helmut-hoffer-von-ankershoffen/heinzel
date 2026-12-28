@@ -314,7 +314,7 @@ it("sends the words and all that goes along, and says where the issue is", async
   expect(short.closest("details")).not.toHaveAttribute("open");
   expect(within(dialog).getByText("Title").nextSibling).toHaveTextContent(/^Larger letters$/);
   const goes = within(dialog).getByText(
-    "It goes to ACME Tracker and nowhere else: the makers of this app take their work from there. The bell tells you when it is done or declined.",
+    "It goes to ACME Tracker and nowhere else. The bell tells you when it is done or declined.",
   );
   expect(goes).toBeVisible(); // beside Send, without opening anything
   await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));

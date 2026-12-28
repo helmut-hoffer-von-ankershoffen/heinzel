@@ -158,12 +158,13 @@ def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Re
         return Readiness(ready=False, reason=OFF_IN_THE_APP)
     adapter = _taker(view, settings, TRACKER_WRITE)
     if isinstance(adapter, _Missing):
-        choices = [TrackerChoice(name=name, label=label) for name, label in _trackers(kernel, view).items()]
+        # An older hz in memory names no page of Settings: its view can't say either which trackers take one.
+        offered = _trackers(kernel, view) if adapter.settings else {}
         return Readiness(
             ready=False,
             reason=adapter.app,
             settings=adapter.settings,
-            choices=choices if adapter.settings else [],
+            choices=[TrackerChoice(name=name, label=label) for name, label in offered.items()],
             unusable=adapter.unusable,
         )
     return Readiness(ready=True, tracker=_shown_name(kernel, adapter), adapter=adapter, project=settings.project)
