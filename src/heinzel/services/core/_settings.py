@@ -210,8 +210,8 @@ class Settings(ModuleSettings):
         default=True,
         title="Files and photos in a chat",
         description="Add files, photos, folders and screenshots to a message with the plus, and point at files with @; "
-        "a Heinzel reads them, works on pictures and makes files. Off, a Heinzel sees no file and makes none. Photos "
-        "and PDFs need a Mac.",
+        "a Heinzel reads them, works on pictures and makes files. Off, a chat takes no files, and a Heinzel opens and "
+        "makes none; commands have a switch of their own. Photos and PDFs need a Mac.",
         json_schema_extra={"x-live": True},
     )
     heinzel_hands: bool = Field(
@@ -234,7 +234,7 @@ class Settings(ModuleSettings):
         title="Work sessions",
         description="The groundwork for a Heinzel that works on code in a folder you give it. So far it is one check "
         "in a terminal, hz work check, which tries whether the boundary around such work holds on this Mac.",
-        json_schema_extra={"x-live": True, "x-expert": True},
+        json_schema_extra={"x-live": True},
     )
     disabled_modules: Annotated[frozenset[str], NoDecode] = Field(
         default=frozenset(),

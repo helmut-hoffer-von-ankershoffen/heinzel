@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { expectAccessible, mockApi } from "@/test/render";
 import { ChatField } from "./ChatField";
-import { screenshotBy } from "./device";
+import { hasCamera, screenshotBy } from "./device";
 import { takeScreenshot } from "./screenshot";
 import { forgetThings, tilesOf, useThings } from "./things";
 
@@ -198,4 +198,24 @@ it("is nobody's work in an older app, in the Electron app and in a phone's brows
   expect(screenshotBy()).toBe("browser");
   browser(undefined);
   expect(screenshotBy()).toBeNull();
+});
+
+it.each([
+  ["phone", undefined, "application/octet-stream", "Add files"],
+  ["phone", true, "image/*,application/octet-stream", "Add files or photos"],
+  ["mac", undefined, "", "Add files or photos"],
+])("an app on a %s that says camera: %s never offers one it can't open", async (where, camera, accept, line) => {
+  if (where === "phone")
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 27_0)");
+  const devices = { getUserMedia: async () => null, enumerateDevices: async () => [{ kind: "videoinput" }] };
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  vi.stubGlobal("heinzelDesktop", { clientFlavor: "native", addFiles: true, ...(camera && { camera }) });
+  const { container } = shown();
+  // An image type brings the system's own menu there, whose camera would end an app that declares none.
+  expect(container.querySelector('input[type="file"][multiple]')?.getAttribute("accept") ?? "").toBe(accept);
+  expect(await hasCamera()).toBe(camera === true);
+  const lines = (await openMenu()).map((each) => each.textContent?.replace("Ctrl U", ""));
+  expect(lines).toContain(line);
+  expect(lines.includes("Take a photo")).toBe(camera === true);
+  expect(screen.queryByText(/In Safari it works/) !== null).toBe(where === "phone" && !camera);
 });

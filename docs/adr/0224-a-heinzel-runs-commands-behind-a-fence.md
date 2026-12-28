@@ -72,9 +72,10 @@ together until 0195 names it.
    commands are ended first, then everything hz kept of them is removed, and their names in the list of changes. The
    files stay: they are their person's. What hz's own tools write, or a person brings back, stands in the same list and
    is held to point 3: nothing marked or private is written while a command with the network runs.
-8. **It is off** (`heinzel_hands`), and the network has a switch of its own (`heinzel_hands_network`). The owner decides
-   when each is turned on. While commands are off and could be on, a Heinzel says so when it is asked for one, and
-   names the switch; it never switches it itself. When commands are switched off, what still runs is ended within a
+8. **It is on, and its person can switch it off** (`heinzel_hands`), and the network by itself
+   (`heinzel_hands_network`). Until 28 December 2026 both were off; then the owner decided that everything built is on
+   for everybody, with a plain switch in Settings (ADR 0115). The fence, the marks and the cards are the same as
+   before. While commands are off and could be on, a Heinzel says so when it is asked for one, and names the switch; it never switches it itself. When commands are switched off, what still runs is ended within a
    minute; the list, the notes on changes and the way back stay.
 9. **Skills** (ADR 0237). A command finds in `$SKILLS` a copy of its own of those it may read, made when it starts:
    what is brought in or changed later never reaches it. One that was written after reading something private is closed
@@ -96,5 +97,6 @@ Known limits:
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py` and
+`tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py`,
+`tests/unit/modules/heinzel_command_beside_test.py`, `tests/unit/modules/heinzel_command_off_test.py` and
 `tests/unit/modules/heinzel_command_card_test.py`.

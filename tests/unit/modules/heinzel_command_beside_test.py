@@ -326,6 +326,20 @@ def test_what_ended_and_was_not_looked_at_yet_is_marked_before_the_next_one_star
         assert [each.path for each in hers.note(first.about)] == ["plain.txt"]  # whoever asks later hears the same
 
 
+def test_two_that_ended_at_the_same_moment_both_stand_behind_a_file_and_its_mark(pip):  # noqa: F811
+    """hz looks after the first one, and by then the other has ended too, but nobody has looked what it changed."""
+    with pip.user.local("web-session"):
+        asked = [Asked(name="Plain", command="true"), Asked(name="Marked", command="echo x > y.txt", marked=True)]
+        plain, marked = pip.commands.start(asked, Turn("turn", watched=True))
+        for each in (plain, marked):
+            pip.ended(each.about.id)
+        for each in (plain, marked):
+            pip.commands.note(each.about)
+        [change] = pip.commands.record().changes()
+        assert (change.path, {each.name for each in change.whose}) == ("y.txt", {"Plain", "Marked"})
+        assert pip.commands.record().mark_of("y.txt") == 2
+
+
 def test_one_beside_the_network_stays_clear_for_another_one_with_the_network(pip):  # noqa: F811
     online = [one("sleep 60", f"Online {each}", network=True, background=True) for each in (1, 2)]
     assert len(ids(pip.run(one("sleep 60", "Clean", background=True), *online))) == 3

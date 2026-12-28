@@ -164,7 +164,8 @@ export const PAGES: Page[] = [
     heading: "customize",
     // What a Heinzel can do unless one switches it off: `SWITCHES` in src/heinzel/spec/_feature_flags.py.
     owns: ["hz.heinzel_things", "hz.heinzel_hands", "hz.heinzel_hands_network", "hz.work_sessions"],
-    keywords: "chat files photos pictures folders screenshot attach commands shell terminal background network switch off",
+    keywords:
+      "chat files photos pictures folders screenshot attach commands shell terminal background network switch off",
   },
   {
     id: CONNECTORS,

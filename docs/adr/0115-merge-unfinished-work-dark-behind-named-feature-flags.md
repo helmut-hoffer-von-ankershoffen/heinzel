@@ -35,6 +35,11 @@ Chosen option: **a registry of named flags, off by default**.
 - The expert setting `features` (environment `HZ_FEATURES`) switches flags on by name.
 - `feature_enabled(name)` raises on a name that is not registered.
 - A flag is deleted with its checks when the work ships. A flag hides behaviour, never state schema changes.
+- **What is built is on (owner, 28 December 2026).** Work that ships, and that a person may want to do without, moves
+  its name from `FEATURES` to `SWITCHES` in `src/heinzel/spec/_feature_flags.py` and gets a yes-or-no setting of the same
+  name in the kernel's `Settings`, on by default. The checks with `feature_enabled` stay as they are. Settings shows it
+  as a plain switch; what a person switched off stays off after an update; a project's `hz.toml` can't set it; and a
+  name still standing in `features` is ignored without a report.
 
 ### Consequences
 
@@ -43,4 +48,5 @@ Chosen option: **a registry of named flags, off by default**.
 
 ### Confirmation
 
-`tests/unit/kernel/features_test.py` fails when an unregistered name is checked or a flag defaults on.
+`tests/unit/kernel/features_test.py` fails when an unregistered name is checked, a flag defaults on, or a switch has no
+setting of its own that is on.
