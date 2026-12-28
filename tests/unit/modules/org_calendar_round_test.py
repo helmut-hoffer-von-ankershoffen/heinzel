@@ -132,7 +132,8 @@ NOWS = [
 
 @pytest.mark.parametrize("now", NOWS, ids=str)
 @pytest.mark.parametrize("kind", [Strict, Single])
-@pytest.mark.parametrize("failing", [set(), {"team"}, {"mine"}, {"mine", "team"}], ids=str)
+# Names written out: the text of a set differs from one process to the next, and so would the names of the tests.
+@pytest.mark.parametrize("failing", [set(), {"team"}, {"mine"}, {"mine", "team"}], ids=["none", "team", "mine", "both"])
 def test_a_round_answers_as_separate_reads_and_asks_once(monkeypatch, now, kind, failing) -> None:
     monkeypatch.setattr(_attention_service, "clock", lambda: now.astimezone(UTC))
     held = awkward(now)

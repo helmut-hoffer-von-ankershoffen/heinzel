@@ -3,6 +3,7 @@
 import threading
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from itertools import count as count_up
 
 import pytest
 from fastapi.testclient import TestClient
@@ -103,6 +104,15 @@ def test_one_round_lists_once_and_reads_each_calendar_once(make_kernel, monkeypa
     world.now = now
     assert world.cards()["first"]["event"]["title"] == "Meeting 0"
     assert world.asked == once(count)
+
+
+def test_a_clock_that_moves_on_during_the_round_adds_no_read(make_kernel, monkeypatch, counting) -> None:
+    """On a Sunday evening the countdown reads past the week, and it begins a little after the round was planned."""
+    world = World(make_kernel, monkeypatch, 2)
+    world.now, ticks = SUNDAY, count_up()
+    monkeypatch.setattr(_attention_service, "clock", lambda: SUNDAY + timedelta(milliseconds=next(ticks)))
+    assert world.cards()["first"]["event"]["title"] == "Meeting 0"
+    assert world.asked == once(2)
 
 
 def test_a_connector_that_lists_no_calendars_is_read_once_too(make_kernel, monkeypatch, counting) -> None:
