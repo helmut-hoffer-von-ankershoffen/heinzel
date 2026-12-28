@@ -43,7 +43,8 @@ _NOT_IN: Final = ("Library", "Applications", "Heinzel")
 _CONFIG: Final = 256 * 1024
 _SERVERS: Final = 20
 """Servers of each kind that a folder can have; what stands behind them in its settings gets no sign-in."""
-_URL: Final = re.compile(r"^\s*(?:push)?url\s*=\s*\"?([^\"\s]+)\"?\s*$", re.IGNORECASE | re.MULTILINE)
+_URL: Final = re.compile(r"^[ \t]*(?:push)?url[ \t]*=[ \t]*\"?([^\"\s]+)\"?[ \t\r]*$", re.IGNORECASE | re.MULTILINE)
+"""One line of git's settings. Nothing in it runs over the end of the line: over many blank ones that takes minutes."""
 _WEB: Final = re.compile(r"https://(?:[^@/\s]*@)?([A-Za-z0-9.-]+(?::\d+)?)/")
 _SSH: Final = re.compile(r"ssh://((?:[\w.-]+@)?[A-Za-z0-9.-]+(?::\d+)?)/")
 _SHORT: Final = re.compile(r"((?:[\w.-]+@)?[A-Za-z0-9.-]+):(?!//)\S+")
