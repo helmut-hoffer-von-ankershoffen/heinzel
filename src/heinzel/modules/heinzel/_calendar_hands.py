@@ -198,6 +198,27 @@ def rule(said: str) -> str:
     return plain
 
 
+_EVERY: Final = {"DAILY": "day", "WEEKLY": "week", "MONTHLY": "month", "YEARLY": "year"}
+
+
+def repeats_said(said: str) -> str:
+    """How often an entry with this `rule` comes, `every 2 weeks, 6 times`; empty when hz has no plain words for it."""
+    parts = dict(each.split("=", 1) for each in said.split(";") if "=" in each)
+    if not parts or not parts.keys() <= {"FREQ", "INTERVAL", "COUNT", "UNTIL"}:
+        return ""
+    often, one = int(parts.get("INTERVAL", "1")), _EVERY[parts["FREQ"]]
+    words = f"every {one}" if often == 1 else f"every {often} {one}s"
+    if "COUNT" in parts:
+        words += f", {parts['COUNT']} times"
+    if "UNTIL" in parts:
+        try:
+            until = date.fromisoformat(parts["UNTIL"][:8])
+        except ValueError:
+            return ""  # no such day: the calendar refuses it
+        words += f", until {until.day} {until:%B %Y}"
+    return words
+
+
 # The calendar -------------------------------------------------------------------------------------------------------
 
 
@@ -496,6 +517,7 @@ __all__ = [
     "guests_of",
     "kept",
     "moment",
+    "repeats_said",
     "span",
     "when_said",
 ]

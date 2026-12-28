@@ -15413,6 +15413,12 @@
             "title": "Line",
             "type": "string"
           },
+          "said": {
+            "default": false,
+            "description": "Whether the answer of that turn says it already.",
+            "title": "Said",
+            "type": "boolean"
+          },
           "state": {
             "description": "Done or taken back; a suggestion waits, was taken or was refused.",
             "enum": [
@@ -15434,6 +15440,12 @@
             "default": "",
             "description": "What Undo does to others, such as its guests; empty when nothing.",
             "title": "Undo",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "description": "Where the file is that it made or changed; empty for an entry.",
+            "title": "Url",
             "type": "string"
           }
         },

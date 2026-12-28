@@ -6,6 +6,7 @@ import { useId, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { httpsOnly } from "@/calendar/meetings";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
@@ -31,6 +32,7 @@ function UndoHand({ sessionId, hand, several }: { sessionId: string; hand: Hand;
   const client = useQueryClient();
   const done = useRef<HTMLParagraphElement>(null);
   const says = useId();
+  const link = httpsOnly(hand.url);
   const undo = useMutation({
     mutationFn: async () => {
       const body = { session_id: sessionId, hand_id: hand.hand_id };
@@ -47,7 +49,17 @@ function UndoHand({ sessionId, hand, several }: { sessionId: string; hand: Hand;
   });
   return (
     <li className="flex min-w-0 flex-col gap-1">
-      {several && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{seen(hand.line)}</p>}
+      {(several || !hand.said) && (
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {link && hand.state === "done" ? (
+            <a href={link} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">
+              {seen(hand.line)}
+            </a>
+          ) : (
+            seen(hand.line)
+          )}
+        </p>
+      )}
       {hand.state === "undone" ? (
         <p ref={done} role="status" tabIndex={-1} className="text-xs text-muted-foreground outline-none">
           {t("changes.undone")}

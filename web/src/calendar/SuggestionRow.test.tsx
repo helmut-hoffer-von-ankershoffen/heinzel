@@ -94,6 +94,8 @@ it("takes back what was done in the calendar below the answer in which it was do
     at: tax.start,
     line: "“Tax papers” is in your calendar",
     state: "done",
+    url: "",
+    said: true,
     undo: "",
   };
   const other = { ...hand, hand_id: "hand-aaaaaaaaaaaa", turn: "t0", line: "“Gym” was moved" };
@@ -116,9 +118,27 @@ it("says before a press that guests get a mail", async () => {
   const take = await screen.findByRole("button", { name: "Take it: Tax papers" });
   expect(take).toHaveAccessibleDescription("Guests who get a mail when you take it: 2");
   const undo = "Undo sends its guests a mail, too.";
-  const hand = { hand_id: tax.hand_id, turn: "t1", at: tax.start, line: "Tea", state: "done", undo };
+  const hand = {
+    hand_id: tax.hand_id,
+    turn: "t1",
+    at: tax.start,
+    line: "Tea",
+    state: "done",
+    url: "",
+    said: true,
+    undo,
+  };
   draw(<TurnHands sessionId="s-larch" turnId="t1" />, {
     "/api/heinzel/hands": () => ({ session_id: "s-larch", hands: [hand] }),
   });
   expect(await screen.findByRole("button", { name: "Undo: Tea" })).toHaveAccessibleDescription(undo);
+});
+
+it("says what the press on a card did, with the way to the file", async () => {
+  const hand = { hand_id: tax.hand_id, turn: "t1", at: tax.start, state: "done", said: false, undo: "" };
+  const made = { ...hand, line: "Made: “Tax checklist”.", url: "https://docs.example.com/d/1" };
+  draw(<TurnHands sessionId="s-larch" turnId="t1" />, {
+    "/api/heinzel/hands": () => ({ session_id: "s-larch", hands: [made] }),
+  });
+  expect(await screen.findByRole("link", { name: made.line })).toHaveAttribute("href", made.url);
 });

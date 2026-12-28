@@ -21,7 +21,7 @@ from heinzel import Calendar, CurrentUser, HeinzelError, Kernel, Module
 from heinzel.kernel import CapabilityView
 from heinzel.modules.heinzel._calendar_hands import CalendarDesk, Done, Entry, Kept, guests_of, kept, when_said
 from heinzel.modules.heinzel._hands_journal import NOT_THERE, Hand, HandId, HandsJournal
-from heinzel.modules.heinzel._hands_words import line_of
+from heinzel.modules.heinzel._hands_words import file_line, line_of
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.org._models import OrgSettings
@@ -87,6 +87,8 @@ class HandShown(BaseModel):
     turn: str = Field(description="The turn it was done in.")
     at: AwareDatetime = Field(description="When.")
     line: str = Field(description="What was done, in hz's words.")
+    url: str = Field(default="", description="Where the file is that it made or changed; empty for an entry.")
+    said: bool = Field(default=False, description="Whether the answer of that turn says it already.")
     state: Literal["done", "undone", "waits", "taken", "refused"] = Field(
         description="Done or taken back; a suggestion waits, was taken or was refused."
     )
@@ -405,7 +407,16 @@ def _as_shown(when: str, start: AwareDatetime, end: AwareDatetime, *, all_day: b
 def _shown(crud: SessionCrud, session: str) -> Hands:
     there = HandsJournal(crud).of(session)[:100]
     found = [
-        HandShown(hand_id=each.hand_id, turn=each.turn, at=each.at, line=each.line, state=each.state, undo=each.undo)
+        HandShown(
+            hand_id=each.hand_id,
+            turn=each.turn,
+            at=each.at,
+            line=each.line if each.file is None else file_line(each.file, link=False),
+            url="" if each.file is None or each.file.did == "trash" else each.file.after.url,
+            said=each.said,
+            state=each.state,
+            undo=each.undo,
+        )
         for each in there
     ]
     return Hands(session_id=session, hands=found)

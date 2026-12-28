@@ -49,19 +49,20 @@ def line_of(done: Done, language: str = "", *, bare: bool = False) -> str:
     return " ".join(filter(None, [line, more]))
 
 
-def file_line(done: FileDone, language: str = "") -> str:
-    """What was done with a file, as one line with its link."""
+def file_line(done: FileDone, language: str = "", *, link: bool = True) -> str:
+    """What was done with a file, as one line; `link`: with its address, for the text of an answer."""
     now, before = done.after, done.before
-    title, url = "".join("\\" + each if each in "[]\\" else each for each in now.title), now.url
-    if done.did == "make":
-        return said(language, "Made: [{title}]({url}).", title=title, url=url)
     if done.did == "trash":
         return said(language, "In the trash: “{title}”.", title=now.title)
+    escaped = "".join("\\" + each if each in "[]\\" else each for each in now.title)
+    file = f"[{escaped}]({now.url})" if link else f"“{now.title}”"
+    if done.did == "make":
+        return said(language, "Made: {file}.", file=file)
     if before is not None and before.title != now.title:
-        return said(language, "Renamed: “{old}” is [{title}]({url}) now.", old=before.title, title=title, url=url)
+        return said(language, "Renamed: “{old}” is {file} now.", old=before.title, file=file)
     if before is not None and before.folder != now.folder:
-        return said(language, "Moved to another folder: [{title}]({url}).", title=title, url=url)
-    return said(language, "Changed: [{title}]({url}).", title=title, url=url)
+        return said(language, "Moved to another folder: {file}.", file=file)
+    return said(language, "Changed: {file}.", file=file)
 
 
 def beside_line(language: str, others: int, *, sure: bool) -> str:

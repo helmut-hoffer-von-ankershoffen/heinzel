@@ -17556,6 +17556,12 @@ export interface components {
              */
             line: string;
             /**
+             * Said
+             * @description Whether the answer of that turn says it already.
+             * @default false
+             */
+            said: boolean;
+            /**
              * State
              * @description Done or taken back; a suggestion waits, was taken or was refused.
              * @enum {string}
@@ -17572,6 +17578,12 @@ export interface components {
              * @default
              */
             undo: string;
+            /**
+             * Url
+             * @description Where the file is that it made or changed; empty for an entry.
+             * @default
+             */
+            url: string;
         };
         /** @enum {string} */
         Handed: "note" | "heinzel";

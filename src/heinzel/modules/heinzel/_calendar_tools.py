@@ -29,7 +29,15 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast, override
 from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._calendar_hands import TOLD_IT_IS_OFF, CalendarDesk, Entry, entry_of, span, when_said
+from heinzel.modules.heinzel._calendar_hands import (
+    TOLD_IT_IS_OFF,
+    CalendarDesk,
+    Entry,
+    entry_of,
+    repeats_said,
+    span,
+    when_said,
+)
 from heinzel.modules.heinzel._calendar_operations import Beside, Did, Named
 from heinzel.modules.heinzel._hands_journal import HandsJournal, HandSuggestion
 from heinzel.modules.heinzel._hands_kit import TOLD, HandsKit, HandTurn, has, log
@@ -318,7 +326,7 @@ class CalendarKit(HandsKit):
         arguments: dict[str, Any] = {
             "session_id": self.turn.session,
             "title": entry.title,
-            "when": self._when(entry),
+            "when": self._when_of(entry.start, entry.end, whole=entry.all_day, often=repeats_said(entry.repeat)),
             "expected_start": entry.start,
             "expected_end": entry.end,
             "expected_all_day": entry.all_day,
@@ -468,6 +476,7 @@ class CalendarKit(HandsKit):
         did = cast("Did", self._write(operation, arguments))
         titles = [each.title for each in (did.done.before, did.done.after) if each is not None]
         self.quote(titles, str(arguments.get("title") or ""), str(arguments.get("new_title") or ""))
+        HandsJournal(self.turn.crud).say(self.turn.session, did.hand_id)
         line = " ".join(filter(None, [line_of(did.done, self.turn.language()), beside]))
         self.lines.append(line)
         log_event(log, "heinzel.hands.done", did=did.done.did, outcome="ok")
@@ -503,12 +512,9 @@ class CalendarKit(HandsKit):
     def _zone(self, name: str) -> Any:  # noqa: ANN401 - any tzinfo
         return self._desk.zone(name)
 
-    def _when(self, entry: Entry) -> str:
-        return self._when_of(entry.start, entry.end, whole=entry.all_day)
-
-    def _when_of(self, start: datetime, end: datetime, *, whole: bool) -> str:
-        zone = getattr(self._home, "key", "")
-        return when_said(start, end, all_day=whole) + (f" ({start.year}, {zone})" if zone else f" ({start.year})")
+    def _when_of(self, start: datetime, end: datetime, *, whole: bool, often: str = "") -> str:
+        more = ", ".join(filter(None, [str(start.year), getattr(self._home, "key", ""), often]))
+        return f"{when_said(start, end, all_day=whole)} ({more})"
 
     def _with_links(self, notes: str, files: list[str]) -> str:
         """The notes, and below them each file with its address: hz writes it, so none is made up or miscopied."""

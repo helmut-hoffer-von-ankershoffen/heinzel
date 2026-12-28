@@ -29,6 +29,8 @@ DID: Final = "hand.did"
 UNDONE: Final = "hand.undone"
 SUGGESTED: Final = "hand.suggested"
 ANSWERED: Final = "hand.answered"
+SAID: Final = "hand.said"
+"""That the answer itself says it: a card's press comes after the answer, which says nothing of it."""
 STEP: Final = "hand.step"
 """A step of a card with several: that it begins, and how it ended."""
 MOST_WAITING: Final = 20
@@ -58,6 +60,7 @@ class Hand(BaseModel):
     done: Done | None = None
     file: FileDone | None = None
     suggested: HandSuggestion | None = None
+    said: bool = False
     state: Literal["done", "undone", "waits", "taken", "refused"] = "done"
 
     @property
@@ -77,6 +80,7 @@ class HandsJournal:
         """All records of one Heinzel, the newest first; one that can't be read is left out."""
         events: Sequence[SessionEvent] = self._crud.repository.control_read(session).events
         ends = {str(each.data.get("hand_id")): each for each in events if each.kind in {UNDONE, ANSWERED}}
+        said = {str(each.data.get("hand_id")) for each in events if each.kind == SAID}
         found = list[Hand]()
         for event in events:
             if event.kind not in {DID, SUGGESTED}:
@@ -92,6 +96,7 @@ class HandsJournal:
                 found.append(
                     Hand.model_validate(
                         {"hand_id": hand_id, "turn": event.turn or "", "at": event.ts, "line": line, "state": state}
+                        | {"said": hand_id in said}
                         | {what: body}
                     )
                 )
@@ -113,6 +118,11 @@ class HandsJournal:
     def did(self, session: str, turn: str, done: Done | FileDone, line: str) -> str:
         """Keep what was done, and return the name of the record."""
         return self._write(session, turn, DID, done, line)
+
+    def say(self, session: str, hand_id: str) -> None:
+        """Note that the answer says what was done."""
+        with self._crud.repository.control_writer(session) as writer:
+            writer.append(SAID, data={"hand_id": hand_id})
 
     def suggest(self, session: str, turn: str, suggested: HandSuggestion, line: str) -> str:
         """Keep a suggestion; the same one is not kept twice.

@@ -304,6 +304,7 @@ class FilesKit(HandsKit):
         if not (alone and asked and (self.turn.clean or self._in_message(*words))):
             return self._card(operation, arguments)
         did = cast("FileDid", self._write(operation, arguments))
+        HandsJournal(self.turn.crud).say(self.turn.session, did.hand_id)
         line = file_line(did.done, self.turn.language())
         self.lines.append(line)
         log_event(log, "heinzel.hands.done", did=f"file-{did.done.did}", outcome="ok")

@@ -7,6 +7,7 @@ import pytest
 
 from heinzel import Config, CurrentUser, HeinzelError
 from heinzel.kernel import McpChatSessions
+from heinzel.modules.heinzel._calendar_hands import repeats_said
 from heinzel.modules.heinzel._calendar_operations import inner
 from heinzel.modules.heinzel._data_journal import press, question_id
 from heinzel.modules.heinzel._hands_journal import HandsJournal
@@ -321,6 +322,7 @@ def test_a_series_is_put_as_one(allowed):
 def test_a_series_with_guests_keeps_its_zone_over_the_card(allowed):
     step = put("Choir", 0, "19:00", guests=["nele@example.com"], repeat="FREQ=WEEKLY;COUNT=6")
     allowed.do("Choir with Nele every Monday at 19.", step)
+    assert allowed.cards()[-1].arguments["when"].endswith(", Europe/Berlin, every week, 6 times)")
     done = allowed.confirm()
     assert done.status == "done", done.result
     assert allowed.world.titled("Choir")[0].start == at(0, "19:00")
@@ -344,6 +346,7 @@ def test_undo_says_beforehand_that_guests_get_a_mail(allowed):
     allowed.confirm()
     allowed.do("Tax papers on Monday at 16.", put("Tax papers", 0, "16:00"))
     papers, tea = allowed.run("hands", session_id=allowed.helmi).hands
+    assert (papers.said, tea.said) == (True, False)  # the answer before the press says nothing of it
     assert (papers.undo, tea.undo) == ("", "Undo sends its guests a mail, too.")
     allowed.run("hand-undo", session_id=allowed.helmi, hand_id=tea.hand_id)
     assert allowed.world.mails[-1] == ("off", "nele@example.com")
@@ -358,3 +361,18 @@ def test_a_suggestion_to_move_says_how_many_guests_get_a_mail(allowed):
     assert not allowed.world.mails
     allowed.run("calendar-suggestion-answer", session_id=allowed.helmi, hand_id=lunch.hand_id, take=True)
     assert allowed.world.mails == [("told", "nele@example.com")]
+
+
+@pytest.mark.parametrize(
+    ("rule", "words"),
+    [
+        ("FREQ=DAILY", "every day"),
+        ("FREQ=WEEKLY;INTERVAL=2;COUNT=6", "every 2 weeks, 6 times"),
+        ("FREQ=MONTHLY;UNTIL=20271231", "every month, until 31 December 2027"),
+        ("FREQ=YEARLY;UNTIL=20271399", ""),
+        ("FREQ=WEEKLY;BYDAY=MO,TH", ""),
+        ("", ""),
+    ],
+)
+def test_a_rule_is_said_in_words_or_stands_as_it_is(rule, words):
+    assert repeats_said(rule) == words

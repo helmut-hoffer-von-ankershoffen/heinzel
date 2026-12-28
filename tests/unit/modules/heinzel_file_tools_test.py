@@ -186,3 +186,11 @@ def test_when_the_files_cannot_be_reached_nothing_is_claimed(drive, files):
     assert "can't be reached" in drive.heard_back
     assert "Made:" not in said
     assert not drive.hands()
+
+
+def test_what_a_press_made_is_listed_in_plain_words_with_its_address(drive, files):
+    drive.do("Make a folder for the taxes.", ("drive_make", {"kind": "folder", "name": "Taxes [2026]"}))
+    (made,) = drive.run("hands", session_id=drive.helmi).hands
+    assert made.line == "Made: “Taxes [2026]”."
+    assert made.url.startswith("https://drive.example.com/")
+    assert made.said
