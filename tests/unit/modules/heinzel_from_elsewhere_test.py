@@ -12,6 +12,8 @@ from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.modules.heinzel._this_workspace import name_workspace
+from heinzel.modules.heinzel._topics import Topics
 from tests.unit.modules.heinzel_between_support import elsewhere
 from tests.unit.modules.heinzel_note_tools_test import NELE, Chats
 
@@ -138,3 +140,72 @@ def test_a_page_stays_in_the_chat_until_a_press_and_holds_nobody_elses_words(the
     there.say(sunday, words, ("widget", page))
     [here] = ArtifactJournal(there.crud).kept(sunday)
     assert here.artifact.places == ["today"], there.back
+
+
+OF_ITS = {"job_is": "new", **JOB}
+ALERT = ("tag_follow", {"tag": "garden", "tell": "alert"})
+
+
+def test_an_alert_begins_only_by_words_that_were_written_here(there):
+    """hz's own queue, or the window here, may ask for the answer to a message from there: `say` does as they do."""
+    name_workspace(there.kernel.settings.state_dir, "birch")
+    helmi, alerts = there.new("Helmi"), Topics(there.kernel).alerts
+    there.say(helmi, "Alert me on #garden", ALERT)
+    assert alerts.of(helmi) == []
+    assert "in the app on birch" in str(there.back), "it says where the person can write it"
+    there.away = False
+    there.say(helmi, "Alert me on #garden", ALERT)
+    assert alerts.of(helmi) == ["garden"], there.back
+    there.away = True
+    there.say(helmi, "Stop alerting me", ("tag_follow", {"tag": "garden", "stop": True}))
+    assert alerts.of(helmi) == [], "what only stops something needs no press"
+
+
+def test_a_job_is_paused_from_there_at_once_and_goes_on_or_ends_by_a_press_here(there):
+    """As the switch says it (`workspaces.chatsLetHint`)."""
+    there.away = False
+    helmi, sunday = there.new("Helmi"), there.new("Sunday")
+    there.say(helmi, "Look at the sky.", WISHES["a job of its own"], ("heinzel_change", {"name": "Sunday", **OF_ITS}))
+    there.away = True
+
+    def states() -> list[str]:
+        return [job.state for each in (helmi, sunday) for job in jobs_view(there.crud, there.kernel, each).jobs]
+
+    there.say(helmi, "Pause your job.", ("heinzel_change", {"state": "pause"}))
+    assert (states(), there.asks(helmi)) == (["paused", "on"], []), there.back
+    there.say(helmi, "Go on with it.", ("heinzel_change", {"state": "resume"}))
+    there.say(helmi, "Pause Sunday.", ("heinzel_change", {"name": "Sunday", "state": "pause"}))
+    there.say(helmi, "You need not do it any more.", ("heinzel_change", {"job_is": "gone"}))
+    assert (states(), len(there.asks(helmi))) == (["paused", "on"], 3), there.back
+
+
+def wakes_after(there: There, helmi: str, words: str, do: str, *, away: bool = True) -> list[str]:
+    there.away = away
+    there.say(helmi, words, ("wake_me", {"do": do}))
+    return [each.state for each in own_times(there.crud, helmi).entries if each.prompt]
+
+
+def test_its_own_wake_time_rests_goes_on_and_ends_from_there_at_once(there):
+    """As the switch says it (`workspaces.chatsLetHint`)."""
+    there.away = False
+    helmi = there.new("Helmi")
+    there.say(helmi, "Say good morning every day.", WISHES["a wake time"])
+    assert wakes_after(there, helmi, "Not for now.", "pause") == ["paused"]
+    assert wakes_after(there, helmi, "Go on.", "resume") == ["on"]
+    assert wakes_after(there, helmi, "No good morning any more.", "drop") == []
+    assert there.asks(helmi) == []
+
+
+def test_a_wake_time_that_was_paused_here_goes_on_only_here(there):
+    there.away = False
+    helmi = there.new("Helmi")
+    there.say(helmi, "Say good morning every day.", WISHES["a wake time"], ("wake_me", {"do": "pause"}))
+    assert wakes_after(there, helmi, "Go on.", "resume") == ["paused"], there.back
+    assert wakes_after(there, helmi, "Go on.", "resume", away=False) == ["on"]
+
+
+def test_a_small_tile_of_hz_stands_on_today_at_once(there):
+    helmi = there.new("Helmi")
+    there.say(helmi, "Count my notes on Today.", ("widget", {"do": "make", "shows": "note-count", "place": "today"}))
+    [kept] = ArtifactJournal(there.crud).kept(helmi)
+    assert kept.artifact.places == ["today"], there.back

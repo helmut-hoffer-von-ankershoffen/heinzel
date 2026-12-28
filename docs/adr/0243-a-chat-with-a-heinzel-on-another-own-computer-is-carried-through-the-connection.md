@@ -59,8 +59,15 @@ Larch is where the person sits, birch is where the Heinzel lives.
      page that stands on Today, calls by itself or tells the person. The card says that the wish came from another computer. Nothing is
      taken back in words either.
    - What still counts at once is what a chat is for: notes, its checklist, files in the shared folder and in folders
-     that were given to change, what it shows, where a page stays in the chat, which topics it follows, and a pause or
-     an end of its own times.
+     that were given to change, what it shows, where a page stays in the chat, and which topics it and the others
+     follow. A small tile that hz draws itself, such as the count of notes or a countdown, stands on Today or in the top
+     bar at once: unlike a page it only shows, and calls and tells nothing.
+   - **What only stops something counts at once, too,** and the switch says so: a pause of its own job, and a pause or an
+     end of its own wake times. A wake time goes on again at once, unless the person paused it at birch. A job goes on
+     again, or ends, only with a press at birch, and so does each change of the job of another Heinzel.
+   - **An alert over the person's screen** begins only by words that were written at birch, whoever asks for the answer:
+     birch's own queue may answer a message from larch, too. Asked from larch, hz begins none and says at which computer
+     to write it. An alert can be ended from larch.
 6. **A message that came this way** says so in its record. Its answer has no commands of
    [0224](0224-a-heinzel-runs-commands-behind-a-fence.md), makes nothing that could run some later (point 5), and has
    nothing given for an hour at birch

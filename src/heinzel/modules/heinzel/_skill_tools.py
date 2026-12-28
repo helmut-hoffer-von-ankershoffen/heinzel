@@ -173,6 +173,10 @@ class SkillTools(CrewTools):
         return not super()._may_ask() or bool(getattr(self, "_from_elsewhere", None))
 
     @override
+    def _typed(self) -> bool:
+        return super()._typed() and not self._elsewhere  # whoever asks for the answer may sit here, its writer does not
+
+    @override
     def _word(self) -> Word:
         return super()._word() if not self._elsewhere else Word()
 

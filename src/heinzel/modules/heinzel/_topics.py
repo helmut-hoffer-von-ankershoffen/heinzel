@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_tags",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._this_workspace",
     "heinzel.modules.heinzel._topic_alert",
 ]
 
@@ -41,6 +42,7 @@ from heinzel.modules.heinzel._note_profile import Profiles
 from heinzel.modules.heinzel._note_tags import Tags
 from heinzel.modules.heinzel._note_text import tags_of
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._this_workspace import workspace_name
 from heinzel.modules.heinzel._topic_alert import TopicAlerts
 from heinzel.modules.heinzel._topic_models import (
     AT_ONCE,
@@ -204,9 +206,10 @@ class Topics:
         """
         topic = self.named(topic)
         if not watched or stranger:
+            where = workspace_name(self._kernel.settings.state_dir)  # they may read this at another computer of theirs
             msg = (
-                "Not begun: only your person can begin an alert, and this turn holds more than their own words. They "
-                f"can write it in a message of its own, in the app: “Alert me on #{topic}”"
+                "Not begun: only your person can begin an alert, and this turn holds more than what they typed in the "
+                f"app on {where}. They can write it there, in a message of its own: “Alert me on #{topic}”"
             )
             raise HeinzelError(msg)
         stood = topic in self.alerts.of(session)
