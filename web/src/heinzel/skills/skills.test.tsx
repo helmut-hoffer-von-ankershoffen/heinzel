@@ -36,6 +36,8 @@ const row = (more: Partial<SkillRow> = {}): SkillRow => ({
   wrong: 0,
   last: null,
   goes: null,
+  made: null,
+  now: null,
   ...more,
 });
 
@@ -47,6 +49,10 @@ const version = (number: number, what: string) => ({
   after_reading: false,
   by: { heinzel: pip, name: "Pip", turn: "t-1", through: [] },
   at: "2026-03-04T07:00:00Z",
+  how: "" as const,
+  yes: false,
+  session: "",
+  cursor: null,
 });
 
 const skill = (more: Partial<Skill> = {}): Skill => ({
@@ -70,7 +76,7 @@ const told = (number: number, heinzel: string | null, name: string, days: number
   ...{ by: { heinzel, name, turn: "", through: [] }, at: ago(days), how: "", yes: false, session: "", cursor: null },
 });
 
-const list = (...skills: SkillRow[]): List => ({ skills, folder: "/made-up/Skills", problems: [] });
+const list = (...skills: SkillRow[]): List => ({ skills, folder: "/made-up/Skills", problems: [], learns: "on" });
 const use = {
   heinzel: pip,
   name: "Pip",
@@ -218,7 +224,7 @@ it("offers a folder on a computer, and only a file on an iPhone, whose older sys
 });
 
 it("opens one with its steps, and switches it off for one Heinzel", async () => {
-  const off = { heinzel: pip, name: "Pip", times: 0, last: null, jobs: [], off: true };
+  const off = { heinzel: pip, name: "Pip", times: 0, last: null, jobs: [], off: true, well: 0, wrong: 0 };
   const { calls, container } = open("/heinzel/skill/water-the-plants", {
     "/api/heinzel/skill": skill(),
     "/api/heinzel/skill-switch": skill({ users: [off] }),
@@ -629,10 +635,14 @@ describe("the open skills of a Heinzel", () => {
   it("does with an older hz, which tells neither the maker nor what it learns by", async () => {
     const plain = { name: "Pip", times: 2, last: null, jobs: [], off: false, heinzel: pip };
     const { calls } = line({
-      "/api/heinzel/skills": list(
-        row({ name: "bake", title: "Bake", version: 1, users: [plain] }),
-        row({ name: "greet", title: "Greet", version: 2 }),
-      ),
+      // What is undefined is not in the answer at all.
+      "/api/heinzel/skills": {
+        ...{ folder: "/made-up/Skills", problems: [], learns: undefined },
+        skills: [
+          { ...row({ name: "bake", title: "Bake", version: 1 }), users: [plain], made: undefined, now: undefined },
+          { ...row({ name: "greet", title: "Greet", version: 2 }), made: undefined, now: undefined },
+        ],
+      },
       "/api/heinzel/skill-undo": skill(),
     });
     await unfold("Greet");

@@ -59,7 +59,7 @@ export const comesWords = (from: string): string =>
   from === "personal" ? t("skills.personal") : t("skills.with", { name: seen(from) });
 
 /** Whose idea a version was, and whether it had a yes; empty where hz did not note it, for nothing is guessed. */
-export function ideaWords({ how, yes, by }: Pick<SkillVersion, "by" | "how" | "yes">): string {
+export function ideaWords({ how, yes, by }: Pick<SkillVersion, "by"> & Partial<SkillVersion>): string {
   if (how === "asked") return t(yes ? "skills.idea.askedYes" : "skills.idea.asked");
   if (how === "own" && by.heinzel) return t(yes ? "skills.idea.ownYes" : "skills.idea.own", { name: seen(by.name) });
   return how === "night" ? t("skills.idea.night") : "";

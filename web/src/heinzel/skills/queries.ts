@@ -6,24 +6,11 @@ import type { components } from "@/api/schema";
 import type { Full } from "@/heinzel/jobs/types";
 
 type Schemas = components["schemas"];
-
-// What hz tells beyond the generated schema: who made a skill, on whose idea, and where it was said. An hz without
-// these leaves them out, so all are optional. This goes, and the plain records stand here, once `schema.d.ts` has them.
-export type SkillVersion = Full<Schemas["SkillVersion"]> & {
-  how?: "" | "asked" | "own" | "night";
-  yes?: boolean;
-  session?: string;
-  cursor?: string | null;
-};
-type Made = { made?: SkillVersion | null; now?: SkillVersion | null };
-export type SkillUser = Full<Schemas["SkillUser"]> & { well?: number; wrong?: number };
-export type SkillRow = Omit<Full<Schemas["SkillRow"]>, "users"> & Made & { users: SkillUser[] };
-export type HeinzelSkills = Omit<Full<Schemas["HeinzelSkills"]>, "skills"> & {
-  skills: SkillRow[];
-  learns?: "on" | "told" | "off";
-};
-export type Skill = Omit<Full<Schemas["SkillShown"]>, "users" | "versions"> &
-  Made & { users: SkillUser[]; versions: SkillVersion[] };
+export type HeinzelSkills = Full<Schemas["HeinzelSkills"]>;
+export type SkillRow = HeinzelSkills["skills"][number];
+export type SkillUser = SkillRow["users"][number];
+export type Skill = Full<Schemas["SkillShown"]>;
+export type SkillVersion = Skill["versions"][number];
 
 export const useSkills = (away = false) =>
   useQuery({
@@ -84,7 +71,7 @@ export const undoOf = (skill: SkillRow | Skill): Press => ({
 async function send(name: string, press: Press): Promise<Skill> {
   switch (press.do) {
     case "undo": {
-      const body = press.version ? { name, version: press.version } : { name };
+      const body = (press.version ? { name, version: press.version } : { name }) as Schemas["heinzel_skill_undo_Input"];
       return (await unwrap(api.POST("/heinzel/skill-undo", { body }))) as Skill;
     }
     case "retire":
