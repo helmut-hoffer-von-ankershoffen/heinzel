@@ -27,7 +27,8 @@ LINE = "I never eat nuts, and I ride a red bicycle to work."
 PROFILE = f"Short answers.\n\n{LINE}\nWrite to me at Larch@Example.org or call +49 (0)30 555-0142."
 chats = heinzel_note_tools_test.chats
 crew = heinzel_message_test.crew
-chat, kernel, person, ran = (getattr(heinzel_data_rights_test, name) for name in ("chat", "kernel", "person", "ran"))
+chat, kernel, person = (getattr(heinzel_data_rights_test, name) for name in ("chat", "kernel", "person"))
+ran, during = heinzel_data_rights_test.ran, heinzel_data_rights_test.during
 
 
 def save(kernel):

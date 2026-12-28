@@ -1,6 +1,7 @@
 """Who hears the profile of the person: every turn that works for them, none whose answer is published (ADR 0218)."""
 
 import asyncio
+import json
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
@@ -49,14 +50,14 @@ def save(kernel, text=TEXT):
 
 
 def test_every_answer_in_a_chat_hears_it_the_same_until_it_changes(chats):
-    line = save(chats.kernel)
+    line = json.dumps(save(chats.kernel), ensure_ascii=False)
     helmi, sunday = chats.new("Helmi"), chats.new("Sunday")
     heard = []
     for session in (helmi, helmi, sunday):
         chats.say(session, "Hello")
         heard.append(chats.heard[0])
     assert [each.count(line) for each in heard] == [1, 1, 1]
-    newer = save(chats.kernel, NEWER)
+    newer = json.dumps(save(chats.kernel, NEWER), ensure_ascii=False)
     chats.say(helmi, "Hello")
     assert newer in chats.heard[0]
     assert TEXT not in chats.heard[0]
@@ -83,7 +84,7 @@ def test_a_heinzel_that_a_message_woke_hears_it(crew):
     crew.write("Helmi", "Nele", "How are you?", own_word=True)
     crew.wakes.look([session])
     crew.settle()
-    [prompt] = [heard.prompt for _, heard in crew.heard if heard.request == 0]
+    [prompt] = [heard.prompt for name, heard in crew.heard if name == "Nele" and heard.request == 0]
     assert prompt.count(line) == 1
 
 

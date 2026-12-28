@@ -110,7 +110,7 @@ async function walk({ name, ...options }) {
   };
   await look("Doctor");
   await page.getByRole("option").first().click();
-  const leave = page.getByRole("dialog", { name: "Leave without saving?" });
+  const leave = page.getByRole("alertdialog", { name: "Leave without saving?" });
   await leave.waitFor();
   if (pictures) await page.screenshot({ path: `${pictures}/${name}-leaving.jpg`, type: "jpeg", quality: 88 });
   await leave.getByRole("button", { name: "Leave", exact: true }).click();

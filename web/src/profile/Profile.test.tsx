@@ -150,10 +150,10 @@ describe("what I want of every Heinzel", () => {
     const user = userEvent.setup();
     const { router } = shown({ now: view("Short.") });
     await user.type(await field(), " Mine.");
-    void act(() => router.navigate("/doctor"));
+    await act(async () => router.navigate("/doctor"));
     await user.click(await screen.findByRole("button", { name: "Keep writing" }));
     expect(await field()).toHaveValue("Short. Mine.");
-    void act(() => router.navigate("/doctor"));
+    await act(async () => router.navigate("/doctor"));
     await user.click(await screen.findByRole("button", { name: "Leave" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/doctor"));
   });
