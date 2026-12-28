@@ -229,6 +229,10 @@ body {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
 }
+/* The lines above the message field scroll where room is short, and what is drawn around them would be cut. */
+[data-chat-foot] > section :focus-visible {
+  outline-offset: -2px;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,

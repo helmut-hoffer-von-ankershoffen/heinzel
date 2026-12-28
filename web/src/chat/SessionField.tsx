@@ -69,9 +69,11 @@ export function SessionField({ chat }: { chat: DurableChat }) {
       />
       {foreignHead && !headShown && headWaits && (
         // Its bubble is on another page of the conversation, so it is named here, where the person would write on.
-        <section aria-label={t("oneChat.earlier")} className="min-h-0 space-y-1 overflow-y-auto p-3 text-sm">
-          <p className="line-clamp-2 break-words">{foreignHead.text}</p>
-          {waitingLine("head", false)}
+        <section aria-label={t("oneChat.earlier")} className="min-h-0 shrink-[999] overflow-y-auto text-sm">
+          <div className="space-y-1 p-3">
+            <p className="line-clamp-2 break-words">{foreignHead.text}</p>
+            {waitingLine("head", false)}
+          </div>
         </section>
       )}
       {query.data?.state === "retired" ? (
