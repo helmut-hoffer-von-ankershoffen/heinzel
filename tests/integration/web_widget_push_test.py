@@ -7,6 +7,7 @@ from heinzel.heads.web._widget_cards import FEATURE as CARDS
 from heinzel.heads.web._widget_push import cards_now, tell_widgets, telling_widgets
 from heinzel.modules.heinzel._artifact_models import Page
 from heinzel.modules.heinzel._native_models import Native
+from heinzel.testing import scaled
 from tests.integration.web_widget_cards_test import Cards
 
 pytestmark = pytest.mark.integration
@@ -105,4 +106,4 @@ def test_the_looking_goes_on_after_a_failure_and_ends_with_the_server(cards, mon
     again = _widget_push.threading.Event()
     monkeypatch.setattr(_widget_push, "tell_widgets", look)
     with telling_widgets(cards.kernel):
-        assert again.wait(10)
+        assert again.wait(scaled(10))

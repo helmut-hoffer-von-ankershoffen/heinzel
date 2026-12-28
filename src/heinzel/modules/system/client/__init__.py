@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.client._recent",
     "heinzel.modules.system.client._state_directory",
     "heinzel.modules.system.client._widget_fence",
+    "heinzel.modules.system.client._widget_records",
     "heinzel.modules.system.client._workspace_version",
 ]
 

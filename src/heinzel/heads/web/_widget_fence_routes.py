@@ -1,13 +1,16 @@
 """Authenticated bounded endpoints for recoverable widget credential rotation."""
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel.kernel import CurrentUser, HeinzelError
-from heinzel.modules.system.client import Devices, FenceConflictError, FenceReceipt, FenceRequest, WidgetFence
+from heinzel.modules.system.client import Devices, FenceConflictError, FenceRequest
+
+if TYPE_CHECKING:  # an older hz in memory lacks them (`tests/unit/cross_version_imports_test.py`)
+    from heinzel.modules.system.client import FenceReceipt, WidgetFence
 
 NO_STORE = {"Cache-Control": "no-store"}
 MAX_BODY = 4096
@@ -29,7 +32,7 @@ class FencedWidgetRequest(BaseModel):
     commitment: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
-def standing(fence: WidgetFence) -> dict[str, JsonValue]:
+def standing(fence: "WidgetFence") -> dict[str, JsonValue]:
     """What a device needs to know of its fence before it asks for a credential."""
     return {
         "epoch": fence.epoch,
@@ -39,7 +42,7 @@ def standing(fence: WidgetFence) -> dict[str, JsonValue]:
     }
 
 
-def committed(fence: WidgetFence, receipt: FenceReceipt) -> dict[str, JsonValue]:
+def committed(fence: "WidgetFence", receipt: "FenceReceipt") -> dict[str, JsonValue]:
     """What was done, without any credential."""
     return {
         "epoch": fence.epoch,

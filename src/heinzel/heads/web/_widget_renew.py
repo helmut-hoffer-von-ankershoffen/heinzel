@@ -29,7 +29,8 @@ from heinzel.heads.web._widget_fence_routes import (
     standing,
 )
 from heinzel.kernel import CurrentUser, HeinzelError
-from heinzel.modules.system.client import Devices, FenceConflictError, FenceRequest, WidgetNotOpenedError
+from heinzel.modules.system import client  # WidgetNotOpenedError: an older hz that updates itself lacks the name
+from heinzel.modules.system.client import Devices, FenceConflictError, FenceRequest
 
 
 class _Status(BaseModel):
@@ -64,7 +65,7 @@ def _refusal(error: Exception) -> JSONResponse:
         return _answer(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, error="Widget request too large.")
     if isinstance(error, ValidationError):
         return _answer(HTTPStatus.BAD_REQUEST, error="Invalid widget request.")
-    if isinstance(error, WidgetNotOpenedError):
+    if isinstance(error, client.WidgetNotOpenedError):
         return _answer(HTTPStatus.FORBIDDEN, error=str(error), why="open")
     if isinstance(error, FenceConflictError):
         return _answer(HTTPStatus.CONFLICT, error="Widget operation conflict.")
