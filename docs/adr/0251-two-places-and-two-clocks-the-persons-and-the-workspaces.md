@@ -81,7 +81,10 @@ Chosen option: **both places, each from its own device, the person's bound to th
     is asked on the way, for the chain of messages keeps that something from outside led to it. That is also so after a
     page, a mail or other private data, as with the notes: a Heinzel asked in such a chain isn't told the person's place.
     The chain alone decides, whatever kind of message wakes the Heinzel: also news of a note, and the end of a helper or
-    a command that it had started for somebody outside or that read something from outside.
+    a command that it had started for somebody outside or that read something from outside. What goes back to such an
+    agent gets the mark where messages are written, not where each kind of them is made. A job or a time of its own that
+    a Heinzel sets or changes in such a turn keeps the mark too, whoever changes it later, and its runs hear no place.
+    What waits on a card and the person approves is theirs and has no mark, unless the job had it before.
 
 **Times**
 

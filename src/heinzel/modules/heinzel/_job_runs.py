@@ -89,7 +89,7 @@ from heinzel.modules.heinzel._taken_up import TakenUp, comes_first
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._turn_words import reason_of
-from heinzel.modules.heinzel._two_places import answering
+from heinzel.modules.heinzel._two_places import answering, set_from_outside
 from heinzel.modules.heinzel._typed_words import written_after_reading
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -252,7 +252,9 @@ class JobRuns:
 
     def _carry_out(self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool]) -> JobRun:
         """Do the work of a run that has begun, and write down how it ended, whatever happens."""
-        with answering(self._kernel, {}, run.started_at):  # its times are told on the clock of the person's own device
+        outside = set_from_outside(self._crud, session, job.job_id)
+        # Its times are told on the clock of the person's own device.
+        with answering(self._kernel, {}, run.started_at, outside=outside):
             return self._work(session, job, run, ends)
 
     def _work(self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool]) -> JobRun:

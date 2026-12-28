@@ -38,13 +38,15 @@ from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
+from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.modules.heinzel._topics import Topics
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_progress import own_step
-from heinzel.modules.heinzel._two_places import led_from_outside
+from heinzel.modules.heinzel._two_places import led_from_outside, set_from_outside
 from heinzel.services.ai._callers import calling
 from heinzel.spec._agent_write_policy import Caller
 from heinzel.spec._place import BothPlaces, Place, Places, who_asks
@@ -392,6 +394,45 @@ def test_whom_a_message_of_an_outside_agent_reaches_through_another_is_not_told_
     assert prompts
     assert places.outside == {kind != "heinzel"}
     assert all(("Lisbon" in prompt) is (kind == "heinzel") for prompt in prompts)
+
+
+@pytest.mark.parametrize("kind", ["local-agent", None])
+def test_news_of_a_note_written_for_an_outside_agent_tells_nobody_the_place(crew, monkeypatch, kind):
+    """Neither the follower it wakes nor, by the follower's answer, the one who was asked (ADR 0251)."""
+    crew.services[Places] = AtHome()
+    monkeypatch.setattr(_two_places, "_known", [])
+    crew.services[SessionCrud] = crew.crud
+    Topics(crew.kernel).follow(crew.make("Nele"), "choir", at_once=True)
+
+    def notes(heard: Heard):
+        note = {"title": "Song", "text": "Where is our person now?", "tags": ["choir"]}
+        return ("note_write", note) if heard.request == 0 else "Noted."
+
+    crew.minds = {"Helmi": notes, "Nele": asks(["Helmi"], "I looked.", "Said.")}
+    with calling(Caller(kind, "a1") if kind else None):
+        crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="Write a note Song for the choir."))
+    with calling(None):
+        asyncio.run(crew.chat.answer(crew.helmi, "ask-1"))
+        crew.settle()
+    outside = kind is not None
+    assert {(each.kind, each.chain.outside) for each in crew.all()} == {("update", outside), ("message", outside)}
+    begun = [(name, "Lisbon" in heard.prompt) for name, heard in crew.heard if heard.request == 0]
+    assert begun == [("Helmi", not outside), ("Nele", not outside), ("Helmi", not outside)]
+
+
+@pytest.mark.parametrize("kind", ["local-agent", None])
+def test_a_time_of_its_own_set_for_an_outside_agent_is_marked(crew, kind):
+    def wakes(heard: Heard):
+        entry = {"do": "add", "what": "says where you are", "prompt": "Say where.", "every_minutes": 600}
+        return ("wake_me", entry) if heard.request == 0 else "Set."
+
+    crew.minds = {"Helmi": wakes}
+    with calling(Caller(kind, "a1") if kind else None):
+        crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="Say every ten hours where I am."))
+    with calling(None):
+        asyncio.run(crew.chat.answer(crew.helmi, "ask-1"))
+    [kept] = OwnJournal(crew.crud).kept(crew.helmi)
+    assert set_from_outside(crew.crud, crew.helmi, kept.entry.entry_id) is (kind is not None)
 
 
 @pytest.mark.parametrize("outside", [True, False])

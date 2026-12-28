@@ -14,6 +14,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, tzinfo
 from typing import TYPE_CHECKING, Any, Final
 
+from heinzel import HeinzelError
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 from heinzel.spec._place import BothPlaces, Place, Places, asker_of, asking, fixed, minutes_of, who_asks
@@ -67,17 +68,37 @@ def led_from_outside(crud: "SessionCrud", session: str, turn: str) -> bool:
 
     A command that such a turn starts and doesn't wait for wakes the Heinzel from another process, where nobody asks.
     """
+    from heinzel.modules.heinzel._job_records import STARTED  # noqa: PLC0415 - as above
     from heinzel.modules.heinzel._message_journal import MessageJournal  # noqa: PLC0415 - it needs this file itself
+    from heinzel.modules.heinzel._turn_activity import interactive_turn_id  # noqa: PLC0415 - as above
 
     chain = MessageJournal(crud).facts().chain_of(turn)
     if chain is not None and chain.outside:
         return True
     events = crud.repository.control_read(session).events
+    runs = (e.data.get("job_id") for e in events if e.kind == STARTED and interactive_turn_id(e.key or "") == turn)
+    if any(set_from_outside(crud, session, str(job)) for job in runs):
+        return True
     asked = {e.data.get("message_id") for e in events if e.kind == "interactive.started" and e.key == turn}
     return any(
         asker_of(e.data, e.ts).outside
         for e in events
         if e.kind == "message.accepted" and e.data.get("message_id") in asked
+    )
+
+
+def set_from_outside(crud: "SessionCrud", session: str, job_id: str) -> bool:
+    """Whether a job, or a time of a Heinzel's own, was set or changed for an agent that is no Heinzel.
+
+    It stays so, whatever is changed later: the words that agent wanted may stand there still.
+    """
+    try:
+        events = crud.repository.control_read(session).events
+    except HeinzelError:
+        return True  # nobody can tell now, and the run says itself what is wrong
+    return any(
+        event.data.get("outside") is True and job_id in {event.data.get("job_id"), event.data.get("entry_id")}
+        for event in events
     )
 
 

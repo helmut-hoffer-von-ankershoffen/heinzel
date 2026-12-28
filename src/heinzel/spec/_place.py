@@ -242,6 +242,12 @@ def who_asks() -> Asker | None:
     return asker() if callable(asker) else asker
 
 
+def from_outside() -> bool:
+    """Whether what is done now goes back to an agent that is no Heinzel."""
+    asker = who_asks()
+    return asker is not None and asker.outside
+
+
 def with_the_message() -> dict[str, str | int]:
     """What the record of a message keeps of its device: hz's name for it, and the minutes of its clock from UTC."""
     asker = who_asks()
@@ -304,6 +310,7 @@ __all__ = [
     "asking",
     "device_key",
     "fixed",
+    "from_outside",
     "kilometres",
     "minutes_of",
     "who_asks",

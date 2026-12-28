@@ -47,13 +47,18 @@ def tell(kernel: "Kernel", session: str, command: str) -> bool:
     """
     commands = Commands(kernel, kernel.resolve(SessionCrud), session)
     known = commands.get(command)
-    if known.ended is None or not commands.tell(command):
+    if known.ended is None:
+        return False
+    # Before it counts as told: if the records can't be read now, somebody can still tell it.
+    outside = known.about.outside > 0 or (
+        known.later and led_from_outside(kernel.resolve(SessionCrud), session, known.about.turn)
+    )
+    if not commands.tell(command):
         return False
     changes = commands.note(known.about)
     if not known.later or known.ended.how in {"stopped", "retired"}:
         return True  # an answer was waiting for it, or whoever stopped it knows
     text = woken(known.about, known.ended, commands.printed(known.about), changes)
-    outside = known.about.outside > 0 or led_from_outside(kernel.resolve(SessionCrud), session, known.about.turn)
     wake(kernel, session, text, outside=outside, mark=command)
     return True
 
