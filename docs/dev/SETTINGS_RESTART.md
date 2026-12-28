@@ -75,6 +75,7 @@ set of modules truly needs a restart.
 | `heinzel.session_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.message_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.jobs_day_max_usd` | no | Read again before every run of a job. |
+| `heinzel.dreaming` | no | Read again each time a night is due, and before each of its steps. |
 | `heinzel.subscription_budget_mode` | no | Read again with every chat turn. |
 | `heinzel.chat_requests` | no | Read again with every chat turn. |
 | `heinzel.chat_minutes` | no | Read again with every chat turn. |

@@ -219,6 +219,7 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
       "World clock",
       "Notifications",
       "AI",
+      "Heinzels",
       "Connectors",
       "Plugins",
       "Skills",
@@ -1100,6 +1101,7 @@ describe("Where settings live", () => {
     for (const [section, page] of [
       ["system.runner.chat", "ai"],
       ["ai.access", "ai"],
+      ["heinzel.dreaming", "heinzels"],
       ["system.sound", "appearance"],
       ["system.notify", "notifications"],
       ["org", "you"],

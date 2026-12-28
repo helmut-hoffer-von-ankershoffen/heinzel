@@ -33,6 +33,10 @@ if TYPE_CHECKING:
 
 NIGHT_USD: Final = 0.05
 """What a night may cost: five cents. A request that would probably pass it is not made."""
+NIGHT_TOKENS: Final = 60_000
+"""What a night may use, read and written together, also where nobody says a price: a full day takes half of it."""
+_LETTERS: Final = 3
+"""So few letters make one token at the worst."""
 SECONDS: Final = 120.0
 TRIES: Final = 1
 """An answer that is no such JSON is asked for once more."""
@@ -114,6 +118,7 @@ class Asking:
     still: Callable[[], None]
     """Raises when the night may not go on."""
     most: float = NIGHT_USD
+    most_tokens: int = NIGHT_TOKENS
     requests: int = field(default=0, init=False)
     _letters: int = field(default=0, init=False)
     _job: JobTurn = field(init=False)
@@ -122,7 +127,7 @@ class Asking:
         """What the night uses counts like a run of a job. It thinks at the lowest level, whatever its Heinzel does."""
         none = cast("JobTools", None)  # no request of a night has a tool
         self._job = JobTurn(
-            "", none, frozenset(), job_id="own-hz-dream", title="Dream", thinking="quick", run_id=self.night
+            "", none, frozenset(), job_id="own-hz-dream", title="Dream", thinking="quick", run_id=self.night, small=True
         )
 
     @property
@@ -130,6 +135,30 @@ class Asking:
         """What it cost so far; None when nobody says."""
         known = [usd for meter in self._job.meters if (usd := meter.known_usd) is not None]
         return round(sum(known), 6) if known else None
+
+    @property
+    def tokens(self) -> int:
+        """What it used so far, by what the AI says or else by the letters that went to it."""
+        said = sum(
+            use.input_tokens + use.cache_read_tokens + use.cache_write_tokens + use.output_tokens
+            for meter in self._job.meters
+            for use in meter.entries
+        )
+        return max(said, self._letters // _LETTERS)
+
+    def _room(self, letters: int) -> None:
+        """Whether so many letters more fit into the night.
+
+        Raises:
+            TooDearError: If they would probably pass what it may use or cost.
+        """
+        spent = self.cost
+        if self.tokens + letters // _LETTERS > self.most_tokens or (
+            spent is not None and self._letters and spent + 1.2 * spent * letters / self._letters > self.most
+        ):
+            msg = "The next step would cost more than a night may"
+            raise TooDearError(msg)
+        self._letters += letters
 
     async def ask[T: BaseModel](self, instructions: str, data: dict[str, JsonValue], shape: type[T]) -> T:
         """Ask one question and answer with its shape.
@@ -139,11 +168,8 @@ class Asking:
             HeinzelError: If the AI does not answer with it.
         """
         prompt = json.dumps(data, ensure_ascii=False)
-        length, spent = len(instructions) + len(prompt), self.cost
-        if spent is not None and self._letters and spent + 1.2 * spent * length / self._letters > self.most:
-            msg = "The next step would cost more than a night may"
-            raise TooDearError(msg)
-        self._letters += length
+        length = len(instructions) + len(prompt)
+        self._room(length)
         self.requests += 1
         turn = f"interactive-{hashlib.sha256(f'{self.night}/{self.requests}'.encode()).hexdigest()}"
         model, hooks = await self.chat.aside(self.session, turn, SECONDS, self._job, self.still, TRIES + 1)
@@ -153,6 +179,7 @@ class Asking:
             try:
                 return _read(text, shape).model_dump_json()
             except ValidationError as exc:
+                self._room(length)  # once more means all of it once more
                 where = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:3])
                 msg = f"That is not the JSON that was asked for: {where}. Answer with the JSON alone."
                 raise ModelRetry(msg) from None

@@ -12,7 +12,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CallIdentity, HeinzelError
-from heinzel.modules.heinzel import _dream, _own_standing, _session_crud
+from heinzel.modules.heinzel import _dream, _dream_rest, _own_standing, _session_crud
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger
@@ -1185,7 +1185,8 @@ def test_it_dreams_past_three_and_an_hour_later_each_time_somebody_writes_shortl
 
 @pytest.fixture
 def switched_on(monkeypatch) -> None:
-    """Every Heinzel dreams at night; hz as it ships does not switch it on yet."""
+    """Every Heinzel dreams at night, on a computer nobody works at."""
+    monkeypatch.setattr(_dream_rest, "bad_moment", lambda: False)
     monkeypatch.setattr(_own_standing, "_REGISTERED", {})
     register_dreaming()
 

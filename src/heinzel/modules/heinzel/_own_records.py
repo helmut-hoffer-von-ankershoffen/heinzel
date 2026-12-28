@@ -7,7 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
 ]
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Final
@@ -22,6 +22,17 @@ OWN_SWITCHED: Final = "own.switched"
 """What hz itself set for every Heinzel was paused, or goes on, for this one."""
 OWN_BEGAN: Final = "own.began"
 """What hz itself set began; its key is the entry and its moment, so one moment begins once, also after a crash."""
+
+
+_BY_ITSELF: Final = frozenset((OWN_BEGAN, "job.used", "dream.ended", "dream.undone"))
+
+
+def last_happened(events: Sequence[SessionEvent]) -> datetime:
+    """When something last happened to a Heinzel. What hz sets and notes down at night is nothing that happened.
+
+    A list of Heinzels in this order stays in the morning as its person left it.
+    """
+    return next((event.ts for event in reversed(events) if event.kind not in _BY_ITSELF), events[-1].ts)
 
 
 @dataclass(slots=True)

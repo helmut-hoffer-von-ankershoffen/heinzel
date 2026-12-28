@@ -307,6 +307,12 @@ mailbox is connected yet. The latest report stands on Today then, with its time.
 of several or a second mailbox, stands before it in hz's own words. Other programs you connect over MCP get neither
 these reports nor `hz mail new`.
 
+**At night it dreams.** After a day on which you talked with it, a Heinzel thinks back on that day once: it keeps what
+will still help in a month in its notes, joins notes about one thing, learns from what went wrong and goes on with the
+story of its life. Each line names the day and the message it is from. Its page shows in the morning what it did, with
+Undo for each part. It waits while your Mac runs on battery or you work, and uses a small, fixed amount of your AI.
+"Dreaming at night" in Settings, under Heinzels, switches it off for all; "Pause" in its own schedule for one.
+
 **Answers to your mail** it can write, too, and send none by itself:
 
 > Draft an answer to every enquiry in my mail, and send only what I approve.

@@ -6,6 +6,7 @@
 import {
   AppWindow,
   Bell,
+  Bot,
   Cpu,
   Download,
   FileCog,
@@ -123,6 +124,9 @@ export type Page = {
 /** The settings of the core for searching the web: they stand with the connectors, not with the contracts. */
 export const WEB_SEARCH_SETTINGS = ["heinzel.searches_ask_first", "heinzel.searches_month_max"];
 
+/** What Heinzels do at night by themselves: it stands with the Heinzels, not with the contracts. */
+export const NIGHT_SETTINGS = ["heinzel.dreaming"];
+
 export const PAGES: Page[] = [
   {
     id: "appearance",
@@ -155,6 +159,15 @@ export const PAGES: Page[] = [
     heading: "customize",
     owns: ["ai", "system.runner"],
     keywords: "access subscription models budget chat tools claude codex",
+  },
+  {
+    id: "heinzels",
+    title: "Heinzels",
+    icon: Bot,
+    heading: "customize",
+    // What a Heinzel does unless one switches it off.
+    owns: NIGHT_SETTINGS,
+    keywords: "dream dreaming night memory notes diary life switch off",
   },
   {
     id: CONNECTORS,

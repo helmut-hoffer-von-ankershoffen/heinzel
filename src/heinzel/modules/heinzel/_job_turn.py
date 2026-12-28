@@ -134,6 +134,8 @@ class JobTurn:
     """What the person lets the Heinzel use at this moment; every use of a place asks it."""
     answers: bool = False
     """Whether it may write answers to its person's mail."""
+    small: bool = False
+    """Whether the small model of its AI does it, also for a Heinzel with a model of its own: a night (ADR 0223)."""
 
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).

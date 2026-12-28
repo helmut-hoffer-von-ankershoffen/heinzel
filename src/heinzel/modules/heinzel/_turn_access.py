@@ -195,8 +195,10 @@ class TurnAccess:
         offers, _note = list_offers(source)
         wanted, level = wanted.on(access) if wanted is not None else Wanted(), None
         if intelligence is not None:
-            exact = named(offers, wanted.model).id if wanted.model else intelligence.model
-            picked = resolve(access, intelligence.level, declared_levels(offers), offers, exact=exact)
+            declared = declared_levels(offers)
+            own = None if job is not None and job.small and declared else intelligence.model
+            exact = named(offers, wanted.model).id if wanted.model else own
+            picked = resolve(access, intelligence.level, declared, offers, exact=exact)
             picked = with_effort(picked, wanted, {offer.id: offer for offer in offers})
             level = picked.record
             if picked.model is not None:
@@ -328,7 +330,8 @@ class TurnAccess:
         if provider != CLAUDE_CODE:  # not Claude Code: its levels don't apply, and `selected` refuses the turn
             return None
         if wanted is None:
-            return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=intelligence.model)
+            own = None if job is not None and job.small else intelligence.model
+            return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=own)
         wanted, offers = wanted.on(provider), claude_offers(self.names_kept)
         exact = named(offers, wanted.model).id if wanted.model else intelligence.model
         picked = resolve(provider, intelligence.level, LEVEL_MODELS, offers, exact=exact)

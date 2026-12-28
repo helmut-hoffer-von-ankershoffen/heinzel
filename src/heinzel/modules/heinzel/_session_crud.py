@@ -55,6 +55,7 @@ from heinzel.modules.heinzel._message_page import (
 from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._mood_journal import mood_in
 from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
+from heinzel.modules.heinzel._own_records import last_happened
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
@@ -1761,7 +1762,7 @@ class SessionCrud(ApprovalIssuer):
                     appearance=profile.appearance,
                     state=state,
                     last_seq=events[-1].seq,
-                    updated_at=events[-1].ts,
+                    updated_at=last_happened(events),
                     contract_version=approved,
                     waiting_count=waiting,
                     runs_last_hour=runs.runs_last_hour,

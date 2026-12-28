@@ -545,6 +545,14 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-unit": "usd", "x-live": True},  # read again before every run
     )
 
+    dreaming: bool = Field(
+        default=True,
+        title="Dreaming at night",
+        description="Once a night each Heinzel you talked with thinks back on its day: it keeps what matters in its "
+        "notes, tidies them and goes on with the story of its life. It uses the small model of your AI, and never "
+        "starts on battery or while you work. Off, no Heinzel does; for a single one, pause it on its page.",
+        json_schema_extra={"x-live": True},  # read again each time a night is due, and before each of its steps
+    )
     searches_month_max: int = Field(
         default=1000,
         ge=0,
@@ -629,6 +637,7 @@ class HeinzelSettings(ModuleSettings):
             "session_max_usd",
             "message_max_usd",
             "jobs_day_max_usd",
+            "dreaming",
             "searches_month_max",
             "searches_ask_first",
             "subscription_budget_mode",
