@@ -48,6 +48,7 @@ import {
   PLUGINS,
   plainSummary,
   resolvePage,
+  STANDS_IN,
   settingPage,
   settingsNav,
   WEB_SEARCH_SETTINGS,
@@ -460,8 +461,10 @@ function Sections({
   empty?: string;
 }) {
   const part = ({ section, key }: SchemaSettingInfo) =>
-    WEB_SEARCH_SETTINGS.includes(`${section}.${key}`) ? WEB_SEARCH : section;
-  const sections = [...new Set(settings.map(part))];
+    WEB_SEARCH_SETTINGS.includes(`${section}.${key}`) ? WEB_SEARCH : (STANDS_IN[`${section}.${key}`] ?? section);
+  // A guest from another section doesn't move the section it stands in: that one keeps its place.
+  const guest = ({ section, key }: SchemaSettingInfo) => `${section}.${key}` in STANDS_IN;
+  const sections = [...new Set([...settings.filter((each) => !guest(each)), ...settings.filter(guest)].map(part))];
   return (
     <>
       {header ?? <h3 className="mb-2 text-ui font-medium">{heading}</h3>}

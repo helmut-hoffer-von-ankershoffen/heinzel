@@ -241,7 +241,7 @@ def countdown(monkeypatch) -> ModuleType:
 
 
 def test_the_countdown_rests_until_the_restart_and_says_so(countdown, monkeypatch) -> None:
-    monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     unread = cast("Any", lambda: pytest.fail("the calendar is not asked"))
     assert not countdown.countdown_enabled()  # the meeting cards and the reminders go on without it
     for read in (lambda: countdown.serve_read(unread), lambda: countdown.read_events(unread, unread)):
@@ -254,12 +254,12 @@ def test_the_countdown_rests_until_the_restart_and_says_so(countdown, monkeypatc
 
 
 def test_a_countdown_that_is_switched_off_waits_for_no_restart(countdown, monkeypatch) -> None:
-    monkeypatch.setenv("HZ_FEATURES", "")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "false")
     unread = cast("Any", lambda: pytest.fail("the calendar is not asked"))
     assert countdown.serve_read(unread).object is None
     assert countdown.serve_act(unread, "{}").status == HTTPStatus.NOT_FOUND
 
 
 def test_the_countdown_counts_in_todays_hz(monkeypatch) -> None:
-    monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     assert _again(SERVICE).countdown_enabled()

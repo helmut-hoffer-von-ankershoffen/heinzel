@@ -1,4 +1,4 @@
-"""The meeting countdown's state and actions around the pure planner; behind the feature `attention_countdown`.
+"""The meeting countdown's state and actions around the pure planner; the setting `attention_countdown` switches it off.
 
 State is kept per countdown object in the reminder profile's store, beside the calendar reminders' lock. An act
 that would tell someone (`late`, `tell`, `decline`, a stay-longer) only keeps a draft and answers it; the person's
@@ -134,12 +134,12 @@ def _rests() -> bool:
 
 
 def countdown_enabled() -> bool:
-    """Whether the countdown counts now: the person switched it on, and this process doesn't have to restart first."""
+    """Whether the countdown counts now: it is not switched off, and this process doesn't have to restart first."""
     return not _rests() and _switched_on()
 
 
 def _switched_on() -> bool:
-    """Whether the person's own files switch the countdown on; a project's hz.toml can't. Off when unreadable."""
+    """Whether the person's own files leave the countdown on; a project's hz.toml can't say. Off when unreadable."""
     try:
         settings = Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
     except (HeinzelError, OSError, ValueError):

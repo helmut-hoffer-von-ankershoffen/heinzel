@@ -93,6 +93,9 @@ class Notifications:
     def switched_off(self, _kind) -> bool:
         return self.readable and not self._enabled
 
+    def countdown_push_ready(self) -> bool:
+        return False
+
     readable = True
 
 
@@ -114,10 +117,11 @@ def test_reminders_that_only_seem_off_are_looked_at_again_soon(monkeypatch):
     unread.readable = False
     off = JobInactive(reason="Calendar reminders are off.")
     assert org.calendar_reminders(kernel=None, notifications=unread, view=Served(), last=LastGood(None)) == off
-    monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
     phone = Notifications(enabled=False)
-    phone.countdown_push_ready = lambda: False
     assert org.countdown_enabled()
+    asked = org.calendar_reminders(kernel=None, notifications=phone, view=Served(), last=LastGood(None))
+    assert asked == NothingDue(result=off), "without the preview of the pushes no iPhone can come"
+    monkeypatch.setenv("HZ_FEATURES", "push_notices")
     assert org.calendar_reminders(kernel=None, notifications=phone, view=Served(), last=LastGood(None)) == off
 
 

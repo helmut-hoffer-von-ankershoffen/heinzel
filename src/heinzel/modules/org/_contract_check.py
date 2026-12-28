@@ -4,14 +4,19 @@ It reads this week through the bound connector and counts, per field, the events
 withhold it on purpose, then lists problems. The connector's own tests can call `check_events` without a running hz.
 """
 
+__lazy_modules__ = ["heinzel.modules.org._agenda"]
+
 import re
 from collections.abc import Iterable
+from datetime import datetime, time, timedelta
 
 from pydantic import Field
 from rich.console import RenderableType
 from rich.table import Table
 
-from heinzel import CALENDAR_CONTRACT, Event
+from heinzel import CALENDAR_CONTRACT, Calendar, Event, Window
+from heinzel.kernel import CapabilityView
+from heinzel.modules.org._agenda import CALENDAR
 from heinzel.spec._model import BaseModel
 
 MAX_ROOMS = 8
@@ -121,6 +126,28 @@ def check_events(events: Iterable[Event]) -> CalendarContractReport:
         withheld=dict(sorted(withheld.items())),
         problems=problems[:MAX_PROBLEMS],
     )
+
+
+def read_contract(calendar: Calendar, view: CapabilityView, now: datetime) -> CalendarContractReport:
+    """Read the week of `now` through the bound connector and check it."""
+    adapter, problem = view.serves(CALENDAR)
+    if adapter is None or problem is not None:
+        return CalendarContractReport(
+            contract=CALENDAR_CONTRACT,
+            problems=[f"No calendar connector can be read: {problem or 'none is bound'}. {view.fix('calendar')}"],
+        )
+    monday = now.date() - timedelta(days=now.weekday())
+    window = Window(
+        since=datetime.combine(monday, time(), tzinfo=now.tzinfo),
+        until=datetime.combine(monday + timedelta(days=7), time(), tzinfo=now.tzinfo),
+    )
+    try:
+        events = calendar.events(window)
+    except Exception as exc:  # noqa: BLE001 - a connector that breaks the contract is the finding
+        return CalendarContractReport(
+            contract=CALENDAR_CONTRACT, adapter=adapter, problems=[f"Reading the week failed: {exc}"[:300]]
+        )
+    return check_events(events).model_copy(update={"adapter": adapter})
 
 
 def render_contract(report: CalendarContractReport) -> RenderableType:

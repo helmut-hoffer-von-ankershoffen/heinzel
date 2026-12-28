@@ -6,7 +6,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel.modules.org import _meeting_beside
-from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._attention_store import Ran, Store, opened
 from heinzel.modules.org._attention_week import WeekLine, week_line
 from heinzel.modules.org._steady import LastGood
@@ -20,7 +19,7 @@ WEDNESDAY = FRIDAY - timedelta(days=2)
 
 @pytest.fixture
 def world(make_kernel, monkeypatch) -> World:
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     found = World(make_kernel, monkeypatch, writes=True)
     found.register()
     return found

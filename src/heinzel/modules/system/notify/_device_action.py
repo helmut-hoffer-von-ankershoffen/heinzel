@@ -7,8 +7,8 @@ signature over `canonical`, the key was used or registered within `UNUSED_FOR`, 
 nonce was never seen, and the action's scope is switched on. Anything else refuses; a check that cannot be made
 refuses too.
 
-Dark behind the feature `push_notices`, like the rest of push, except an action with a preview feature of its own
-(the meeting countdown), which that feature switches instead; every check above applies to it too.
+Dark behind the feature `push_notices`, like the rest of push, except an action with a flag or switch of its own
+(the meeting countdown, `attention_countdown`), which that one switches instead; every check above applies to it too.
 """
 
 import contextlib
@@ -75,7 +75,9 @@ SIGNATURE = re.compile(r"^[A-Za-z0-9_-]{86}$")
 TIMESTAMP = re.compile(r"^[0-9]{1,12}$")
 WEB_AUDIENCE = "hz-web"
 """The audience of a call the web head authenticated with a paired device's token."""
-KEY_NEEDS_FEATURE = "An action key needs an action whose own preview feature is on, such as attention_countdown"
+KEY_NEEDS_FEATURE = (
+    "An action key needs an action that is switched on, such as the meeting countdown (hz.attention_countdown)"
+)
 REFUSED = "Refused: this device action isn't signed by a current key of a paired device"
 
 HEADER_DEVICE = "heinzel-device"
@@ -322,7 +324,7 @@ class DeviceAction:
     """None: every key may ask it, since it only takes away what its own device has."""
     run: Callable[[PushDevice, bytes], Answer]
     enabled: Callable[[], bool] | None = None
-    """The action's own preview feature, which then switches it instead of `push_notices`; None: push's."""
+    """The action's own flag or switch, which then switches it instead of `push_notices`; None: push's."""
 
 
 PUSH_OFF = "push-off"

@@ -1,8 +1,8 @@
 // While the Heinzel app shows this workspace with push on (ADR 0176), its page registers this device again on every
 // load and whenever the app says APNs gave a new token, so a rotated token or a lapsed relay route heals by itself.
 // Without push, a paired page asks the app for its action key alone (`key`) and registers that, so the countdown's
-// buttons are signed whenever `attention_countdown` is on, and the widgets' presses while `native_widgets` is; nothing
-// is pushed to such a device.
+// buttons are signed whenever the meeting countdown is on (`hz.attention_countdown`, on unless switched off), and the
+// widgets' presses while `native_widgets` is; nothing is pushed to such a device.
 // The registration travels in the JSON body over this page's own connection (an action key only paired); the app never calls hz itself.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -32,7 +32,7 @@ export function usePushRegistration() {
         if (!active) return;
         if (!isRegistration(answer)) {
           // No push here: a paired page still gets the action key the countdown's buttons are signed with (ADR 0181).
-          // hz refuses it while attention_countdown is off, which the catch below leaves alone.
+          // hz refuses it once the meeting countdown is switched off, which the catch below leaves alone.
           if (deviceToken()) {
             const key = await bridge({ action: "key", paired: true, widgets: WIDGET_SCOPES });
             if (active && isKeyRegistration(key)) await registerPush(key);

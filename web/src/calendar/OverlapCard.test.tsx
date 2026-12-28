@@ -107,6 +107,13 @@ it("names both meetings with a Join each, the reason of the order, and one fille
   );
 });
 
+it("keeps both meetings inside a card that is narrower than one column", async () => {
+  show({ overlap: asks });
+  const card = await screen.findByRole("region", { name: "Which one do you go to?" });
+  // jsdom lays nothing out: a column may never ask for more than the card has.
+  expect(within(card).getByRole("list").className).toContain("minmax(min(15rem,100%),1fr)");
+});
+
 it("asks about the other one after the choice and shows what would be sent first", async () => {
   const draft = {
     id: "d-000000000001",

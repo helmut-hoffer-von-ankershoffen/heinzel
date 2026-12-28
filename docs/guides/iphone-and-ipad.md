@@ -9,7 +9,7 @@ Heinzelmännchen runs on your Mac. The app shows it on your iPhone or iPad. You 
 
 - your chats, calendar and settings
 - widgets for the Home Screen and the Lock Screen
-- a meeting countdown (preview)
+- a meeting countdown
 - notices when the app is closed (preview)
 
 ## Get the app
@@ -48,17 +48,17 @@ or photos** offers your photo library, the camera and Files. If you said no, all
 
 Open the app once a day. Widgets and the countdown lose their access after 24 hours.
 
-## Turn on the previews
+## Turn on the preview
 
-Previews may still change.
+Notices when the app is closed are a preview: off at first, and they may still change.
 
 1. On the Mac, open **Settings → This computer → Configuration files**.
-2. Under **Preview features**, turn on **Attention countdown**, **Push notices** or both.
+2. Under **Preview features**, turn on **Push notices**.
 3. Choose **Restart now**.
 
 ## The meeting countdown
 
-It needs a [connected calendar](calendar-and-meetings.md).
+It is on by itself and needs a [connected calendar](calendar-and-meetings.md).
 
 1. Open the app in the last 10 minutes before a meeting starts or ends. The countdown cannot start without it.
 2. Allow notifications when iOS asks.

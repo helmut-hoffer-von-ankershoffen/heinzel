@@ -153,13 +153,15 @@ With YES the verifiers require the extension (`Share/Info.plist`, `Share/Share.e
 platform filter; on Mac `Share/MacShareCloud.entitlements`, sandboxed with network client access). The Mac Services
 entry is in `App/Info.plist` regardless of the switch; it refuses while the workspace's hz has `share_to_heinzel` off.
 
-### Meeting countdown (preview, `attention_countdown`)
+### Meeting countdown
 
-Off by default. Switch it on in Settings under the feature flags (`[hz] features`), like every preview feature; hz
-reads it afresh, so no restart is needed. A calendar must be connected.
+On for everybody. **Meeting countdown** in Settings, You, under the same heading as its other choices, switches it off
+(`[hz] attention_countdown`); hz reads it afresh, so no restart is needed. A calendar must be connected, else nothing
+shows. While an app reads the countdown, hz gives no calendar reminder beside it; with only a browser open, or 2.5
+minutes after the last app stopped asking, the reminders come as set.
 
 - **Mac:** the window and the menu bar time need the local or selected workspace open in the app. The app asks hz,
-  without a credential, whether the feature is on (404 off, 401 on). Only then the paired page issues the widget
+  without a credential, whether the countdown is on (404 off, 401 on). Only then the paired page issues the widget
   read credential, which the app keeps in memory.
 - **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
   foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
@@ -169,11 +171,11 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   once: the Lock Screen card, planned and shown reminders, the widgets' data and the kept copy. No answer, or a 503,
   changes nothing. Pushes end too: the device forgets its push key for the workspace, so it can open none any more, and
   hz is told to forget its address, later if there is no network now. Signing in again brings them back.
-- **Buttons** are signed with the device's action key (ADR 0181). With `attention_countdown` on, a paired page asks
+- **Buttons** are signed with the device's action key (ADR 0181). While the countdown is on, a paired page asks
   the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
   `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the
   push relay. The key carries only the countdown scope (`attention`, and `share.send` while sharing is on), never a
-  notice scope. It ends with the paired device, after 30 days unused, or when the feature is switched off. It
+  notice scope. It ends with the paired device, after 30 days unused, or when the countdown is switched off. It
   needs the build's push keychain group; a build without it shows the countdown but cannot answer it. The Mac window
   works out before any click whether it can answer. While the page has not registered the key yet it says
   "Getting ready to answer…"; if the key is still missing after a few seconds, or hz refuses it (401 or 403), one
@@ -221,7 +223,7 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   the connected mail (message) or calendar (decline, accept) serves writes. "Sent" and "declined" are taken from hz's
   answer alone; if it failed, the draft stays.
 
-- **Pushed steps:** with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
+- **Pushed steps** are a preview of their own and off by default: with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
   the computer whose hz holds the calendar pushes the same steps (background service, never early, nothing for muted,
   skipped, quiet or finished countdowns, at most 20 an hour). The scheduled notification and the push claim each step in
   the shared Keychain; the extension shows a step already claimed, or one more than 90 seconds late, without sound, so

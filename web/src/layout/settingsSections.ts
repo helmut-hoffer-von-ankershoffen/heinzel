@@ -124,6 +124,9 @@ export type Page = {
 /** The settings of the core for searching the web: they stand with the connectors, not with the contracts. */
 export const WEB_SEARCH_SETTINGS = ["heinzel.searches_ask_first", "heinzel.searches_month_max"];
 
+/** Settings of hz itself that belong to a section elsewhere: each stands first in that one. */
+export const STANDS_IN: Record<string, string> = { "hz.attention_countdown": "org.countdown" };
+
 export const PAGES: Page[] = [
   {
     id: "appearance",
@@ -202,8 +205,8 @@ export const PAGES: Page[] = [
     title: "You",
     icon: UserRound,
     heading: "organisation",
-    owns: ["org", "report", "system.place"],
-    keywords: "handle role profile place town location",
+    owns: ["org", "report", "system.place", ...Object.keys(STANDS_IN)],
+    keywords: "handle role profile place town location calendar meeting countdown join on my way running late",
   },
   {
     id: "team",
