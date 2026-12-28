@@ -122,7 +122,7 @@ def test_two_hours_are_found_in_a_full_week_and_put_in_at_once(allowed):
 
 
 def test_a_german_talk_gets_a_german_line(allowed):
-    said = allowed.do("Trag mir bitte am Montag um 17 Uhr die Steuer ein.", put("Steuer", 0, "17:00"))
+    said = allowed.do("Setz die Steuer bitte am Montag um 17 Uhr in den Kalender.", put("Steuer", 0, "17:00"))
     assert said.startswith("In deinem Kalender: „Steuer“, Mo ")
 
 

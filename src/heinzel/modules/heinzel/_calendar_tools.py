@@ -69,7 +69,7 @@ _SUGGESTED: Final = (
 )
 _NOT_READ: Final = "No calendar could be read, so nothing is known. Say so; your person sees in hz's calendar why."
 _CLOCKS: Final = re.compile(r"\d{1,2}")
-_MAILS: Final = "Its guests get a mail about that, so press Undo below that answer: {line}"
+_MAILS: Final = "Its guests get a mail about that, so press Undo below that answer: {what}"
 
 
 class _Args(BaseModel):
@@ -417,7 +417,7 @@ class CalendarKit(HandsKit):
         language = self.turn.language()
         for hand in there if wish.what == "all" else there[:1]:
             if hand.done is not None and hand.undo:  # nobody else hears of it without a press
-                problems.append(said(language, _MAILS, line=line_of(hand.done, language)))
+                problems.append(said(language, _MAILS, what=line_of(hand.done, language)))
                 continue
             try:
                 back = "files-take-back" if hand.file is not None else "calendar-take-back"
@@ -437,7 +437,7 @@ class CalendarKit(HandsKit):
                 if hand.file is not None
                 else hand.line
             )
-            self.lines.append(said(language, "Taken back: {line}", line=line))
+            self.lines.append(said(language, "Taken back: {what}", what=line))
         # What was taken back, and why something was not, may quote a title: the person reads it, the model counts.
         self._is_private()
         self.lines += problems

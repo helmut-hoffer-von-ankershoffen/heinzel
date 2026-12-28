@@ -5,43 +5,15 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = ["heinzel.modules.heinzel._said_language"]
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from heinzel.modules.heinzel._calendar_hands import Done, Kept, when_said
 from heinzel.modules.heinzel._file_hands import FileDone
+from heinzel.modules.heinzel._said_language import say as said
 from heinzel.modules.heinzel._said_language import times
 
 if TYPE_CHECKING:
     from datetime import datetime
-
-_GERMAN: Final = {
-    "In your calendar: “{title}”, {when}.": "In deinem Kalender: „{title}“, {when}.",
-    "Moved: “{title}” is {when} now. Before: {old}.": "Verschoben: „{title}“ ist jetzt {when}. Vorher: {old}.",
-    "Changed: “{title}”, {when}.": "Geändert: „{title}“, {when}.",
-    "Cancelled: “{title}”, {when}.": "Abgesagt: „{title}“, {when}.",
-    "Suggested in your calendar: “{title}”, {when}.": "Vorschlag in deinem Kalender: „{title}“, {when}.",
-    "Made: [{title}]({url}).": "Angelegt: [{title}]({url}).",
-    "Changed: [{title}]({url}).": "Geändert: [{title}]({url}).",
-    "Renamed: “{old}” is [{title}]({url}) now.": "Umbenannt: „{old}“ heißt jetzt [{title}]({url}).",
-    "Moved to another folder: [{title}]({url}).": "In einen anderen Ordner verschoben: [{title}]({url}).",
-    "In the trash: “{title}”.": "Im Papierkorb: „{title}“.",
-    "Taken back: {line}": "Zurückgenommen: {line}",
-    "Its guests get a mail about that, so press Undo below that answer: {line}": (
-        "Die Gäste bekommen eine Mail darüber, also drücke Rückgängig unter dieser Antwort: {line}"
-    ),
-    "It repeats.": "Der Termin wiederholt sich.",
-    "Every one of the series.": "Das gilt für die ganze Serie.",
-    "One more entry is at that time.": "Zur selben Zeit steht noch ein Termin.",
-    "{n} more entries are at that time.": "Zur selben Zeit stehen noch {n} Termine.",
-    "Not every calendar could be read, so something else may be at that time.": (
-        "Nicht jeder Kalender ließ sich lesen, also kann zur selben Zeit noch etwas stehen."
-    ),
-}
-
-
-def said(language: str, line: str, /, **parts: str) -> str:
-    """Hz's `line` with its `parts`."""
-    return (_GERMAN[line] if language == "German" else line).format(**parts)
 
 
 def _time(language: str, start: "datetime", end: "datetime", *, all_day: bool) -> str:
