@@ -89,6 +89,9 @@ class Card:
     """Whether that look answered something else than the one before the change; None when it failed or was cut."""
     looked_with: str = ""
     """The tool it looked with, as its place names it."""
+    letter: str = ""
+    """For a letter that a task of an outside agent prepared: a digest of all but its text, the same when that is
+    written again."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +141,14 @@ class RunYes:
         was prepared under an older one does not wait any more. No server is asked for it.
         """
         raise NotImplementedError
+
+    def ended(self, session: str, place: str, stamp: str, yes: int) -> datetime | None:
+        """When the yes with this number stopped to hold there; None while it holds, or when nobody knows.
+
+        It is the same moment at every call, for it ends what was prepared under that yes.
+        """
+        del session, place, stamp, yes
+        return None
 
 
 __all__ = ["Act", "Card", "CardState", "FromRun", "Look", "RunYes", "Seal", "WaitingText"]
