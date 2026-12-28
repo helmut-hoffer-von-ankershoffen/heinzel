@@ -1,5 +1,6 @@
-// What a Heinzel may bring up on the person's screen at once, with a sound or without, and "Take it back" on each (ADR 0245): what opens behind
-// its line on the Heinzel's page. That line is there only once the person has asked for an alert (`page/Lines.tsx`).
+// What a Heinzel may bring up on the person's screen at once, with a sound or without, and "Take it back" on each
+// (ADR 0245): what opens behind its line on the Heinzel's page. That line is there only once the person has asked for
+// an alert (`page/Lines.tsx`).
 import { BellOff } from "lucide-react";
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";

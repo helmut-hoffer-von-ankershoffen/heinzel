@@ -1,6 +1,6 @@
 // When a Heinzel wakes itself (ADR 0206): one row for each entry, in hz's own words, among its jobs. It opens to the
-// words the Heinzel wakes with, and to what its person can do: pause it, remove it and let its notification make a sound. What hz set for every Heinzel can
-// only be paused.
+// words the Heinzel wakes with, and to what its person can do: pause it, remove it and let its notification make a
+// sound. What hz set for every Heinzel can only be paused.
 import { AlarmClock, ChevronDown, Moon, Pause, RotateCw, Trash2 } from "lucide-react";
 import { type RefObject, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
