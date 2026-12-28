@@ -65,7 +65,10 @@ class _Notices(HeinzelNoticeRemoval):
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 PACKAGE = Path(heinzel.__file__).parent
-OTHER_STORES = {"_message_journal", "_key_total", "_session_repository", "_outside_agents", "_outside_journal"}
+OTHER_STORES = {
+    *("_message_journal", "_key_total", "_session_repository"),
+    *("_outside_agents", "_outside_journal", "_outside_room"),
+}
 """These write into files of their own; the messages of a Heinzel come along as such (`_move_letters`), and what agents
 on this computer gave it to do stays with them."""
 CHOSEN = {

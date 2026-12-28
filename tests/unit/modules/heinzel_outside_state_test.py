@@ -113,7 +113,7 @@ def test_an_update_in_place_ends_the_task_it_cut_off(outside, monkeypatch):  # n
             writer.append("interactive.started", key=turn, turn=turn, data={"message_id": run})
     # The new hz has the number and the birth of the old one, which left this file: it looks like a run of its own.
     state = outside.crew.kernel.settings.state_dir
-    RunFile(state, birch, run)._write()
+    RunFile(state, birch, run).write()
     monkeypatch.setattr(_outside_runs, "LEFT", timedelta(0))
     outside.left()
     assert outside("task_look", task=task)["tasks"][0]["state"] == "working", "nobody else can tell"
