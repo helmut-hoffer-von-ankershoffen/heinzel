@@ -42,6 +42,7 @@
 "integration/apple_push_payload_test.py" = 0.1
 "integration/apple_screenshot_test.py" = 0.1
 "integration/apple_share_outbox_test.py" = 0.1
+"integration/apple_where_i_am_test.py" = 0.1
 "integration/apple_widget_credential_test.py" = 0.1
 "integration/apple_widget_enrollment_transport_test.py" = 1.4
 "integration/apple_widget_navigation_test.py" = 0.1
@@ -313,6 +314,7 @@
 "integration/apple_push_payload_test.py" = 2.1
 "integration/apple_screenshot_test.py" = 4.4
 "integration/apple_share_outbox_test.py" = 2.4
+"integration/apple_where_i_am_test.py" = 2.9
 "integration/apple_widget_credential_test.py" = 14.1
 "integration/apple_widget_enrollment_transport_test.py" = 0.1
 "integration/apple_widget_navigation_test.py" = 0.1

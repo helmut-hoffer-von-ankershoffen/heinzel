@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 import WebKit
@@ -410,6 +411,19 @@ struct Endpoint: Equatable {
         return try JSONDecoder().decode(Answer.self, from: body).desktop
     }
 
+    /// Hands this Mac's own hz where the Mac is, and nobody else's. `secret`: what the app gave its last attach; only
+    /// a proof made from it is sent (`proof_of` in Core).
+    func tellPlace(_ body: Data, secret: String) async throws {
+        guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
+        let proof = HMAC<SHA256>.authenticationCode(for: Data("heinzel-place-v1\n".utf8) + body, using: .init(data: Data(secret.utf8)))
+        let (_, status) = try await readAuthenticatedAPI(
+            "api/_web/place", method: "POST", body: body,
+            headers: ["X-Heinzel-Proof": proof.map { String(format: "%02x", $0) }.joined()]
+        )
+        if status == 401 { throw ConnectionError.authentication }
+        guard status == 200 else { throw ConnectionError.unverifiedWorkspace }
+    }
+
     /// Asks this Mac's hz to replace the app and open it again behind what is in front; hz refuses while it is busy.
     func restartApp() async throws {
         guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
@@ -424,7 +438,7 @@ struct Endpoint: Equatable {
 
     private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil,
                                       query: [URLQueryItem] = [], limit: Int? = nil,
-                                      timeout: TimeInterval = 6) async throws -> (Data, Int) {
+                                      timeout: TimeInterval = 6, headers: [String: String] = [:]) async throws -> (Data, Int) {
         guard let token else { throw ConnectionError.authentication }
         let configuration = URLSessionConfiguration.ephemeral
         #if os(macOS)
@@ -456,6 +470,7 @@ struct Endpoint: Equatable {
         }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let (body, response) = try await Self.receive(request, session: session, limit: limit)
         guard let response = response as? HTTPURLResponse else { throw ConnectionError.unverifiedWorkspace }
         return (body, response.statusCode)

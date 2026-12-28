@@ -196,7 +196,9 @@ def test_a_made_up_hour_with_ten_questions_says_nothing_twice(
         said = senses_told(crud(now), "hz-helmi", events, "message-1", lines)
         news_of.append(sorted(heard([said])) if said else [])
         lines += [said] if said else []
-    assert news_of[1:] == [[], [], ["outside"], ["your_person"], ["load"], [], ["outside"], ["load", "your_person"], []]
+    # The weather is of a place, and this line stays in the talk for good: a tool says it, never the line (ADR 0251).
+    assert news_of[1:] == [[], [], [], ["your_person"], ["load"], [], [], ["load", "your_person"], []]
+    assert not any("weather" in line for line in lines)
     assert sum(map(len, lines[1:])) / 9 < 60  # letters for each question: some fifteen tokens
 
 

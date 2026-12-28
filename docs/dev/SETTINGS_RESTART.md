@@ -141,6 +141,7 @@ set of modules truly needs a restart.
 | `system.notify.push_release` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
 | `system.notify.push_plugin` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
 | `system.notify.push_calendar` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.place.workspace` | no | Read again with each look at the two places. |
 | `system.plugin.catalog_sources` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.plugin.catalog_feed` | yes | The plugin service retains its settings until restart. |
 | `system.plugin.change_stall_minutes` | yes | Read once into the service when the server starts; a command reads it as it starts. Rereading it is a follow-up. |

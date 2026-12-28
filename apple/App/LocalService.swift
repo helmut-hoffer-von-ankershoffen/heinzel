@@ -94,6 +94,8 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     private var bridgeUnknown = false
     /// The session the last attach got, and the task that attaches again while hz doesn't know the app's bridge.
     private var bridgeSession: Endpoint?
+    /// What the last attach gave hz on stdin and hz took: it also proves who says where this Mac is.
+    private var bridgeToken: String?
     private var bridgeKeeper: Task<Void, Never>?
     /// How often the app looks whether its bridge is open; so it attaches for it twice a minute at most.
     var bridgeInterval: Duration = .seconds(30)
@@ -338,6 +340,18 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         } catch { return false }
     }
 
+    // MARK: Where this Mac is
+
+    /// Only the installed app asks macOS where this Mac is, never one a developer or a test built.
+    var knowsPlace: Bool { installation != nil }
+
+    /// Hands this Mac's hz where the Mac is, with a proof that it is the app that says so: a browser here has the same
+    /// kind of session. Whether hz took it.
+    func tellPlace(_ body: Data) async -> Bool {
+        guard knowsPlace, let bridgeToken else { return false }
+        return (try? await asking { try await $0.tellPlace(body, secret: bridgeToken) }) != nil
+    }
+
     /// Asks the service with the session of the last attach. It is never started for this: only one that has just
     /// refused the session, and so runs, is attached to again for its new link.
     private func asking<T: Sendable>(_ question: (Endpoint) async throws -> T) async throws -> T {
@@ -379,10 +393,13 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
             exited.continuation.finish()
         }
         try child.run()
+        var given: String?
         if let bridge {
             // A command that ended before it read must not end the app with SIGPIPE.
             _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            let tokens = [bridge.offer(), agents?.offer()].compactMap(\.self)
+            let token = bridge.offer()
+            given = token
+            let tokens = [token, agents?.offer()].compactMap(\.self)
             try? stdin.fileHandleForWriting.write(contentsOf: Data((tokens.joined(separator: "\n") + "\n").utf8))
         }
         try? stdin.fileHandleForWriting.close()
@@ -417,7 +434,10 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
             }
             attached = (executable, environment)
             let said = Self.readReason(reasonFile)
-            if !Self.bridgeRefused(stderr: said) { bridge?.connect(endpoint.origin) }
+            if !Self.bridgeRefused(stderr: said) {
+                bridge?.connect(endpoint.origin)
+                bridgeToken = given
+            }
             if let agents {
                 tabsKept = Self.tabsKept(stderr: said)
                 if !tabsKept { agents.connect(endpoint.origin) }

@@ -106,6 +106,11 @@ def prompt(asked: list[list[Any]]) -> tuple[list[dict[str, Any]], list[Any]]:
 def same_so_far(asked: list[list[Any]], again: list[list[Any]]) -> bool:
     """Whether the second question begins with all of the first one, so that a store that holds it is of use."""
     first, second = (talk(each[0].content) for each in (asked[0], again[0]))
+    # Both places stand behind everything else, for one question alone, and no later one repeats them (ADR 0251).
+    kept, now, _ = str(first[-1]).partition('\n{"role": "system", "text": "Right now. ')
+    if now:
+        assert now not in str(second[: len(first) - 1])
+        first[-1] = kept
     return second[: len(first) - 1] == first[:-1] and str(second[len(first) - 1]).startswith(str(first[-1]))
 
 

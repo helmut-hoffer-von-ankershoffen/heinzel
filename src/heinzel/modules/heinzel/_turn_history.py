@@ -13,8 +13,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_stop",
-    "heinzel.modules.heinzel._turn_talk",
     "heinzel.modules.heinzel._turn_words",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._unanswered",
 ]
 
@@ -38,8 +38,8 @@ from heinzel.modules.heinzel._summed_ahead import THEIR_FILES, in_use
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_done import names_of
 from heinzel.modules.heinzel._turn_stop import STOP
-from heinzel.modules.heinzel._turn_talk import moment_said
 from heinzel.modules.heinzel._turn_words import plain, steps_of
+from heinzel.modules.heinzel._two_places import said_at
 from heinzel.modules.heinzel._unanswered import never_answered
 
 if TYPE_CHECKING:
@@ -401,7 +401,7 @@ def _entry(crud: "SessionCrud", session_id: str, record: RecordIndex, event: Ses
     role = (
         {"user": RUN_BEGAN, "assistant": RUN_WROTE}.get(item.role, item.role) if _of_a_run(event, record) else item.role
     )
-    said = {"at": moment_said(item.at)} if event.kind == "message.accepted" else {}
+    said = {"at": said_at(item.at, event.data)} if event.kind == "message.accepted" else {}
     given: dict[str, Any] = {"things": item.attachment_ids} if item.attachment_ids else {}
     if event.kind == "message.accepted":
         given |= kept_beside(crud, session_id, record.keyed(beside_key(event.key or "")), event.key)

@@ -1,0 +1,90 @@
+---
+status: proposed
+date: 2026-12-28
+implementation: partial
+decision-makers: owner (behaviour), architect (shape)
+related: 0046, 0133, 0189, 0229
+---
+
+# 0251: Two places and two clocks: the person's and the workspace's
+
+## Context and Problem Statement
+
+Nothing in hz asks a device where it is. The weather then takes the city of the time zone, so a whole country has the
+weather of its capital, and nothing says that this is a guess. And there are two places: where the person is, with a
+phone, a Mac or a browser, and where the Mac is on which the workspace runs. Each has a clock. How does hz know both,
+without mixing them and without becoming a record of where somebody was?
+
+## Decision Drivers
+
+- “Here”, “now” and “at 7” mean the person; “where do you live” means the workspace.
+- One place is told as one, and never two where one is meant.
+- The person decides, in the system's own question and with a switch, and a no is a no.
+- No history. No company is asked for a place. A guess is never told as a fact.
+
+## Considered Options
+
+- **Both places, each from its own device, the person's bound to the question** (chosen)
+- **One place, that of the Mac**: wrong for every phone and for an app connected to another workspace.
+- **The place of the internet address**: another company learns the address, and it is often wrong by a whole country.
+- **Apple's service for the names of places**: Apple would learn the place; a list of towns inside hz tells it nothing.
+
+## Decision Outcome
+
+Chosen option: **both places, each from its own device, the person's bound to the question**.
+
+**Whose place, whose clock**
+
+1. The person's place and clock are those of the device a question comes from. hz tells the device by its credential and
+   its own random id. A job, an alert or an agent has no device; then the person's own device used last counts, among
+   those with “Use it for my jobs and alerts” on: apps at first, browsers not.
+2. The workspace's place is said by the Heinzel app on that very Mac, else set by hand (`system.place.workspace`). The
+   city of the time zone is never told as the workspace's place.
+3. Up to 20 km apart they are one place (`BothPlaces.together`), judged by the points and never by names. Two clocks are
+   the same when they show the same at the moment spoken of (`Places.same_time`), whatever their zones are called.
+
+**How old, how exact**
+
+4. Up to 30 minutes a place is told as it is, up to 18 hours with its time. After that, or once the device's zone has
+   changed, it is only the last one known.
+5. Measured to 5 km a town is named; to 25 km “near” a town; a worse measurement tells nothing. Towns come from a list
+   inside hz (`scripts/build_towns.py`, from GeoNames, CC BY 4.0). Without the list a place has no name, and the weather
+   and the clocks go by the point.
+6. Plugins get the middle of the town; without a town the point with one decimal.
+
+**What is kept**
+
+7. The newest place per device, two decimals, in one private file in the cache folder, which no backup, sync or report
+   takes along: seven days at most, and gone at once on “Forget”, on a no, when the switch goes off and when the pairing
+   ends. The switches lie in the state folder, so that a cleaned cache switches nothing on.
+8. A message keeps the device's random name and the minutes of its clock from UTC, and no place. What the AI hears of
+   both places goes out with one question and stays in no talk (`_two_places`).
+
+**Ways in**
+
+9. `POST /api/_web/place/mine` takes the person's place in the body. `POST /api/_web/place` takes the workspace's, only
+   with a proof made from the secret the Mac app gave its last `hz ui attach`, on a loopback address and through no
+   proxy. A browser on that Mac and an SSH tunnel have no such proof.
+10. An outside agent hears the workspace's town through `system.place.town`, and only when it was set by hand or
+    that Mac has no battery: a MacBook is where its person is. The person's place stands in the private `show` alone. No
+    agent can set or switch anything.
+
+**Times**
+
+11. hz converts, never the AI. A time the person says for one moment is on their clock, and that moment never moves.
+    Where the clocks differ at that time a card names both: “07:00 your time, 08:00 at mine”.
+12. Repeating times go by the workspace's clock. Where it differs, the Heinzel, its cards and its list of jobs say so and
+    by how much. That they follow the person is decided in an ADR of its own.
+
+### Consequences
+
+- Good: an answer is about the right place on a journey, from every device, without a word from the person.
+- Good: older apps and older servers go on: the page brings device and clock, and a missing route is asked once.
+- Bad: every request carries a random id and a time zone.
+- Bad: a second person's paired device counts as the owner's, as everywhere in hz; its switch for jobs is the way out.
+- Open: the list of towns is not in the repository yet.
+
+### Confirmation
+
+Unit tests hold the exact lines, the distance, ages and accuracies, whose device counts, the files, the refusals of both
+routes and what an outside agent hears. No test brings up the question of a system.

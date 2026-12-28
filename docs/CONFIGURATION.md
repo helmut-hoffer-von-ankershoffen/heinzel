@@ -239,6 +239,12 @@ does not inherit it.
 | `push_plugin` | `HZ_SYSTEM_NOTIFY__PUSH_PLUGIN` | `True` | Push plugin notices to your devices too, when push is on. Never read from a project's hz.toml. |
 | `push_calendar` | `HZ_SYSTEM_NOTIFY__PUSH_CALENDAR` | `True` | Push calendar reminders to your devices too, when push is on. Never read from a project's hz.toml. |
 
+## `[system.place]`
+
+| Key | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `workspace` | `HZ_SYSTEM_PLACE__WORKSPACE` | `''` | The town of the Mac this workspace runs on, such as “Lisbon, Portugal”, or a point such as “38.72,-9.14”. The Heinzel app on that Mac finds it by itself; set it for a Mac without the app. Never read from a project's hz.toml. |
+
 ## `[system.plugin]`
 
 | Key | Environment variable | Default | Description |

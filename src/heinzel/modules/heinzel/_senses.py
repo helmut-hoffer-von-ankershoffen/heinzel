@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._message_names",
     "heinzel.modules.heinzel._other_heinzels",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -49,11 +50,13 @@ from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._message_names import Names
 from heinzel.modules.heinzel._mood import Happened, Kind
 from heinzel.modules.heinzel._other_heinzels import Others
+from heinzel.modules.heinzel._two_places import lives_somewhere, person_zone, remember, workspace_town
 from heinzel.services.core._computer import computer_name
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 from heinzel.services.core._writes_from import SCREENS
 from heinzel.spec._ai_access import UsageLog
+from heinzel.spec._place import asking
 from heinzel.spec._world import World, WorldLet
 
 if TYPE_CHECKING:
@@ -84,6 +87,8 @@ KINDS: Final = {"rain": "wet", "drizzle": "wet", "snow": "snow", "thunder": "sto
 _NEARLY: Final = 0.8
 """From which part of its day a Heinzel hears that its limit is near."""
 _ENOUGH: Final = "there is enough again"
+_NEVER_KEPT: Final = ("outside", "time")
+"""What the line of every question tells anew (`_two_places`), or the weather tool."""
 _LOW: Final = 20
 """Below how many percent a battery is nearly empty."""
 _MAC: Final = ["/usr/sbin/system_profiler", "-json", "-detailLevel", "mini", "SPHardwareDataType"]
@@ -143,6 +148,7 @@ def look_around(kernel: "Kernel | None", crud: "SessionCrud") -> None:
     """Have the sheet read again when it isn't fresh. This returns at once and never raises."""
     if kernel is None:
         return
+    remember(kernel)
     try:
         whose = _whose(crud)
     except Exception as exc:  # noqa: BLE001 - as below: the talk goes on
@@ -156,7 +162,8 @@ def look_around(kernel: "Kernel | None", crud: "SessionCrud") -> None:
 
     def read() -> None:
         try:
-            _kept[whose] = read_sheet(kernel, crud)
+            with asking(None):  # the sheet is of the workspace, whoever asks just now
+                _kept[whose] = read_sheet(kernel, crud)
         except Exception as exc:  # noqa: BLE001 - it then knows less of its surroundings; the talk goes on
             log_event(logger, "heinzel.senses.unread", level=logging.WARNING, error=broke(exc))
         finally:
@@ -385,18 +392,21 @@ def senses_told(
     if (sheet := _sheet(crud)) is None:
         return None  # it is being read; the next answer has it
     known = heard(before)
-    if known.get("day") != f"{crud.clock().astimezone():%Y-%m-%d}":
-        told = sensed(crud, session, events, message)
+    today = f"{crud.clock().astimezone(person_zone()):%Y-%m-%d}"
+    if known.get("day") != today:
+        told = sensed(crud, session, events, message) | {"day": today}
         told.pop("used_today")  # the line stays in the talk, and this is wrong a minute later: a real AI repeated it
     else:
         told = news(_moving(sheet, session, events, message), known)
+    # The line stays for good, and hz keeps no record of where anybody was: both places come anew with each question.
+    told = {what: said for what, said in told.items() if what not in _NEVER_KEPT}
     return SENSED + json.dumps(told, ensure_ascii=False) if told else None
 
 
 def matters_now(crud: "SessionCrud", session: str) -> dict[str, Any]:
     """The moving part as it is now, for one who is at work, with the day."""
     moving = _moving(_sheet(crud), session, (), None)
-    return {"day": f"{crud.clock().astimezone():%Y-%m-%d}"} | moving
+    return {"day": f"{crud.clock().astimezone(person_zone()):%Y-%m-%d}"} | moving
 
 
 def looked_at(crud: "SessionCrud") -> datetime | None:
@@ -408,9 +418,8 @@ def looked_at(crud: "SessionCrud") -> datetime | None:
 def lives_on(crud: "SessionCrud") -> tuple[str, str, str | None]:
     """The name of its Mac, what kind it is, and the town; what hz doesn't know yet is empty."""
     if (sheet := _sheet(crud)) is None:
-        return computer_name(), "", None
-    town = sheet.outside.get("town")
-    return sheet.computer or computer_name(), sheet.mac, str(town) if town else None
+        return computer_name(), "", workspace_town() or None
+    return sheet.computer or computer_name(), sheet.mac, workspace_town() or None
 
 
 def around(crud: "SessionCrud") -> list[Happened]:
@@ -418,7 +427,9 @@ def around(crud: "SessionCrud") -> list[Happened]:
     if (sheet := _sheet(crud)) is None:
         return []
     last, five, cores = _loads()
-    weather, by_day = sheet.outside.get("weather"), sheet.outside.get("part_of_the_day") in _BY_DAY
+    # The sun and the snow touch it where it lives: a weather of somewhere else, or of a guess, does not (ADR 0251).
+    weather = sheet.outside.get("weather") if lives_somewhere() else None
+    by_day = sheet.outside.get("part_of_the_day") in _BY_DAY
     so: dict[Kind, bool] = {
         "no-net": not sheet.net,
         "mac-busy": _word(min(last, five), cores) == "overloaded",
@@ -449,7 +460,8 @@ def on_waking(kernel: "Kernel | None", crud: "SessionCrud", session: str) -> lis
         if kernel is not None and _sheet(crud, FRESH) is None:
             _kept[_whose(crud)] = read_sheet(kernel, crud)
         told = sensed(crud, session, crud.repository.control_read(session).events, "")
-        told.pop("used_today")
+        for what in ("used_today", *_NEVER_KEPT):
+            told.pop(what, None)
         return [SENSED + json.dumps(told, ensure_ascii=False)]
     return []
 

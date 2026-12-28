@@ -1,5 +1,33 @@
 // Messages of the settings area; assembled in ../i18n.ts (ADR 0039).
 export const settings = {
+  "places.you": "Where you are",
+  "places.know": "Know where I am",
+  "places.why":
+    "Your Heinzel uses your town for the weather and answers about “here”. It goes to the workspace you are connected to and, with your questions, to the company of its AI. Only the newest place is kept.",
+  "places.jobs": "Use it for my jobs and alerts",
+  "places.jobsWhy":
+    "Jobs and alerts go by the place and the clock of the device you used last, of those with this switch on.",
+  "places.use": "Use where I am",
+  "places.allow": "Open the system's settings",
+  "places.forget": "Forget",
+  "places.deniedApp": "Location is off for Heinzelmännchen on this device.",
+  "places.deniedBrowser": "This browser doesn't let this page know where you are. Allow it in the browser's settings.",
+  "places.insecure": "This address is not secure, so the browser gives no place.",
+  "places.unknown": "This device can't tell where it is.",
+  "places.updateApp": "Update the app so that it can say where you are.",
+  "places.others": "Other devices",
+  "places.used": "last used {when}",
+  "places.neverUsed": "not used yet",
+  "places.workspace": "Where the workspace is",
+  "places.together": "The same place as you.",
+  "places.everybody": "Everybody who writes here can learn it, and towns in answers.",
+  "places.clockAhead": "These times are on the workspace's clock, {much} ahead of yours.",
+  "places.clockBehind": "These times are on the workspace's clock, {much} behind yours.",
+  "places.hours": "{count} h",
+  "places.minutes": "{count} min",
+  "places.tellOthers": "Tell other programs the workspace's town",
+  "places.tellOthersWhy":
+    "Agents over MCP may ask for it. A MacBook's measured place is never told, for it is where its person is.",
   "webServer.title": "Web server",
   "webServer.description": "Restart the web server connected to this window, using the same profile and address.",
   "webServer.restart": "Restart web server",

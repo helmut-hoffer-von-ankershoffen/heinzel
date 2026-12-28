@@ -6,6 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._next_run",
     "heinzel.modules.heinzel._one_day",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import os
@@ -18,6 +19,7 @@ from typing import Any, Final
 from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
 from heinzel.modules.heinzel._one_day import apart, but_words, own_moments, with_days
+from heinzel.modules.heinzel._two_places import person_zone
 from heinzel.spec._timezones import is_timezone
 
 _WEEK: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -245,6 +247,7 @@ def moment_words(moment: datetime) -> str:
 
 
 def here_and_now() -> str:
-    """What a chat turn hears about the time."""
-    now = moment_words(datetime.now(UTC))
-    return f"It is {now}. This is your person's own time; name the zone only if they ask."
+    """What a message that waited hears about the time, on the clock of the device it came from."""
+    if (zone := person_zone()) is None:
+        return f"It is {moment_words(datetime.now(UTC))} at the workspace."
+    return f"It is {datetime.now(zone):%A, %Y-%m-%d, %H:%M} on your person's own clock."

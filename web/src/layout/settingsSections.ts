@@ -202,8 +202,8 @@ export const PAGES: Page[] = [
     title: "You",
     icon: UserRound,
     heading: "organisation",
-    owns: ["org", "report"],
-    keywords: "handle role profile",
+    owns: ["org", "report", "system.place"],
+    keywords: "handle role profile place town location",
   },
   {
     id: "team",

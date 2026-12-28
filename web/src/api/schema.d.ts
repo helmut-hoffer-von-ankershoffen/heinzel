@@ -6915,6 +6915,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/place/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the place of a device, or of the workspace, at once.
+         * @description Forget the place of a device, or of the workspace, at once.
+         */
+        post: operations["system_place_forget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show where you are and where this workspace runs, with the clock of each.
+         * @description Show where you are and where this workspace runs, with the clock of each.
+         */
+        get: operations["system_place_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change whether hz knows where a device is, and whether your jobs and alerts use it.
+         * @description Change whether hz knows where a device is, and whether your jobs and alerts use it.
+         */
+        post: operations["system_place_switch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/tell-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change whether other programs, such as an agent over MCP, may hear the workspace's town.
+         * @description Change whether other programs, such as an agent over MCP, may hear the workspace's town.
+         */
+        post: operations["system_place_tell_others"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/town": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell the town and the time zone this workspace runs in; never where its person is.
+         * @description Tell the town and the time zone this workspace runs in; never where its person is.
+         */
+        get: operations["system_place_town"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/plugin/add": {
         parameters: {
             query?: never;
@@ -18327,7 +18427,7 @@ export interface components {
             since: string | null;
             /**
              * Town
-             * @description The town whose weather hz knows, never an address.
+             * @description The town of that Mac, never an address and never where you are.
              */
             town: string | null;
         };
@@ -23768,6 +23868,100 @@ export interface components {
             writer: string;
         };
         /**
+         * Place
+         * @description A place as hz tells it: the town, and its middle for the weather.
+         */
+        Place: {
+            /**
+             * Age
+             * @description Whether it is so now, was so earlier, or is only the last one known.
+             * @default now
+             * @enum {string}
+             */
+            age: "now" | "earlier" | "last";
+            /**
+             * At
+             * @description When it was measured; none for one set by hand.
+             */
+            at?: string | null;
+            /**
+             * Country
+             * @description The country, in words.
+             * @default
+             */
+            country: string;
+            /**
+             * Latitude
+             * @description Of the middle of the town; else rounded to one decimal.
+             */
+            latitude: number;
+            /**
+             * Longitude
+             * @description Of the middle of the town; else rounded to one decimal.
+             */
+            longitude: number;
+            /**
+             * Near
+             * @description Whether it is only near that town.
+             * @default false
+             */
+            near: boolean;
+            /**
+             * On
+             * @description The kind of device it is from, such as “an iPhone”.
+             * @default
+             */
+            on: string;
+            /**
+             * Region
+             * @description The state or region.
+             * @default
+             */
+            region: string;
+            /**
+             * Town
+             * @description The town; empty where hz can't name it.
+             * @default
+             */
+            town: string;
+        };
+        /**
+         * PlaceDevice
+         * @description A device hz has heard of; never where another one than this is.
+         */
+        PlaceDevice: {
+            /**
+             * Id
+             * @description What `forget` takes.
+             */
+            id: string;
+            /**
+             * Jobs
+             * @description Whether jobs and alerts use its place and clock.
+             */
+            jobs: boolean;
+            /**
+             * Know
+             * @description Whether hz may know where it is.
+             */
+            know: boolean;
+            /**
+             * Name
+             * @description What kind of device it is.
+             */
+            name: string;
+            /**
+             * This
+             * @description Whether it is the one you are on.
+             */
+            this: boolean;
+            /**
+             * Used
+             * @description When you last used it.
+             */
+            used?: string | null;
+        };
+        /**
          * PlaceFault
          * @description What went wrong at a place the last time.
          */
@@ -23828,6 +24022,70 @@ export interface components {
              * @description The tools that are gone, as words.
              */
             went?: string[];
+        };
+        /**
+         * PlaceSaid
+         * @description One of the two places, in words.
+         */
+        PlaceSaid: {
+            /**
+             * Clock
+             * @description Its time zone.
+             */
+            clock: string;
+            /**
+             * Known
+             * @description Whether hz knows it now.
+             */
+            known: boolean;
+            /**
+             * Note
+             * @description How it stands, in one sentence.
+             */
+            note: string;
+            /** @description The place, or the last one known. */
+            place?: components["schemas"]["Place"] | null;
+            /**
+             * Time
+             * Format: date-time
+             * @description What its clock shows now.
+             */
+            time: string;
+        };
+        /**
+         * PlacesView
+         * @description Where you are and where the workspace is.
+         */
+        PlacesView: {
+            /**
+             * Devices
+             * @description The devices hz has heard of, the last used first.
+             */
+            devices: components["schemas"]["PlaceDevice"][];
+            /**
+             * Same Time
+             * @description Whether both clocks show the same now.
+             */
+            same_time: boolean;
+            /**
+             * Tell Others
+             * @description Whether other programs may hear the workspace's town.
+             */
+            tell_others: boolean;
+            /**
+             * Together
+             * @description Whether both are one place.
+             */
+            together: boolean;
+            /**
+             * Towns
+             * @description Whether hz has its list of towns, so that it can name one.
+             */
+            towns: boolean;
+            /** @description Where the Mac is on which this workspace runs. */
+            workspace: components["schemas"]["PlaceSaid"];
+            /** @description Where you are, by the device you are on. */
+            you: components["schemas"]["PlaceSaid"];
         };
         /**
          * PlainNotes
@@ -33303,6 +33561,33 @@ export interface components {
             os_version?: string | null;
         };
         /**
+         * WorkspaceTown
+         * @description What another program hears: the workspace's town, and nothing of the person.
+         */
+        WorkspaceTown: {
+            /**
+             * Clock
+             * @description The time zone of the workspace.
+             */
+            clock: string;
+            /**
+             * Country
+             * @description The country.
+             * @default
+             */
+            country: string;
+            /**
+             * Known
+             * @description Whether it is known and told to other programs.
+             */
+            known: boolean;
+            /**
+             * Town
+             * @description The town; empty when it is not known, or has no name here.
+             */
+            town: string;
+        };
+        /**
          * WorkspaceVersion
          * @description Version facts read on this request, with missing evidence represented as null.
          */
@@ -36610,6 +36895,40 @@ export interface components {
              */
             topic?: string | null;
         };
+        /** system_place_forget_Input */
+        system_place_forget_Input: {
+            /**
+             * Device
+             * @description Which device, or `workspace` for this Mac; this device when left out.
+             */
+            device?: string | null;
+        };
+        /** system_place_switch_Input */
+        system_place_switch_Input: {
+            /**
+             * Device
+             * @description Which device, as `show` lists it; this one when left out.
+             */
+            device?: string | null;
+            /**
+             * Jobs
+             * @description Whether jobs and alerts use its place and clock.
+             */
+            jobs?: boolean | null;
+            /**
+             * Know
+             * @description Whether hz may know where the device is; off forgets it.
+             */
+            know?: boolean | null;
+        };
+        /** system_place_tell_others_Input */
+        system_place_tell_others_Input: {
+            /**
+             * Tell
+             * @description Whether other programs may hear the workspace's town.
+             */
+            tell: boolean;
+        };
         /** system_runner_chat_propose_release_draft_share_Input */
         system_runner_chat_propose_release_draft_share_Input: {
             /**
@@ -37163,8 +37482,12 @@ export type SchemaParticipant = components['schemas']['Participant'];
 export type SchemaPersonalArtifact = components['schemas']['PersonalArtifact'];
 export type SchemaPersonalArtifacts = components['schemas']['PersonalArtifacts'];
 export type SchemaPiece = components['schemas']['Piece'];
+export type SchemaPlace = components['schemas']['Place'];
+export type SchemaPlaceDevice = components['schemas']['PlaceDevice'];
 export type SchemaPlaceFault = components['schemas']['PlaceFault'];
 export type SchemaPlaceRefreshed = components['schemas']['PlaceRefreshed'];
+export type SchemaPlaceSaid = components['schemas']['PlaceSaid'];
+export type SchemaPlacesView = components['schemas']['PlacesView'];
 export type SchemaPlainNotes = components['schemas']['PlainNotes'];
 export type SchemaPlaybookDoc = components['schemas']['PlaybookDoc'];
 export type SchemaPlaybookList = components['schemas']['PlaybookList'];
@@ -37419,6 +37742,7 @@ export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
 export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
+export type SchemaWorkspaceTown = components['schemas']['WorkspaceTown'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceView = components['schemas']['WorkspaceView'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
@@ -37582,6 +37906,9 @@ export type SchemaSystemConnectorDisconnectInput = components['schemas']['system
 export type SchemaSystemConnectorOpenInput = components['schemas']['system_connector_open_Input'];
 export type SchemaSystemConnectorStoreSecretInput = components['schemas']['system_connector_store_secret_Input'];
 export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
+export type SchemaSystemPlaceForgetInput = components['schemas']['system_place_forget_Input'];
+export type SchemaSystemPlaceSwitchInput = components['schemas']['system_place_switch_Input'];
+export type SchemaSystemPlaceTellOthersInput = components['schemas']['system_place_tell_others_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
@@ -47944,6 +48271,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tested"];
+                };
+            };
+        };
+    };
+    system_place_forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_forget_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+        };
+    };
+    system_place_switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_switch_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_tell_others: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_tell_others_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_town: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceTown"];
                 };
             };
         };

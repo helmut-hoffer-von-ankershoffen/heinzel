@@ -16616,7 +16616,7 @@
                 "type": "null"
               }
             ],
-            "description": "The town whose weather hz knows, never an address.",
+            "description": "The town of that Mac, never an address and never where you are.",
             "title": "Town"
           }
         },
@@ -26019,6 +26019,137 @@
         "title": "Piece",
         "type": "object"
       },
+      "Place": {
+        "description": "A place as hz tells it: the town, and its middle for the weather.",
+        "properties": {
+          "age": {
+            "default": "now",
+            "description": "Whether it is so now, was so earlier, or is only the last one known.",
+            "enum": [
+              "now",
+              "earlier",
+              "last"
+            ],
+            "title": "Age",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was measured; none for one set by hand.",
+            "title": "At"
+          },
+          "country": {
+            "default": "",
+            "description": "The country, in words.",
+            "title": "Country",
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Of the middle of the town; else rounded to one decimal.",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Of the middle of the town; else rounded to one decimal.",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude",
+            "type": "number"
+          },
+          "near": {
+            "default": false,
+            "description": "Whether it is only near that town.",
+            "title": "Near",
+            "type": "boolean"
+          },
+          "on": {
+            "default": "",
+            "description": "The kind of device it is from, such as “an iPhone”.",
+            "title": "On",
+            "type": "string"
+          },
+          "region": {
+            "default": "",
+            "description": "The state or region.",
+            "title": "Region",
+            "type": "string"
+          },
+          "town": {
+            "default": "",
+            "description": "The town; empty where hz can't name it.",
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "Place",
+        "type": "object"
+      },
+      "PlaceDevice": {
+        "description": "A device hz has heard of; never where another one than this is.",
+        "properties": {
+          "id": {
+            "description": "What `forget` takes.",
+            "title": "Id",
+            "type": "string"
+          },
+          "jobs": {
+            "description": "Whether jobs and alerts use its place and clock.",
+            "title": "Jobs",
+            "type": "boolean"
+          },
+          "know": {
+            "description": "Whether hz may know where it is.",
+            "title": "Know",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What kind of device it is.",
+            "title": "Name",
+            "type": "string"
+          },
+          "this": {
+            "description": "Whether it is the one you are on.",
+            "title": "This",
+            "type": "boolean"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When you last used it.",
+            "title": "Used"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "this",
+          "know",
+          "jobs"
+        ],
+        "title": "PlaceDevice",
+        "type": "object"
+      },
       "PlaceFault": {
         "description": "What went wrong at a place the last time.",
         "properties": {
@@ -26107,6 +26238,103 @@
           "said"
         ],
         "title": "PlaceRefreshed",
+        "type": "object"
+      },
+      "PlaceSaid": {
+        "description": "One of the two places, in words.",
+        "properties": {
+          "clock": {
+            "description": "Its time zone.",
+            "title": "Clock",
+            "type": "string"
+          },
+          "known": {
+            "description": "Whether hz knows it now.",
+            "title": "Known",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "How it stands, in one sentence.",
+            "title": "Note",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Place"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place, or the last one known."
+          },
+          "time": {
+            "description": "What its clock shows now.",
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "known",
+          "clock",
+          "time",
+          "note"
+        ],
+        "title": "PlaceSaid",
+        "type": "object"
+      },
+      "PlacesView": {
+        "description": "Where you are and where the workspace is.",
+        "properties": {
+          "devices": {
+            "description": "The devices hz has heard of, the last used first.",
+            "items": {
+              "$ref": "#/components/schemas/PlaceDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "same_time": {
+            "description": "Whether both clocks show the same now.",
+            "title": "Same Time",
+            "type": "boolean"
+          },
+          "tell_others": {
+            "description": "Whether other programs may hear the workspace's town.",
+            "title": "Tell Others",
+            "type": "boolean"
+          },
+          "together": {
+            "description": "Whether both are one place.",
+            "title": "Together",
+            "type": "boolean"
+          },
+          "towns": {
+            "description": "Whether hz has its list of towns, so that it can name one.",
+            "title": "Towns",
+            "type": "boolean"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/PlaceSaid",
+            "description": "Where the Mac is on which this workspace runs."
+          },
+          "you": {
+            "$ref": "#/components/schemas/PlaceSaid",
+            "description": "Where you are, by the device you are on."
+          }
+        },
+        "required": [
+          "you",
+          "workspace",
+          "together",
+          "same_time",
+          "devices",
+          "tell_others",
+          "towns"
+        ],
+        "title": "PlacesView",
         "type": "object"
       },
       "PlainNotes": {
@@ -42219,6 +42447,39 @@
         "title": "WorkspaceMachine",
         "type": "object"
       },
+      "WorkspaceTown": {
+        "description": "What another program hears: the workspace's town, and nothing of the person.",
+        "properties": {
+          "clock": {
+            "description": "The time zone of the workspace.",
+            "title": "Clock",
+            "type": "string"
+          },
+          "country": {
+            "default": "",
+            "description": "The country.",
+            "title": "Country",
+            "type": "string"
+          },
+          "known": {
+            "description": "Whether it is known and told to other programs.",
+            "title": "Known",
+            "type": "boolean"
+          },
+          "town": {
+            "description": "The town; empty when it is not known, or has no name here.",
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "known",
+          "town",
+          "clock"
+        ],
+        "title": "WorkspaceTown",
+        "type": "object"
+      },
       "WorkspaceVersion": {
         "description": "Version facts read on this request, with missing evidence represented as null.",
         "properties": {
@@ -48262,6 +48523,83 @@
           "platform"
         ],
         "title": "system_notify_push_register_Input",
+        "type": "object"
+      },
+      "system_place_forget_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which device, or `workspace` for this Mac; this device when left out.",
+            "title": "Device"
+          }
+        },
+        "title": "system_place_forget_Input",
+        "type": "object"
+      },
+      "system_place_switch_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which device, as `show` lists it; this one when left out.",
+            "title": "Device"
+          },
+          "jobs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether jobs and alerts use its place and clock.",
+            "title": "Jobs"
+          },
+          "know": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether hz may know where the device is; off forgets it.",
+            "title": "Know"
+          }
+        },
+        "title": "system_place_switch_Input",
+        "type": "object"
+      },
+      "system_place_tell_others_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "tell": {
+            "description": "Whether other programs may hear the workspace's town.",
+            "title": "Tell",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tell"
+        ],
+        "title": "system_place_tell_others_Input",
         "type": "object"
       },
       "system_runner_chat_propose_release_draft_share_Input": {
@@ -63725,6 +64063,176 @@
           }
         },
         "summary": "Record a test notice, report each way it can reach you, and exit 1 if nothing pops it up.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/forget": {
+      "post": {
+        "description": "Forget the place of a device, or of the workspace, at once.",
+        "operationId": "system_place_forget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_forget_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget the place of a device, or of the workspace, at once.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/show": {
+      "get": {
+        "description": "Show where you are and where this workspace runs, with the clock of each.",
+        "operationId": "system_place_show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show where you are and where this workspace runs, with the clock of each.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/switch": {
+      "post": {
+        "description": "Change whether hz knows where a device is, and whether your jobs and alerts use it.",
+        "operationId": "system_place_switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_switch_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change whether hz knows where a device is, and whether your jobs and alerts use it.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/tell-others": {
+      "post": {
+        "description": "Change whether other programs, such as an agent over MCP, may hear the workspace's town.",
+        "operationId": "system_place_tell_others",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_tell_others_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change whether other programs, such as an agent over MCP, may hear the workspace's town.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/town": {
+      "get": {
+        "description": "Tell the town and the time zone this workspace runs in; never where its person is.",
+        "operationId": "system_place_town",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceTown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tell the town and the time zone this workspace runs in; never where its person is.",
         "tags": [
           "system"
         ]

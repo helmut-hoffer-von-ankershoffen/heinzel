@@ -5013,6 +5013,7 @@ $ hz system [OPTIONS] COMMAND [ARGS]...
 * `layer`: (expert) Show the layer plugins installed...
 * `modules`: (expert) List every module and the lets it...
 * `notify`: (expert) Pop up what deserves your...
+* `place`: Where you are and where this workspace...
 * `plugin`: (expert) Find, add, remove, enable,...
 * `prerequisite`: (expert) Inspect and prepare the external...
 * `release`: (expert) Ask where Heinzelmännchen was...
@@ -6630,6 +6631,116 @@ $ hz system notify test [OPTIONS]
 **Options**:
 
 * `--native / --no-native`: Pop it up through the native notifier now too, as the web app&#x27;s test button does.  [default: no-native]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz system place`
+
+Where you are and where this workspace runs, for the weather, the time and your Heinzels.
+
+**Usage**:
+
+```console
+$ hz system place [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `forget`: Forget the place of a device, or of the...
+* `show`: Show where you are and where this...
+* `switch`: Change whether hz knows where a device is,...
+* `tell-others`: Change whether other programs, such as an...
+* `town`: (expert) Tell the town and the time zone...
+
+#### `hz system place forget`
+
+Forget the place of a device, or of the workspace, at once.
+
+**Usage**:
+
+```console
+$ hz system place forget [OPTIONS]
+```
+
+**Options**:
+
+* `--device <str>`: Which device, or `workspace` for this Mac; this device when left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place show`
+
+Show where you are and where this workspace runs, with the clock of each.
+
+**Usage**:
+
+```console
+$ hz system place show [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place switch`
+
+Change whether hz knows where a device is, and whether your jobs and alerts use it.
+
+**Usage**:
+
+```console
+$ hz system place switch [OPTIONS]
+```
+
+**Options**:
+
+* `--know / --no-know`: Whether hz may know where the device is; off forgets it.
+* `--jobs / --no-jobs`: Whether jobs and alerts use its place and clock.
+* `--device <str>`: Which device, as `show` lists it; this one when left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place tell-others`
+
+Change whether other programs, such as an agent over MCP, may hear the workspace&#x27;s town.
+
+**Usage**:
+
+```console
+$ hz system place tell-others [OPTIONS] {tell}
+```
+
+**Arguments**:
+
+* `tell <bool>`: Whether other programs may hear the workspace&#x27;s town.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place town`
+
+(expert) Tell the town and the time zone this workspace runs in; never where its person is.
+
+**Usage**:
+
+```console
+$ hz system place town [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

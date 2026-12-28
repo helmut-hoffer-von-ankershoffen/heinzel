@@ -12,6 +12,7 @@ import { CHANNEL_KEY } from "@/features/runtime/updates/channel";
 import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { PlacesPane } from "@/place/Places";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { SchemaValue } from "./SchemaValue";
 import { controlFor, type JsonSchema, toToml, unwrap } from "./settingSchema";
@@ -26,12 +27,22 @@ function asConfig(value: unknown): string {
 }
 
 const AUTO_UPDATE = "hz.auto_update";
+const PLACE = "system.place.workspace";
 
 export function Row({ setting }: { setting: SchemaSettingInfo }) {
   const key = `${setting.section}.${setting.key}`;
   if (key === AUTO_UPDATE) return <AutoUpdateRow setting={setting} />;
   if (key === TEAM_SHORT_NAME_KEY) return <TeamShortNameRow setting={setting} />;
   if (key === CHANNEL_KEY) return <UpdateChannelRow setting={setting} />;
+  if (key === PLACE)
+    return (
+      <>
+        <li className="border-b border-border/70 py-4">
+          <PlacesPane />
+        </li>
+        <SettingRowEditor setting={setting} managed={null} />
+      </>
+    );
   return <SettingRowEditor setting={setting} managed={null} />;
 }
 

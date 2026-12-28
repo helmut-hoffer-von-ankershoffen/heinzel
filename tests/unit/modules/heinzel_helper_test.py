@@ -55,7 +55,10 @@ def helps(info: AgentInfo) -> bool:
 
 
 def task_of(messages: list[ModelMessage]) -> str:
-    return str(messages[0].parts[-1].content).split("\n")[1]
+    lines = str(messages[0].parts[-1].content).split("\n")
+    assert lines[0].startswith("Right now. ")  # both clocks, and no town (ADR 0251)
+    assert "place" not in lines[0]
+    return lines[2]
 
 
 def ask_helpers(*tasks: str, **more) -> ModelResponse:
