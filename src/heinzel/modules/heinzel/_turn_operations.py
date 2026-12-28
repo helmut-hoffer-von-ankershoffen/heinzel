@@ -6,6 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_room",
     "heinzel.modules.heinzel._context_operations",
+    "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._next_in_line",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._stop_now",
@@ -24,6 +25,7 @@ from pydantic import Field
 from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._context_operations import register_context_operations
+from heinzel.modules.heinzel._job_reader import as_seen
 from heinzel.modules.heinzel._next_in_line import hand_on
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
@@ -54,7 +56,7 @@ def register_turn_operations(module: Module) -> None:
             answer = run_answer(service.answer(session_id, request_id))
         hand_on(service, crud, answer)
         room.ahead(session_id)
-        return answer
+        return answer.model_copy(update={"message": as_seen(crud, [answer.message])[0]})
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def chat_turn_state(service: UserChatService, session_id: Identity, request_id: Request) -> UserTurnState:

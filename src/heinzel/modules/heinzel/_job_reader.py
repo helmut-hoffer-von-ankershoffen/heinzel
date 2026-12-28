@@ -53,6 +53,11 @@ def is_the_owner(current: "CurrentUser") -> bool:
     return context.principal == current.owner() and is_the_person(context.authentication)
 
 
+def as_seen(crud: "SessionCrud", messages: "Sequence[SessionMessage]") -> "list[SessionMessage]":
+    """The messages as they are for the app, which draws the pictures of an answer; elsewhere with words for them."""
+    return [*messages] if crud.repository.authentication in PRESSES else [_in_words(each) for each in messages]
+
+
 def for_its_reader(
     crud: "SessionCrud", session: str, events: "Sequence[SessionEvent]", page: "Sequence[SessionEvent]"
 ) -> "list[SessionMessage]":
@@ -62,8 +67,7 @@ def for_its_reader(
     if any(message.attachment_ids for message in read):
         along = ThingJournal(crud, session).beside([message.attachment_ids for message in read], events)
         read = [each.model_copy(update={"things": its}) for each, its in zip(read, along, strict=True)]
-    if crud.repository.authentication not in PRESSES:  # only the app draws the pictures of an answer (ADR 0257)
-        read = [_in_words(each) for each in read]
+    read = as_seen(crud, read)
     if not is_the_person(crud.repository.authentication):
         return [_kept(message.model_copy(update={"pointed": []})) for message in read]
     return with_made(crud, session, events, read)
