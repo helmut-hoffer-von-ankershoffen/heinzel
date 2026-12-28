@@ -84,6 +84,10 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "unit/modules/heinzel_between_chats_test.py::test_switched_off_there_the_next_request_is_refused_and_an_open_one_no_longer_stands"
 fails = "KeyError: 'code'"
 
+["src/heinzel/modules/heinzel/_between_chats.py:_may_say"]
+test = "unit/modules/heinzel_between_chats_test.py::test_a_word_about_signing_in_or_another_place_is_none_that_birch_can_say"
+fails = "KeyError: 'code'"
+
 ["src/heinzel/modules/heinzel/_between_reach.py:refusal"]
 test = "unit/modules/heinzel_between_chats_test.py::test_nothing_slips_through_beside_an_allowed_name"
 fails = "AssertionError: assert None is not None"

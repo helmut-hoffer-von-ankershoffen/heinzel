@@ -65,7 +65,7 @@ from heinzel.modules.heinzel._between_models import (
 from heinzel.modules.heinzel._between_notes import Copies, NoteFiles, digest
 from heinzel.modules.heinzel._between_reach import Here
 from heinzel.modules.heinzel._between_rounds import Asking, Cargo, Rounds, SaidNoError, Visits
-from heinzel.modules.heinzel._between_store import Connection, Store, opens_chats
+from heinzel.modules.heinzel._between_store import Connection, Store, living, opens_chats
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._mood_journal import mood_words
@@ -529,19 +529,11 @@ class Between(WorkspaceDoors):
         pages = {(each.workspace, each.session): each for each in self._crew.pages()}
         crew = {each.folder for each in joined if self.of_the_crew(each.folder)}
         opens = {each.id for each in joined if opens_chats(each, self.store.chats(each.id))}
-        taken, theirs = self._ever_here(), list[tuple[Connection, Person]]()
-        for there in reversed(joined):  # the oldest connection first
-            for each in there.people or []:
-                if each.id not in taken:
-                    taken.add(each.id)
-                    theirs.append((there, each))
-        place = {there.id: number for number, there in enumerate(joined)}
-        theirs.sort(key=lambda one: place[one[0].id])
         return [
             _neighbour(
                 there, each, pages.get((there.folder, each.id)), believed=there.folder in crew, chats=there.id in opens
             )
-            for there, each in theirs
+            for there, each in living(joined, self._ever_here())
         ]
 
     def _ever_here(self) -> set[str]:

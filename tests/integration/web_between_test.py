@@ -156,7 +156,7 @@ def slowly(first: bytes, drop: bytes = b"") -> Iterator[int]:
         with near, contextlib.suppress(OSError):
             near.recv(65536)
             near.sendall(first)
-            while not over.wait(0.02):
+            while not over.wait(scaled(0.02)):
                 near.sendall(drop)
 
     with socket.create_server(("127.0.0.1", 0)) as listener:

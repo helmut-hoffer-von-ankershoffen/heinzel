@@ -148,6 +148,17 @@ def opens_chats(connection: Connection, chats: ChatsStand) -> bool:
     return connection.joined and connection.shares == "everything" and chats.there and not chats.shut
 
 
+def living(joined: list[Connection], here: set[str]) -> Generator[tuple[Connection, Person]]:
+    """Who lives in which of these workspaces: nobody of `here`, and each only where the oldest connection has it.
+
+    Yields:
+        A connection and one Heinzel of it, in the order of `joined`, which has the newest first.
+    """
+    homes = {each.id: there.id for there in joined for each in there.people or [] if each.id not in here}
+    for there in joined:
+        yield from ((there, each) for each in there.people or [] if homes.get(each.id) == there.id)
+
+
 class Store:
     """Everything about connections but their keys."""
 
