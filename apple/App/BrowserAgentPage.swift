@@ -136,9 +136,10 @@ struct BrowserAgentPage {
 
     /// Fields, what they are called, what they hold, and which of them only the person may see.
     ///
-    /// One function says what a field is called, `naming`: the reader shows no name that did not come from it, and `secret`
-    /// judges all of it. So a new way to name a field goes in there and is checked by that. In doubt a field is secret: one
-    /// that nothing names is, and so is one with a card number in it, whatever its name.
+    /// One function says what a field is called, `naming`: the reader shows no name that did not come from it, and `judge`
+    /// puts it into the one list that every rule reads, with the attributes and what stands around the field. So a new way
+    /// to name a field goes in there and is checked by that. In doubt a field is secret: one that nothing names is, one
+    /// whose names only say "code", "key" or "digits", and one with a card number in it, whatever its name.
     private static let library = #"""
     const cut = (value, limit = 200) => String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, limit);
     const inputType = (el) => el.localName === "input" ? cut(el.type).toLowerCase() : "";
@@ -153,6 +154,10 @@ struct BrowserAgentPage {
     const flat = (node) => Array.from(node.localName === "slot" && node.assignedNodes().length ? node.assignedNodes() :
         (node.shadowRoot || node).childNodes);
     const over = (node) => node.assignedSlot || node.parentNode || node.host || null;
+    const inField = (node) => {
+        for (; node; node = over(node)) if (node.nodeType === 1 && editable(node)) return true;
+        return false;
+    };
     // Every element below a root, open shadow trees included.
     const every = function* (root) {
         for (const el of root.querySelectorAll("*")) {
@@ -190,7 +195,7 @@ struct BrowserAgentPage {
         if (!el.labels && root.querySelectorAll && ((editable(el) && whole(el)) || component(el)))
             labels = Array.from(root.querySelectorAll("label")).filter((label) => label.contains(el) || (el.id && label.htmlFor === el.id));
         const labelled = pointed("aria-labelledby", "ariaLabelledByElements");
-        const said = (list) => cut(list.filter((label) => !editable(label)).map(words).join(" "), 2000);
+        const said = (list) => cut(list.filter((label) => !inField(label)).map(words).join(" "), 2000);
         const given = (name) => cut(el.getAttribute(name), 2000);
         const text = (label) => cut(`${label.textContent} ${label.getAttribute("aria-label") || ""} ${label.getAttribute("title") || ""}`, 2000);
         return {
@@ -219,12 +224,14 @@ struct BrowserAgentPage {
         return `${text} ${apart}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
     };
     const PASSWORD = /passw|pass ?(?:word|wort|code|phrase|key)|kennwort|geheim|(?:^|[^a-z])(?:pwd|pin|pin ?code)(?:[^a-z]|$)/;
-    const CODE = /(?:^|[^a-z])(?:otp|totp|mfa|2 ?fa|m?tan)(?:[^a-z]|$)|one ?time|(?:verification|security|auth(?:entication|enticator|orization)?|sms|login|access|confirmation|recovery|backup) ?code/;
+    const CODE = /(?:^|[^a-z])(?:otp|totp|mfa|2 ?fa|m?tan)(?:[^a-z]|$)|one ?time|authenticator|(?:verification|security|auth(?:entication|orization)?|sms|login|access|confirmation|recovery|backup) ?code/;
     const CARD = /card ?(?:num|no|nr|code|verif|security)|(?:credit|debit|kredit|giro|bank) ?(?:card|karte)|karten? ?(?:nummer|nr)|pru?e?f(?:nummer|ziffer)|(?:^|[^a-z])(?:cvc|cvv|csc|cvn|ccnum|cc ?(?:number|num|no|csc|cvc))(?:[^a-z]|$)/;
-    const KEY = /(?:api|app|access|secret|private|license|licence|encryption|signing|ssh|gpg|pgp|product|recovery|master|service) ?keys?(?:[^a-z]|$)|secret(?!ar)|tokens?(?:[^a-z]|$)|mnemonic|(?:seed|recovery|backup) ?(?:phrase|words)|schlu?e?ssel/;
-    // A name that says only "code" or "key" leaves it open; these codes are none.
-    const OPEN = /(?:codes?|(?:^|[^a-z])keys?)(?:[^a-z]|$)/;
-    const KNOWN = /(?:^|[^a-z])(?:post|postal|zip|country|area|dial(?:l?ing)?|source|language|currency|bar|qr) ?codes?/g;
+    const KEY = /(?:api|app|auth|access|client|session|activation|secret|private|license|licence|encryption|signing|ssh|gpg|pgp|product|recovery|master|service) ?keys?(?:[^a-z]|$)|secret(?!ar)|tokens?(?:[^a-z]|$)|mnemonic|(?:seed|recovery|backup) ?(?:phrase|words)|schlu?e?ssel/;
+    // A name that says only "code", "key" or "digits" leaves it open; these codes, and the keys of a keyboard, are none.
+    const OPEN = /(?:codes?|(?:^|[^a-z])keys?|digits?|ziffern?|stellige[nrs]?)(?:[^a-z]|$)/;
+    const KNOWN = /(?:^|[^a-z])(?:(?:post|postal|zip|country|area|dial(?:l?ing)?|source|language|currency|bar|qr) ?codes?|(?:arrow|cursor|tab|esc|escape|space|shift|(?:the|press) (?:enter|return)) ?keys?)(?![a-z])/g;
+    // Of a field's own names only: as a class, "card" is a part of the layout.
+    const ALONE = /(?:^|[^a-z])(?:pass|card)(?:[^a-z]|$)/;
     // 13 to 19 digits whose last one checks the others, as on every payment card; more digits may stand beside them.
     const checks = (digits) => Array.from(digits).reverse().reduce((sum, digit, at) =>
         sum + (at % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][digit] : Number(digit)), 0) % 10 === 0;
@@ -258,13 +265,18 @@ struct BrowserAgentPage {
             if (scope.querySelector("input[autocomplete~='one-time-code' i]") || (short(el) && (boxes >= 4 || (numeric && boxes >= 3)))) return "one-time-code";
         }
         const { shown, behind, described } = naming(el);
-        const attributes = Array.from(el.attributes).filter(({ name }) => name !== "value" && name !== "style").map(({ value }) => cut(value, 2000));
-        const all = plain([...attributes, ...shown, ...behind, ...described, ...(whole(el) ? around(el) : [])]);
+        const own = ["name", "id", "label"].map((name) => cut(el.getAttribute(name), 2000)).concat(shown, behind);
+        // A handler is a script of the page and names nothing.
+        const attributes = Array.from(el.attributes).filter(({ name }) => name !== "value" && name !== "style" && !name.startsWith("on")).map(({ value }) => cut(value, 2000));
+        const names = [...own, ...attributes, ...described, ...(whole(el) ? around(el) : [])];
+        const all = plain(names);
         const tokens = cut(el.getAttribute("autocomplete")).toLowerCase().split(/\s+/);
         if (PASSWORD.test(all)) return "password";
         if (tokens.includes("one-time-code") || CODE.test(all)) return "one-time-code";
         if (tokens.some((token) => token.startsWith("cc-")) || CARD.test(all)) return "payment-card";
-        if (KEY.test(all) || OPEN.test(plain([...shown, ...behind]).replace(KNOWN, " "))) return "key";
+        if (KEY.test(all) || ALONE.test(plain(own))) return "key";
+        // Each name by itself: "Country" beside "code" is no country code.
+        if (names.some((name) => OPEN.test(plain([name]).replace(KNOWN, " ")))) return "key";
         if (!whole(el)) return null;
         if (cardNumber(el.localName === "select" ? Array.from(el.options).map((option) => `${option.label}\n${option.value}`).join("\n") : held(el))) return "payment-card";
         return /\p{L}/u.test(shown.find(Boolean) || "") ? null : "unnamed";
