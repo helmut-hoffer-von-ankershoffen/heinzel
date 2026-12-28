@@ -47,10 +47,11 @@ NONE: Final = "none"
 """What to say where a model tells no version, or takes no effort."""
 _SHOWN: Final = 10
 _HOW: Final = (
-    "Judge by what the work needs, not by how it sounds. Small and cheap (low effort) for fetching, counting, "
-    "reminding, passing on. The middle one (medium effort) for judging, comparing, writing, long reading. The "
-    "strongest (high effort) only where a mistake is dear, like money, health, contracts. It runs again and again, so "
-    "take the smallest that does it well. A model or effort your person named wins"
+    "Judge by what the work needs, not by how it sounds. The smallest and cheapest (low effort) for fetching, "
+    "counting, reminding, passing on: it does these reliably, so never take more to be safe. The middle one (medium "
+    "effort) for judging, comparing, writing, long reading. The strongest (high effort) only where a mistake is dear, "
+    "like money, health, contracts. It runs again and again, so what is too big costs every time. A model or effort "
+    "your person named wins"
 )
 
 

@@ -35,7 +35,7 @@ const FRAME = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm
 function Portrait({ heinzel, children }: { heinzel: NewHeinzel; children: ReactNode }) {
   return (
     <div className="flex items-center gap-4">
-      <HeinzelAvatar view="full" {...appearanceLook(heinzel.appearance)} className="h-24 w-auto shrink-0" />
+      <HeinzelAvatar view="full" {...appearanceLook(heinzel.appearance)} className="h-20 w-auto shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
     </div>
   );
@@ -101,7 +101,7 @@ export function NewHeinzelCard({
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
         </div>
       ))}
-      <ul className="flex flex-col gap-1.5">
+      <ul className="flex flex-col gap-1">
         {jobs.map((job) => (
           <Fact key={job.job_id} icon={Clock}>
             {timeWords(job, jobs.length === 1)}

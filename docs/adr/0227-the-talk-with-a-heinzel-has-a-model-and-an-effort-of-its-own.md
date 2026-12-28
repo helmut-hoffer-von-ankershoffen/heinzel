@@ -5,7 +5,7 @@ implementation: built
 decision-makers: owner (behaviour), architect (shape)
 amends: 0158
 amends-0158: a model can be chosen by the chat input again, for the talk alone; Claude Code gets an effort; and a Heinzel changes the effort of its own talk, up to High
-related: 0159, 0180, 0193, 0198, 0202, 0203
+related: 0159, 0180, 0193, 0198, 0202, 0203, 0256
 ---
 
 # 0227: The talk with a Heinzel has a model and an effort of its own
@@ -74,9 +74,8 @@ watches.
     levels and an effort above High it can't even suggest, unless the person spoke of it, and then it is always a card:
     no reading of a message is sure enough for the dearest in every run. After words of somebody else each of them is a
     card. Nothing it finds by itself takes the place of a card with the person's own wish.
-12. **No run fails for its model.** Where it is not offered any more, the same family under a new number does it, else
-    the family beside it, else the middle level, but never the dearest in the place of another. An effort the model
-    doesn't take becomes the nearest below. A choice for one way to the AI carries nothing over to another. The report
+12. **No run fails for its model.** Where it is not offered any more, the next higher one does it. ADR 0256 says which,
+    and how long a job stays on its version. A choice for one way to the AI carries nothing over to another. The report
     says it once, and the job's page as long as it is so.
 13. **What costs clearly more is said before it is saved.** `job-model` compares the choice with what the job runs on
     now, at list prices. Where hz has none, the order of the families decides, and else hz says that it doesn't know.

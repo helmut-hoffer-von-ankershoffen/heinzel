@@ -793,6 +793,49 @@ async function watch(options) {
   await context.close();
 }
 
+/** Every job says by name what it runs on: one that somebody chose, one from before, and one whose version is gone. */
+async function ranOn(options) {
+  const named = (words, more = {}) => ({ words, now: null, chosen: "", why: "", instead: "", problem: null, ...more });
+  const GONE = "Sonnet 5.5 is not offered any more, so it runs on Sonnet 5.6, medium.";
+  const view = (job, runs_on, hours) => ({ job, state: "on", next_run: at(hours), last_run: run("run-1"), runs_on });
+  const hz = workspace({
+    jobs: [
+      view(meals, named("Haiku 5.5, the effort Claude Code sets itself"), 2),
+      view(talks, named("Opus 5.6, high", { chosen: "Opus 5.6, high", why: "A wrong question hurts." }), 4),
+      view(
+        blog,
+        named("Sonnet 5.6, medium", { chosen: "Sonnet 5.5, medium", why: "It judges a page.", instead: GONE }),
+        5,
+      ),
+    ],
+  });
+  hz.now.runs = [
+    run("run-1", { ran_on: runsOn("claude-sonnet-5-6", "Sonnet 5.6", "medium") }),
+    run("run-0", { ran_on: runsOn("claude-sonnet-5-5", "Sonnet 5.5", "medium") }),
+  ];
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "ran-on", hz });
+  await rowOf(page, meals.title).getByText("Runs on Haiku 5.5, the effort Claude Code sets itself").waitFor();
+  await rowOf(page, talks.title).getByText("Runs on Opus 5.6, high").waitFor();
+  const card = rowOf(page, blog.title);
+  await card.getByText(GONE).waitFor();
+  await sound("list");
+  await openRow(press, card, blog.title);
+  await card.getByText("Chosen for it: Sonnet 5.5, medium").waitFor();
+  await card.getByText("Why this one: It judges a page.").waitFor();
+  for (const [index, words] of ["Ran on Sonnet 5.6 · Medium", "Ran on Sonnet 5.5 · Medium"].entries()) {
+    await press(
+      card
+        .locator("details > summary")
+        .filter({ hasText: / at \d\d:\d\d/ })
+        .nth(index),
+    );
+    await card.getByText(words).waitFor();
+  }
+  await sound("open");
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 /** Pip may use a place by its name: first it only looks, then it also prepares changes, each yes on a card. */
 async function place(options) {
   const names = [
@@ -1036,6 +1079,10 @@ const kuno = {
       tell: "every-time",
       today: false,
       thinking: null,
+      runs_on: {
+        ...{ model: "claude-haiku-4-5", title: "Haiku 4.5", effort: "low", access: null, tier: "low" },
+        why: "It only tells the time.",
+      },
     },
   ],
 };
@@ -1571,6 +1618,7 @@ try {
               day,
               held,
               watch,
+              ranOn,
               place,
               today,
               change,
