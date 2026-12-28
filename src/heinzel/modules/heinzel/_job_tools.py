@@ -296,7 +296,7 @@ class JobTools:
             rights=self._rights,
             run=run,
             turn=turn,
-            heard=self._heard_a_stranger,
+            heard=self._heard_others,
             hears_all=hears_all,
             repeats=self.repeats_a_stranger,
         )
@@ -471,8 +471,7 @@ class JobTools:
 
     def _name(self) -> str:
         """What the person calls this Heinzel, for hz's line in this chat; it never stops a change."""
-        by_name = ("", "name") not in self._hidden
-        return called(self._journal.crud, self._session, self._message, by_name=by_name)
+        return called(self._journal.crud, self._session, self._message, by_name=("", "name") not in self._hidden)
 
     def knows(self, name: str) -> bool:
         """Whether it is one of `names`, also written like the other tools of a turn, `heinzel:propose`."""
@@ -599,7 +598,6 @@ class JobTools:
 
     def _card(self, change: OtherChange, fields: "dict[str, Any]", times: "NewTimes", *, itself: bool = False) -> str:
         """A change of another one, or a start of its own job (`itself`), on a card in this chat."""
-        heard = self._heard_a_stranger()
         others = Others(self._journal, self._session, hears_all=self._hears_all)
         ask = others.propose(
             change.name,
@@ -608,7 +606,7 @@ class JobTools:
             times,
             change.state,
             until=change.until,
-            after_reading=heard,
+            after_reading=self._heard_a_stranger(),
             itself=itself,
         )
         if (other := ask.other) is None:  # a question about another one always says about whom
@@ -663,6 +661,10 @@ class JobTools:
         )
 
     def _heard_a_stranger(self) -> bool:
+        """Whether what this turn changes waits for its person."""
+        return self._heard_others()
+
+    def _heard_others(self) -> bool:
         """Whether words somebody else may have written are in this turn; an older hz in memory can't tell."""
         heard = self._rights is not None and bool(getattr(self._rights, "heard_a_stranger", lambda: True)())
         return self._stranger or heard or self._read_data() or bool(self.unread.read())
@@ -670,9 +672,7 @@ class JobTools:
     def _word(self) -> Word:
         """What the person typed in this turn, if they did, and whose words are in it beside theirs."""
         there = self._rights is not None and bool(getattr(self._rights, "attended", False))
-        return Word(
-            self._message if there else "", marked=not there or self._heard_a_stranger(), private=self._read_data()
-        )
+        return Word(self._message if there else "", not there or self._heard_a_stranger(), self._read_data())
 
     def _read_data(self) -> bool:
         return self._rights is not None and bool(getattr(self._rights, "has_read", lambda: True)())
@@ -766,8 +766,7 @@ class JobTools:
         if name:
             self._cards[name] = ask.ask_id
         missing = what_is_missing(self._kernel, access) if self._kernel is not None else []
-        said = " ".join([_CARD, *([f"Say this too: {' '.join(missing)}"] if missing else [])])
-        return said + found(access)
+        return " ".join([_CARD, *([f"Say this too: {' '.join(missing)}"] if missing else [])]) + found(access)
 
     def _listed(self) -> str:
         now = self._journal.standing(self._session)

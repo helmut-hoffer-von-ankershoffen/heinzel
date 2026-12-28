@@ -273,6 +273,31 @@ describe("a chat with a Heinzel on another computer", () => {
   });
 });
 
+it("offers no second try from here for a card of hz itself that nobody knows the end of", async () => {
+  const card = (id: string, module: string, does: string) => ({
+    ...{ id, tool: "t", module, operation: "o", status: "uncertain", command: "hz", does, more: "" },
+    ...{ result: "Nobody knows whether it was done.", values: [], arguments: {}, shown: "s" },
+  });
+  open({
+    [`${at}/heinzel/session`]: talk(said("m1", 1, "assistant", "I would like to")),
+    [`${at}/system/runner/chat/heinzel-actions`]: [
+      {
+        ...{ id: "chat-9", personal_session_id: nele, context: { kind: "heinzel", ref: nele }, messages: [] },
+        actions: [card("a1", "heinzel", "run a command"), card("a2", "tracker", "file a work item")],
+      },
+    ],
+  });
+  const chat = await panel();
+  const again = "To do it again, press on birch.";
+  const regionOf = async (does: string) => (await chat.findByText(does)).closest("section") as HTMLElement;
+  const [command, once] = [within(await regionOf("run a command")), within(await regionOf("file a work item"))];
+  expect(command.getByText(again)).toBeInTheDocument();
+  expect(command.queryByRole("button", { name: "Do it again anyway" })).not.toBeInTheDocument();
+  expect(command.getByRole("button", { name: "Leave it" })).toBeInTheDocument();
+  expect(once.queryByText(again)).not.toBeInTheDocument();
+  expect(once.getByRole("button", { name: "Do it again anyway" })).toBeInTheDocument();
+});
+
 it("opens from the list by a press, and stays a way to the other workspace until its person let chats in", async () => {
   const user = userEvent.setup();
   let chats = false;

@@ -85,6 +85,8 @@ class Script:
         self.on = threading.Event()
         self.on.set()
         self.asked = list[str]()
+        self.does = list[tuple[str, dict]]()
+        """What it calls first, one after the other."""
 
     async def stream(self, messages, info):
         import asyncio
@@ -95,6 +97,10 @@ class Script:
         asked = question_in(messages)
         parts = [part for each in messages if isinstance(each, ModelRequest) for part in each.parts]
         told = " ".join(str(getattr(part, "content", "")) for part in parts if not isinstance(part, UserPromptPart))
+        if self.does:
+            name, wants = self.does.pop(0)
+            yield {0: DeltaToolCall(name=name, json_args=json.dumps(wants))}
+            return
         if "bug" in asked and "Not r" not in told:
             call = {"title": "Export stops", "text": "It stops at row 40.", "kind": "bug"}
             yield {0: DeltaToolCall(name="mcp__hz__tracker_file", json_args=json.dumps(call))}

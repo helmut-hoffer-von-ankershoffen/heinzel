@@ -17597,7 +17597,7 @@ export interface components {
              * Heard
              * @description With `after_reading`: where the words came from that were read before this was written. Null when hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.
              */
-            heard?: ("work-items" | "mail" | "calendar" | "documents" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
+            heard?: ("work-items" | "mail" | "calendar" | "documents" | "files" | "web" | "heinzel" | "server" | "plugin" | "elsewhere")[] | null;
             /** @description Another Heinzel. */
             heinzel?: components["schemas"]["NewHeinzel"] | null;
             /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */

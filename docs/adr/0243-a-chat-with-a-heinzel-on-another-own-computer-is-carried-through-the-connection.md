@@ -53,8 +53,17 @@ Larch is where the person sits, birch is where the Heinzel lives.
      what it may use, another Heinzel, a job, a wake time, what it is there for, a skill, the model of the talk and the
      money of a day. A new kind of question is refused with them.
    - A no gives nothing away and can come from larch. The page says where the yes is.
+   - **A wish in words makes no difference.** At home hz carries out what the person has just written
+     ([0220](0220-one-heinzel-knows-changes-and-makes-heinzels-at-its-persons-word.md)). On a message from larch it leaves the card
+     instead: for a new Heinzel, a job, a time, a name or a look, a skill, the money of a day, how hard it thinks, and a
+     page that stands on Today, calls by itself or tells the person. The card says that the wish came from another computer. Nothing is
+     taken back in words either.
+   - What still counts at once is what a chat is for: notes, its checklist, files in the shared folder and in folders
+     that were given to change, what it shows, where a page stays in the chat, which topics it follows, and a pause or
+     an end of its own times.
 6. **A message that came this way** says so in its record. Its answer has no commands of
-   [0224](0224-a-heinzel-runs-commands-behind-a-fence.md), and nothing given for an hour at birch
+   [0224](0224-a-heinzel-runs-commands-behind-a-fence.md), makes nothing that could run some later (point 5), and has
+   nothing given for an hour at birch
    ([0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)). It does not join an answer that was begun
    at birch.
 7. **When birch is away** what the person wrote waits at larch, in order, and can be taken back. It goes under the id it
@@ -72,14 +81,17 @@ Larch is where the person sits, birch is where the Heinzel lives.
 - Good: without the press at birch the door is a 404.
 - Bad: **whoever controls larch has the person's chats at birch, can press their cards, and reads all that Heinzels there
   may read, while the switch is on.** No check at birch can tell the person from it. The switch says so.
-- Bad: a message from larch is still a message of the person. A Heinzel does on it what it may do on its person's word
-  without a card, such as a new time for its own job. A turn hz begins later by itself, at such a time or for a message of
-  another Heinzel, does not know where the wish came from: it has the commands any such turn has, with no network, in the
-  shared folder.
+- Good: a wish from larch begins no turn with commands. It makes no Heinzel, job or time without a press at birch, and a
+  Heinzel that is woken by a message of another one has no commands. Such a message does not count as begun by the person,
+  so what its reader changes for it waits on a card too.
+- Bad: a wish of the person that is written at larch takes one more press than at home, and the press is at birch.
+- Bad: a job that stands at birch already reads the notes and files it always reads, also those that were written from
+  larch.
 - Bad: files can't be added from larch yet, and undo, jobs and settings open at birch only.
 
 ### Confirmation
 
+`tests/unit/modules/heinzel_from_elsewhere_test.py` (each wish from larch leaves a card, and counts at once at birch),
 `tests/unit/modules/heinzel_between_chats_test.py` (forged answers, replay, who may press, the list against every
 operation), `tests/integration/web_between_chats_test.py` (two real servers and a wire that is cut) and
 `tests/e2e/web_between_chats_test.py` (the same in Chromium and WebKit).

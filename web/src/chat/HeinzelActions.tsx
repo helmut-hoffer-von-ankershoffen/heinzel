@@ -281,6 +281,7 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
                 action={action}
                 look={look}
                 busy={busy}
+                place={staysThere(action.module) ? place : undefined}
                 reads={[chats]}
                 pressed={decided?.action.id === action.id}
                 onLook={() => decide("look")}
