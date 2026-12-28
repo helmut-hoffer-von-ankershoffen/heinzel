@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_person",
+    "heinzel.modules.heinzel._job_records",
 ]
 
 import contextlib

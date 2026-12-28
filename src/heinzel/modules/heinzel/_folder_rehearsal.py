@@ -8,6 +8,11 @@ What tools put aside, such as downloads, goes with the run (ADR 0224).
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._command_keeper",
+    "heinzel.modules.heinzel._space_record",
+]
+
 import ctypes
 import hashlib
 import os

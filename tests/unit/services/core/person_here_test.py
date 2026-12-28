@@ -14,6 +14,7 @@ from heinzel.services.core._desktop_app import NATIVE_ID, read_bundle
 from heinzel.services.core._owner_check import OwnerCheck, main
 from heinzel.services.core._person_here import PersonHere
 from heinzel.services.core._signed_app import SIGNED_BY_US, asking_program
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -90,17 +91,17 @@ def test_one_window_stands_at_a_time():
 
     def asks(_does, _seconds):
         stands.set()
-        goes.wait(5)
+        goes.wait(scaled(5))
         return "yes"
 
     asked = PersonHere(asks, system="darwin")
     first = threading.Thread(target=asked.confirm, args=(DOES,))
     first.start()
-    assert stands.wait(5)
+    assert stands.wait(scaled(5))
     with pytest.raises(HeinzelError, match="asks you something already"):
         asked.confirm(DOES)
     goes.set()
-    first.join(5)
+    first.join(scaled(5))
     asked.confirm(DOES)
 
 

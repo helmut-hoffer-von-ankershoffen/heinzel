@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._heard_before",
     "heinzel.modules.heinzel._job_day",
     "heinzel.modules.heinzel._job_journal",
-    "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_person",
     "heinzel.modules.heinzel._job_place_models",

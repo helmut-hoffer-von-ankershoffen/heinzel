@@ -8,7 +8,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._command_models",
+    "heinzel.modules.heinzel._command_tools",
     "heinzel.modules.heinzel._folder_commands",
+    "heinzel.modules.heinzel._turn_stop",
 ]
 
 from collections.abc import Callable

@@ -9,8 +9,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._command_beside",
     "heinzel.modules.heinzel._command_mark",
+    "heinzel.modules.heinzel._command_models",
     "heinzel.modules.heinzel._command_start",
+    "heinzel.modules.heinzel._space_record",
 ]
 
 import json

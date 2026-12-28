@@ -293,7 +293,7 @@ def test_no_command_outlives_the_time_of_its_run(garden, monkeypatch):
     assert "it reached its limit of" in run.reason
     until = time.monotonic() + SOON
     while not gone((garden.folder / "pid").read_text()) and time.monotonic() < until:
-        time.sleep(0.1)
+        time.sleep(scaled(0.1))
     assert gone((garden.folder / "pid").read_text())
     assert not (garden.folder / "late").exists()
 
@@ -431,8 +431,10 @@ def test_a_rehearsal_can_not_push(garden):
     """The fence says so and not the AI: a push to a folder beside it, and one to a server, both end there."""
     beside = garden.person / "beside.git"
     for line in (["init", "-q", "--bare", str(beside)], ["init", "-q", "-b", "main", str(garden.folder)]):
-        subprocess.run(["git", *line], check=True, stdin=subprocess.DEVNULL)
-    subprocess.run(["git", "-C", str(garden.folder), "remote", "add", "origin", str(beside)], check=True)
+        subprocess.run(["git", *line], check=True, stdin=subprocess.DEVNULL, timeout=scaled(20))
+    subprocess.run(
+        ["git", "-C", str(garden.folder), "remote", "add", "origin", str(beside)], check=True, timeout=scaled(20)
+    )
     garden.garden(rehearsal=True)
     who = "-c user.name=a -c user.email=a@example.com"
     line = f"git add -A && git {who} commit -qm one && echo kept; git push origin main && echo sent"

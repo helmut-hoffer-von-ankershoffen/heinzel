@@ -100,11 +100,11 @@ def test_no_file_is_swapped_in_from_beside_the_folder(work):
 
 def test_the_environment_holds_nothing_of_hz_and_no_line_to_the_ssh_agent(work, monkeypatch):
     monkeypatch.setenv("SSH_AUTH_SOCK", "/made/up")
-    monkeypatch.setenv("HZ_SECRET", "larch")
+    monkeypatch.setenv("GARDEN_SECRET", "larch")
     code, said = work.run("env")
     assert code == 0
     assert "SSH_AUTH_SOCK" not in said
-    assert "HZ_SECRET" not in said
+    assert "GARDEN_SECRET" not in said
 
 
 @pytest.mark.skipif(not GITS, reason="git is not here")

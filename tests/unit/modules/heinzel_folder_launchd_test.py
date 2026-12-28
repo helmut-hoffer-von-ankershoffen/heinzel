@@ -38,7 +38,11 @@ def is_virtual() -> bool:
     if sys.platform != "darwin":
         return False
     said = subprocess.run(
-        ["/usr/sbin/sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True, check=False
+        ["/usr/sbin/sysctl", "-n", "kern.hv_vmm_present"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(10),
     )
     return said.stdout.strip() == "1"
 
@@ -109,7 +113,7 @@ def test_a_command_can_not_restart_switch_off_end_or_make_a_background_service(w
     try:
         until = time.monotonic() + scaled(10)
         while not (before := number(service)) and time.monotonic() < until:
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         assert before
         for words in ("kickstart -k", "disable", "kill SIGKILL", "bootout"):
             code, _said = work.run(f"/bin/launchctl {words} {service}", network=True)
