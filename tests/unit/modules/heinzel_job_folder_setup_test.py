@@ -1,15 +1,20 @@
 """What stands fixed for a job, and the profile of its person, when the job works in a folder (ADR 0194, 0218, 0224)."""
 
+import threading
+import time
+
 import pytest
 
 from heinzel.modules.heinzel import _job_runs
 from heinzel.modules.heinzel._change_models import THE_PERSON
 from heinzel.modules.heinzel._command_beside import about_in
 from heinzel.modules.heinzel._command_ending import FOLDER as COMMANDS
+from heinzel.modules.heinzel._folder_commands import FolderCommands
 from heinzel.modules.heinzel._job_asks_first import NAME
+from heinzel.modules.heinzel._job_records import PAUSED
 from heinzel.modules.heinzel._job_setup import FixedWord, JobSetup
 from heinzel.testing import scaled
-from tests.unit.modules.heinzel_job_folder_runs_test import garden, one
+from tests.unit.modules.heinzel_job_folder_runs_test import SOON, garden, gone, in_a_moment, one
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 
 __all__ = ["garden"]
@@ -44,7 +49,111 @@ def test_the_command_asked_first_runs_in_the_folder_without_a_network(garden):
     asked = abouts(garden)[NAME]
     assert (asked.given, asked.alone, asked.network) == (str(garden.folder), True, False)
     assert garden.prompts == [], "no AI was asked"
-    assert not garden.told, "nothing worked there, so the notice of the first run is still to come"
+    assert len(garden.told) == 1, "it worked there, so its person heard of the folder"
+
+
+@pytest.mark.parametrize("tell", ["never", "needs-you", "every-time"])
+def test_the_person_hears_of_the_folder_before_the_command_asked_first_works_there(garden, monkeypatch, tell):
+    seen, starts = [], FolderCommands.start
+
+    def start(self, *asked):
+        seen.append(len(garden.told))
+        return starts(self, *asked)
+
+    monkeypatch.setattr(FolderCommands, "start", start)
+    garden.garden(tell=tell, **asks("rm -f beds.txt; exit 1"))
+    assert [garden.go().outcome for _ in range(2)] == ["skipped", "skipped"]
+    assert seen == [1, 1], "before the first one, and once for the same order"
+    [(_title, body)] = garden.told.values()
+    assert "Order the beds" in body
+
+
+@pytest.mark.parametrize("end", ["exit 1", "sleep 30"])
+def test_where_no_notice_goes_out_the_chat_says_it_of_a_run_without_a_report(garden, monkeypatch, end):
+    monkeypatch.setattr(garden.notices, "emit_once", lambda *_args, **_more: False)
+    garden.garden(**asks(end))
+    garden.begin()
+    if end != "exit 1":
+        in_a_moment(lambda: press_stop(garden, []))
+    run = garden.carry_out()
+    assert "New here: this Heinzel works by itself in " in run.reason
+    assert "New here: this Heinzel works by itself in " in garden.messages()[-1][1]
+
+
+def press_stop(garden, said: list) -> None:
+    """What the page does with a press on Stop."""
+    with garden.user.local("web-session"):
+        said.append(garden.chat.stop(garden.session, garden.handed[-1][1]))
+
+
+def take_back(garden, _said: list) -> None:
+    with garden.user.local("web-session"):
+        garden.journal.take_access(garden.session)
+
+
+def pause(garden, _said: list) -> None:
+    with garden.user.local("web-session"):
+        garden.journal.change(garden.session, "garden", PAUSED)
+
+
+@pytest.mark.parametrize(
+    ("does", "why"),
+    [
+        (press_stop, "You stopped it before the Heinzel began"),
+        (take_back, "You took back what this Heinzel may use while it ran"),
+        (pause, "This job is paused"),
+    ],
+)
+def test_what_ends_a_run_ends_the_command_asked_first_and_no_turn_begins(garden, does, why):
+    garden.garden(tell="every-time", **asks("echo $$ > pid; sleep 40; touch late"))
+    garden.steps, said = [one("touch worked")], []
+    garden.begin()
+    in_a_moment(lambda: does(garden, said))
+    began = time.monotonic()
+    run = garden.carry_out()
+    assert time.monotonic() - began < SOON
+    assert (run.outcome, run.reason) == ("failed", why)
+    assert gone((garden.folder / "pid").read_text())
+    assert sorted(each.name for each in garden.folder.iterdir()) == ["beds.txt", "pid"]
+    assert garden.prompts == [], "no AI was asked"
+    assert garden.messages()[-1][1] == f"This run did not get done: {why}."
+    if does is press_stop:
+        assert [each.stopping for each in said] == [True]
+        assert garden.notices.sent == [], "who pressed Stop needs no notice of it"
+
+
+def test_a_stop_before_its_process_began_ends_the_run(garden):
+    garden.garden()
+    garden.steps, said = [one("touch worked")], []
+    garden.begin()
+    press_stop(garden, said)
+    run = garden.carry_out()
+    assert (said[0].stopping, said[0].answer) == (True, None)
+    assert (run.outcome, run.reason) == ("failed", "You stopped it before the Heinzel began")
+    assert not garden.told, "nothing worked there"
+    assert [each.name for each in garden.folder.iterdir()] == ["beds.txt"]
+
+
+def test_a_stop_while_it_waits_for_its_turn_ends_the_run(garden):
+    garden.garden(**asks("true"))
+    garden.steps, said = [one("touch worked")], []
+    garden.begin()
+    with garden.crud.repository.main_writer(garden.session):  # the Heinzel answers its person
+        timer = threading.Timer(2.0, press_stop, (garden, said))
+        timer.start()
+        run = garden.carry_out()
+        timer.join()
+    assert (run.outcome, run.reason) == ("failed", "You stopped it before the Heinzel began")
+    assert not (garden.folder / "worked").exists()
+
+
+def test_a_stop_after_the_run_stops_nothing(garden):
+    garden.garden(**asks("exit 1"))
+    garden.go()
+    garden.go()  # the same reason once more, so this one has no line in the chat
+    said = []
+    press_stop(garden, said)
+    assert said[0].stopping is False
 
 
 def test_after_its_yes_the_run_goes_on_as_ever(garden):

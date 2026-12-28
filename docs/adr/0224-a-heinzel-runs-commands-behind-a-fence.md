@@ -99,7 +99,7 @@ folder differ. There is one fence and one record of what ran and changed.
    | A run may take | | 5 minutes, 12 requests | 60 minutes, 60 requests, 3 million tokens where they are paid |
    | Other tools of hz | All | Those for its data and places | One notice; no notes, no messages, no web tools |
    | Hears what the person wants of every Heinzel (ADR 0218) | Yes | Yes | No |
-   | The command asked before a run (ADR 0194) | | In `Files` | In the folder, also without network |
+   | The command asked before a run (ADR 0194) | | In `Files` | In the folder, also without network; its person hears of the folder before |
    | Who gives the orders | The person | The person, and the Heinzel with an undo | The person, by the job as it stands at the yes and what they change later |
 
    **git signs in outside the fence.** A small program beside the keeper answers for two things only: the password of an
@@ -112,7 +112,7 @@ folder differ. There is one fence and one record of what ran and changed.
    as every Heinzel may; the run follows those words, the notice of the first run names the job, and the card does not
    show it. **The run is a process of its own**, so that the background service stays
    free, and at most four go on at once. hz's own update waits for them, three hours at most. Stop, taking the folder
-   back and pausing the job each end it; when commands are switched off, none starts any more.
+   back and pausing the job each end it, also while the command asked first runs; when commands are switched off, none starts any more.
 11. **A rehearsal can send nothing.** If the person wants to see first what a Heinzel would do, each run works in a copy
    of the folder. Its commands have no network and no sign-in, which the fence holds and not the AI. The copy shares its
    blocks with the folder, so it is there in a moment; the newest one stays to be looked at. The AI itself still hears

@@ -163,10 +163,14 @@ class FolderRuns:
         finally:
             tidy(state, session)
 
-    def said_first(self, session: str, job: HeinzelJob, may: MayFolder, works: Works) -> str:
-        """What stands above the report, in hz's own words; tells the person of a new folder on the way."""
+    def tell(self, session: str, job: HeinzelJob, may: MayFolder) -> str:
+        """Tell the person of a new folder before anything runs there; what the report says when no notice went out."""
         yes = self._journal.yes(session)
-        told = tell_of_folder(self._crud, self._kernel.resolve(Notifications), session, job, may, yes)
+        return tell_of_folder(self._crud, self._kernel.resolve(Notifications), session, job, may, yes)
+
+    @staticmethod
+    def said_first(may: MayFolder, works: Works, told: str) -> str:
+        """What stands above the report, in hz's own words; `told`: the answer of `tell`."""
         copy = _REHEARSED.format(folder=short_folder(may.folder), copy=works.folder) if works.rehearsal else ""
         names = ", ".join(works.new[:_NAMED]) + (f" and {more} more" if (more := len(works.new) - _NAMED) > 0 else "")
         new = _NEW_SERVERS.format(names=names, folder=short_folder(may.folder)) if works.new else ""

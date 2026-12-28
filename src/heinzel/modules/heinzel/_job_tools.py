@@ -267,8 +267,9 @@ class JobTools:
         """In a run: raises when it may not go on; asked once more before its answer stands anywhere."""
         self.not_asked: list[str] = []
         """In a run: the lines about connectors nobody asked."""
-        self.report = self.begins = ""
-        """The answer of the turn in the model's words alone, and what hz writes above it in a run that is a sample."""
+        self.report = self.begins = self.told_here = ""
+        """The answer of the turn in the model's words alone, and what hz writes above it in a run that is a sample.
+        `told_here`: what a run in a folder says of it because no notice went out."""
         self.instead = ""
         """In a run: why it is on another model than somebody chose for its job, said in one report."""
         self.cut = ""

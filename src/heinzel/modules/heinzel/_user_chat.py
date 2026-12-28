@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._context_kept",
     "heinzel.modules.heinzel._go_on",
     "heinzel.modules.heinzel._helper_tools",
+    "heinzel.modules.heinzel._job_stop",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
@@ -70,6 +71,7 @@ from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
 from heinzel.modules.heinzel._context_kept import CLAUDE_WINDOW
 from heinzel.modules.heinzel._go_on import begins, next_time, slots_of
 from heinzel.modules.heinzel._helper_tools import Turn, offer_helpers
+from heinzel.modules.heinzel._job_stop import stopped_early
 from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._key_limit import key_limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
@@ -85,10 +87,7 @@ from heinzel.modules.heinzel._profile_out import goes_out
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._search_ways import Answers, search_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import (
-    QUESTION_ASKED,
-    BackendBinding,
-)
+from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding
 from heinzel.modules.heinzel._stop_now import (
     StoppableWork,
     StoppedTurn,
@@ -735,18 +734,19 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If the caller is not the person who may write here, or the message is nobody's here.
         """
+        self.person()
+        origin = str(self.current.context().authentication)
+        if (early := stopped_early(self._crud, session, request, origin)) is not None:
+            return early
         run = is_run(self._crud.repository.control_read(session).events, request)
         self._owner(session, request, allow_chat_origin=True, allow_daemon_origin=run)
-        origin = str(self.current.context().authentication)
-        stopping = ask_to_stop(self._crud.repository, session, request, origin)
-        answer, finishing = (
-            end_now(self._crud, session, request, self.titles)
-            if stopping
-            else (reply_of(self._crud, session, interactive_turn_id(request)), [])
-        )
-        return StoppedTurn(
-            session_id=session, request_id=request, stopping=stopping, answer=answer, finishing=finishing
-        )
+        if ask_to_stop(self._crud.repository, session, request, origin):
+            answer, finishing = end_now(self._crud, session, request, self.titles)
+            return StoppedTurn(
+                session_id=session, request_id=request, stopping=True, answer=answer, finishing=finishing
+            )
+        answer = reply_of(self._crud, session, interactive_turn_id(request))
+        return StoppedTurn(session_id=session, request_id=request, stopping=False, answer=answer)
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"

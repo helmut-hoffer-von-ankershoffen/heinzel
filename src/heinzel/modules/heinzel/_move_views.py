@@ -39,6 +39,9 @@ if TYPE_CHECKING:
     from heinzel.spec._private_data import DataKind
 
 type Way = Literal["here", "waits", "packs", "asks", "elsewhere"]
+_BESIDE_A_FOLDER: Final = (
+    "It works in a folder here, and then its jobs read none of your data: take the folder back first"
+)
 _CHANGED: Final = "This is not the list you saw; look at it again before you answer"
 
 
@@ -115,6 +118,8 @@ def _again(
         if not isinstance(may, MayRead):
             says = f"Work in the folder {may.folder}" if isinstance(may, MayFolder) else f"Use {may.name or may.place}"
             rest.append(Again(says=says, needs="Folders and programs differ here: choose it under “What it may use”"))
+        elif any(isinstance(each, MayFolder) for each in has):  # `Access` lets nothing stand beside a folder
+            rest.append(Again(says=_words(may), needs=_BESIDE_A_FOLDER))
         elif problem := _missing(kernel, may):
             rest.append(Again(says=_words(may), needs=problem))
         else:

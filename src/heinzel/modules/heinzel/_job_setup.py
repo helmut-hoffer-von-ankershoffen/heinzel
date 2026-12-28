@@ -45,7 +45,8 @@ SETUP_TOOLS: Final[dict[str, JsonValue]] = {
         "type": "string",
         "maxLength": 1000,
         "description": "Only if they asked for it: one command hz runs before each run, as in `run`. Ends it with "
-        "another code than 0, the run is left out, and what it printed is the reason. Empty: none any more.",
+        "another code than 0, the run is left out, and what it printed is the reason; "
+        "in a folder that stays in the list of commands. Empty: none any more.",
     },
 }
 _OF_HZ: Final = frozenset(

@@ -11,7 +11,7 @@ from heinzel.modules.heinzel import _move_views
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._crew import Crew
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayRead
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayFolder, MayRead
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import Address
 from heinzel.modules.heinzel._move_between import Moves
@@ -528,3 +528,22 @@ def test_without_a_place_to_go_there_is_no_tool(person: Removal, chat):
     person.two.rounds(3)
     assert chat.schemas() == []
     assert move_schemas(None) == []
+
+
+def test_beside_a_folder_the_data_from_before_waits_with_a_reason(person: Removal, monkeypatch, tmp_path):
+    monkeypatch.setattr(_move_views, "_missing", lambda _kernel, _may: "")
+    folder = Access(may=[MayFolder(folder=str(tmp_path))])
+    for side, access in ((person.larch, Access(may=[MayRead(data="calendar")])), (person.birch, folder)):
+        with side.user.local("web-session"):
+            jobs = JobJournal(side.sessions)
+            ask = jobs.ask(person.helmi, access, by="person")
+            jobs.answer(person.helmi, ask.ask_id, ask.digest, yes=True, person="macos")
+        if side is person.larch:
+            person.go()
+    came = view(person.birch, person.helmi).moved_in
+    [again] = came.again
+    assert "calendar" in again.says
+    assert "take the folder back first" in again.needs
+    with person.birch.user.local("web-session"):
+        _move_views.give_again(person.birch.kernel, person.birch.sessions, person.helmi, came.shown, yes=True)
+        assert [may.kind for may in JobJournal(person.birch.sessions).access(person.helmi).may] == ["folder"]

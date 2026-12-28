@@ -39,9 +39,18 @@ _PATIENCE: Final = 75.0
 def no_to(hands: "Commands | None", command: str, ends: "Callable[[], bool]") -> str:
     """Why this run shall not begin, for its person; empty when it may. `hands`: None where no command can run.
 
+    `ends`: whether hz is about to stop; it raises when the person ended the run. Both end the command (`_job_stop`).
+
     Raises:
-        HeinzelError: If hz is about to stop.
+        HeinzelError: If hz is about to stop, or the person ended the run.
     """
+
+    def over() -> bool:
+        try:
+            return ends()
+        except HeinzelError:
+            return True
+
     if hands is None:
         return "It was left out: a command has to be asked before each run, and commands are off on this computer."
     try:
@@ -51,7 +60,7 @@ def no_to(hands: "Commands | None", command: str, ends: "Callable[[], bool]") ->
         asked, why = None, str(exc)
     if asked is None or asked.about is None:
         return f"It was left out: the command that is asked first did not run. {why.rstrip('.')}."
-    hands.wait([asked], ends, _PATIENCE)
+    hands.wait([asked], over, _PATIENCE)
     ended = asked.ended or hands.stop(asked.about.id)
     if ends():
         msg = "hz was stopped during this run"

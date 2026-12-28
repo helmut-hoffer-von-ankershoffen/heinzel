@@ -26,6 +26,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_sources",
+    "heinzel.modules.heinzel._job_stop",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
@@ -83,6 +84,7 @@ from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_setup import words_for
 from heinzel.modules.heinzel._job_sources import not_asked
+from heinzel.modules.heinzel._job_stop import StoppedEarlyError, early_end, still_may, with_told
 from heinzel.modules.heinzel._job_times import crons, interval, last_time, next_in_words, too_late, usual_on
 from heinzel.modules.heinzel._job_turn import (
     PACE,
@@ -135,6 +137,7 @@ LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 """How long a run may take in all; the five minutes are `PACE`'s."""
 
 
+_CLOSED: Final = "hz was stopped during this run"
 _USED_UP: Final = "The runs before it had used up what this Heinzel's jobs may use in a day."
 
 
@@ -365,7 +368,7 @@ class JobRuns:
             ended = run.model_copy(
                 update={
                     "outcome": outcome,
-                    "reason": why,
+                    "reason": why if report or tools is None else with_told(why, tools.told_here),
                     "report": report,
                     "unread": unread,
                     "read": read,
@@ -409,6 +412,7 @@ class JobRuns:
             outcome, why = "skipped", str(exc)
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
+            notice.used = notice.used or isinstance(exc, StoppedEarlyError)  # as above
             limit = limit_behind(self._crud, session, why)
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
             log_event(logger, "heinzel.job.broke", level=logging.ERROR, error=broke(exc))
@@ -462,10 +466,10 @@ class JobRuns:
         tools.told_in_private = written_after_reading(self._crud, session, job.job_id)
         return tools
 
-    def _begins(self, session: str, job: HeinzelJob, run: JobRun, turn: JobTurn, at: "_At | None") -> str:
+    def _begins(self, job: HeinzelJob, run: JobRun, turn: JobTurn, at: "_At | None", told: str) -> str:
         """What hz itself writes above the report, whatever comes."""
         if at is not None:
-            return self.folders.said_first(session, job, at.may, at.works)
+            return self.folders.said_first(at.may, at.works, told)
         return sample_line(job, run.started_at) if run.run_id.startswith(FIRST) and turn.is_sample(job) else ""
 
     def _said(  # noqa: PLR0913, PLR0917 - the run, and what hz knows about it
@@ -495,7 +499,14 @@ class JobRuns:
         in_time(job, run)
         if problem := self._chat.access_problem(session):
             raise HeinzelError(problem)
-        await self._ask_first(job, tools, ends)
+        tools.still = still_may(self._journal, session, job.job_id, access)
+        early = early_end(self._crud, session, run.run_id, tools.still, ends)
+        if early():
+            raise HeinzelError(_CLOSED)
+        # Told before the command that is asked first, for that one works in the folder already.
+        tools.told_here = self.folders.tell(session, job, at.may) if at is not None else ""
+        if why := await asyncio.to_thread(no_to_job, tools.hands, job, early):
+            raise _LeftOutError(why[:600])
         standing, before = self._journal.standing(session), Reports(self._crud, session, job.job_id)
         tools.about = f"{standing.role} {job.title} {job.task}"
         level = getattr(job, "thinking", None)  # an hz in memory may hold a job from before there were any
@@ -515,7 +526,7 @@ class JobRuns:
             runs_on=getattr(job, "runs_on", None),  # as above
             works=at.works if at is not None else None,
         )
-        tools.begins = self._begins(session, job, run, turn, at)
+        tools.begins = self._begins(job, run, turn, at, tools.told_here)
         mails = how_the_mails_stand(self._kernel, session, tools.unread.left) if turn.answers else ""
         tools.begins_with_mails = bool(mails)
         sample = tools.begins if at is None else ""
@@ -532,18 +543,9 @@ class JobRuns:
             msg = f"Nothing here can read your {what} any more, so it did not look; bring that back, or take it out"
             raise HeinzelError(msg)
 
-        def verify() -> None:
-            self._journal.may_run(session, job.job_id)
-            now = self._journal.access(session).may
-            if any(may not in now for may in access.may):
-                msg = "You took back what this Heinzel may use while it ran"
-                raise HeinzelError(msg)
-
-        tools.still = verify
-
         def prepare() -> None:
             # Only now: a line in the chat that waits for its report would keep the person's own messages waiting.
-            verify()
+            early()
             in_time(job, run)
             if run.meant_for is not None and limit_of(self._crud, session, at_most=True).until is not None:
                 raise _DayUsedUpError(_USED_UP)
@@ -556,7 +558,7 @@ class JobRuns:
             said = await self._chat.dispatch(
                 session,
                 run.run_id,
-                verify,
+                tools.still,
                 pace.requests,
                 pace.seconds,
                 user_proposals=False,
@@ -568,17 +570,7 @@ class JobRuns:
             return said.message
 
         begun, pace = list[bool](), PACE if at is None else IN_A_FOLDER
-        return await self._when_free(session, answer, begun, ends)
-
-    @staticmethod
-    async def _ask_first(job: HeinzelJob, tools: RunSkillTools, ends: Callable[[], bool]) -> None:
-        """Ask the one command its person wanted asked, if any, before any AI is, so that a no costs nothing.
-
-        Raises:
-            _LeftOutError: If it says no, or can't be asked.
-        """
-        if why := await asyncio.to_thread(no_to_job, tools.hands, job, ends):
-            raise _LeftOutError(why[:600])
+        return await self._when_free(session, answer, begun, early)
 
     async def _when_free(
         self,
@@ -596,8 +588,7 @@ class JobRuns:
         until, first = time.monotonic() + BUSY.total_seconds(), 0.0
         while time.monotonic() < until:
             if ends():
-                msg = "hz was stopped during this run"
-                raise HeinzelError(msg)
+                raise HeinzelError(_CLOSED)
             free = not self._answers_now(session)
             if free and comes_first(self._crud, session):
                 first = first or time.monotonic() + PERSON_FIRST
