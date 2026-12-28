@@ -26,8 +26,14 @@ pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
         ("Hello Helmi.", "English"),
         ("Hi, I was in Berlin.", "English"),
         ("What does “Der Hund ist auf dem Tisch” mean?", "English"),
+        ("Call Müller tomorrow", ""),
+        ("Add Jürgen", ""),
+        ("Summarize the invoice of Bäcker Köhler", "English"),
         ("Was ist das?", "German"),
         ("Hallo Helmi", "German"),
+        ("Für Jürgen", "German"),
+        ("Straße sperren", "German"),
+        ("ruf Müller zurück", "German"),
         ("Was steht in fruits.txt?", "German"),
         ("Was liegt in Files?", "German"),
         ("What was in fruits.txt?", "English"),
@@ -75,6 +81,13 @@ def test_each_message_comes_with_its_language_and_the_talk_before_it_stays_the_s
 
 def test_the_first_word_of_a_talk_that_tells_none_is_answered_in_english(talk):  # noqa: F811
     assert "too short to tell, write in English" in asked(talk, 1, "ok")[-1]
+
+
+def test_a_german_name_in_an_english_message_does_not_ask_for_a_german_answer(talk):  # noqa: F811
+    """hz itself said “write your answer in German” beside “Call Müller tomorrow”."""
+    heard = asked(talk, 1, "Call Müller tomorrow")[-1]
+    assert "too short to tell, write in English" in heard
+    assert "German" not in heard
 
 
 def test_who_is_woken_writes_as_its_person_last_wrote_to_it(talk):  # noqa: F811

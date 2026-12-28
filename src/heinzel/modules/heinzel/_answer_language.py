@@ -63,6 +63,8 @@ _QUOTED: Final = re.compile(
     r"```.*?(?:```|\Z)|`[^`\n]*`|“[^”]*”|„[^“”\"]*[“”\"]|«[^»]*»|\"[^\"]*\"|^\s*>.*?$", re.DOTALL | re.MULTILINE
 )
 _PIECE: Final = re.compile(r"[.!?:]\s+|\n+")
+_NAMED: Final = re.compile(r"(?<=[\w,&][ ])[A-ZÄÖÜ](?=\w*[äöüßÄÖÜ]|(?<=[ÄÖÜ]))\w*")
+"""A name such as Müller or Zürich within a sentence. By its letters alone “Call Müller tomorrow” counted as German."""
 
 
 def _of(words: str) -> str:
@@ -77,7 +79,9 @@ def _of(words: str) -> str:
 
 def written_in(text: str) -> str:
     """The language of what a person wrote, by its English name; `ANOTHER`, or empty when it tells none."""
-    told = {language for piece in _PIECE.split(_QUOTED.sub(" ", text).lower()) if (language := _of(piece))}
+    told = {
+        language for piece in _PIECE.split(_NAMED.sub(" ", _QUOTED.sub(" ", text)).lower()) if (language := _of(piece))
+    }
     return told.pop() if len(told) == 1 else ANOTHER if told else ""
 
 
