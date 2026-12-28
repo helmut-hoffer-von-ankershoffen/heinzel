@@ -14,7 +14,9 @@ socket exists only while a desktop is connected. Without it there is nothing to 
 One request and one answer per connection, each a line of JSON. A request is small; an answer may hold a picture.
 """
 
+import contextlib
 import json
+import logging
 import os
 import secrets
 import socket
@@ -23,14 +25,14 @@ import struct
 import threading
 import time
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from pathlib import Path
-from typing import Final
+from typing import ClassVar, Final
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from heinzel.services import _resident
+from heinzel.services.core._logging import log_event
 from heinzel.services.core._private_control import (
     private_directory,
     private_read,
@@ -39,6 +41,7 @@ from heinzel.services.core._private_control import (
 )
 from heinzel.spec._errors import HeinzelError
 
+_log = logging.getLogger("heinzel.browser")
 REQUEST_LIMIT: Final = 64 * 1024
 ANSWER_LIMIT: Final = 16 * 1024 * 1024
 """A picture of a tab is a few megabytes of base64 at most."""
@@ -67,7 +70,7 @@ def serving() -> bool:
     return _serving.get()
 
 
-@contextmanager
+@contextlib.contextmanager
 def _served() -> Generator[None]:
     token = _serving.set(True)
     try:
@@ -130,11 +133,14 @@ def peer_uid(connection: socket.socket) -> int | None:
 class BrowserRelay:
     """The owner-only socket of the process that holds the desktop's bridge; open while a desktop is connected."""
 
+    _look_seconds: ClassVar[float] = 0.2
+    """How often the thread looks up from its socket while nobody calls; a call and the end wake it at once."""
+
     def __init__(self, state_dir: Path, handler: RelayHandler) -> None:
         """Bind a fresh socket and publish its name; a stale entry is never adopted or removed.
 
         Raises:
-            HeinzelError: If the socket's or the record's directory is unsafe.
+            HeinzelError: If the socket's or the record's directory is unsafe, or there is no thread to be had.
             OSError: If the socket cannot be bound.
         """
         self._directory = _record_directory(state_dir)
@@ -144,38 +150,67 @@ class BrowserRelay:
         self._handler = handler
         self._slots = threading.BoundedSemaphore(CONNECTIONS)
         self._closed = threading.Event()
+        self._record = json.dumps({"socket": name, "pid": os.getpid()})
+        self._thread = threading.Thread(target=self._run, name="hz-browser-relay", daemon=True)
         self._socket = socket.socket(socket.AF_UNIX)
         try:
             self._socket.bind(str(self.path))
             self.path.chmod(0o600)
             self._identity = self.path.lstat().st_ino
             self._socket.listen(CONNECTIONS)
-            self._socket.settimeout(0.2)
-            self._record = json.dumps({"socket": name, "pid": os.getpid()})
+            self._socket.settimeout(self._look_seconds)  # here, not in the thread: its socket may be closed by then
             private_directory(self._directory)
             private_write(self._directory / RECORD, self._record)
+            self._start()
         except BaseException:
             self._socket.close()
             self._unlink()
+            self._withdraw()
             raise
-        self._thread = threading.Thread(target=self._run, name="hz-browser-relay", daemon=True)
-        self._thread.start()
+
+    def _start(self) -> None:
+        try:
+            self._thread.start()
+        except RuntimeError as exc:
+            msg = "This computer has no room for one more thread; try again"
+            raise HeinzelError(msg) from exc
 
     def _run(self) -> None:
+        """Serve until the relay is closed; a fault that ends it before is told in the log, and nobody waits for it."""
+        try:
+            self._serve_calls()
+        except Exception as exc:  # noqa: BLE001 - nobody is above this thread to hear of it
+            if self._closed.is_set() and isinstance(exc, OSError):
+                return  # its socket was closed while it looked
+            log_event(_log, "browser.relay.ended", level=logging.ERROR, exc_info=True)
+            self._socket.close()  # so a caller hears at once that nobody is here
+
+    def _serve_calls(self) -> None:
+        """Serve each call in a thread of its own, until the relay is closed.
+
+        Raises:
+            OSError: If the socket fails, or was closed meanwhile.
+        """
         while not self._closed.is_set():
             try:
                 connection, _ = self._socket.accept()
             except TimeoutError:
                 self._look()
                 continue
-            except OSError:
+            if self._closed.is_set():
+                connection.close()  # this one only woke the thread, or came too late
                 break
             if not self._slots.acquire(blocking=False):
                 connection.close()  # busy: the caller reads no answer and says so
                 continue
             # A fresh context per call: nothing of one caller (its identity, its agent) reaches the next.
             worker = threading.Thread(target=copy_context().run, args=(self._serve, connection), daemon=True)
-            worker.start()
+            try:
+                worker.start()
+            except RuntimeError as exc:  # no new thread to be had: this caller hears so, the next may have more luck
+                self._slots.release()
+                connection.close()
+                log_event(_log, "browser.relay.no_thread", level=logging.WARNING, error=str(exc))
 
     def _look(self) -> None:
         """Nobody called for a while; a line that is open for days looks here whether it can still be found."""
@@ -213,18 +248,43 @@ class BrowserRelay:
         except FileNotFoundError:
             pass
 
-    def close(self) -> None:
-        """Stop serving and remove only this relay's own socket and record."""
-        self._closed.set()
-        self._socket.close()
-        self._thread.join(timeout=2)
-        self._unlink()
-        try:
+    def _withdraw(self) -> None:
+        """Remove the record, if it is this relay's own."""
+        with contextlib.suppress(HeinzelError, OSError):
             path = self._directory / RECORD
             if private_read(path) == self._record:
                 path.unlink()
-        except (FileNotFoundError, HeinzelError, OSError):
-            pass
+
+    def close(self) -> None:
+        """Stop serving at once and remove only this relay's own socket and record.
+
+        The thread is woken by a call and ends before its socket is closed: closing wakes nobody, and the number of a
+        closed socket may already be another one's while the thread still looks at it.
+        """
+        self._closed.set()
+        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as wakes:
+            wakes.settimeout(1.0)
+            wakes.connect(str(self.path))
+        self._unlink()
+        self._thread.join(timeout=2)
+        self._socket.close()
+        self._withdraw()
+
+
+def _connected(path: Path) -> socket.socket:
+    """A connection to the relay at `path`.
+
+    Raises:
+        OSError: If nobody is listening there.
+    """
+    connection = socket.socket(socket.AF_UNIX)
+    try:
+        connection.settimeout(CONNECT_SECONDS)
+        connection.connect(str(path))
+    except OSError:
+        connection.close()
+        raise
+    return connection
 
 
 def relay(  # noqa: PLR0911 - every way there is nobody to ask ends the same
@@ -252,9 +312,7 @@ def relay(  # noqa: PLR0911 - every way there is nobody to ask ends the same
         request = json.dumps({"kind": kind, "session": session, "tool": tool, "arguments": arguments}).encode()
         if len(request) >= REQUEST_LIMIT:
             return {"error": "This browser call is too large to pass on."}
-        connection = socket.socket(socket.AF_UNIX)
-        connection.settimeout(CONNECT_SECONDS)
-        connection.connect(str(path))
+        connection = _connected(path)
     except (OSError, ValueError, ValidationError, HeinzelError):
         return None  # no record, a stale one, or nobody listening: no desktop is connected
     # Somebody took the call: from here on a failure is a failure, never "there is no desktop".

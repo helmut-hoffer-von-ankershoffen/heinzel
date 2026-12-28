@@ -28,15 +28,15 @@ def event(name: str, start: datetime, lasts: timedelta, **fields: object) -> Eve
 
 
 def awkward(now: datetime) -> dict[str, list[Event]]:
-    """What a separate read could give differently: at every edge of a window, all day, long, and in several copies."""
+    """What a separate read could give differently: at each border of a window, all day, long, in several copies."""
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     monday, tomorrow = today - timedelta(days=now.weekday()), today + DAY
     shared = {"ical_uid": "shared@example.com", "attendees": [Participant(email="me@example.com")]}
-    edges = [monday, monday + 7 * DAY, now - HOUR, now, now + 2 * DAY, today + 2 * DAY]
+    borders = [monday, monday + 7 * DAY, now - HOUR, now, now + 2 * DAY, today + 2 * DAY]
     mine = [
-        *(event(f"ends at {n}", edge - HOUR, HOUR) for n, edge in enumerate(edges)),
-        *(event(f"starts at {n}", edge, HOUR) for n, edge in enumerate(edges)),
-        *(event(f"across {n}", edge - HOUR, 2 * HOUR) for n, edge in enumerate(edges)),
+        *(event(f"ends at {n}", border - HOUR, HOUR) for n, border in enumerate(borders)),
+        *(event(f"starts at {n}", border, HOUR) for n, border in enumerate(borders)),
+        *(event(f"across {n}", border - HOUR, 2 * HOUR) for n, border in enumerate(borders)),
         event("over midnight", tomorrow - HOUR, 3 * HOUR, response="accepted"),
         event("began long ago", monday - 3 * DAY, 12 * DAY),
         event("shared", now + 3 * HOUR, HOUR, response="pending", **shared),

@@ -16,6 +16,18 @@ const seeded = (values: number[]) => {
   return () => values[at++ % values.length] as number;
 };
 
+describe("a look", () => {
+  it("has no place for what is only drawn: the type check of the app refuses it", () => {
+    const drawn = { ...START_LOOK, mood: "happy" as const };
+    // @ts-expect-error a mood is drawn with a look and never saved in one
+    const saved: Look = drawn;
+    // @ts-expect-error nor is what the Heinzel does just now
+    const busy: Look = { ...START_LOOK, state: "working" as const };
+    expect(Object.keys(START_LOOK)).not.toContain("mood");
+    expect([saved, busy]).toHaveLength(2);
+  });
+});
+
 describe("surprise me", () => {
   it("never gives the look you have now, over many clicks in a row", () => {
     let look = START_LOOK;

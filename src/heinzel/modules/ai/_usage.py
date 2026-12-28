@@ -2,7 +2,7 @@
 
 One JSON line per run or request in `<state_dir>/ai/usage.jsonl`, readable by this user only: counts, ids, the cause,
 and the names of the Heinzel and its job, never prompt or answer text. Lines older than KEEP are dropped when the file
-grows past LIMIT bytes.
+grows past LIMIT bytes. Of a Heinzel deleted for good only the numbers stay (`heinzel.services.ai._usage_gone`).
 """
 
 __lazy_modules__ = [
@@ -10,15 +10,12 @@ __lazy_modules__ = [
 ]
 
 import contextlib
-import fcntl
 import json
 import logging
 import os
-import tempfile
 from collections import defaultdict
-from collections.abc import Generator, Iterable
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import ClassVar, Literal
 
 from pydantic import Field, ValidationError
@@ -26,12 +23,12 @@ from pydantic import Field, ValidationError
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
-from heinzel.services.core._durable_state import StateUnreadableError, lock_exclusive, read_text, refused_once
+from heinzel.services.ai._usage_gone import FILE, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
+from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
 from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
 
-FILE = "usage.jsonl"
 KEEP = timedelta(days=60)
 LIMIT = 4 * 1024 * 1024
 Period = Literal["today", "week", "month"]
@@ -159,8 +156,10 @@ class UsageLedger(UsageLog):
             if entry.access is None:
                 entry = entry.model_copy(update={"access": self._access()})
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            line = _line(entry) + "\n"
-            with self._exclusive():  # a lock file of its own: the cut replaces the file itself
+            with usage_lock(self.path.parent):  # a lock file of its own: the cut replaces the file itself
+                line = without_the_gone(self.path.parent, entry.session, _line(entry)) + "\n"
+                if ends_in_half_a_line(self.path):
+                    line = "\n" + line
                 descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
                 with os.fdopen(descriptor, "a", encoding="utf-8") as file:
                     file.write(line)
@@ -171,17 +170,6 @@ class UsageLedger(UsageLog):
         except Exception as exc:  # noqa: BLE001 - recording never fails the run it records
             log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
 
-    @contextlib.contextmanager
-    def _exclusive(self) -> Generator[None]:
-        """Hold `usage.lock` beside the file, across processes, while a line is added and the file maybe cut back."""
-        descriptor = os.open(self.path.with_name("usage.lock"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(descriptor, "a") as handle:
-            lock_exclusive(handle, "The usage record")
-            try:
-                yield
-            finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
-
     def _prune(self) -> None:
         cutoff = datetime.now(UTC) - KEEP
         # The newest lines within KEEP, and never more than half the limit, so a busy ledger isn't rewritten each run.
@@ -190,14 +178,7 @@ class UsageLedger(UsageLog):
         kept += self._foreign(text or "")
         while kept and sum(len(line) + 1 for line in kept) > LIMIT // 2:
             kept = kept[len(kept) // 4 or 1 :]
-        handle, temporary = tempfile.mkstemp(dir=self.path.parent, prefix=".usage-", suffix=".jsonl")  # 0600
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                file.write("".join(f"{line}\n" for line in kept))
-            Path(temporary).replace(self.path)
-        except BaseException:
-            Path(temporary).unlink(missing_ok=True)
-            raise
+        put_whole(self.path, "".join(f"{line}\n" for line in kept).encode())
 
     def entries(self, since: datetime | None = None) -> list[UsageEntry]:
         """The entries since `since` (all when none); unreadable lines are skipped."""

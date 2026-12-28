@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi } from "@/test/render";
 import { HeinzelHeader } from "./HeinzelHeader";
@@ -24,10 +24,16 @@ const row = (session_id: string, extra: object = {}) => ({
   ...extra,
 });
 
-function show(busy: boolean) {
+function Address() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="address">{pathname + search}</output>;
+}
+
+function show(busy: boolean, at = "/", onClose = () => {}) {
   const view = (flag: boolean) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>
+        <Address />
         <HeinzelHeader
           sessionId={id}
           name="Helmi"
@@ -39,7 +45,7 @@ function show(busy: boolean) {
           }}
           nameButton={{ current: null }}
           onSearch={() => {}}
-          onClose={() => {}}
+          onClose={onClose}
         />
       </MemoryRouter>
     </QueryClientProvider>
@@ -86,6 +92,47 @@ describe("the header's list", () => {
       "Nele",
       "Otto",
     ]);
+  });
+});
+
+describe("deleting for good from the chat's own menu", () => {
+  it("asks first, and does nothing by itself", async () => {
+    const { calls } = mockApi({
+      "/api/heinzel/sessions": { sessions: [row(id)] },
+      "/api/heinzel/deletion-preview": { session_id: id, name: "Helmi", jobs: [], files: 0 },
+    });
+    show(false);
+    await userEvent.click(await screen.findByRole("button", { name: /^Helmi.*Switch Heinzel$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete Helmi for good…" }));
+    const question = within(await screen.findByRole("alertdialog", { name: "Delete Helmi for good?" }));
+    await userEvent.click(question.getByRole("button", { name: "Keep Helmi" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      view: "its large view, which goes with it",
+      at: `/heinzel/${id}?chat=${id}&inside=now`,
+      to: "/heinzel",
+      closed: 0,
+    },
+    { view: "another page, which stays", at: `/doctor?chat=${id}`, to: "/doctor", closed: 1 },
+  ])("leaves the chat once it is deleted, beside $view", async ({ at, to, closed }) => {
+    mockApi({
+      "/api/heinzel/sessions": { sessions: [row(id)] },
+      "/api/heinzel/deletion-preview": { session_id: id, name: "Helmi", jobs: [], files: 0 },
+      "/api/heinzel/delete-for-good": { session_id: id, deleted_at: "2026-12-28T10:00:00Z" },
+    });
+    const onClose = vi.fn();
+    show(false, at, onClose);
+    await userEvent.click(await screen.findByRole("button", { name: /^Helmi.*Switch Heinzel$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete Helmi for good…" }));
+    const red = await screen.findByRole("button", { name: "Delete for good" });
+    await waitFor(() => expect(red).toBeEnabled());
+    await userEvent.click(red);
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent(new RegExp(`^${to}$`)));
+    expect(onClose).toHaveBeenCalledTimes(closed);
   });
 });
 
@@ -146,6 +193,6 @@ describe("the header's state", () => {
     await user.click(await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
     expect(within(within(list).getByRole("button", { name: /Fritz/ })).getByText("Working")).toBeInTheDocument();
-    expect(within(within(list).getByRole("button", { name: /Helmi/ })).getByText("Retired")).toBeInTheDocument();
+    expect(within(within(list).getByRole("button", { name: /^Helmi/ })).getByText("Retired")).toBeInTheDocument();
   });
 });

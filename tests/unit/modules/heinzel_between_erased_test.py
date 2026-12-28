@@ -6,10 +6,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._between_erased import AT_ONCE, ERASED, Gone
+from heinzel.modules.heinzel._between import Between
+from heinzel.modules.heinzel._between_erased import AT_ONCE, ERASED, Gone, NotesErasing
 from heinzel.modules.heinzel._between_models import Record, Taken
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_erase import drop, erase
+from heinzel.modules.heinzel._note_index import NoteIndex
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from tests.unit.modules.heinzel_between_support import Side, Two, two  # noqa: F401
 
@@ -54,6 +56,28 @@ def test_it_goes_there_too_and_nothing_else_does(two: Two):  # noqa: F811
     sent = two.cable.doors.count("message")
     two.rounds(3)
     assert two.cable.doors.count("message") == sent  # once and only once
+
+
+def test_a_press_that_met_an_index_in_use_still_reaches_the_other_side(two: Two, monkeypatch):  # noqa: F811
+    beans = write(two.larch, "Beans")
+    two.connect()
+
+    def in_use(_):
+        msg = "The index of the notes is in use; try again"
+        raise HeinzelError(msg)
+
+    with two.larch.user.local("cli"):
+        NoteBook(two.larch.kernel).delete(Whose(NoteBy()), beans)
+        with monkeypatch.context() as patched:
+            patched.setattr(NoteIndex, "wipe", in_use)
+            with pytest.raises(HeinzelError, match="in use"):
+                drop(two.larch.kernel, beans)
+    two.rounds()
+    assert len(copies(two.birch, two.larch)) == 1  # in the trash there
+    with two.larch.user.local("cli"):
+        drop(two.larch.kernel, beans)
+    two.rounds()
+    assert copies(two.birch, two.larch) == []
 
 
 def test_it_waits_for_a_workspace_that_is_off_as_long_as_it_takes(two: Two):  # noqa: F811
@@ -255,3 +279,28 @@ def test_the_persons_own_press_in_the_trash_reaches_the_copies(two: Two):  # noq
     assert waits(two.larch, LONG_AGO) == []
     left = [each.name for each in (two.birch.root / ".trash").rglob("*.md")]
     assert not [each for each in left if "Beans" in each]
+
+
+def test_the_built_in_hz_tells_the_others_and_deletes_their_copies(make_kernel):
+    assert type(make_kernel(builtins=True).resolve(Between)._erased._erasing) is NotesErasing
+
+
+def test_an_index_that_was_in_use_is_emptied_at_the_next_try(two: Two, monkeypatch):  # noqa: F811
+    beans = write(two.larch, "Beans")
+    two.connect()
+    record = Record(id="erased-1", kind=ERASED, made=1.0, body=Gone(notes=[beans]).model_dump(mode="json"))
+    wiped = []
+    with two.birch.user.local("cli"), NoteBook(two.birch.kernel).looking() as look:
+        assert look.by_id(beans) is not None  # so its words are in the index there
+
+    def in_use(_):
+        msg = "The index of the notes is in use; try again"
+        raise HeinzelError(msg)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(NoteIndex, "wipe", in_use)
+        assert two.birch.between.take(two.birch.connection, record).fate == "refused"
+    assert copies(two.birch, two.larch) == []  # the files went, their words may still be in the index
+    monkeypatch.setattr(NoteIndex, "wipe", lambda _: wiped.append(1))
+    assert two.birch.between.take(two.birch.connection, record).fate == "arrived"
+    assert wiped

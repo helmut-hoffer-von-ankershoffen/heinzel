@@ -559,6 +559,20 @@ def page_lets(kernel: "Kernel", crud: SessionCrud) -> list[JobLet]:
     return found
 
 
+def pages_there(crud: SessionCrud) -> set[str]:
+    """The pages of all Heinzels as far as their records can be read; without its values a page is read anew.
+
+    Raises:
+        HeinzelError: If the list of Heinzels can't be read now.
+    """
+    found = set[str]()
+    for head in crud.repository.heads():
+        if not head.problem:
+            with contextlib.suppress(HeinzelError, OSError):
+                found |= {kept.artifact.artifact_id for kept in ArtifactJournal(crud).kept(head.session)}
+    return found
+
+
 def _let(refresher: Refresher, session: str, artifact_id: str, every: int) -> JobLet:
     def run(slot: datetime) -> "JsonValue | JobInactive":
         return refresher.due(session, artifact_id, slot)
@@ -591,5 +605,6 @@ __all__ = [
     "keep_page",
     "named",
     "page_lets",
+    "pages_there",
     "rule_key",
 ]

@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._message_road",
+    "heinzel.modules.heinzel._next_in_line",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._outside_agents",
     "heinzel.modules.heinzel._outside_ask",
@@ -38,9 +39,10 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_turn import kinds_of, places_of
 from heinzel.modules.heinzel._message_road import MessageRoad
+from heinzel.modules.heinzel._next_in_line import of_the_person
 from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._outside_agents import OutsideAgents
-from heinzel.modules.heinzel._outside_ask import KIND_OF, is_asked, kept_here, refused
+from heinzel.modules.heinzel._outside_ask import ASKED, KIND_OF, is_asked, kept_here, refused
 from heinzel.modules.heinzel._outside_journal import LONG_AGO, Known, OutsideJournal, task_id
 from heinzel.modules.heinzel._outside_places import LOST, NOT_DONE, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
@@ -82,6 +84,7 @@ _CHANGES: Final = OPEN - {"asks-you"}
 _STEPS: Final = 30
 _ASKED: Final = 200
 _WAITS: Final = "The person's yes to a change that the Heinzel suggested"
+_GONE: Final = "This Heinzel is not there any more"
 _LONG: Final = timedelta(minutes=2)
 """So long after its last change a task that still waits was picked up by the background service, if that runs."""
 _NO_SERVICE: Final = (
@@ -168,6 +171,8 @@ class OutsideDesk:
         if not living:
             msg = "There is no Heinzel here yet; the person makes the first one in hz"
             raise HeinzelError(msg)
+        if (by_id := next((each for each in living if each.session == asked.to), None)) is not None:
+            return by_id.session, others.heard_name(by_id)  # two of them may have the same name
         if wanted := _plain(asked.to):
             named = [each for each in living if _plain(others.heard_name(each)) == wanted]
             if len(named) == 1:
@@ -227,8 +232,11 @@ class OutsideDesk:
     def say(self, agent: Agent, asked: Say) -> Task:
         """Say something more about a task; the Heinzel goes on with it."""
         with self._at_home(agent):
-            if self._journal.say(agent, asked.task, asked.text, asked.request):
-                self._tasks.look([self._journal.one(agent, asked.task).heinzel])
+            known = self._journal.one(agent, asked.task)
+            events = self._crud.repository.control_read(known.heinzel).events
+            spoke = _spoke(known, events, placed(self._kernel, known.heinzel, known.cards).cards)
+            if self._journal.say(agent, asked.task, asked.text, asked.request, since=spoke):
+                self._tasks.look([known.heinzel])
             return self._told(agent, self._journal.one(agent, asked.task))
 
     def stop(self, agent: Agent, asked: Stop) -> Task:
@@ -242,12 +250,14 @@ class OutsideDesk:
     def _told(self, agent: Agent, known: Known) -> Task:
         """One task, without a word that may repeat what the Heinzel read of its person's data."""
         journal, agents = self._journal, self._agents
+        if gone := journal.stop_if_gone(known):
+            known = journal.one(agent, known.key)
         held = kept_here(known.kinds, agents, agent)
         never = bool(held) and refused(held, agents, agent)
-        asks = bool(held) and is_asked(self._crud, known, agent, held)
+        asks = bool(held) and not gone and is_asked(self._crud, known, agent, held)
         words = [(line, journal.words(line)) for line in known.lines]
-        events = self._crud.repository.control_read(known.heinzel).events
-        there = placed(self._kernel, known.heinzel, known.cards)
+        events = [] if gone else self._crud.repository.control_read(known.heinzel).events
+        there = placed(self._kernel, known.heinzel, () if gone else known.cards)
         asked, waits = str(words[0][1].get("task", "")), _waits(known, events, there.cards)
         decided = pressed(events, known.cards) | pressed_at(there.cards)
         # What was said before the last run began, that run has heard.
@@ -262,6 +272,7 @@ class OutsideDesk:
         doing, did = _steps(known, events)
         report = next((str(said.get("text", "")) for line, said in reversed(words) if not line.theirs), "")
         shows = ended is not None and known.state in {"done", "asks-you", "declined", "stopped"} and bool(report)
+        shows = shows and not gone  # what was kept back never goes out after its Heinzel
         return Task(
             task=known.key,
             to=known.name,
@@ -278,17 +289,21 @@ class OutsideDesk:
             ),
             doing=doing,
             did=did,
-            question=question_of(report) if known.state == "asks-you" and not held else None,
+            question=question_of(report) if known.state == "asks-you" and not held and not gone else None,
             waits_for=waits,
             result=Result(text=report, at=ended.ts) if shows and not held and ended is not None else None,
             held_back=_held(held, report, never=never, asks=asks) if held and shows else None,
-            why=_why(known) or self._behind(known) or _ended(_after(new), *ends.values(), LOST if there.lost else None),
+            why=_GONE
+            if gone
+            else _why(known)
+            or self._behind(known)
+            or _ended(_after(new), *ends.values(), LOST if there.lost else None),
             talk=[
                 Said(
                     by=known.agent_name if line.theirs else known.name, text=str(said.get("text", "")), at=line.event.ts
                 )
                 for line, said in words[1:]
-                if line.theirs or (not held and said.get("text"))
+                if line.theirs or (not held and not gone and said.get("text"))
             ],
         )
 
@@ -308,6 +323,14 @@ class OutsideDesk:
         if self._tasks.is_busy(known.heinzel):
             return "It begins when the Heinzel is free"
         return _NO_SERVICE if datetime.now(UTC) - since > _LONG and service_runs(self._kernel) is False else None
+
+
+def _spoke(known: Known, events: "Sequence[SessionEvent]", there: "Sequence[Card]") -> datetime | None:
+    """When the person last pressed on a card of this task, or wrote to its Heinzel themselves; None if never."""
+    hears = {event.key for event in events if event.kind == ASKED and event.key and event.data.get("task") == known.key}
+    said = [at for _, at in (pressed(events, hears.union(known.cards)) | pressed_at(there)).values()]
+    said += [event.ts for event in events if event.kind == "message.accepted" and of_the_person(event)]
+    return max(said, default=None)
 
 
 def _waits(known: Known, events: "Sequence[SessionEvent]", there: "Sequence[Card]") -> list[Waits]:

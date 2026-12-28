@@ -10,6 +10,7 @@ import { changes } from "./messages/changes";
 import { chat } from "./messages/chat";
 import { crew } from "./messages/crew";
 import { folders } from "./messages/folders";
+import { gone } from "./messages/gone";
 import { heinzel } from "./messages/heinzel";
 import { inside } from "./messages/inside";
 import { insideCrew } from "./messages/insideCrew";
@@ -54,6 +55,7 @@ const en = {
   ...jobPlaces,
   ...letters,
   ...folders,
+  ...gone,
   ...inside,
   ...insideDone,
   ...reading,

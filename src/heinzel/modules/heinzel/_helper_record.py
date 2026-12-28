@@ -111,6 +111,25 @@ def at_work(state_dir: Path, session: str, helper: str) -> bool:
     return path.exists() and _taken(path)
 
 
+def working(state_dir: Path, session: str) -> list[str]:
+    """The helpers of this Heinzel that a process still runs, as their locks tell it."""
+    folder = state_dir.resolve() / "helpers"
+    return [each.name.split(".")[1] for each in sorted(folder.glob(f"{session}.*.lock")) if _taken(each)]
+
+
+def ask_to_stop(repository: "SessionRepository", session: str, helper: str) -> None:
+    """Record that this helper is to end, once; it looks for that itself."""
+    with repository.control_writer(session) as writer:
+        if not any(e.kind == STOP and e.data.get("id") == helper for e in repository.control_read(session).events):
+            writer.append(STOP, key=f"{helper}-stop", data={"id": helper})
+
+
+def forget(state_dir: Path, session: str) -> None:
+    """Remove the locks that lost helpers of a Heinzel left, which is deleted for good and has none at work."""
+    for each in (state_dir.resolve() / "helpers").glob(f"{session}.*.lock"):
+        each.unlink(missing_ok=True)
+
+
 @contextlib.contextmanager
 def place(state_dir: Path, session: str, helper: str) -> Generator[None]:
     """Hold this helper's place among those at work, for as long as the block runs.

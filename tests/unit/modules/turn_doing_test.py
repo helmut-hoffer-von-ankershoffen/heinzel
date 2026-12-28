@@ -20,6 +20,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
     [
         ("web:search", False, "search"),
         ("web:read", False, "read"),
+        ("hz:web-search", False, "search"),
+        ("code:change", False, "write"),
+        ("code:copy", False, "work"),
         ("note:write", False, "write"),
         ("hz:helper", False, "helpers"),
         ("run", False, "work"),

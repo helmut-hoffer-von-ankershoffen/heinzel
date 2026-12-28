@@ -24,6 +24,7 @@ from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.modules.system.runner.chat import ChatService, _waiting
 from heinzel.services.session._outside_crew import checked, here
+from heinzel.services.session._outside_tasks import MOST_WORDS
 from heinzel.spec._run_changes import RunYes
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_places_test import CHANGE, LIBRARY, Life, change, library
@@ -161,6 +162,20 @@ def test_the_agent_and_the_next_run_hear_of_the_press(asked, yes, state, said):
     asked.wants(task=task)
     assert f"your person {said} to a change that you suggested earlier" in asked.pip.said[0]
     assert "why" not in asked.look(task)
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_a_press_on_a_card_about_a_place_is_a_word_of_the_person(asked, monkeypatch, yes):
+    """An agent has six words until its person speaks (ADR 0247); a press on such a card counts like any other."""
+    task = asked.wants("Dune")
+    monkeypatch.setattr(OutsideTasks, "look", lambda *_: [])
+    words = {"task": task, "text": "And now?"}
+    for _ in range(MOST_WORDS - 1):
+        checked(asked.crew, LARCH, "task_say", words)
+    with pytest.raises(HeinzelError, match="without a word of its person"):
+        checked(asked.crew, LARCH, "task_say", words)
+    asked.press(yes=yes)
+    checked(asked.crew, LARCH, "task_say", words)
 
 
 def test_a_change_that_failed_after_the_press_is_not_called_done(asked):

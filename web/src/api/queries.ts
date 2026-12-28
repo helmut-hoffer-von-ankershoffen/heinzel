@@ -5,6 +5,7 @@ import { type Phase, parsePhase } from "@/lib/operationRun";
 import { splash, unreachableError } from "@/splash/store";
 import { ApiError, api, authorityMiddleware, unwrap } from "./client";
 import { keys } from "./keys";
+import { inTurn, keepOwn, newestSeen } from "./ownRevisions";
 import type { components } from "./schema";
 import { stream } from "./stream";
 
@@ -45,19 +46,25 @@ export type LevelChange = Pick<components["schemas"]["heinzel_set_level_Input"],
 export const useSetHeinzelLevel = (sessionId: string) => {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (variables: LevelChange & { expectedRevision: number }) =>
-      unwrap(
+    scope: inTurn(sessionId),
+    networkMode: "always", // hz is on this computer: without the net, too, or every look after it would wait
+    mutationFn: async (variables: LevelChange & { expectedRevision: number }) => {
+      const view = await unwrap(
         api.POST("/heinzel/set-level", {
           body: {
             session_id: sessionId,
-            expected_revision: variables.expectedRevision,
+            // Its name and look count the same revision: a press there a moment ago is no change from elsewhere.
+            expected_revision: newestSeen(client, sessionId, variables.expectedRevision),
             request_id: crypto.randomUUID(),
             level: variables.level,
             provider: variables.provider,
             model: variables.model,
           },
         }),
-      ),
+      );
+      keepOwn(client, sessionId, view.profile_revision);
+      return view;
+    },
     onSuccess: (view) => {
       client.setQueryData(keys.heinzel.level(sessionId), view);
       // Another AI has another room, and another one pays for the next question.

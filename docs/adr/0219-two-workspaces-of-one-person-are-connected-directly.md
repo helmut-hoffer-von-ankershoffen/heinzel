@@ -48,8 +48,8 @@ kind: it only signs, for named acts, on a route of its own.
    removes nothing.
    A note deleted for good is told by its id, as a record that waits as long as the other is off. The other deletes its
    copies, also from its trash, and only those of that workspace; not yet is asked again. Where a connection was cut the
-   copies stay, and hz names that workspace. **Not switched on yet:** hz sends no such record, and answers one with
-   "not yet", so copies elsewhere stay for now.
+   copies stay, and hz names that workspace. An hz from before this was switched on answers "not yet" until it is
+   updated.
 7. **Trust follows the choice.** From a workspace that shares everything, texts count as the crew's own, with the marks
    they have there: what a stranger said stays a stranger's
    ([0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)). That begins once the folder of copies was

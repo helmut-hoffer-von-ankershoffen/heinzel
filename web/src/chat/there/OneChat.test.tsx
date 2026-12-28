@@ -149,6 +149,7 @@ describe("a chat with a Heinzel on another computer", () => {
     await user.click(chat.getByRole("button", { name: "Nele, On birch. Switch Heinzel" }));
     expect(await screen.findByRole("button", { name: "New Heinzel" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Search this chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete Nele/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     await user.click(chat.getByText("About this answer"));
     expect(chat.getByText("Answered by")).toBeInTheDocument();
