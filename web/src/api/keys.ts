@@ -66,6 +66,8 @@ export const keys = {
     /** What is on the alert screen now, and what each Heinzel may bring up on it. */
     alerts: ["heinzel", "alerts"],
     alertRights: (session: string) => ["heinzel", "alert-rights", session] as const,
+    /** What it goes by, and with a file its text now and before. */
+    goesBy: (session: string, ...what: readonly Part[]) => ["heinzel", "goes-by", session, ...what] as const,
     folders: (path: Part) => ["heinzel", "folders", path] as const,
     toolPlaces: {
       all: ["heinzel", "tool-places"],
