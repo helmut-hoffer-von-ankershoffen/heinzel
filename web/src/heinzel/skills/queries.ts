@@ -2,10 +2,11 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { layOver, layOverAll, takeIn, takeInAll } from "@/api/overlay";
 import type { components } from "@/api/schema";
 import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
-import { layOver, layOverAll, takeIn, takeInAll, usePress } from "@/heinzel/press";
+import { usePress } from "@/heinzel/press";
 
 type Schemas = components["schemas"];
 export type HeinzelSkills = Full<Schemas["HeinzelSkills"]>;
@@ -35,7 +36,7 @@ export const useSkill = (name: string, number: number | null) =>
     retry: false,
   });
 
-const { lists, one: only, all: every } = keys.heinzel.skills;
+const { lists, one: only } = keys.heinzel.skills;
 
 /** What hz answers is what stands now, for whom it is on in the lists, too; those are read again. */
 async function keep(client: QueryClient, skill: Skill) {
@@ -44,7 +45,7 @@ async function keep(client: QueryClient, skill: Skill) {
     ...now,
     skills: now.skills.map((one) => (one.name === skill.name ? { ...one, users: skill.users } : one)),
   }));
-  void client.invalidateQueries({ queryKey: lists });
+  void client.invalidateQueries({ queryKey: keys.heinzel.skills.lists });
   tellOtherWindows();
 }
 
@@ -116,7 +117,7 @@ export function usePressSkill() {
         };
       },
       takes: (skill) => keep(client, skill),
-      refused: () => client.invalidateQueries({ queryKey: every }),
+      refused: () => client.invalidateQueries({ queryKey: keys.heinzel.skills.all }),
     },
   );
 }

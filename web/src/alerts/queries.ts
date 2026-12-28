@@ -4,10 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn } from "@/api/overlay";
 import type { components } from "@/api/schema";
 import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
-import { takeIn } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 export type AlertsUp = Full<components["schemas"]["AlertsUp"]>;

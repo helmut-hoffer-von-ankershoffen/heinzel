@@ -3,9 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn, takeInAll } from "@/api/overlay";
 import type { components } from "@/api/schema";
 import { heinzelChanged } from "@/heinzel/changed";
-import { takeIn, takeInAll, tookNews } from "@/heinzel/press";
+import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import type { CardDone, Full, HeinzelJobs } from "./types";
 
@@ -42,9 +43,6 @@ export function useChangesFollow(sessionId: string, newest: string) {
     before.current = newest;
   }, [client, sessionId, newest]);
 }
-
-/** The jobs of every chat: with them comes what came of its cards. */
-const CARDS = keys.heinzel.jobs("").slice(0, 2);
 
 /** A card's result says it with the press; hz's own words for it come with the next read. */
 const takenBack =
@@ -111,9 +109,12 @@ export function useUndoChange(sessionId: string) {
     },
     onSuccess: async (now) => {
       void tookNews(client, now.news, [sessionId], [keys.heinzel.changes(sessionId)]);
-      await takeInAll<HeinzelJobs>(client, CARDS, (jobs) => ({ ...jobs, done: jobs.done?.map(takenBack(now)) ?? [] }));
+      await takeInAll<HeinzelJobs>(client, keys.heinzel.jobsOfAll, (jobs) => ({
+        ...jobs,
+        done: jobs.done?.map(takenBack(now)) ?? [],
+      }));
       await takeIn(client, keys.heinzel.changes(sessionId), now);
-      void client.invalidateQueries({ queryKey: CARDS });
+      void client.invalidateQueries({ queryKey: keys.heinzel.jobsOfAll });
       void client.invalidateQueries({ queryKey: keys.heinzel.artifacts });
     },
     // Something may have changed since: what stands now is shown before anything is pressed again.

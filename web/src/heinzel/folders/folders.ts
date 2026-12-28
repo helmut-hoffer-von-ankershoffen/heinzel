@@ -3,9 +3,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { layOver, takeIn } from "@/api/overlay";
 import type { SchemaFolderGiven, SchemaFoldersGiven } from "@/api/schema";
 import { tellOtherWindows } from "@/heinzel/changed";
-import { layOver, takeIn, usePress } from "@/heinzel/press";
+import { usePress } from "@/heinzel/press";
 
 const NONE: readonly SchemaFolderGiven[] = [];
 
@@ -50,7 +51,7 @@ export function useChangeFolders(sessionId: string) {
       await takeIn(client, list, now);
       tellOtherWindows([sessionId]);
     },
-    refused: () => client.invalidateQueries({ queryKey: list }),
+    refused: () => client.invalidateQueries({ queryKey: keys.heinzel.givenFolders(sessionId) }),
   });
 }
 

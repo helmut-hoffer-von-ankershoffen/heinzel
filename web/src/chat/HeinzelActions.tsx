@@ -5,6 +5,7 @@ import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, Undo2 } from "luci
 import { useRef, useState } from "react";
 import { ApiError, api, problem, type SchemaChatAction, type SchemaChatSession } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeInAll } from "@/api/overlay";
 import { ActionCard, Values } from "@/chat/ActionCard";
 import { actOf, wishOf } from "@/chat/acts";
 import { cardKey, useSteadyCards } from "@/chat/firstClick";
@@ -13,7 +14,6 @@ import { UnsureCard } from "@/chat/UnsureCard";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { heinzelChanged } from "@/heinzel/changed";
-import { takeInAll } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 

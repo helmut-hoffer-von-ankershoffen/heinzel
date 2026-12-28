@@ -5,11 +5,12 @@ import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { layOverAll, takeIn } from "@/api/overlay";
 import type { components, SchemaSessionMessage } from "@/api/schema";
 import { showInChat } from "@/chat/showInChat";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { useChangePlaces, useToolPlaces } from "@/heinzel/places/places";
-import { layOverAll, takeIn, usePress } from "@/heinzel/press";
+import { usePress } from "@/heinzel/press";
 import { CONNECTORS, PLUGINS } from "@/layout/settingsSections";
 import type { RoomActions } from "./RoomView";
 import { leftAfter, type RoomItem, tokensOf } from "./room";
@@ -94,9 +95,8 @@ export function useRoomActions(
   const [params] = useSearchParams();
   const connectors = useSettingsTarget(CONNECTORS);
   const plugins = useSettingsTarget(PLUGINS);
-  const { all } = keys.heinzel.room;
   const anew = () => {
-    void client.invalidateQueries({ queryKey: all(sessionId) });
+    void client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) });
     void client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) });
     void client.invalidateQueries({ queryKey: keys.heinzel.things.all(sessionId) });
   };
@@ -112,7 +112,9 @@ export function useRoomActions(
     send: (kb) => unwrap(api.POST("/heinzel/sum-up-at", { body: { session_id: sessionId, kb } })),
     // The summary of a talk stands under the same key, and has no length to choose.
     shows: (kb) =>
-      layOverAll<ChatContext>(client, all(sessionId), (now) => ("lengths" in now ? { ...now, sums_up_at: kb } : now)),
+      layOverAll<ChatContext>(client, keys.heinzel.room.all(sessionId), (now) =>
+        "lengths" in now ? { ...now, sums_up_at: kb } : now,
+      ),
     takes: async (now) => {
       await takeIn(client, keys.heinzel.room.of(sessionId, newest), now);
       anew();

@@ -1,8 +1,9 @@
 // One query per operation the screens read; TanStack Query caches them, so screens share what they fetched.
 
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { layOver, takeIn } from "@/api/overlay";
 import { heinzelChanged, tellOtherWindows } from "@/heinzel/changed";
-import { layOver, takeIn, usePress } from "@/heinzel/press";
+import { usePress } from "@/heinzel/press";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
 import { splash, unreachableError } from "@/splash/store";
@@ -69,7 +70,7 @@ export const useSetHeinzelLevel = (sessionId: string) => {
         await takeIn(client, level, view);
         void heinzelChanged(client, [sessionId], [level]);
       },
-      refused: () => client.invalidateQueries({ queryKey: level }),
+      refused: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
     },
   );
 };

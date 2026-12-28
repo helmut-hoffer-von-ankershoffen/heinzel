@@ -2,8 +2,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { layOver, takeIn } from "@/api/overlay";
 import type { components } from "@/api/schema";
-import { layOver, takeIn, usePress } from "@/heinzel/press";
+import { usePress } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 export type Topic = components["schemas"]["HeinzelTopic"];

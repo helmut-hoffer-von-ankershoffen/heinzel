@@ -55,7 +55,6 @@ const whyNot = (error: unknown): string =>
 export function useProfile(snapshot: Snapshot) {
   const { session_id: sessionId, profile_revision: revision } = snapshot;
   const client = useQueryClient();
-  const itself = keys.heinzel.session(sessionId);
   const shown = profileOf(snapshot);
   const [steps, setSteps] = useState<readonly Step[]>([]);
   /** Why the last press was not saved, and the revision of the look these words stand beside. */
@@ -77,7 +76,10 @@ export function useProfile(snapshot: Snapshot) {
       return now;
     },
     shows: (step) => {
-      const { name, appearance } = putOn(profileOf(client.getQueryData<Snapshot>(itself) ?? snapshot), step);
+      const { name, appearance } = putOn(
+        profileOf(client.getQueryData<Snapshot>(keys.heinzel.session(sessionId)) ?? snapshot),
+        step,
+      );
       const { parts } = step;
       return pressed(client, sessionId, {
         ...(parts.includes("name") ? { name } : {}),
@@ -86,7 +88,7 @@ export function useProfile(snapshot: Snapshot) {
     },
     takes: async (now) => {
       // A read that began before the press would bring the old look back: it is asked anew.
-      await client.cancelQueries({ queryKey: itself, exact: true });
+      await client.cancelQueries({ queryKey: keys.heinzel.session(sessionId), exact: true });
       takeSnapshot(client, now);
       void heinzelChanged(client, [sessionId]);
     },
@@ -99,7 +101,7 @@ export function useProfile(snapshot: Snapshot) {
     press.mutate(step, {
       onError: (error) => {
         setSteps([]);
-        const now = client.getQueryData<Snapshot>(itself)?.profile_revision ?? revision;
+        const now = client.getQueryData<Snapshot>(keys.heinzel.session(sessionId))?.profile_revision ?? revision;
         setFailure({ words: whyNot(error), revision: now });
       },
     });

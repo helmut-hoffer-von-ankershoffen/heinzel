@@ -4,10 +4,11 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from "@tansta
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { api, authorityMiddleware, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { layOverAll, takeIn, takeInAll } from "@/api/overlay";
 import { useSignInFlow } from "@/api/queries";
 import type { SchemaPlaceRefreshed, SchemaToolPlace, SchemaToolPlaces } from "@/api/schema";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
-import { layOverAll, takeIn, takeInAll, usePress } from "@/heinzel/press";
+import { usePress } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { announceSignedIn, useSignedInTo } from "@/layout/signedIn";
 
@@ -162,7 +163,7 @@ export function useChangePlaces() {
   const shown = ({ session_id }: Switch) => (session_id ? of(session_id) : all);
   const anew = () => {
     // What a Heinzel can use, and what of it takes room in a chat, changes with it.
-    void client.invalidateQueries({ queryKey: all });
+    void client.invalidateQueries({ queryKey: keys.heinzel.toolPlaces.all });
     void client.invalidateQueries({ queryKey: keys.heinzel.chatToolsAll });
     void client.invalidateQueries({ queryKey: keys.heinzel.roomAll });
   };

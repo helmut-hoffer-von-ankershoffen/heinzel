@@ -4,9 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { layOver, takeIn } from "@/api/overlay";
 import type { SchemaChatModel, SchemaRanOn, SchemaSessionMessage, SchemaTalkOffer } from "@/api/schema";
 import { heinzelChanged } from "@/heinzel/changed";
-import { layOver, takeIn, usePress } from "@/heinzel/press";
+import { usePress } from "@/heinzel/press";
 
 /** What an answer runs on, in ready words. `effort` is null where the model takes none. */
 export type RunsOn = SchemaRanOn;
@@ -76,7 +77,7 @@ export function useChatModel(sessionId: string, messages: readonly SchemaSession
         void client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) });
         void heinzelChanged(client, [sessionId], [key]);
       },
-      refused: () => client.invalidateQueries({ queryKey: key }),
+      refused: () => client.invalidateQueries({ queryKey: keys.heinzel.chatModel(sessionId) }),
     },
   );
   const view = read.data ?? null;

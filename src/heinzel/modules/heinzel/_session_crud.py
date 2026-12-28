@@ -1,13 +1,10 @@
 """Durable personal identity, appearance and inbox acceptance shared by every protected head."""
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._activity",
     "heinzel.modules.heinzel._job_reader",
-    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._message_page",
     "heinzel.modules.heinzel._model_names",
-    "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._one_row",
     "heinzel.modules.heinzel._profile_changed",

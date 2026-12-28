@@ -4,11 +4,12 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useRef } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn } from "@/api/overlay";
 import { heinzelChanged } from "@/heinzel/changed";
 import type { Example } from "@/heinzel/examples";
 import { takeSnapshot } from "@/heinzel/news";
 import { comesSoon, useOwnSchedule } from "@/heinzel/own/queries";
-import { takeIn, tookNews } from "@/heinzel/press";
+import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { holds, reading } from "./access";
 import { forgetPress } from "./lostPress";

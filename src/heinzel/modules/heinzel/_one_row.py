@@ -3,6 +3,14 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._mood_journal",
+    "heinzel.modules.heinzel._never_answered",
+    "heinzel.modules.heinzel._session_state",
+]
+
 from datetime import datetime
 from typing import TYPE_CHECKING
 

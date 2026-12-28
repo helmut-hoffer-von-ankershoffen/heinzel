@@ -4,8 +4,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
+import { layOver, takeIn } from "@/api/overlay";
 import { queryClient } from "@/app/providers";
-import { layOver, reasonOf, takeIn, usePress } from "./press";
+import { reasonOf, usePress } from "./press";
 
 const KEY = ["heinzel", "press-test", "one"];
 type Thing = { hat: string; shirt: string };

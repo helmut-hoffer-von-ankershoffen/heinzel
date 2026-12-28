@@ -114,12 +114,12 @@ def test_an_ear_hears_this_process_at_once(tmp_path, monkeypatch):
 
     async def run() -> float:
         with news.Ear(tmp_path) as ear:
-            assert not await ear.wait(0)
+            assert not await ear.wait(scaled(0))
             began = time.monotonic()
-            threading.Timer(0.05, news.tell, (tmp_path, ONE, "self")).start()
+            threading.Timer(scaled(0.05), news.tell, (tmp_path, ONE, "self")).start()
             assert await ear.wait(scaled(20))
             assert ear.heard == news.number(tmp_path)
-            assert not await ear.wait(0)  # it said so already
+            assert not await ear.wait(scaled(0))  # it said so already
             return time.monotonic() - began
 
     assert asyncio.run(run()) < scaled(5)

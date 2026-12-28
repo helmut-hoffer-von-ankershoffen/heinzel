@@ -1,5 +1,9 @@
 """Private per-principal session namespaces and the durable creation reservation catalog."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._news_parts",
+]
+
 import os
 import secrets
 import stat

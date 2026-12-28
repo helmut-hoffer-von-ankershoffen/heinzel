@@ -159,7 +159,7 @@ async function walk(browser, width) {
     await press(
       editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name: "Hat", exact: true }),
     );
-    const quick = ["Rust", "Blue", "Green", "Black", "Rust", "Grey", "Teal", "Blue", "Green", "Purple"];
+    const quick = ["Rust", "Blue", "Green", "Ochre", "Rust", "Grey", "Teal", "Blue", "Green", "Purple"];
     sent = 0;
     for (const hat of quick)
       await editor.getByRole("radio", { name: hat, exact: true }).evaluate((radio) => radio.click());
