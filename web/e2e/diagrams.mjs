@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { chromium, webkit } from "playwright-core";
 import { build } from "vite";
 import { block, ENGLISH, GERMAN, text } from "../src/test/diagramKinds.ts";
@@ -157,6 +158,14 @@ async function walk(page, { engine, size, mode, outside, broken }) {
   await page.getByRole("button", { name: "Enlarge: How an invoice is paid" }).first().click();
   const dialog = page.getByRole("dialog", { name: "How an invoice is paid" });
   const picture = dialog.locator("img");
+  const until = async (is, what) => {
+    // The page paints a movement a moment after the hand made it.
+    for (const end = Date.now() + scaled(5_000); !(await is()); ) {
+      assert.ok(Date.now() < end, what);
+      await page.waitForTimeout(20);
+    }
+  };
+  const grown = (least, what) => until(async () => (await picture.boundingBox()).width > least, what);
   await picture.waitFor();
   const area = dialog.getByRole("group", { name: /drag to move/ });
   const [room, whole] = [await area.boundingBox(), await picture.boundingBox()];
@@ -165,18 +174,20 @@ async function walk(page, { engine, size, mode, outside, broken }) {
   await shot("large");
   await dialog.getByRole("button", { name: "Closer" }).click();
   await page.keyboard.press("+");
+  await grown(whole.width * 2, "two steps closer");
   const closer = await picture.boundingBox();
-  assert.ok(closer.width > whole.width * 2, "two steps closer");
   const middle = [room.x + room.width / 2, room.y + room.height / 2];
   await page.mouse.move(...middle);
   await page.mouse.down();
   await page.mouse.move(middle[0] - 60, middle[1] - 30, { steps: 4 });
   await page.mouse.up();
-  const moved = await picture.boundingBox();
-  assert.ok(moved.x < closer.x - 20 || moved.y < closer.y - 10, "it follows the finger");
+  await until(async () => {
+    const now = await picture.boundingBox();
+    return now.x < closer.x - 20 || now.y < closer.y - 10;
+  }, "it follows the finger");
   await shot("closer");
   await page.keyboard.press("0");
-  assert.deepEqual(await picture.boundingBox(), whole);
+  await until(async () => isDeepStrictEqual(await picture.boundingBox(), whole), "all of it again");
   await area.evaluate((element) => {
     const box = element.getBoundingClientRect();
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
@@ -194,7 +205,7 @@ async function walk(page, { engine, size, mode, outside, broken }) {
     send("pointerup", 11, -90);
     send("pointerup", 12, 90);
   });
-  assert.ok((await picture.boundingBox()).width > whole.width * 2, "two fingers bring it closer");
+  await grown(whole.width * 2, "two fingers bring it closer");
   for (const [name, ending, begins] of [
     ["Save as SVG", "svg", "<svg"],
     ["Save as PNG", "png", "\x89PNG"],
