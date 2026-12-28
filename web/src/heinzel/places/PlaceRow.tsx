@@ -274,16 +274,18 @@ export function PlaceRow({
               {t(place.link ? "places.lookAgain" : "places.again")}
             </Button>
           ) : place.link ? (
-            <Button asChild variant="outline" className={ACTION}>
-              <a
-                href={place.link}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={t("places.inClaudeName", { name })}
-                onClick={() => setWent(true)}
-              >
-                {t("places.inClaude")}
-              </a>
+            // In the person's own browser, where they are signed in to Claude; hz's built-in one may not be.
+            <Button
+              type="button"
+              variant="outline"
+              className={ACTION}
+              aria-label={t("places.inClaudeName", { name })}
+              onClick={() => {
+                window.open(place.link, "_blank", "noopener,noreferrer");
+                setWent(true);
+              }}
+            >
+              {t("places.inClaude")}
             </Button>
           ) : null}
           <More place={place} change={change} />

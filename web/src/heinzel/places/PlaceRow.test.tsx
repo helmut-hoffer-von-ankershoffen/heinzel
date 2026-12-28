@@ -221,13 +221,14 @@ it("switches on one that is off everywhere for every Heinzel, also from a chat",
 it("connects in Claude what only Claude may connect, and looks there again when the person says so", async () => {
   const link = "https://claude.ai/customize/connectors";
   place = { ...plain, name: "Slack", state: "in-claude", why: "Works through your Claude account.", link };
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
   const { calls } = shown();
-  const go = await screen.findByRole("link", { name: "Connect in Claude: Slack" });
-  expect(go).toHaveAttribute("href", link);
+  const go = await screen.findByRole("button", { name: "Connect in Claude: Slack" });
   expect(screen.getByText("Works through your Claude account.")).toBeInTheDocument();
   await expectAccessible(document.body);
-  go.addEventListener("click", (event) => event.preventDefault());
   await userEvent.click(go);
+  expect(opened).toHaveBeenCalledExactlyOnceWith(link, "_blank", "noopener,noreferrer");
+  opened.mockRestore();
   await userEvent.click(await screen.findByRole("button", { name: "I’ve connected it" }));
   await waitFor(() => expect(calls.some((call) => call.url.endsWith("/refresh-place"))).toBe(true));
 });
@@ -237,7 +238,7 @@ it("tries again what Claude could not reach, without a way to its page", async (
   place = { ...plain, name: "Slack", source: "account", state: "in-claude", why, link: "" };
   const { calls } = shown();
   expect(await screen.findByText(why)).toBeInTheDocument();
-  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Connect in Claude/ })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(calls.some((call) => call.url.endsWith("/refresh-place"))).toBe(true));
 });

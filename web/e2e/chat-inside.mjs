@@ -1052,7 +1052,7 @@ async function connectors(browser, options) {
   await picture("connectors-1");
   await sound("the page", PAGE);
   await group("Needs attention").getByRole("button", { name: "Open System Settings" }).waitFor();
-  await group("You could connect").getByRole("link", { name: "Connect in Claude: Receipts" }).waitFor();
+  await group("You could connect").getByRole("button", { name: "Connect in Claude: Receipts" }).waitFor();
   await page.getByRole("button", { name: "Use the one connected in your Claude account" }).click();
   await group("Active").getByText("Slack", { exact: true }).first().waitFor();
   await group("You could connect").getByRole("button", { name: "Connect alphaXiv" }).click();

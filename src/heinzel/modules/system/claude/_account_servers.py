@@ -7,7 +7,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.system.claude._catalogue",
     "heinzel.modules.system.claude._known_lists",
     "heinzel.modules.system.claude._launch",
     "heinzel.modules.system.claude._offers",

@@ -739,7 +739,7 @@ async function walk(options) {
   await press(menu.getByRole("menuitem", { name: "Connectors" }));
   await connectors.getByRole("button", { name: "Connect Zapier" }).waitFor();
   await connectors.getByRole("button", { name: "Use the 25 connected in your Claude account" }).waitFor();
-  await connectors.getByRole("link", { name: "Connect in Claude: Slack" }).waitFor();
+  await connectors.getByRole("button", { name: "Connect in Claude: Slack" }).waitFor();
   await sound("connectors");
   await press(connectors.getByRole("button", { name: "Connect Zapier" }));
   await connectors
