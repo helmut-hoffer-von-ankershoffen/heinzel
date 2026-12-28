@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._skill_learn",
     "heinzel.modules.heinzel._skill_text",
 ]
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._change_models import UndoHere
+from heinzel.modules.heinzel._move_marks import moved_at
 from heinzel.modules.heinzel._skill_learn import WROTE
 from heinzel.modules.heinzel._skill_text import title_of
 
@@ -123,7 +125,8 @@ class SkillButtons:
     @cached_property
     def _records(self) -> list[SessionEvent]:
         events = self._crud.repository.control_read(self._session).events
-        return [event for event in events if event.kind == WROTE and event.turn][-_LOOKED_AT:]
+        came = moved_at(events)  # what it did on another computer is taken back there: the versions here are others
+        return [event for event in events if event.kind == WROTE and event.turn and event.seq > came][-_LOOKED_AT:]
 
     @cached_property
     def _there(self) -> "dict[str, Known]":

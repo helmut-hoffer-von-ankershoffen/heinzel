@@ -66,6 +66,7 @@ from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._crew import Crew
+from heinzel.modules.heinzel._dream_ask import Asking
 from heinzel.modules.heinzel._skill_shared import SharedSkills
 from heinzel.modules.org import _attention_effects, _reminder_maintenance
 from heinzel.modules.system import _listed_releases, _startup_adoption, daemon, plugin, write
@@ -287,6 +288,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
 OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     "checks a document, a picture, a tool or a limit": (
         _never_answered.refuse_too_long,
+        Asking._may_write,  # how long an answer may be; whether the question is asked at all is said by `_room`
         script("changelog_combines")._refuse_combine_lines,
         script("check_docs").allowed,
         script("notifier")._svg_ready,

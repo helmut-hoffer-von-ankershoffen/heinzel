@@ -5,12 +5,13 @@ import re
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules import heinzel
-from heinzel.modules.heinzel import _move_home, _move_views
+from heinzel.modules.heinzel import _move_home, _move_views, _skill_learn
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
 from heinzel.modules.heinzel._artifact_models import Artifact, Countdown
@@ -20,6 +21,8 @@ from heinzel.modules.heinzel._move_forget import forget, moving
 from heinzel.modules.heinzel._move_record import COMES, STAYS
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
+from heinzel.modules.heinzel._skill_back import SkillButtons
+from heinzel.modules.heinzel._skill_learn import BY_ITSELF, WROTE, Ideas, learns
 from heinzel.modules.heinzel._space_record import Change
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from tests.unit.modules.heinzel_between_support import two  # noqa: F401
@@ -114,6 +117,26 @@ def test_every_kind_of_entry_comes_along_or_stays_for_a_reason():
     }
     assert on_none == {}
     assert not {each for each in stays if each in COMES}
+
+
+def test_a_no_to_skills_of_its_own_and_what_it_wrote_today_hold_there_too(helmi: Removal, monkeypatch):  # noqa: F811
+    """The Undo of a skill stays: which version it meant is counted on each computer for itself."""
+    monkeypatch.setattr(_skill_learn, "switched_on", lambda: True)
+    wrote = {"by": "heinzel", "skill": "s-1", "version": 1, "was": 0, "did": "new", "how": "own", "language": ""}
+    with helmi.larch.user.local("cli"), helmi.larch.sessions.repository.control_writer(helmi.helmi) as writer:
+        writer.append(WROTE, turn="t-1", data=wrote)
+        writer.append(BY_ITSELF, turn="t-2", data={"says": "never"})
+
+    def undone_here(side):
+        return [each.turn for each in SkillButtons(side.sessions, None, helmi.helmi)._records]
+
+    with helmi.larch.user.local("cli"):
+        assert undone_here(helmi.larch) == ["t-1"]
+    helmi.go()
+    with helmi.birch.user.local("cli"):
+        assert learns(helmi.birch.sessions, helmi.helmi) == "told"
+        assert undone_here(helmi.birch) == []
+        assert "one new skill a day" in Ideas._too_many(SimpleNamespace(did="new"), helmi.events(helmi.birch))
 
 
 def given(helmi: Removal, folder: Path, *, change: bool) -> None:  # noqa: F811
