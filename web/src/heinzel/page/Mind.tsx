@@ -69,14 +69,13 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
     event.preventDefault();
     if (save.isPending) return;
     if (save.isError) before.current = part.text;
-    save.mutate(
-      { heading: part.heading, text: words.trim(), before: before.current },
-      {
-        onSuccess: () => {
-          onClose();
-          if (!words.trim()) onEmptied();
-        },
+    // Not `onSuccess` of `mutate`: with its last word the part's line, and this field in it, can be gone before that runs.
+    save.mutateAsync({ heading: part.heading, text: words.trim(), before: before.current }).then(
+      () => {
+        onClose();
+        if (!words.trim()) onEmptied();
       },
+      () => {}, // `isError` says it.
     );
   };
   return (
