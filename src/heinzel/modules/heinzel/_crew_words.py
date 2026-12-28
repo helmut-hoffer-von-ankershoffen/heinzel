@@ -56,6 +56,9 @@ _GERMAN: Final = {
     "Undone: {what} is gone.": "Rückgängig gemacht: {what} ist weg.",
     "Undone: {what} is there again.": "Rückgängig gemacht: {what} ist wieder da.",
     "Undone: {what} is as it was before.": "Rückgängig gemacht: {what} ist wie vorher.",
+    "Undone: {who} goes by these tags again: {tags}.": "Rückgängig gemacht: {who} hat wieder diese Stichworte: {tags}.",
+    "Undone: {who} has no tags again.": "Rückgängig gemacht: {who} hat wieder keine Stichworte.",
+    "Undone: the tags are as they were before.": "Rückgängig gemacht: Die Stichworte sind wie vorher.",
     "The last change is undone.": "Die letzte Änderung ist rückgängig gemacht.",
 }
 """These lines in German, by the English ones. A Heinzel is never he or she."""
@@ -182,6 +185,15 @@ def tags_line(name: str, tags: list[str]) -> str:
     if not tags:
         return _say(language, "{who} has no tags now.", who=who)
     return _say(language, "{who} goes by these tags now: {tags}.", who=who, tags=", ".join(tags))
+
+
+def tags_back_line(name: str, tags: str, language: str) -> str:
+    """What one goes by again after an Undo; `name` is empty where the chat may not hear all of that."""
+    if not name:
+        return _say(language, "Undone: the tags are as they were before.")
+    if not tags:
+        return _say(language, "Undone: {who} has no tags again.", who=unmarked(name))
+    return _say(language, "Undone: {who} goes by these tags again: {tags}.", who=unmarked(name), tags=tags)
 
 
 def lines(  # noqa: PLR0913 - how it stood and stands, and how that is told

@@ -24,6 +24,7 @@ __lazy_modules__ = [
 import json
 from collections.abc import Iterable, Sequence
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import ValidationError
@@ -57,7 +58,7 @@ _HELP: Final = "And ask them plainly, as a question, for the one thing that woul
 _NEXT: Final = "Asked how you are, say plainly what went wrong and what you try next, or what you need for it."
 
 _IDEA: Final = (
-    "That was until this message, and it is over now. Asked how you are, say it lightly and with this reason. If their "
+    "What you were until this message is over now. Asked how you are, say it lightly and with that reason. If their "
     "message leaves room for it, you may offer one idea of what you could do for them, in one sentence."
 )
 
@@ -144,44 +145,70 @@ def mood_in(  # noqa: PLR0913 - whose mood, when, and who asks
     this talk counts already.
     """
     now = (now or crud.clock()).astimezone()
+    before = asked and not talking
+    return _moods_in(crud, session, now, (before,), hears_all=hears_all, events=events, asked=asked)[0]
+
+
+def _moods_in(  # noqa: PLR0913 - as above
+    crud: "SessionCrud",
+    session: str,
+    now: datetime,
+    before: Sequence[bool],
+    *,
+    hears_all: bool,
+    events: list[SessionEvent] | None = None,
+    asked: bool,
+) -> list[HeinzelMood]:
+    """How it is, once for each of `before`: whether the message it answers does not count yet."""
     try:
         found = events if events is not None else crud.repository.control_read(session).events
         happened, said = happened_in(found, now), said_last(crud, session, found)
-        before = asked and not talking
         if not hears_all:
             gone = {thing[1] for thing, what in Changes(crud, session).written_after_a_read(found) if what == "title"}
             happened = [Happened(h.kind, h.at, h.job, "" if h.job in gone else h.title) for h in happened]
-        happened += with_its_person(found, now, asked=before)
         happened += with_others(crud, session, now, hears_all=hears_all)
-        here, quiet = around(crud), quiet_since(crud, session, found, asked=before)
-        mood = mood_of(
-            happened, now, said=said, around=here, quiet_since=quiet, may_sleep=not asked, spoke=_spoke(found)
-        )
-        if mood.mood == "asleep":  # only then is it worth reading its jobs
-            jobs = jobs_of(JobJournal(crud), session, found)
-            due = [at for each in jobs if not each.paused and (at := next_time(each.job.when, now)) is not None]
-            next_due = min(due, default=None)
-            mood = mood_of(happened, now, said=said, around=here, may_sleep=True, spoke=_spoke(found), due=next_due)
+        here = around(crud)
+        work_out = partial(mood_of, now=now, said=said, around=here, may_sleep=not asked, spoke=_spoke(found))
+        moods = list[HeinzelMood]()
+        for each in before:
+            all_of_it = [*happened, *with_its_person(found, now, asked=each)]
+            mood = work_out(all_of_it, quiet_since=quiet_since(crud, session, found, asked=each))
+            if mood.mood == "asleep":  # only then is it worth reading its jobs
+                jobs = jobs_of(JobJournal(crud), session, found)
+                due = [at for job in jobs if not job.paused and (at := next_time(job.job.when, now)) is not None]
+                mood = work_out(all_of_it, due=min(due, default=None))
+            moods.append(mood)
     except (HeinzelError, OSError, ValidationError, KeyError, TypeError, ValueError):
-        return HeinzelMood(mood="calm", by_facts="calm")
-    return mood
+        return [HeinzelMood(mood="calm", by_facts="calm") for _ in before]
+    return moods
+
+
+def _now_and_until(crud: "SessionCrud", session: str, now: datetime) -> tuple[HeinzelMood, HeinzelMood | None]:
+    """How it is now, exactly as the list and `heinzel_read` say it, and how it was until this message.
+
+    None when that was the same mood: a screen shows one face, so no answer names another one beside it.
+    """
+    is_now, until = _moods_in(crud, session, now, (False, True), hears_all=False, asked=True)
+    return is_now, until if until.mood != is_now.mood else None
 
 
 def mood_told(crud: "SessionCrud", session: str, now: datetime | None = None) -> str:
     """What it hears of its mood with the last message: few words, and none that may repeat private data."""
     now = (now or crud.clock()).astimezone()
-    return _told(crud, session, mood_in(crud, session, now, hears_all=False, asked=True), now)
+    return _told(crud, session, *_now_and_until(crud, session, now), now)
 
 
-def _told(crud: "SessionCrud", session: str, mood: HeinzelMood, now: datetime) -> str:
-    """This `mood` in the words of `mood_told`."""
+def _told(crud: "SessionCrud", session: str, mood: HeinzelMood, until: HeinzelMood | None, now: datetime) -> str:
+    """This `mood`, and the one `until` this message, in the words of `mood_told`."""
     told = {"you_are": in_words(mood, now)}
+    if until is not None:
+        told["until_this_message"] = in_words(until, now)
     if mood.said:
         told["you_said_of_it"] = mood.said
     low = mood.by_facts in {"down", "needs-help"}
     if low and (why := _why_it_failed(crud, session)):
         told["what_went_wrong"] = why
-    more = f" {_NEXT}" if low else f" {_IDEA}" if mood.mood == "bored" else ""
+    more = f" {_NEXT}" if low else f" {_IDEA}" if until is not None and until.mood == "bored" else ""
     return MOOD + json.dumps(told, ensure_ascii=False) + more + (f" {_HELP}" if mood.by_facts == "needs-help" else "")
 
 
@@ -189,17 +216,19 @@ def mood_changed(crud: "SessionCrud", session: str, before: Sequence[str]) -> st
     """The line about its mood when it says something else than the newest one `before`; None when nothing is new.
 
     One that is calm because nothing has happened hears nothing at all: that is how each begins. Nor does one that is
-    happy only because of this talk: it knows that by its rules, and each new chat would pay for a line.
+    happy only because of this talk and was calm until then: it knows that by its rules, and each new chat would pay
+    for a line.
     """
     now = crud.clock().astimezone()
-    mood = mood_in(crud, session, now, hears_all=False, asked=True)
-    told = _told(crud, session, mood, now)
+    mood, until = _now_and_until(crud, session, now)
+    told = _told(crud, session, mood, until, now)
     if before:
         return told if told != before[-1] else None
     talked = mood.mood == "happy" and all(
         each.kind == "talked" and each.at.astimezone(now.tzinfo).date() == now.date() for each in mood.facts
     )
-    return None if (talked or (mood.mood == "calm" and not mood.facts)) and not mood.said else told
+    known = until is None or until.mood == "calm"
+    return None if ((talked and known) or (mood.mood == "calm" and not mood.facts)) and not mood.said else told
 
 
 def mood_words(crud: "SessionCrud", session: str) -> str:

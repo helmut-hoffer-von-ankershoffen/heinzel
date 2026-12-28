@@ -25,6 +25,7 @@ WORDS: Final["dict[What, tuple[str, str]]"] = {
     "role": ("what {who} is there for", "wofür {who} da i\x73t"),
     "name": ("the name", "der Name"),
     "look": ("the look", "das Aussehen"),
+    "tags": ("the tags", "die Stichworte"),
     "title": ("a job's name", "der Name einer Aufgabe"),
     "task": ("what a job does", "was eine Aufgabe tut"),
     "tell": ("when a job tells you", "wann sich eine Aufgabe meldet"),
