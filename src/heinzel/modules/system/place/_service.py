@@ -109,13 +109,15 @@ class PlaceService(Places):
     def person_clock(self) -> tzinfo:
         """The clock of the device that asks; else of the own one used last, the profile's zone, or the workspace's.
 
+        A device whose zone isn't known, such as a browser that hides it, sets no clock: the next of these does.
+
         The switch for jobs is about the place: whoever switched it off is still where that device shows the time.
         """
         if who_asks() is None and _at_this_mac():
             return self.workspace_clock()
         asker, known = who_asks() or Asker(), self._files.known(self.clock())
-        own = known.devices.get(asker.device or self._used_last(known))
-        said = zone_of(asker.zone) or (zone_of(own.zone) if own is not None else None)
+        those = map(known.devices.get, (asker.device, self._used_last(known)))
+        said = zone_of(asker.zone) or next((zone for each in those if each and (zone := zone_of(each.zone))), None)
         if asker.minutes is not None:  # what it wrote then counts, also when the device has moved on since
             at = asker.at or self.clock()
             return said if said is not None and minutes_of(said, at) == asker.minutes else fixed(asker.minutes)
@@ -275,11 +277,14 @@ class PlaceService(Places):
         return max(own)[1] if own else ""
 
     def _used_last(self, known: Known) -> str:
-        """The person's own device used last, also a browser; a guest's only where it is switched on for jobs."""
+        """The person's own device used last whose zone is known, also a browser.
+
+        A guest's only where it is switched on for jobs.
+        """
         own = [
             (each.used, key)
             for key, each in known.devices.items()
-            if each.used and (not each.guest or self._works(key, each))
+            if each.used and zone_of(each.zone) and (not each.guest or self._works(key, each))
         ]
         return max(own)[1] if own else ""
 

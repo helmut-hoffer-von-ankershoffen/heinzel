@@ -72,6 +72,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.services.session._guessed import BESIDES_AN_ASK, REACHES, guesses
 from heinzel.spec._model import BaseModel
+from heinzel.spec._place import from_outside
 from heinzel.spec._unseen import show_unseen, without_unseen
 
 if TYPE_CHECKING:
@@ -197,6 +198,7 @@ class JobJournal:
             "why": immutable_body(writer, "change-why", why, control=True).model_dump(mode="json") if why else None,
             "asked": author.asked or None,
             "after_reading": author.after_reading or None,
+            "outside": from_outside() or None,  # its runs aren't told where the person is (ADR 0251)
             "undoes": list(author.undoes) or None,
             "birth": author.birth or None,
             "born_in": dict(zip(("session", "ask"), author.born_in, strict=True)) if author.born_in else None,
@@ -245,9 +247,7 @@ class JobJournal:
         return self._ask(session, facts.access).access or Access()
 
     def _role(self, session: str, facts: Facts) -> str:
-        if facts.role is None:
-            return ""
-        role = self.crud.read_body(session, facts.role)
+        role = self.crud.read_body(session, facts.role) if facts.role is not None else ""
         return role if isinstance(role, str) else ""
 
     def _jobs(self, session: str, facts: Facts) -> list[StandingJob]:

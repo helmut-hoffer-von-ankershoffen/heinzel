@@ -279,8 +279,11 @@ class WakeTools(TalkTools):
 
     @property
     def from_outside(self) -> bool:
-        """Whether what somebody wrote to it goes back to something from outside, where its answer could end up."""
-        return any(each.kind == "message" and each.chain.outside for each in self._news)
+        """Whether anything that woke it, of whatever kind, goes back to something from outside.
+
+        Its answer could end up there. The chain alone says so: another workspace names the kind of what it sends.
+        """
+        return any(each.chain.outside for each in self._news)
 
     def begins_step(self, calls: Sequence[str]) -> None:
         """What the model asks for at once: whatever it says there, it has not heard yet what its changes came to."""

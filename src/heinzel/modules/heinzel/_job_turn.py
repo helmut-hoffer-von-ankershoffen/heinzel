@@ -142,7 +142,7 @@ class JobTurn:
 
     @property
     def outside(self) -> bool:
-        """Whether its answer may go to somebody outside; then it isn't told where its person is (ADR 0251)."""
+        """Whether what woke it came from outside; who set the job is known around the run (`set_from_outside`)."""
         return False
 
     def level(self, own: Level) -> Level:

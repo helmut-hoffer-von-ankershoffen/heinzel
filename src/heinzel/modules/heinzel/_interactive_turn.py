@@ -120,6 +120,7 @@ from heinzel.modules.heinzel._two_places import answering, places_line, said_at,
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import WHO, began_in, rules_of
 from heinzel.modules.heinzel._who_made_it import creator_here
+from heinzel.spec._place import from_outside
 
 require_own_files()  # this file is loaded for the first turn of a process, before anything of it is recorded
 
@@ -319,7 +320,8 @@ class InteractiveTurn(TurnRecords):
             if prior := reply_in(events, turn):
                 return self._crud.read_message(session_id, prior)
             # From here on "at 7" and "here" are those of the device it was written on (ADR 0251).
-            beside, outside = accepted.data if job is None else {}, getattr(job, "outside", False) is True
+            beside = accepted.data if job is None else {}
+            outside = job is not None and (from_outside() or getattr(job, "outside", False) is True)
             hold.enter_context(answering(playbook_kernel, beside, accepted.ts, outside=outside))
             again = begins(events, turn)
             earlier = said_before(self._crud, session_id, events, accepted) if job is None else []

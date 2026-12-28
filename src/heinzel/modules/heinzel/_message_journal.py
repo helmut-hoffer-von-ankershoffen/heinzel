@@ -41,6 +41,7 @@ from heinzel.modules.heinzel._message_models import (
 )
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.spec._place import from_outside
 from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
@@ -206,7 +207,8 @@ class MessageJournal:
         `topics` it is written into: then `to` are their followers, and there may be none.
 
         `turn` wrote it: what that turn has heard says which chain it goes on with. Without any it begins anew, by the
-        person's `own_word` or not. `outside`: the turn has heard something from outside. `waits`: it waits for answers.
+        person's `own_word` or not. `outside`: the turn has heard something from outside. What goes back to an
+        agent that is no Heinzel gets that mark here, of any kind. `waits`: it waits for answers.
 
         Raises:
             HeinzelError: If it says nothing or too much, is for nobody, or its chain has to end here.
@@ -228,7 +230,7 @@ class MessageJournal:
                 chain_id=chain.chain_id if chain is not None else key,
                 step=step,
                 own_word=chain.own_word if chain is not None else own_word,
-                outside=outside or (chain is not None and chain.outside),
+                outside=outside or from_outside() or (chain is not None and chain.outside),
             )
             if kind == "message":
                 self._hold(facts, by, to, text, made, frozenset(topics))

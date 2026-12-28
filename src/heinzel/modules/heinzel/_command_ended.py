@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._command_words",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import logging
@@ -28,6 +29,7 @@ from heinzel.modules.heinzel._command_wakes import wake
 from heinzel.modules.heinzel._command_words import woken
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import led_from_outside
 from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
@@ -45,14 +47,20 @@ def tell(kernel: "Kernel", session: str, command: str) -> bool:
     """
     commands = Commands(kernel, kernel.resolve(SessionCrud), session)
     known = commands.get(command)
-    if known.ended is None or not commands.tell(command):
+    if known.ended is None:
+        return False
+    # Before it counts as told: if the records can't be read now, somebody can still tell it.
+    outside = known.about.outside > 0 or (
+        known.later and led_from_outside(kernel.resolve(SessionCrud), session, known.about.turn)
+    )
+    if not commands.tell(command):
         return False
     changes = commands.note(known.about)
     if not known.later or known.ended.how in {"stopped", "retired", "off", "offline"}:
         return True  # an answer was waiting for it, or whoever stopped it knows
     about = commands.get(command).about  # its mark may have gone up
     text = woken(about, known.ended, commands.printed(about), changes)
-    wake(kernel, session, text, outside=about.outside > 0, private=about.read, mark=command)
+    wake(kernel, session, text, outside=outside or about.outside > 0, private=about.read, mark=command)
     return True
 
 
