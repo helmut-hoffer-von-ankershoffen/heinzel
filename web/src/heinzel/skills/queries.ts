@@ -63,7 +63,7 @@ export type Press =
   | { do: "switch"; heinzel: string; on: boolean };
 
 /** Take back what is on the screen. An hz that does not tell of versions in its list refuses a body that names one. */
-export const undoOf = (skill: SkillRow | Skill): Press => ({
+export const undoOf = (skill: SkillRow | Skill): Extract<Press, { do: "undo" }> => ({
   do: "undo",
   version: skill.now ? skill.version : undefined,
 });
