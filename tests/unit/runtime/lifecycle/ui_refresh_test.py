@@ -9,10 +9,12 @@ from types import ModuleType, SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.system.daemon._quiescence import DesktopSessionError
 from heinzel.modules.system.lifecycle._adapter_launchd import LaunchdWebCommands
 from heinzel.modules.system.lifecycle._adapter_systemd import SystemdWebCommands
 from heinzel.modules.system.lifecycle._service import LABEL, READY_SECONDS, UNIT, WebService
 from heinzel.modules.system.lifecycle._web_models import WebRestart, WebStatus
+from heinzel.modules.system.lifecycle._web_refresh import RESTARTED_SECONDS
 from heinzel.modules.ui import _web_head_refresh
 
 pytestmark = pytest.mark.unit
@@ -684,3 +686,83 @@ def test_a_linux_login_without_systemctl_has_no_service_manager(tmp_path: Path) 
     web = WebService(tmp_path, tmp_path, tmp_path / "hz", platform="linux", which=absent, uid=7)
     with pytest.raises(HeinzelError, match="launchd or Linux systemd"):
         web.service_manager()
+
+
+def _over_ssh(tmp_path, statuses, *, answer=None):
+    """A real `WebService` whose manager refuses all but inspection, as launchd's guard does over SSH."""
+    web, _restarts, clock = service(tmp_path, statuses)
+    del web.restart_job  # the real one
+    web._record = lambda: {"port": 8737}  # type: ignore[method-assign]
+    web.which = lambda _name: "/bin/launchctl"
+    managed: list[list[str]] = []
+    asked: list[str] = []
+
+    def refused(command):
+        managed.append(list(command))
+        msg = "hz's background service belongs to the desktop session. Run this in a terminal on that Mac."
+        raise DesktopSessionError(msg)
+
+    def manager(_record, *, status=False):
+        if not status:
+            refused(["/bin/launchctl", "print"])
+        return True, 4242
+
+    def control(_record, pid, verb):
+        asked.append(f"{verb} {pid}")
+        if answer is not None:
+            raise answer
+        return {"instance": "a" * 32}
+
+    web._manager = manager  # type: ignore[method-assign]
+    web._control = control  # type: ignore[method-assign]
+    return web, asked, clock
+
+
+def test_over_ssh_the_server_is_asked_to_replace_itself_and_its_successor_is_verified(tmp_path):
+    old, new = ready("a" * 32, "0.9.22"), ready("b" * 32, "0.9.26")
+    web, asked, _ = _over_ssh(tmp_path, [old, old, new])
+    result = web.refresh("0.9.26")
+    assert (result.status, result.version, asked) == ("verified", "0.9.26", ["restart 4242"])
+
+
+def test_over_ssh_a_server_that_replaces_itself_unasked_is_still_waited_for(tmp_path):
+    old, new = ready("a" * 32, "0.9.22"), ready("b" * 32, "0.9.26")
+    web, _, clock = _over_ssh(tmp_path, [old, old, old, new], answer=TimeoutError("busy"))
+    assert web.refresh("0.9.26").status == "verified"
+    assert clock.now < RESTARTED_SECONDS
+
+
+@pytest.mark.parametrize(("answer", "status"), [(None, "pending"), (HeinzelError("mutation pending"), "failed")])
+def test_over_ssh_a_server_that_stays_old_is_reported_without_sending_anyone_to_the_mac(tmp_path, answer, status):
+    web, _, clock = _over_ssh(tmp_path, [ready("a" * 32, "0.9.22")], answer=answer)
+    result = web.refresh("0.9.26")
+    assert (result.status, result.version) == (status, "0.9.22")
+    assert clock.now == pytest.approx(RESTARTED_SECONDS)
+    assert "still runs hz 0.9.22" in result.detail
+    assert "hz ui status" in result.detail
+    assert "terminal on that Mac" not in result.detail
+    assert "hz ui restart" not in result.detail  # refused over SSH too
+    assert ("mutation pending" in result.detail) == (answer is not None)
+
+
+def test_at_the_desktop_the_manager_still_restarts_the_server(tmp_path):
+    web, commands = _managed(tmp_path, "darwin")
+    web.status = service(tmp_path, [ready("a" * 32, "1.0"), ready("b" * 32, "1.1")])[0].status  # type: ignore[method-assign]
+    web._control = lambda *_: pytest.fail("the manager restarts it")  # type: ignore[method-assign]
+    assert web.refresh("1.1").status == "verified"
+    assert commands == [["mgr", "kickstart", "-k", f"gui/501/{LABEL}"]]
+
+
+@pytest.mark.parametrize(("found", "status"), [((True, os.getpid()), "self"), ((False, None), "failed")])
+def test_over_ssh_only_another_running_owned_server_is_asked(tmp_path, found, status):
+    web, asked, _ = _over_ssh(tmp_path, [ready("a" * 32, "0.9.22")])
+
+    def manager(_record, *, status=False):
+        if not status:
+            msg = "another session"
+            raise DesktopSessionError(msg)
+        return found
+
+    web._manager = manager  # type: ignore[method-assign]
+    assert web.refresh("0.9.26").status == status
+    assert asked == []

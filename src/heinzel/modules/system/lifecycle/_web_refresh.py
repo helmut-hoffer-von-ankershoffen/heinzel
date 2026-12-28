@@ -15,6 +15,7 @@ class Refreshable(Protocol):
 
     def status(self) -> WebStatus: ...
     def restart_job(self) -> WebRestart: ...
+    def ask_to_restart(self) -> str: ...
 
 
 class OwnServerError(HeinzelError):
@@ -67,7 +68,22 @@ def confirm_restart(
         sleep(min(poll, remaining))
 
 
-def _restart_other(service: Refreshable, before: WebStatus) -> str | HeadRefresh:
+_Asked = tuple[str | None, str | None]
+"""The retiring instance, and None when the manager restarted it, else why the server itself did not accept ("")."""
+
+
+def _ask_in_place(service: Refreshable, before: WebStatus, own: HeadRefresh) -> HeadRefresh | _Asked:
+    """Ask the running server to replace itself, when only the desktop session may use the service manager."""
+    try:
+        return service.ask_to_restart(), ""
+    except OwnServerError:
+        return own
+    except (OSError, ValueError, KeyError, HeinzelError, subprocess.SubprocessError) as exc:
+        # It may be replacing itself right now, so its successor is waited for either way.
+        return before.instance, f" It did not accept a restart from this session ({exc})."
+
+
+def _restart_other(service: Refreshable, before: WebStatus) -> HeadRefresh | _Asked:
     """Restart the owned web server and name the retiring instance; or the outcome, when nothing was restarted.
 
     The process running this update is spared also when its own answer is missing right after an install (a busy or
@@ -78,10 +94,12 @@ def _restart_other(service: Refreshable, before: WebStatus) -> str | HeadRefresh
     if before.pid == os.getpid():
         return own
     try:
-        return service.restart_job().retiring_instance
+        return service.restart_job().retiring_instance, None
     except OwnServerError:
         return own
     except (OSError, ValueError, HeinzelError, subprocess.SubprocessError) as exc:
+        if getattr(exc, "outside_desktop_session", False):
+            return _ask_in_place(service, before, own)
         return HeadRefresh(
             head="web",
             status="failed",
@@ -107,9 +125,12 @@ def refresh_after_update(
     before = service.status()
     if not before.installed:
         return HeadRefresh(head="web", status="not-installed")
-    retiring = _restart_other(service, before)
-    if isinstance(retiring, HeadRefresh):
-        return retiring
+    asked = _restart_other(service, before)
+    if isinstance(asked, HeadRefresh):
+        return asked
+    retiring, refused = asked
+    if refused is not None:
+        ready_seconds = max(ready_seconds, RESTARTED_SECONDS)
     deadline = clock() + ready_seconds
     while True:
         now = service.status()
@@ -118,13 +139,22 @@ def refresh_after_update(
                 return HeadRefresh(
                     head="web", status="verified", version=target, detail="The web server restarted into it."
                 )
+            advice = "Run `hz ui restart`." if refused is None else "Check `hz ui status`."
             return HeadRefresh(
                 head="web",
                 status="failed",
                 version=now.version,
-                detail=f"The web server restarted but runs hz {now.version}, not {target}. Run `hz ui restart`.",
+                detail=f"The web server restarted but runs hz {now.version}, not {target}. {advice}",
             )
         remaining = deadline - clock()
+        if remaining <= 0 and refused is not None:
+            return HeadRefresh(
+                head="web",
+                status="failed" if refused else "pending",
+                version=before.version,
+                detail=f"The web server still runs hz {before.version or '(unknown)'}: no restarted one reported "
+                f"ready within {ready_seconds:g} seconds.{refused} Check `hz ui status`.",
+            )
         if remaining <= 0:
             return HeadRefresh(
                 head="web",
