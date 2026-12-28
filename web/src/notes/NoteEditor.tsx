@@ -3,7 +3,7 @@
 import { Check, X } from "lucide-react";
 import { useId, useState } from "react";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { type Note, useSaveNote } from "./queries";
 

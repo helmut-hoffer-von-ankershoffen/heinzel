@@ -29,7 +29,7 @@ export type NewsPart =
 /** Each answer once, with what it shows. Name, look, mood and state come with the news and need no read. */
 const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.session(""), "chat"],
-  [keys.heinzel.jobs(""), "jobs", "asks"],
+  [keys.heinzel.jobs(""), "jobs", "asks", "changes"],
   [keys.heinzel.jobRuns.all(""), "jobs"],
   [keys.heinzel.changes(""), "changes", "names"],
   [keys.heinzel.ownSchedule(""), "own"],

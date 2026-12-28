@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { EMPTY_JOB } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
 import { useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
 import { Saved } from "@/heinzel/jobs/Saved";
@@ -21,6 +20,7 @@ import { butWords, dayWords, momentWords, whenWords } from "@/heinzel/jobs/when"
 import { OwnRow } from "@/heinzel/own/OwnSchedule";
 import { useOwnSchedule } from "@/heinzel/own/queries";
 import { comings } from "@/heinzel/own/WhenItComes";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";

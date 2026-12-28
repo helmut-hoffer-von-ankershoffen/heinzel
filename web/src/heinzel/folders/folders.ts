@@ -1,10 +1,11 @@
 // The folders a Heinzel was given with the plus of its chat, each to look or to look and change, until they are taken
 // back (ADR 0214).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import type { SchemaFolderGiven } from "@/api/schema";
+import type { SchemaFolderGiven, SchemaFoldersGiven } from "@/api/schema";
 import { tellOtherWindows } from "@/heinzel/changed";
+import { layOver, takeIn, usePress } from "@/heinzel/press";
 
 const NONE: readonly SchemaFolderGiven[] = [];
 
@@ -31,15 +32,25 @@ export type FolderChange =
 /** Change what it may do in one, or take one back; hz answers with the whole list. */
 export function useChangeFolders(sessionId: string) {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ does, ...body }: FolderChange) =>
+  const list = keys.heinzel.givenFolders(sessionId);
+  return usePress<SchemaFoldersGiven, FolderChange>(sessionId, ({ path }) => `folder ${path}`, {
+    send: ({ does, ...body }) =>
       does === "give-folder"
         ? unwrap(api.POST("/heinzel/give-folder", { body: { session_id: sessionId, change: false, ...body } }))
         : unwrap(api.POST("/heinzel/take-folder", { body: { session_id: sessionId, ...body } })),
-    onSuccess: (list) => {
-      client.setQueryData(keys.heinzel.givenFolders(sessionId), list);
+    // One that is taken back goes once hz says so: the keyboard moves on with it.
+    shows: (one) =>
+      one.does === "give-folder"
+        ? layOver<SchemaFoldersGiven>(client, list, (now) => ({
+            ...now,
+            folders: now.folders.map((each) => (each.path === one.path ? { ...each, change: one.change } : each)),
+          }))
+        : undefined,
+    takes: async (now) => {
+      await takeIn(client, list, now);
       tellOtherWindows([sessionId]);
     },
+    refused: () => client.invalidateQueries({ queryKey: list }),
   });
 }
 

@@ -5,6 +5,7 @@ import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
+import { layOver, layOverAll, takeIn, takeInAll, usePress } from "@/heinzel/press";
 
 type Schemas = components["schemas"];
 export type HeinzelSkills = Full<Schemas["HeinzelSkills"]>;
@@ -34,10 +35,16 @@ export const useSkill = (name: string, number: number | null) =>
     retry: false,
   });
 
-/** What hz answers is what stands now; the lists are read again. */
-function keep(client: QueryClient, skill: Skill) {
-  client.setQueryData(keys.heinzel.skills.one(skill.name, null), skill);
-  void client.invalidateQueries({ queryKey: keys.heinzel.skills.lists });
+const { lists, one: only, all: every } = keys.heinzel.skills;
+
+/** What hz answers is what stands now, for whom it is on in the lists, too; those are read again. */
+async function keep(client: QueryClient, skill: Skill) {
+  await takeIn(client, only(skill.name, null), skill);
+  await takeInAll<HeinzelSkills>(client, lists, (now) => ({
+    ...now,
+    skills: now.skills.map((one) => (one.name === skill.name ? { ...one, users: skill.users } : one)),
+  }));
+  void client.invalidateQueries({ queryKey: lists });
   tellOtherWindows();
 }
 
@@ -76,14 +83,42 @@ async function send(name: string, press: Press): Promise<Skill> {
   }
 }
 
+/** Whom it is on for, once one Heinzel is switched. */
+function switched<T extends Pick<Skill, "users">>(skill: T, heinzel: string, on: boolean): T {
+  const users = skill.users.some((one) => one.heinzel === heinzel)
+    ? skill.users.map((one) => (one.heinzel === heinzel ? { ...one, off: !on } : one))
+    : [...skill.users, { heinzel, name: "", off: !on, jobs: [], last: null, times: 0 }];
+  return { ...skill, users };
+}
+
+type Pressed = { name: string; press: Press };
+
 /** One press on a skill; whatever comes of it, what stands now is shown before anything is pressed again. */
 export function usePressSkill() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ name, press }: { name: string; press: Press }) => send(name, press),
-    onSuccess: (skill) => keep(client, skill),
-    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.skills.all }),
-  });
+  return usePress<Skill, Pressed>(
+    "",
+    ({ name, press }) => (press.do === "switch" ? `${name} ${press.heinzel}` : `${name} itself`),
+    {
+      send: ({ name, press }) => send(name, press),
+      shows: ({ name, press }) => {
+        if (press.do !== "switch") return undefined;
+        const { heinzel, on } = press;
+        const off = [
+          layOver<Skill>(client, only(name, null), (skill) => switched(skill, heinzel, on)),
+          layOverAll<HeinzelSkills>(client, lists, (now) => ({
+            ...now,
+            skills: now.skills.map((one) => (one.name === name ? switched(one, heinzel, on) : one)),
+          })),
+        ];
+        return () => {
+          for (const each of off) each();
+        };
+      },
+      takes: (skill) => keep(client, skill),
+      refused: () => client.invalidateQueries({ queryKey: every }),
+    },
+  );
 }
 
 export function useDropSkill() {

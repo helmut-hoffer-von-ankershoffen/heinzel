@@ -4,11 +4,11 @@
 import { AlarmClock, ChevronDown, Moon, Pause, RotateCw, Trash2 } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { AfterReading } from "@/heinzel/jobs/QuestionCard";
 import { momentWords } from "@/heinzel/jobs/when";
 import { lines, seen } from "@/heinzel/jobs/words";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { type OwnTime, useChangeOwn } from "./queries";

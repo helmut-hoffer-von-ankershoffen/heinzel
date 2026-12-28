@@ -157,7 +157,7 @@ const PRESSES: Record<string, Press> = {
     answer: { session_id: sessionId },
     use: (id) => {
       const { mutate } = useSetHeinzelLevel(id);
-      return () => mutate({ expectedRevision: 1 });
+      return () => mutate({ level: "high" });
     },
   },
   "the model of its chat": {

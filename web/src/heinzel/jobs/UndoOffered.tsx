@@ -1,24 +1,27 @@
 // The one Undo hz puts under an answer after somebody else's words were in the chat (ADR 0220): what it takes back and
-// how it is then stand beside it, in hz's own words. It takes a press only once it has stood there for a moment, so that
+// how it is then stand beside it, in hz's own words, and what came of it hz keeps, like the result of a card. It takes a press only once it has stood there for a moment, so that
 // a press meant for what was there before does not reach it. Nothing puts the keyboard on it. After the press its place
 // stays as high as it was while its answer is the newest: else "answer again" slides under the finger, and a second tap
 // asks for a new answer.
 import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
+import { saidOf, useCardsDone } from "./CardResults";
 import { type HeinzelChanges, useUndoOffered } from "./changes";
-import { reasonOf } from "./JobAsks";
 import { seen } from "./words";
 
 const STANDS_MS = 700;
 
 export function UndoOffered({
   chat,
+  turnId,
   offer,
   newest,
 }: {
   chat: string;
+  turnId: string;
   offer: HeinzelChanges["offered"][number] | undefined;
   newest: boolean;
 }) {
@@ -26,8 +29,9 @@ export function UndoOffered({
   const says = useId();
   const [stands, setStands] = useState("");
   const place = useRef<HTMLDivElement>(null);
-  const done = useRef<HTMLParagraphElement>(null);
-  const [was, setWas] = useState({ high: 0, says: "" });
+  const said = useRef<HTMLParagraphElement>(null);
+  const done = useCardsDone(chat).findLast(({ kind, turn_id }) => kind === "undo" && turn_id === turnId);
+  const [high, setHigh] = useState(0);
   const digest = offer?.digest;
   useEffect(() => {
     if (!digest) return;
@@ -35,15 +39,15 @@ export function UndoOffered({
     return () => clearTimeout(wait);
   }, [digest]);
   if (!offer)
-    return undo.isSuccess ? (
-      <div style={newest ? { minHeight: was.high } : undefined}>
+    return done ? (
+      <div style={newest ? { minHeight: high } : undefined}>
         <p
-          ref={done}
+          ref={said}
           role="status"
           tabIndex={-1}
           className="w-fit text-xs text-muted-foreground [overflow-wrap:anywhere]"
         >
-          {seen(was.says) || t("changes.undone")}
+          {saidOf(done)}
         </p>
       </div>
     ) : null;
@@ -60,8 +64,8 @@ export function UndoOffered({
           aria-label={t("changes.undoLabel", { line: seen(offer.label) })}
           aria-describedby={says}
           onClick={() => {
-            setWas({ high: place.current?.offsetHeight ?? 0, says: offer.done ?? "" });
-            undo.mutate(offer, { onSuccess: () => requestAnimationFrame(() => done.current?.focus()) });
+            setHigh(place.current?.offsetHeight ?? 0);
+            undo.mutate(offer, { onSuccess: () => requestAnimationFrame(() => said.current?.focus()) });
           }}
         >
           <Undo2 aria-hidden />

@@ -3,9 +3,9 @@
 import { BellOff } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { momentWords } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { useAlertRights, useEndAlertRight } from "./queries";
 

@@ -52,6 +52,7 @@ const listed = (...changes: HeinzelChange[]): HeinzelChanges => ({
   more: false,
   elsewhere: [],
   offered: [],
+  news: null,
 });
 
 /** hz as it takes a change back: that one is undone, and the Undo is a change itself. */

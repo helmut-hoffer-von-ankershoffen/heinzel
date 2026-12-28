@@ -7,6 +7,7 @@ import type { SchemaChatInside, SchemaSessionSnapshot } from "@/api/schema";
 import { ModelChoice } from "@/chat/model/ModelChoice";
 import type { ChatModel } from "@/chat/model/useChatModel";
 import { SegmentedControl } from "@/components/ui/segmented";
+import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { BlockHeading, NotYet } from "./Block";
 import { cents, dollars, type Pays } from "./money";
@@ -64,10 +65,9 @@ export function Ai({
   const way = now && !(now.named && !view.model) ? wayOf(now) : null;
   const pick = (next: Way) => {
     const price = levels.find((one) => wayOf(one) === next);
-    if (!price || next === way || save.isPending) return;
-    save.mutate({ level: price.level, model: price.named ? price.model : "", expectedRevision: view.profile_revision });
+    if (!price || next === way) return;
+    save.mutate({ level: price.level, model: price.named ? price.model : "" });
   };
-  const asked = save.isPending ? levels.find((price) => price.level === save.variables?.level) : undefined;
   return (
     <>
       {levels.length > 1 && (
@@ -77,7 +77,6 @@ export function Ai({
           segments={ways.map((value) => ({ value, label: t(`inside.ai.${value}`), icon: ICON[value] }))}
           value={way}
           onSelect={pick}
-          busy={asked ? wayOf(asked) : null}
         />
       )}
       {way && now ? (
@@ -97,6 +96,7 @@ export function Ai({
         <p className="text-sm text-muted-foreground">{t("inside.ai.none")}</p>
       )}
       {view.problem && <p className="text-sm text-warn">{t("intelligence.problem", { problem: view.problem })}</p>}
+      <Saving of={save} />
       {save.isError && (
         <p role="alert" className="text-sm">
           {t("inside.ai.failed", { reason: save.error.message })}

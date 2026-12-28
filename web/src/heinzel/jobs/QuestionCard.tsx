@@ -41,13 +41,14 @@ export const CardHead = ({
   children,
 }: {
   id: string;
-  look: HeinzelLook;
+  /** null: nobody knows how it looks, and no other face stands in for it. */
+  look: HeinzelLook | null;
   /** For a card that takes the place of another one: the keyboard goes on from its title. */
   heading?: Ref<HTMLHeadingElement>;
   children: ReactNode;
 }) => (
   <div className="flex items-center gap-3">
-    <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />
+    {look && <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />}
     <h3
       id={id}
       ref={heading}
@@ -64,7 +65,7 @@ export const CARD = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 t
 export type QuestionProps = {
   ask: HeinzelAsk;
   name: string;
-  look: HeinzelLook;
+  look: HeinzelLook | null;
   busy: boolean;
   /** Why the last press did not count, in hz's words. */
   problem?: string | null;

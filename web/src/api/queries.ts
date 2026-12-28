@@ -2,6 +2,7 @@
 
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { heinzelChanged, tellOtherWindows } from "@/heinzel/changed";
+import { layOver, takeIn, usePress } from "@/heinzel/press";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
 import { splash, unreachableError } from "@/splash/store";
@@ -43,31 +44,34 @@ export const useHeinzelLevel = (sessionId: string) =>
 /** What `hz heinzel set-level` changes; a field left out stays, an empty `provider` or `model` clears it. */
 export type LevelChange = Pick<components["schemas"]["heinzel_set_level_Input"], "level" | "provider" | "model">;
 
-/** `hz heinzel set-level`: saves against the profile revision last read; every call is a new request id. */
+/** `hz heinzel set-level`: only what it names is changed, on what stands then; every call is a new request id. */
 export const useSetHeinzelLevel = (sessionId: string) => {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (variables: LevelChange & { expectedRevision: number }) =>
-      unwrap(
-        api.POST("/heinzel/set-level", {
-          body: {
-            session_id: sessionId,
-            expected_revision: variables.expectedRevision,
-            request_id: crypto.randomUUID(),
-            level: variables.level,
-            provider: variables.provider,
-            model: variables.model,
-          },
-        }),
-      ),
-    onSuccess: (view) => {
-      client.setQueryData(keys.heinzel.level(sessionId), view);
-      // It raises the revision of the profile, which the next change of its name or look has to name.
-      void heinzelChanged(client, [sessionId], [keys.heinzel.level(sessionId)]);
+  const level = keys.heinzel.level(sessionId);
+  return usePress<components["schemas"]["LevelView"], LevelChange>(
+    sessionId,
+    (change) => `level ${Object.keys(change).toSorted().join(" ")}`,
+    {
+      send: (change) =>
+        unwrap(
+          api.POST("/heinzel/set-level", {
+            body: { session_id: sessionId, request_id: crypto.randomUUID(), ...change },
+          }),
+        ),
+      shows: ({ level: next, provider, model }) =>
+        layOver<components["schemas"]["LevelView"]>(client, level, (now) => ({
+          ...now,
+          level: next ?? now.level,
+          provider: provider === undefined ? now.provider : provider || null,
+          model: model === undefined ? now.model : model || null,
+        })),
+      takes: async (view) => {
+        await takeIn(client, level, view);
+        void heinzelChanged(client, [sessionId], [level]);
+      },
+      refused: () => client.invalidateQueries({ queryKey: level }),
     },
-    // A refused save (the profile moved on) is read again so the next try carries the new revision.
-    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
-  });
+  );
 };
 /**
  * `hz heinzel data-rights`: what a Heinzel may read of your data, and what it asks you now (ADR 0193). A chat names its

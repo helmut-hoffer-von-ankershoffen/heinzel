@@ -7,6 +7,7 @@ import { keys } from "@/api/keys";
 import { useSignInFlow } from "@/api/queries";
 import type { SchemaPlaceRefreshed, SchemaToolPlace, SchemaToolPlaces } from "@/api/schema";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
+import { layOverAll, takeIn, takeInAll, usePress } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { announceSignedIn, useSignedInTo } from "@/layout/signedIn";
 
@@ -142,30 +143,57 @@ export type PlaceChange =
 
 type Told<D> = Omit<Extract<PlaceChange, { does: D }>, "does">;
 
+type Switch = Extract<PlaceChange, { does: "switch-place" }>;
+/** A list once one of its places is switched. */
+const switched =
+  ({ place, on, session_id }: Switch) =>
+  (list: ToolPlaces): ToolPlaces => ({
+    ...list,
+    places: list.places.map((one) =>
+      one.place !== place ? one : session_id ? { ...one, off_here: !on } : { ...one, state: on ? "ready" : "off" },
+    ),
+  });
+
 /** Everything else one can do to a place. hz answers with the whole list, and every list that is shown is that one. */
 export function useChangePlaces() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (change: PlaceChange): Promise<ToolPlaces | SchemaPlaceRefreshed | null> => {
-      const { does, ...body } = change;
-      switch (does) {
-        case "disconnect":
-          await unwrap(api.POST("/system/connector/disconnect", { body: { name: change.place } }));
-          return null;
-        case "switch-place":
-          return unwrap(api.POST("/heinzel/switch-place", { body: body as Told<"switch-place"> }));
-        case "add-place":
-          return unwrap(api.POST("/heinzel/add-place", { body: body as Told<"add-place"> }));
-        default:
-          return unwrap(api.POST(`/heinzel/${does}`, { body: { place: change.place } }));
-      }
-    },
+  const { of, all } = keys.heinzel.toolPlaces;
+  /** Where it is seen: in that chat alone, or wherever places are listed. */
+  const shown = ({ session_id }: Switch) => (session_id ? of(session_id) : all);
+  const anew = () => {
     // What a Heinzel can use, and what of it takes room in a chat, changes with it.
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: keys.heinzel.toolPlaces.all }),
-        client.invalidateQueries({ queryKey: keys.heinzel.chatToolsAll }),
-        client.invalidateQueries({ queryKey: keys.heinzel.roomAll }),
-      ]),
-  });
+    void client.invalidateQueries({ queryKey: all });
+    void client.invalidateQueries({ queryKey: keys.heinzel.chatToolsAll });
+    void client.invalidateQueries({ queryKey: keys.heinzel.roomAll });
+  };
+  return usePress<ToolPlaces | SchemaPlaceRefreshed | null, PlaceChange>(
+    "",
+    (change) => ("place" in change ? `${change.does} ${change.place}` : change.does),
+    {
+      send: async (change) => {
+        const { does, ...body } = change;
+        switch (does) {
+          case "disconnect":
+            await unwrap(api.POST("/system/connector/disconnect", { body: { name: change.place } }));
+            return null;
+          case "switch-place":
+            return unwrap(api.POST("/heinzel/switch-place", { body: body as Told<"switch-place"> }));
+          case "add-place":
+            return unwrap(api.POST("/heinzel/add-place", { body: body as Told<"add-place"> }));
+          default:
+            return unwrap(api.POST(`/heinzel/${does}`, { body: { place: change.place } }));
+        }
+      },
+      shows: (change) =>
+        change.does === "switch-place" ? layOverAll(client, shown(change), switched(change)) : undefined,
+      takes: async (now, change) => {
+        if (change.does === "switch-place") {
+          await takeInAll(client, shown(change), switched(change));
+          if (now && "places" in now) await takeIn(client, of(change.session_id), now);
+        }
+        anew();
+      },
+      refused: anew,
+    },
+  );
 }

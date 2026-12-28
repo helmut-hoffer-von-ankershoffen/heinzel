@@ -1,6 +1,7 @@
 // Made-up jobs for the tests and the browser fixture: Pip looks after a blog. Nothing here is a real person's.
 import type {
   Access,
+  CardDone,
   HeinzelAsk,
   HeinzelJob,
   HeinzelJobs,
@@ -101,6 +102,24 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   ...more,
 });
 
+/** What came of a card in Pip's chat: a yes about Pip itself, unless it says otherwise. */
+export const cardDone = (more: Partial<CardDone> = {}): CardDone => ({
+  ask_id: "ask-blog-0001",
+  kind: "card",
+  turn_id: "turn-1",
+  at: "2026-03-04T19:01:00Z",
+  yes: true,
+  about: "other",
+  session_id: pip,
+  name: "Pip",
+  look: null,
+  did: "changed",
+  says: "a blue hat",
+  stands: "so",
+  changes: [],
+  ...more,
+});
+
 /** Pip suggests another Heinzel. */
 export const suggest = (heinzel: NewHeinzel, more: Partial<HeinzelAsk> = {}): HeinzelAsk =>
   ask({ access: null, heinzel, why: "", ...more });
@@ -185,6 +204,7 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   jobs: [],
   access: reads(),
   asks: [],
+  done: [],
   problem: null,
   limit: { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false },
   service: true,
