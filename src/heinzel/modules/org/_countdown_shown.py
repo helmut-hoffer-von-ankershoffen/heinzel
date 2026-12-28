@@ -97,7 +97,8 @@ def to_remind(agenda: Agenda) -> Agenda:
     """`agenda` as the reminders go by it: without what the person already answered on a meeting card.
 
     On my way, Join, Hide and a decline are said once and hold for the notices too. Of several meetings at once the
-    chosen one counts, and all are named while none is chosen; their notice is one, whichever is chosen after it.
+    chosen one counts, and all are named while none is chosen; their notice is one, whichever is chosen after it. A
+    notice of the chosen one alone says nothing of the others: one that counts again is still said.
     """
     around = agenda.around
     if agenda.problem is not None or around is None or not countdown_enabled():
@@ -110,6 +111,7 @@ def to_remind(agenda: Agenda) -> Agenda:
         return agenda
     mine = [event for event in going(day) if is_meeting(event)]
     ahead = sorted((e for e in mine if titled(e) and e.start > agenda.now), key=lambda e: (e.start, e.id))
+    at_once = [event for event in ahead if event.start == ahead[0].start]
     asked = next((e for e in mine if agenda.asked is not None and e.id == agenda.asked.id and not titled(e)), None)
     current = agenda.current
     if current is not None and _left(current, day.states, around.provider):
@@ -126,10 +128,11 @@ def to_remind(agenda: Agenda) -> Agenda:
         update={
             "current": current,
             "asked": None if _heard(asked, day.states, provider) else asked,
-            "next": None if not ahead or _heard(ahead[0], day.states, provider) else _together(ahead),
+            "next": None if not at_once or _heard(at_once[0], day.states, provider) else _together(at_once),
         }
     )
-    return reminded.beside(replace(around, settled=settled, together=together))
+    several = frozenset(event.id for event in at_once) if len(at_once) > 1 else frozenset[str]()
+    return reminded.beside(replace(around, settled=settled, together=together, several=several))
 
 
 def _first_of_each_start(accepted: Iterable[Event]) -> dict[str, str]:
@@ -157,10 +160,10 @@ def _left(event: Event, states: Sequence[State], provider: str) -> bool:
     return any(state.id == key and (state.mode is not None or _answered(state)) for state in states)
 
 
-def _together(ahead: list[Event]) -> Event:
-    """The first meeting ahead; with the names of those that start with it."""
-    first = ahead[0]
-    names = [PRIVATE_TITLE if event.private else title_of(event) for event in ahead if event.start == first.start]
+def _together(at_once: list[Event]) -> Event:
+    """The first of the next meetings; with the names of those that start with it."""
+    first = at_once[0]
+    names = [PRIVATE_TITLE if event.private else title_of(event) for event in at_once]
     if len(names) == 1:
         return first
     title = f"{', '.join(names[:-1])} and {names[-1]}"

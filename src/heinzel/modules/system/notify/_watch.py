@@ -184,4 +184,6 @@ def calendar_keys(kernel: Kernel, now: datetime) -> set[str]:
     if operation is None or not kernel.available(operation.func):
         return set()
     agenda = kernel.call(operation.func)
-    return {reminder.key for reminder in agenda_plan(agenda, now) if reminder.due <= now < reminder.expires}
+    due = [reminder for reminder in agenda_plan(agenda, now) if reminder.due <= now < reminder.expires]
+    # A notice that names several holds for the one chosen since. The class an older process holds has no `common`.
+    return {key for reminder in due for key in (reminder.key, getattr(reminder, "common", "")) if key}
