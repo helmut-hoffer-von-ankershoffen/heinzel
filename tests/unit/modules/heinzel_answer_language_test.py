@@ -64,9 +64,10 @@ def test_each_message_comes_with_its_language_and_the_talk_before_it_stays_the_s
         ]
     ):
         heard = asked(talk, number, text)
-        *_, message, line = [json.loads(each) for each in heard]
+        said = [json.loads(each) for each in heard]
+        message, line = next(each for each in reversed(said) if each["role"] == "user"), said[-1]
         assert message["text"] == text
-        assert line["role"] == "system"
+        assert line["role"] == "system", "the last word, also after how it looks"
         assert says in line["text"]
         assert "unless they asked for another" in line["text"]
         assert heard[: len(before)] == before

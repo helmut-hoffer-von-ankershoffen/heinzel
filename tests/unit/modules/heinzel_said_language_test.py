@@ -31,5 +31,7 @@ def test_a_short_english_wish_is_english(wish):
     assert _wished_in(wish) == "English"
 
 
-def test_what_names_no_language_leaves_it_to_the_message_before():
-    assert not _wished_in("6:15")
+@pytest.mark.parametrize("words", ["6:15", "hello", "Hello Helmi", "Hell yes", "alto", "langley", "rotor"])
+def test_what_names_no_language_leaves_it_to_the_message_before(words):
+    """“hello” was once a light colour in German, so hz spoke German in English talks."""
+    assert _wished_in(words) != "German"

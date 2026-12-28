@@ -45,7 +45,8 @@ SMALL: Final = {
 """The small words of the languages hz's own words are tried in."""
 _WISHED: Final = {
     "English": re.compile(
-        r"\b(?:i|you|your|yours|yourself|put|take|wear|get|give|make|dye|shave|remove|off|a|an|no|in|new|call|name|"
+        r"\b(?:i|you|your|yours|yourself|hello|hi|yes|thanks|put|take|wear|get|give|make|dye|"
+        r"shave|remove|off|a|an|no|in|new|call|name|"
         r"hats?|cap|shirt|trousers|boots?|beard|hair|scarf|glasses|sunglasses|umbrella|feather|braids|curls|"
         r"red|green|blue|yellow|purple|pink|brown|black|white|grey|gray|dark|light|old|young|short|long)\b"
     ),
@@ -53,8 +54,8 @@ _WISHED: Final = {
         r"\b(?:dich|dir|dein|deine|deinen|zieh|setz|färb|rasier|rasiere|nimm|trag|trage|leg|weg|ab|ohne|kein|keine|"
         r"keinen|neue|neuen|nenn|heiß|hut|mütze|zylinder|hemd|hose|stiefel|schuhe|bart|haar|haare|haaren|locken|"
         r"zöpfe|schal|brille|sonnenbrille|regenschirm|feder|kleidung|farbe|muster|punkte|streifen|"
-        r"rot\w{0,2}|grün\w{0,2}|blau\w{0,2}|gelb\w{0,2}|braun\w{0,2}|schwarz\w{0,2}|weiß\w{0,2}|grau\w{0,2}|"
-        r"dunkel\w*|hell\w*|bunt\w{0,2}|kurz\w{0,2}|lang\w{1,2}|alt\w{1,2}|jung\w{0,2})\b|\b\w*[äöüß]\w*"
+        r"(?:rot|grün|blau|gelb|braun|schwarz|weiß|grau|dunkel|hell|bunt|kurz|jung)(?:e[mnrs]?)?|dunkl\w+|"
+        r"(?:hell|dunkel)(?:rot|grün|blau|gelb|braun|grau)\w*|(?:lang|alt)e[mnrs]?)\b|\b\w*[äöüß]\w*"
     ),
 }
 """More of them for a short wish such as “Rasier dich.” or “Hut ab!”, which has none of the small words."""

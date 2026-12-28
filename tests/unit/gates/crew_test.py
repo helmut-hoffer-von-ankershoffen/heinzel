@@ -55,7 +55,8 @@ def ask_no_read_words(evidence, world):
     change = SimpleNamespace(change_id="change-7", kind="changed", undo=undo, job_id=evidence["job"], entry_id=None)
     buttons = object.__new__(_undo_button.UndoButtons)
     buttons._crud = None
-    return buttons._may_stand(SimpleNamespace(did="changed", session="hz-1", change=change))
+    last = SimpleNamespace(did="changed", session="hz-1", change=change, back_from_a_read=evidence["read"])
+    return buttons._may_stand(last)
 
 
 GATES = [
@@ -63,7 +64,11 @@ GATES = [
         function=_undo_button.UndoButtons._may_stand,
         ask=ask_no_read_words,
         good=lambda: Case(
-            what="task", job="job-time", before=["its start"], strange=frozenset({(("job", "job-other"), "task")})
+            what="task",
+            job="job-time",
+            before=["its start"],
+            strange=frozenset({(("job", "job-other"), "task")}),
+            read=False,
         ),
         parts=[],
         also={
@@ -76,6 +81,7 @@ GATES = [
             "nothing stands before it": (("before",), []),
             "its words came from a read": (("strange",), frozenset({(("job", "job-time"), "task")})),
             "more than now": (("what",), "when"),
+            "the tags that come back are from a read": (("read",), True),
         },
         refused=lambda passed: passed is False,
     ),
