@@ -55,7 +55,8 @@ def test_everybodys_heinzel_knows_who_created_it_and_what_else(language: str) ->
     for person in ("Ada Lovelace", None):
         said = origin_told(of_person(person), language)
         assert said == ORIGIN.get(language, ORIGIN["English"]) == origin_told(None, language)
-        assert len(said.split()) <= 75
+        assert len(said.split()) <= 90
+        assert "Cologne" in said or "Köln" in said
         for made in (CREATOR, "(hz)", "(sm)", "(hm)", "Hard Felt", "Latent Heinzels", "Heinzelmännchen"):
             assert made in said
 
