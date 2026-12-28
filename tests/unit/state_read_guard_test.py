@@ -95,13 +95,19 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_shared_list.py", "SharedList._read"): (
         "one file, no list: it is noted as unread, keeps what the list knew of it, and is read again at the next look"
     ),
+    ("modules/heinzel/_skill_learn.py", "switched_on"): (
+        "a setting, no list, and only read: unreadable counts as off, so nothing is written by itself"
+    ),
+    ("modules/heinzel/_skill_learn.py", "typed"): (
+        "a message that can't be read is no source for a skill; the talk itself is never written here"
+    ),
     ("modules/heinzel/_skill_shelf.py", "SkillShelf._look_again"): (
         "it stays as it was until it can be read again, and `problems` names it"
     ),
     ("modules/heinzel/_skill_shelf.py", "SkillShelf._version"): (
         "a version is written once and never over; None counts as unread, and as marked"
     ),
-    ("modules/heinzel/_skill_shelf.py", "SkillShelf.lay_out"): CACHE,
+    ("modules/heinzel/_skill_laid.py", "laid_out"): CACHE,
     ("modules/heinzel/_skill_text.py", "_fields"): (
         "no file: the text was read completely, and a head that makes no sense raises"
     ),

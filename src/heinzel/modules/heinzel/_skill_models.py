@@ -1,8 +1,8 @@
 """A skill as the person sees it, and what a Heinzel asks about one (ADR 0237).
 
 The record of a skill itself is the one every AI path of hz reads, `Skill` (ADR 0061). Here is what stands beside it:
-who wrote it, where it came from, who uses it and how that went. A file of its own, which no published hz has loaded
-(ADR 0180).
+who wrote it, where it came from, who uses it and how that went. From 0.9.99rc88 on, an hz whose files are replaced
+beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 from typing import Annotated, Final, Literal
@@ -10,6 +10,7 @@ from typing import Annotated, Final, Literal
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints
 
 from heinzel.modules.heinzel._note_models import NoteBy
+from heinzel.modules.heinzel._skill_reason import SkillHow
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import MAX_DESCRIPTION, MAX_NAME, MAX_SKILL_FILE, SKILL_NAME
 
@@ -18,8 +19,6 @@ SkillState = Literal["on", "waits", "retired"]
 SkillNeed = Literal["commands", "web", "calendar", "mail", "places", "files"]
 """What a skill asks for in its head or by the files beside it. It gets none of it by that."""
 Went = Literal["well", "wrong", "unknown"]
-SkillHow = Literal["", "asked", "own", "night"]
-"""Whose idea a version was: `asked`: the person wanted a skill; `own`: the Heinzel's; `night`: suggested at night."""
 Learns = Literal["on", "told", "off"]
 MAX_WHY: Final = 300
 PAGE: Final = "/heinzel/skill/"
@@ -178,7 +177,6 @@ __all__ = [
     "HeinzelSkills",
     "Learns",
     "SkillAsk",
-    "SkillHow",
     "SkillNeed",
     "SkillRow",
     "SkillShown",

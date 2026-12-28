@@ -4,7 +4,7 @@ Each skill is a folder of its name with a SKILL.md in it. hz opens each folder a
 follows no link on the way, for whoever can write there could have made one. What it does not take, a picture, a very
 long file, one that looks like a key, it leaves where it is and names.
 
-A file of its own, which no published hz has loaded (ADR 0180).
+From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [

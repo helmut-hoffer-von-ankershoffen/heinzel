@@ -2,8 +2,8 @@
 
 The model has the idea, and hz decides what becomes of it: it counts at once, it stands on a card, or it is not
 written. The model names what its person said, letter for letter, and hz looks that up among the messages the person
-typed here themselves. Quotes, code, links and what was passed on are none of their words. Whether they asked for a
-skill, and whether something shall hold, hz reads from fixed words, in the manner of `_alert_word`.
+typed here themselves. Whether they asked for a skill, and whether something shall hold, hz reads from fixed words
+(`_skill_words`).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._skill_ask",
+    "heinzel.modules.heinzel._skill_words",
 ]
 
 import contextlib
@@ -27,23 +28,13 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import ValidationError
 
 from heinzel import Config, HeinzelError
-from heinzel.modules.heinzel._alert_word import (
-    _LINK,  # pyright: ignore[reportPrivateUsage] - one rule for what a person's own words are
-    _OTHERS,  # pyright: ignore[reportPrivateUsage] - as above
-    _PASSED_ON,  # pyright: ignore[reportPrivateUsage] - as above
-    _QUOTED,  # pyright: ignore[reportPrivateUsage] - as above
-)
-from heinzel.modules.heinzel._asked_for import (
-    _ASKS,  # pyright: ignore[reportPrivateUsage] - one rule for a wish
-    _NO,  # pyright: ignore[reportPrivateUsage] - as above
-    split,
-)
 from heinzel.modules.heinzel._crew_tools import own_words
 from heinzel.modules.heinzel._job_journal import digest_of
 from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._skill_ask import ASKED
-from heinzel.modules.heinzel._skill_records import Reason, SkillSaid
+from heinzel.modules.heinzel._skill_reason import Reason, SkillSaid
+from heinzel.modules.heinzel._skill_words import holds, is_among, only_theirs, places, wish, with_their_links
 
 if TYPE_CHECKING:
     from heinzel import SessionEvent
@@ -69,43 +60,6 @@ _NEW_A_DAY: Final = 1
 _CHANGES_A_DAY: Final = 3
 _BY_HAND: Final = frozenset({"made", "changed", "by-hand"})
 
-_SKILL: Final = re.compile(r"\bskills?\b", re.IGNORECASE)
-_MAKE: Final = re.compile(
-    r"\b(?:make|create|write|save|keep|turn|put|build|add|change|update|remember|fix|rename|adjust|correct|extend|note"
-    r"|store|learn|mach\w*|erstell\w*|schreib\w*|speicher\w*|merk\w*|leg\w*|änder\w*|pass\w*"
-    r"|ergänz\w*|nimm|bau\w*|korrigier\w*|verbesser\w*|notier\w*|lern\w*)\b"
-    r"|\b(?:want|need|(?:woul)?d\s+like|will|möchte|brauch\w*|hätte(?:\s+gern\w*)?)\s+(?:an?|one|einen|dafür|daraus|this|that"
-    r"|das)\b",
-    re.IGNORECASE,
-)
-_NO_SKILL: Final = re.compile(r"\b(?:no|without|ohne)\s+(?:\w+\s+)?skills?\b", re.IGNORECASE)
-_REMEMBER_HOW: Final = re.compile(
-    r"\bremember\s+(?:how|the\s+way)\b|\b(?:write|note)\s+down\s+how\b|\bmerk\w*\s+(?:dir|euch)\b[^.!?]{0,40}\bwie\b"
-    r"|\b(?:schreib|notier)\w*\s+(?:dir\s+)?(?:bitte\s+)?auf\s*,?\s+wie\b",
-    re.IGNORECASE,
-)
-_WHAT_FIRST: Final = re.compile(
-    r"^\W*(?:(?:and|but|so|und|aber|also)\W+)?(?:what|when|where|who|why|how|which|was|wann|wo|wer|warum|wie|welche\w*)\b",
-    re.IGNORECASE,
-)
-_HOLDS: Final = re.compile(
-    r"\bfrom\s+now\s+on\b|\b(?:the\s+)?next\s+time\b|\balways\b|\bin\s+(?:the\s+)?future\b|\bab\s+(?:jetzt|sofort)\b"
-    r"|\b(?:zu)?künftig\b|\bin\s+zukunft\b|\bnächstes\s+mal\b|\bimmer\b",
-    re.IGNORECASE,
-)
-_HOLDS_NOT: Final = re.compile(
-    r"\b(?:as|like|not|almost|nearly|wie|nicht|fast|beinahe)\s+(?:always|immer)\b|\bimmer\s+(?:noch|wieder|mehr)\b",
-    re.IGNORECASE,
-)
-_MAIL_BELOW: Final = re.compile(
-    r"^\s*-{2,}\s*(?:original|forwarded|ursprüngliche|weitergeleitete)\b|^\s*(?:on|am)\b.{4,80}\b(?:wrote|schrieb)\b.*:\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_PLACE: Final = re.compile(
-    r"\bhttps?://[^\s<>()\"'“”„`]+|\bwww\.[^\s<>()\"'“”„`]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
-    r"|\b(?:[a-z0-9-]+\.)+(?:com|org|net|de|eu|io|app|dev|info|ch|at)\b",
-    re.IGNORECASE,
-)
 _WORD: Final = re.compile(r"[^\W\d_]{4,}")
 _SAY_NOTHING: Final = frozenset(
     (
@@ -141,46 +95,6 @@ def learns(crud: "SessionCrud", session: str) -> "Learns":
     events = crud.repository.control_read(session).events if session else []
     says = (event.data.get("says") for event in reversed(events) if event.kind == BY_ITSELF)
     return "told" if next((each for each in says if each in {"never", "again"}), "") == "never" else "on"
-
-
-def only_theirs(message: str) -> str:
-    """A message without what stands in quotes, in code or in a link, and without a mail that was put below it."""
-    for form in (_PASSED_ON, _MAIL_BELOW):
-        if (found := form.search(message)) is not None:
-            message = message[: found.start()]
-    return _QUOTED.sub(" ", _LINK.sub(" ", message))
-
-
-def _is_a_wish(piece: str) -> bool:
-    if piece.rstrip().endswith("?") and (_WHAT_FIRST.search(piece) or not _ASKS.search(piece)):
-        return False
-    return not _NO.search(piece) and not _NO_SKILL.search(piece)
-
-
-def _asks_for_a_skill(piece: str) -> bool:
-    if (found := _REMEMBER_HOW.search(piece)) is None and (found := _SKILL.search(piece)) is None:
-        return False
-    named = _SKILL.search(piece) is not None and _MAKE.search(piece) is not None
-    return (named or _REMEMBER_HOW.search(piece) is not None) and not _OTHERS.search(piece[: found.start()])
-
-
-def holds(message: str) -> bool:
-    """Whether this message says that something shall be so from now on."""
-    pieces = [_HOLDS_NOT.sub(" ", each) for each in split(only_theirs(message))]
-    return any(
-        (found := _HOLDS.search(each)) is not None
-        and not (each.rstrip().endswith("?") and not _ASKS.search(each))
-        and not _OTHERS.search(each[: found.start()])
-        for each in pieces
-    )
-
-
-def wish(message: str) -> Literal["asked", "holds", ""]:
-    """What the person's own message wants: a skill, or that something holds from now on; a no is never `asked`."""
-    pieces = split(only_theirs(message))
-    if any(_is_a_wish(each) and _asks_for_a_skill(each) for each in pieces):
-        return "asked"
-    return "holds" if holds(message) else ""
 
 
 def _plain(text: str) -> str:
@@ -314,6 +228,10 @@ class Ideas:
         """Whether it may have such an idea at all."""
         return learns(self.crud, self.session)
 
+    def asked(self) -> bool:
+        """Whether the newest message asks for a skill in so many words."""
+        return wish(self.message if self.run or self.message.strip() else self.heard) == "asked"
+
     def judge(
         self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", pieces: Sequence[str], *, repeats: bool
     ) -> Judged:
@@ -324,12 +242,11 @@ class Ideas:
         Raises:
             HeinzelError: If it is not written at all; the text is for the model.
         """
-        if wish(self.message) == "asked":
-            return Judged(Reason("asked"))
-        if not self.run and not self.message.strip() and wish(self.heard) == "asked":
-            return Judged()  # written elsewhere, where nobody can say by whom: a card, as it always was
-        if wanted.did == "change" and _only_named(wanted):
-            return Judged(Reason("asked"))  # the tool does it only when asked, and one press takes it back
+        if self.asked():
+            # written elsewhere, where nobody can say by whom: a card, as it always was
+            return Judged(Reason("asked")) if self.message.strip() else Judged()
+        if known is not None and _only_named(known, wanted):
+            return Judged(Reason("asked"))  # its words tell the model to do it only when asked; one press takes it back
         events = self.crud.repository.control_read(self.session).events
         self._may(events)
         if self.run:
@@ -411,26 +328,15 @@ class Ideas:
             HeinzelError: Then.
         """
         since = datetime.now(UTC) - _LATELY
-        if known is None and any(each.name == wanted.name and each.state == "retired" for each in shelf.all()):
-            msg = (
-                f"Nothing was written: your person put the skill “{wanted.name}” in the trash. It comes back, or is "
-                "written anew, only when they ask for it. Don't bring it up"
-            )
-            raise HeinzelError(msg)
         if known is not None and _took_back(shelf, known, self.session, since):
             msg = (
                 f"Nothing was written: your person took back what you wrote in “{known.name}” not long ago. It is "
                 "changed only when they ask for it. Don't bring it up"
             )
             raise HeinzelError(msg)
-        said_no = {e.key for e in events if e.kind == ANSWERED and e.data.get("yes") is False and e.ts >= since}
-        turned_down = [e for e in events if e.kind == ASKED and e.key in said_no]
-        digest = digest_of(wanted.model_dump(mode="json"))
-        if any(
-            e.data.get("digest") == digest or (wanted.did == "new" and e.data.get("skill") == wanted.name)
-            for e in turned_down
-        ):
-            msg = "Nothing was written: your person said no to this on a card not long ago. Don't bring it up"
+        if _turned_down(shelf, known, wanted, events, since):
+            what = "this" if known is None else f"a change of “{known.name}”"
+            msg = f"Nothing was written: your person said no to {what} on a card not long ago. Don't bring it up"
             raise HeinzelError(msg)
 
     @staticmethod
@@ -448,10 +354,29 @@ class Ideas:
         return "three changes a day are all you make by yourself" if len(own) - new >= _CHANGES_A_DAY else ""
 
 
-def _only_named(wanted: "SkillAsk") -> bool:
+def _only_named(known: "Known", wanted: "SkillAsk") -> bool:
     """Whether a change is only about what the skill is called."""
     same = (wanted.description, wanted.text.strip()) == (wanted.was_description, wanted.was_text.strip())
-    return bool(wanted.new_name) and wanted.new_name != wanted.name and same and wanted.files == wanted.was_files
+    same = same and wanted.files == wanted.was_files and set(wanted.needs) == set(known.needs)
+    return wanted.did == "change" and bool(wanted.new_name) and wanted.new_name != wanted.name and same
+
+
+def _turned_down(
+    shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", events: "Sequence[SessionEvent]", since: datetime
+) -> bool:
+    """Whether the person said no on a card, since then, to this skill or to any change of it."""
+    said_no = {e.key for e in events if e.kind == ANSWERED and e.data.get("yes") is False and e.ts >= since}
+    if not said_no:
+        return False
+    cards = [e for e in events if e.kind == ASKED and e.key in said_no and e.data.get("did") != "retire"]
+    digest = digest_of(wanted.model_dump(mode="json"))
+    if any(e.data.get("digest") == digest for e in cards):
+        return True
+    if known is None:
+        return any(e.data.get("skill") == wanted.name for e in cards)
+    versions = shelf.versions(known)
+    names, made = {known.name, *(each.name for each in versions)}, min((each.at for each in versions), default=since)
+    return any(e.data.get("skill") in names and e.ts >= made for e in cards)  # not of another one before it
 
 
 def _took_back(shelf: "SkillShelf", known: "Known", session: str, since: datetime) -> bool:
@@ -471,9 +396,8 @@ def _for_a_card(
     shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", place: Found, messages: Sequence[Typed]
 ) -> str:
     """Why an idea of its own waits for a yes, for the model; empty when it need not."""
-    before = f"{wanted.was_description}\n{wanted.was_text}".casefold()
-    theirs = "\n".join(each.text for each in messages).casefold()
-    links = [each.rstrip(".,;:!?") for each in _PLACE.findall(f"{wanted.description}\n{wanted.text}".casefold())]
+    fine = places(f"{wanted.was_description}\n{wanted.was_text}")
+    fine |= {place for each in messages if len(each.text) <= _LONG for place in places(with_their_links(each.text))}
     versions = shelf.versions(known) if known is not None else []
     by_hand = any(each.by.heinzel is None and each.what in _BY_HAND for each in versions)
     against = (
@@ -485,8 +409,8 @@ def _for_a_card(
         (set(wanted.needs) - set(known.needs if known is not None else ()), "it asks for something new"),
         (wanted.files, "it has a file beside it"),
         (
-            any(link not in before and link not in theirs for link in links),
-            "it holds a link or an address that your person did not write",
+            any(not is_among(each, fine) for each in places(f"{wanted.description}\n{wanted.text}")),
+            "it holds a link, an address or a number that your person did not write",
         ),
         (known is not None and known.source, "somebody else wrote this skill"),
         (by_hand and not place.holds, "your person wrote in this skill themselves"),
@@ -503,11 +427,8 @@ __all__ = [
     "Near",
     "Typed",
     "found",
-    "holds",
     "learns",
     "near",
-    "only_theirs",
     "switched_on",
     "typed",
-    "wish",
 ]

@@ -5,10 +5,11 @@ in the turn, and in a run, which nobody watches, it is a card. A skill that was 
 advice and no more: its words are a stranger's in this turn and in all that hear its answer (ADR 0193), and in the
 answer that opens it nothing counts at once but a change of this very skill.
 
-A file of its own, which no published hz has loaded (ADR 0180).
+From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_undo",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._said_changes",

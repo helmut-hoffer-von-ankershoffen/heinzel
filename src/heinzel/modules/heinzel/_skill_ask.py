@@ -1,7 +1,8 @@
 """What a Heinzel wants to do with a skill and may not do at once, and the person's press on it (ADR 0237).
 
 In a run nobody watches, and in a chat that holds a stranger's words, a skill is only suggested: all of it stands on a
-card, beside what stands there today. A file of its own, which no published hz has loaded (ADR 0180).
+card, beside what stands there today. From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older
+one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [
@@ -25,8 +26,8 @@ from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._session_bodies import immutable_body
-from heinzel.modules.heinzel._skill_models import SkillAsk, SkillHow
-from heinzel.modules.heinzel._skill_records import NO_REASON, Reason, SkillSaid
+from heinzel.modules.heinzel._skill_models import SkillAsk
+from heinzel.modules.heinzel._skill_reason import MOST_SAID, NO_REASON, Reason, SkillHow, SkillSaid
 from heinzel.modules.heinzel._skill_shelf import Known, SkillShelf
 from heinzel.spec._model import BaseModel
 
@@ -42,7 +43,7 @@ class _Because(BaseModel):
     """What stands beside a skill on its card."""
 
     how: SkillHow = ""
-    said: list[SkillSaid] = Field(default_factory=list[SkillSaid], max_length=3)
+    said: list[SkillSaid] = Field(default_factory=list[SkillSaid], max_length=MOST_SAID)
 
 
 def _open(events: Iterable[SessionEvent]) -> list[SessionEvent]:
@@ -90,6 +91,7 @@ def ask_for_skill(  # noqa: PLR0913 - what is asked, why and in which answer
         data: dict[str, JsonValue] = {
             **body.model_dump(mode="json"),
             "skill": wanted.name,
+            "did": wanted.did,
             "digest": digest_of(said),
             "after_reading": after_reading,
             "owner": crud.repository.principal_id,
@@ -195,6 +197,8 @@ def carry_out(  # noqa: PLR0913 - what was asked, by whom, why and after what
     reason: Reason = NO_REASON,
 ) -> Known:
     """Do with a skill what was asked, exactly as it stands there."""
+    # A shelf from before an update in place, still in memory, keeps no reasons (ADR 0180).
+    whose = {"reason": reason} if hasattr(SkillShelf, "first_and_last") else {}
     if wanted.did == "new":
         return shelf.make(
             by,
@@ -205,7 +209,7 @@ def carry_out(  # noqa: PLR0913 - what was asked, by whom, why and after what
             needs=wanted.needs,
             why=why,
             after_reading=after_reading,
-            reason=reason,
+            **whose,
         )
     known = shelf.named(wanted.name)
     if wanted.did == "retire":
@@ -221,7 +225,7 @@ def carry_out(  # noqa: PLR0913 - what was asked, by whom, why and after what
         saw=wanted.saw,
         why=why,
         after_reading=after_reading,
-        reason=reason,
+        **whose,
     )
 
 

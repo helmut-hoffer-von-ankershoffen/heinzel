@@ -2,12 +2,14 @@
 
 Each answer that wrote, changed or put away skills at once leaves a record in its chat: which skill, which version, and
 no word of either. The button stands while every one of them is still that very version, so a press that comes late
-takes nothing of anybody's away. The press goes through the Undo of the skills themselves.
+takes nothing of anybody's away. It stands nowhere where somebody else wrote a version between two of that answer. The
+press goes through the Undo of the skills themselves.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._skill_learn",
     "heinzel.modules.heinzel._skill_text",
 ]
 
@@ -147,6 +149,10 @@ class SkillButtons:
             known = self._there.get(skill)
             if known is None or known.version != last["version"] or (known.state == "retired") is not (did == "retire"):
                 return None
+            if did != "retire" and not set(range(first["was"] + 1, last["version"] + 1)) <= {
+                each.data.get("version") for each in of
+            }:
+                return None  # a press would take away what the person wrote in between, too
             found.append(Did(known, did, int(first["was"])))
         if not found:
             return None

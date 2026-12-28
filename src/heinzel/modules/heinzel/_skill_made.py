@@ -4,6 +4,11 @@ A version keeps where the person said what it rests on, never their words. The a
 of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 import contextlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final

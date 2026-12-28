@@ -1,7 +1,7 @@
 """The skills of your Heinzels in the app and at a terminal: look, write, take back, bring in, put away (ADR 0237).
 
-Only the person whose hz it is, never an agent. What a Heinzel does with skills are its tools (`_skill_kit`). A file of
-its own, which no published hz has loaded (ADR 0180).
+Only the person whose hz it is, never an agent. What a Heinzel does with skills are its tools (`_skill_kit`). From
+0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [

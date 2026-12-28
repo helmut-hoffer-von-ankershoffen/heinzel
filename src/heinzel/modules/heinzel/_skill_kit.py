@@ -4,12 +4,13 @@ Three tools and no more. The list of the skills goes along with every talk, a li
 same until a skill is another one, so that an AI's cache holds it. The steps themselves are read when one fits. A run
 of a job that names its skill has the steps in its message already.
 
-A file of its own, which no published hz has loaded (ADR 0180).
+From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_text",
+    "heinzel.modules.heinzel._skill_words",
 ]
 
 import json
@@ -26,9 +27,10 @@ from heinzel.modules.heinzel._skill_ask import carry_out
 from heinzel.modules.heinzel._skill_back import Did
 from heinzel.modules.heinzel._skill_learn import Ideas, Judged, Near, near
 from heinzel.modules.heinzel._skill_models import MAX_WHY, PAGE, SkillAsk, SkillNeed, SkillUse
-from heinzel.modules.heinzel._skill_records import NO_REASON, Reason
+from heinzel.modules.heinzel._skill_reason import NO_REASON, Reason
 from heinzel.modules.heinzel._skill_shelf import Known, Opened, SkillShelf
 from heinzel.modules.heinzel._skill_text import name_for, title_of
+from heinzel.modules.heinzel._skill_words import allows_again, wants_it_used
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import MAX_DESCRIPTION, SKILL_FILE, Skills
 
@@ -91,6 +93,7 @@ _LINES: Final[Mapping[str, Mapping[str, str]]] = {
 }
 """hz's own words above an answer that did something with a skill, by the language of the talk."""
 _NEW: Final = frozenset({"new", "own-new"})
+_SAYS_SO: Final = "It says so already, nothing is different. Say so"
 
 
 def link_of(known: Known) -> str:
@@ -367,7 +370,7 @@ class SkillKit:
     _saw: dict[str, str] = field(default_factory=dict[str, str])
     """The `print` of each skill the model had before it whole."""
     _repeats: set[str] = field(default_factory=set[str])
-    """The skills it opened that were written after reading something private or from outside, by their id."""
+    """The skills this answer opened that were written after reading something private or from outside, by their id."""
     _also: dict[str, None] = field(default_factory=dict[str, None])
     """hz's other lines above the answer, each once."""
 
@@ -588,8 +591,16 @@ class SkillKit:
         ]
         every += [Near(each.name, each.description, "elsewhere") for each in self._with_hz()]
         other = _plain_name(said.other_than) if said.other_than.strip() else ""
+        by_itself = self.turn.ideas is not None and not self.turn.ideas.asked()
+        gone = near(name, said.description, (each for each in every if each.where == "retired")) if by_itself else None
+        if gone is not None:
+            msg = (
+                f"Nothing was written: a skill much like this, “{gone.name}”, is in the trash. It comes back, or is "
+                "written anew, only when your person asks for it. Don't bring it up"
+            )
+            raise HeinzelError(msg)
         like = near(name, said.description, every)
-        if like is None or (other and any(each.name == other for each in every)):
+        if like is None or other == like.name:
             return
         then = {
             "on": "Open it with skill_open and change it",
@@ -621,6 +632,13 @@ class SkillKit:
         if wish == "again" and not self.turn.at_once(None):
             msg = "This needs your person's own words with nobody else's in this chat. Say so"
             raise HeinzelError(msg)
+        if wish == "again" and not (self.turn.ideas is not None and allows_again(self.turn.ideas.message)):
+            msg = (
+                "Nothing is different: your person said never, and only they take that back, in so many words in their "
+                "newest message, like “you may make skills by yourself again”. This one says nothing of it. Don't "
+                "bring it up, unless they just asked about it"
+            )
+            raise HeinzelError(msg)
         self.turn.by_itself(wish)
         line = self._line(wish)
         self._also[line] = None
@@ -641,7 +659,9 @@ class SkillKit:
             raise HeinzelError(msg)
         on = said.for_me is True
         known = self.shelf.named(said.name, "on") if on else self.mine(said.name)
-        if not self.turn.at_once(known):
+        # What they switched off goes on again only by their own words, not because the model finds it useful.
+        said_so = not on or (self.turn.ideas is not None and wants_it_used(self.turn.ideas.message))
+        if not said_so or not self.turn.at_once(known):
             msg = f"This has to be your person's own press now, on its page: {link_of(known)}. Give them this link"
             raise HeinzelError(msg)
         self.shelf.switch(known, self.turn.session, on=on)
@@ -690,9 +710,19 @@ class SkillKit:
             *(now.text.description, now.text.body.strip(), wanted.was_files, list(known.needs), known.name),
         )
         if same:
-            msg = "It says so already, nothing is different. Say so"
-            raise HeinzelError(msg)
+            raise HeinzelError(_SAYS_SO)
         return wanted
+
+    def _repeated(self) -> set[str]:
+        """The skills with that mark whose words are in this chat, by their id: also what an earlier answer opened."""
+        uses, found = self.shelf.uses(), set(self._repeats)
+        for each in self.shelf.all():
+            mine = {use.version for use in uses.get(each.id, ()) if use.heinzel == self.turn.session}
+            if mine and (
+                each.after_reading or any(v.after_reading and v.number in mine for v in self.shelf.versions(each))
+            ):
+                found.add(each.id)
+        return found
 
     def _put(self, known: Known | None, wanted: SkillAsk, said: _Write) -> str:
         """Do it, or put it on a card: hz decides, by whose idea it is and whose words are here.
@@ -700,7 +730,8 @@ class SkillKit:
         Raises:
             HeinzelError: If it is not written at all, or the reason is missing.
         """
-        other = bool(self._repeats - ({known.id} if known is not None else set[str]()))
+        repeats = self._repeated()
+        other = bool(repeats - ({known.id} if known is not None else set[str]()))
         judged = (
             self.turn.ideas.judge(self.shelf, known, wanted, said.your_person_said, repeats=other)
             if self.turn.ideas is not None
@@ -710,10 +741,12 @@ class SkillKit:
         if not said.why.strip() and (known is not None or own):
             msg = "Say in `why`, in one sentence, why; your person reads it with the skill"
             raise HeinzelError(msg)
-        marked = bool(self._repeats)
+        marked = bool(repeats)
         if judged.card or not self.turn.at_once(known):
             return self.turn.ask(Wanted(wanted, said.why, judged.reason, judged.card, marked))
         now = carry_out(self.shelf, wanted, self.turn.by(), said.why, after_reading=marked, reason=judged.reason)
+        if known is not None and now.version == known.version:
+            raise HeinzelError(_SAYS_SO)  # only signs nobody sees were different
         self._saw[now.id] = now.print
         did = "renamed" if wanted.new_name and wanted.new_name != wanted.name else wanted.did
         return self._done(did, now, was=known.version if known is not None else 0, how=judged.reason.how)
