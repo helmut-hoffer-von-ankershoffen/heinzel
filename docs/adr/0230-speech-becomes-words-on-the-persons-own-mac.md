@@ -48,7 +48,7 @@ Chosen: the recognition of macOS, run by hz, for the browser and the apps alike.
 6. **Only the person.** No agent can call it. A request is at most as large as two minutes of sound, two recordings are
    worked on at once, and the program ends after a minute at the latest.
 
-It is behind the flag `heinzel_voice`.
+It is on for everybody; the switch `heinzel_voice` in Settings turns it off (28 December 2026).
 
 ### Consequences
 
@@ -58,10 +58,13 @@ It is behind the flag `heinzel_voice`.
 - Bad, because hz on Linux or an older Mac has no microphone.
 - Bad, because the words come only after the second press, not while one speaks.
 
-**Left for later.** Words while one speaks, sending by voice alone, answers read aloud, and the recognition on the
-iPhone and iPad themselves, which needs a new app.
-
 ### Confirmation
 
-`tests/unit/web_build_test.py` holds that a build takes the small program along where it can be made. Nothing in hz
-starts it yet; the tests of the words come with the microphone.
+`tests/unit/modules/heinzel_hearing_test.py` holds that sound and words are kept nowhere, the limits, the choice of the
+language and that nothing is fetched unasked; `tests/unit/gates/hearing_test.py` holds point 6.
+`web/src/chat/voice/voice.test.tsx` holds what the person sees.
+
+## More Information
+
+Left for later: words while one speaks, sending by voice alone, answers read aloud, and the recognition on the iPhone and iPad
+themselves, which needs a new app.

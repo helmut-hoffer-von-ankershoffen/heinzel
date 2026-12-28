@@ -1,0 +1,270 @@
+// The microphone beside Send (ADR 0230), with a stand-in for the browser's microphone.
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRef, useState } from "react";
+import { MemoryRouter } from "react-router";
+import { beforeEach, expect, it, vi } from "vitest";
+import { Providers, queryClient } from "@/app/providers";
+import { expectAccessible } from "@/test/render";
+import { ChatField } from "../add/ChatField";
+import { JUST_MOVED_MS, NARROW } from "../add/stepAside";
+import { useThings } from "../add/things";
+import * as recorder from "./record";
+import * as server from "./server";
+
+const both: server.Hearing = { ready: true, most_seconds: 120, languages: ["de", "en"], missing: [] };
+const english: server.Hearing = { ...both, languages: ["en"], missing: ["de"] };
+const get = vi.spyOn(server, "getLanguage");
+const stopGetting = vi.spyOn(server, "stopGetting");
+const reads = vi.spyOn(navigator, "languages", "get");
+const discard = vi.fn();
+const finish = vi.fn();
+const hear = vi.spyOn(server, "hear");
+const record = vi.spyOn(recorder, "record");
+const canRecord = vi.spyOn(recorder, "canRecord");
+const hearing = vi.spyOn(server, "hearing");
+const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get");
+const sent = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  finish.mockResolvedValue(new Blob(["sound"]));
+  canRecord.mockReturnValue(true);
+  width.mockReturnValue(NARROW);
+  hearing.mockResolvedValue(both);
+  localStorage.clear();
+  record.mockResolvedValue({ level: () => 0.5, finish, discard });
+  vi.spyOn(recorder, "forHz").mockResolvedValue("A".repeat(50_000));
+  hear.mockResolvedValue({ text: "um fünf Uhr" });
+  reads.mockReturnValue(["en-GB"]);
+  window.matchMedia ??= vi.fn().mockReturnValue({ matches: false }) as never;
+});
+
+function Field({ first = "", chat = "hz-voice" }: { first?: string; chat?: string }) {
+  const things = useThings(chat);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState(first);
+  return (
+    <ChatField
+      sessionId={chat}
+      name="Helmi"
+      things={things}
+      signs={[]}
+      onSigns={() => {}}
+      input={input}
+      id="field"
+      label="Message"
+      value={text}
+      maxLength={1000}
+      placeholder="Message Helmi"
+      disabled={false}
+      onValue={setText}
+      onKeyDown={() => {}}
+      send={{ label: "Send", disabled: !text }}
+    />
+  );
+}
+const show = (props = {}) =>
+  render(
+    <Providers client={queryClient()}>
+      <MemoryRouter>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            sent();
+          }}
+        >
+          <Field {...props} />
+        </form>
+      </MemoryRouter>
+    </Providers>,
+  );
+const field = () => screen.getByLabelText<HTMLTextAreaElement>("Message");
+const speak = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  return screen.findByRole("button", { name: "Done speaking" });
+};
+
+it("puts what was said at the caret, and what stood there stays", async () => {
+  const { container } = show({ first: "Come today, please" });
+  field().setSelectionRange(10, 10);
+  const done = await speak();
+  expect(screen.getByRole("timer")).toHaveTextContent("0:00");
+  await expectAccessible(container);
+  await userEvent.click(done);
+  await waitFor(() => expect(field()).toHaveValue("Come today um fünf Uhr, please"));
+  expect(field().selectionStart).toBe(22);
+  expect(screen.getByRole("button", { name: "Speak" })).toBeEnabled();
+});
+
+it("in a narrow field takes no second tap that was meant for the button before it", async () => {
+  const now = vi.spyOn(performance, "now");
+  const tap = (name: string) => fireEvent.click(screen.getByRole("button", { name }), { detail: 1 });
+  try {
+    width.mockReturnValue(NARROW - 1);
+    now.mockReturnValue(1000);
+    show({ first: "Hello" });
+    await screen.findByRole("button", { name: "Speak" });
+    // The message has gone: the microphone stands where Send was.
+    fireEvent.change(field(), { target: { value: "" } });
+    tap("Speak");
+    expect(record).not.toHaveBeenCalled();
+    now.mockReturnValue(1000 + JUST_MOVED_MS);
+    tap("Speak");
+    // The words are there: Send stands where the hook was.
+    await screen.findByRole("button", { name: "Done speaking" });
+    tap("Done speaking");
+    await waitFor(() => expect(field()).toHaveValue("um fünf Uhr"));
+    tap("Send");
+    expect(sent).not.toHaveBeenCalled();
+    now.mockReturnValue(1000 + 2 * JUST_MOVED_MS);
+    tap("Send");
+    expect(sent).toHaveBeenCalledOnce();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it("in a narrow field takes the first press as soon as the microphone is there", async () => {
+  width.mockReturnValue(NARROW - 1);
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Speak" }), { detail: 1 });
+  expect(await screen.findByRole("button", { name: "Done speaking" })).toBeVisible();
+});
+
+it("throws the recording away with Escape, and the chat stays", async () => {
+  const above = vi.fn();
+  document.addEventListener("keydown", above);
+  show({ first: "Hello" });
+  await speak();
+  fireEvent.keyDown(field(), { key: "Escape" });
+  document.removeEventListener("keydown", above);
+  expect(discard).toHaveBeenCalled();
+  expect(above).not.toHaveBeenCalled();
+  expect(hear).not.toHaveBeenCalled();
+  expect(field()).toHaveValue("Hello");
+  expect(screen.queryByText("Listening", { selector: "span" })).toBeNull();
+});
+
+it("says why it didn't work, and sends the same recording once more", async () => {
+  hear.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const { container } = show();
+  await userEvent.click(await speak());
+  expect(await screen.findByRole("alert")).toHaveTextContent("That didn't work. hz could not be reached.");
+  await expectAccessible(container);
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(field()).toHaveValue("um fünf Uhr"));
+  expect(record).toHaveBeenCalledOnce();
+});
+
+it("says that the microphone is not allowed", async () => {
+  record.mockRejectedValueOnce(new DOMException("no", "NotAllowedError"));
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("not allowed here");
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("says that no words were heard", async () => {
+  hear.mockResolvedValueOnce({ text: "" });
+  show();
+  await userEvent.click(await speak());
+  expect(await screen.findByRole("alert")).toHaveTextContent("No words were heard");
+});
+
+it("stops by itself after two minutes, and counts the last seconds down", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.click(screen.getByRole("button", { name: "Speak" }));
+    await act(() => vi.advanceTimersByTimeAsync(115_000));
+    expect(screen.getByRole("timer")).toHaveTextContent("5 s left");
+    expect(finish).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(finish).toHaveBeenCalledOnce();
+    expect(field()).toHaveValue("um fünf Uhr");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const getting = (part: number, over = false, problem = ""): server.Hearing => ({
+  ...(over && !problem ? both : english),
+  getting: { language: "de", part, over, problem },
+});
+
+it("asks a German reader at the first press whether to get German, and doesn't ask again", async () => {
+  reads.mockReturnValue(["de-DE", "en"]);
+  hearing.mockResolvedValue(english);
+  const { container } = show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("German isn't on this Mac yet. Get it from Apple?");
+  expect(get).not.toHaveBeenCalled();
+  await expectAccessible(container);
+  await userEvent.click(screen.getByRole("button", { name: "Speak English" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Done speaking" }));
+  await waitFor(() => expect(field()).toHaveValue("um fünf Uhr"));
+  await speak();
+});
+
+it("gets the language, says how far it is, and makes words of what was said before", async () => {
+  hearing.mockResolvedValueOnce(english).mockResolvedValueOnce(getting(0.42)).mockResolvedValue(getting(1, true));
+  hear.mockResolvedValueOnce({ text: "Yeah, bitter.", perhaps: "de" }).mockResolvedValue({ text: "Ja, bitte." });
+  get.mockResolvedValue(getting(0));
+  const { container } = show();
+  await userEvent.click(await speak());
+  expect(await screen.findByRole("alert")).toHaveTextContent("That may have been German");
+  expect(field()).toHaveValue("");
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await waitFor(() => expect(screen.getByRole("progressbar")).toHaveValue(42), { timeout: 3000 });
+  await expectAccessible(container);
+  await waitFor(() => expect(field()).toHaveValue("Ja, bitte."), { timeout: 3000 });
+  expect(record).toHaveBeenCalledOnce();
+});
+
+it("uses the words anyway", async () => {
+  hearing.mockResolvedValue(english);
+  hear.mockResolvedValueOnce({ text: "Helmi, tea?", perhaps: "de" });
+  show();
+  await userEvent.click(await speak());
+  await userEvent.click(await screen.findByRole("button", { name: "Use the words anyway" }));
+  expect(field()).toHaveValue("Helmi, tea?");
+  expect(get).not.toHaveBeenCalled();
+});
+
+it("stops getting a language, and says when it could not be had", async () => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValueOnce(english).mockResolvedValue(getting(0.1, true, "failed"));
+  get.mockResolvedValue(getting(0));
+  stopGetting.mockResolvedValue(getting(0, true, "stopped"));
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(stopGetting).toHaveBeenCalled();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("could not be fetched");
+});
+
+it("lets go of the microphone when the chat is left", async () => {
+  const { unmount } = show();
+  await speak();
+  unmount();
+  expect(discard).toHaveBeenCalled();
+});
+
+it.each([
+  ["the browser has none", () => canRecord.mockReturnValue(false)],
+  ["hz can't do it here", () => hearing.mockResolvedValue({ ...both, ready: false, languages: [] })],
+  ["hz is too old", () => hearing.mockRejectedValue(new Error("HTTP 404"))],
+])("shows no microphone and says nothing when %s", async (_why, set) => {
+  set();
+  show();
+  await act(() => Promise.resolve());
+  expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

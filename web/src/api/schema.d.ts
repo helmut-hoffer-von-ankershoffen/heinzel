@@ -1786,6 +1786,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/hear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn what you said into words on this Mac; hz keeps neither the recording nor the words.
+         * @description Turn what you said into words on this Mac; hz keeps neither the recording nor the words.
+         *
+         *     Raises:
+         *         HeinzelError: If the recording did not arrive whole.
+         */
+        post: operations["heinzel_hear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/heard": {
         parameters: {
             query?: never;
@@ -1800,6 +1823,66 @@ export interface paths {
         get: operations["heinzel_heard"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/hearing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say whether you can speak instead of typing here, and for how long at once.
+         * @description Say whether you can speak instead of typing here, and for how long at once.
+         */
+        get: operations["heinzel_hearing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/hearing-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is.
+         * @description Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is.
+         */
+        post: operations["heinzel_hearing_get"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/hearing-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop getting a language from Apple.
+         * @description Stop getting a language from Apple.
+         */
+        post: operations["heinzel_hearing_stop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16800,6 +16883,29 @@ export interface components {
             source: "code-user" | "code-project" | "code-plugin";
         };
         /**
+         * Getting
+         * @description A language on its way from Apple to this Mac.
+         */
+        Getting: {
+            /** @description Which language. */
+            language: components["schemas"]["Language"];
+            /**
+             * Over
+             * @description Whether it has ended, well or not.
+             */
+            over: boolean;
+            /**
+             * Part
+             * @description How much of it is here.
+             */
+            part: number;
+            /**
+             * Problem
+             * @description Empty, `stopped` or `failed`.
+             */
+            problem: string;
+        };
+        /**
          * GivenLine
          * @description A line of values the Heinzel says; each new one goes on at its end.
          */
@@ -17360,6 +17466,34 @@ export interface components {
              * @description Word for word as the AI got them.
              */
             lines: string[];
+        };
+        /**
+         * Hearing
+         * @description Whether a person can speak instead of typing here.
+         */
+        Hearing: {
+            /** @description The language on its way, or how the last one ended. */
+            getting?: components["schemas"]["Getting"] | null;
+            /**
+             * Languages
+             * @description What it understands.
+             */
+            languages: components["schemas"]["Language"][];
+            /**
+             * Missing
+             * @description What Apple offers and this Mac has not got.
+             */
+            missing: components["schemas"]["Language"][];
+            /**
+             * Most Seconds
+             * @description How long one recording may be.
+             */
+            most_seconds: number;
+            /**
+             * Ready
+             * @description Whether this Mac can turn speech into words now.
+             */
+            ready: boolean;
         };
         /**
          * HeinzelAppearance
@@ -19228,6 +19362,8 @@ export interface components {
         };
         /** @enum {string} */
         Kind: "pdf" | "picture" | "text" | "table" | "folder" | "file";
+        /** @enum {string} */
+        Language: "de" | "en";
         /**
          * LastTest
          * @description The last live check of an option, as `hz ai access test` kept it.
@@ -32027,6 +32163,19 @@ export interface components {
             widget: components["schemas"]["CardWidget"] | components["schemas"]["TextWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
         };
         /**
+         * Words
+         * @description What was said.
+         */
+        Words: {
+            /** @description The language it was perhaps said in, which this Mac has not got. */
+            perhaps?: components["schemas"]["Language"] | null;
+            /**
+             * Text
+             * @description The words; empty when none was heard.
+             */
+            text: string;
+        };
+        /**
          * WorkItem
          * @description A work item as it stands in your tracker.
          */
@@ -33557,6 +33706,21 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_hear_Input */
+        heinzel_hear_Input: {
+            /**
+             * Sound
+             * @description 16 kHz, 16-bit sound with one channel, in base64.
+             */
+            sound: string;
+        };
+        /** heinzel_hearing_get_Input */
+        heinzel_hearing_get_Input: {
+            /** @description Which language. */
+            language: components["schemas"]["Language"];
+        };
+        /** heinzel_hearing_stop_Input */
+        heinzel_hearing_stop_Input: Record<string, never>;
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
@@ -35776,6 +35940,7 @@ export type SchemaFollowedTopic = components['schemas']['FollowedTopic'];
 export type SchemaFollower = components['schemas']['Follower'];
 export type SchemaFoundServer = components['schemas']['FoundServer'];
 export type SchemaFoundSkill = components['schemas']['FoundSkill'];
+export type SchemaGetting = components['schemas']['Getting'];
 export type SchemaGivenLine = components['schemas']['GivenLine'];
 export type SchemaGivenList = components['schemas']['GivenList'];
 export type SchemaGivenValue = components['schemas']['GivenValue'];
@@ -35795,6 +35960,7 @@ export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHeadline = components['schemas']['Headline'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeardLines = components['schemas']['HeardLines'];
+export type SchemaHearing = components['schemas']['Hearing'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
 export type SchemaHeinzelChange = components['schemas']['HeinzelChange'];
@@ -35850,6 +36016,7 @@ export type SchemaKeptPlugin = components['schemas']['KeptPlugin'];
 export type SchemaKeptReport = components['schemas']['KeptReport'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaKind = components['schemas']['Kind'];
+export type SchemaLanguage = components['schemas']['Language'];
 export type SchemaLastTest = components['schemas']['LastTest'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
 export type SchemaLayerList = components['schemas']['LayerList'];
@@ -36202,6 +36369,7 @@ export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWidgetHeinzel = components['schemas']['WidgetHeinzel'];
 export type SchemaWidgetView = components['schemas']['WidgetView'];
+export type SchemaWords = components['schemas']['Words'];
 export type SchemaWorkItem = components['schemas']['WorkItem'];
 export type SchemaWorkItems = components['schemas']['WorkItems'];
 export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
@@ -36258,6 +36426,9 @@ export type SchemaHeinzelFileDropInput = components['schemas']['heinzel_file_dro
 export type SchemaHeinzelFolderAddInput = components['schemas']['heinzel_folder_add_Input'];
 export type SchemaHeinzelGiveFolderInput = components['schemas']['heinzel_give_folder_Input'];
 export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
+export type SchemaHeinzelHearInput = components['schemas']['heinzel_hear_Input'];
+export type SchemaHeinzelHearingGetInput = components['schemas']['heinzel_hearing_get_Input'];
+export type SchemaHeinzelHearingStopInput = components['schemas']['heinzel_hearing_stop_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
 export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
 export type SchemaHeinzelMadeBackInput = components['schemas']['heinzel_made_back_Input'];
@@ -39123,6 +39294,39 @@ export interface operations {
             };
         };
     };
+    heinzel_hear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_hear_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Words"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_heard: {
         parameters: {
             query: {
@@ -39143,6 +39347,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelHeard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_hearing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hearing"];
+                };
+            };
+        };
+    };
+    heinzel_hearing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_hearing_get_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hearing"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_hearing_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["heinzel_hearing_stop_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hearing"];
                 };
             };
             /** @description Validation Error */

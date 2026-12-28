@@ -29,6 +29,7 @@ USER_ONLY = {
     "disabled_modules": ("['notes']", frozenset({"notes"}), "[]"),
     "expert": ("true", True, "false"),
     "features": ("['mine']", frozenset({"mine"}), "['theirs']"),
+    "heinzel_voice": ("false", False, "true"),
     "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),
     "mcp_http": ("false", False, "true"),
     "plugins_enabled": ("false", False, "true"),

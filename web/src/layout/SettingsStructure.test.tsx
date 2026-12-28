@@ -209,6 +209,31 @@ const lastSet = (calls: Request[]) => {
 };
 
 describe("Settings: Preferences, What Heinzels use, This computer", () => {
+  it("switches off speaking on the page Heinzels, which the search finds by everyday words", async () => {
+    const user = userEvent.setup();
+    const [key, title] = ["heinzel_voice", "Speak instead of typing"];
+    const can = {
+      ...{ section: "hz", key, value: true, default: true, source: "default", env: `HZ_${key.toUpperCase()}` },
+      ...{ description: "What it is.", json_schema: { type: "boolean", title, default: true, "x-live": true } },
+    };
+    const { calls } = mockApi({
+      ...answers,
+      "/api/system/config/show": { ...report, settings: [...report.settings, can] },
+    });
+    const { container } = renderAt("/doctor?settings=heinzels");
+    expect(await screen.findByRole("switch", { name: title })).toBeChecked();
+    await expectAccessible(container);
+    await user.click(screen.getByRole("switch", { name: title }));
+    await waitFor(() => expect(lastSet(calls)).toBe("false"));
+    for (const word of ["microphone", "voice", "speak"]) {
+      const search = screen.getByRole("searchbox");
+      await user.clear(search);
+      await user.type(search, word);
+      // Once in the list of pages, once in what was found.
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Heinzels" })).toHaveLength(2));
+    }
+  });
+
   it("lists every module with settings under Preferences, and connectors and plugins under What Heinzels use", async () => {
     mockApi(answers);
     const { container } = renderAt("/doctor?settings=hz");

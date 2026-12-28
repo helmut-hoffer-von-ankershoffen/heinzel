@@ -3,6 +3,9 @@
 A flag hides behaviour, not data: a state schema change follows the rule that schemas are only ever fixed forward.
 Register a flag here when the work starts, and delete it with its checks when the work ships.
 
+What shipped and a person can still switch off moves from `FEATURES` to `SWITCHES`: it is on for everybody, and a plain
+switch of the same name in the kernel's settings turns it off (ADR 0115, 28 December 2026). The checks stay the same.
+
 The declarations of `heinzel.kernel.ai._features`, which stays the published path: the functions keep it as their
 `__module__` and read `FEATURES` and `RETIRED_FEATURES` there at call time when it is loaded, so setting one there (a
 test's `monkeypatch`) still applies.
@@ -43,6 +46,10 @@ FEATURES: dict[str, str] = {
     "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
+
+SWITCHES: frozenset[str] = frozenset({"heinzel_voice"})
+"""What is on unless its person switches it off: each is a yes-or-no setting of this name in the kernel's `Settings`,
+which a project's hz.toml can't set. A setting `features` that still names one is ignored, not reported."""
 
 
 RETIRED_FEATURES = frozenset(
@@ -90,6 +97,8 @@ def feature_enabled(settings: _Flagged, name: str) -> bool:
     Raises:
         KeyError: If `name` is not registered, so a typo in code can't silently leave work dark forever.
     """
+    if name in SWITCHES:
+        return getattr(settings, name) is True
     if name not in _published("FEATURES", FEATURES):
         raise KeyError(name)
     return name in settings.features
@@ -99,10 +108,10 @@ def unknown_features(settings: _Flagged) -> list[str]:
     """Names in the setting that no flag has, to report; they switch nothing on."""
     # Shipped work no longer has a gate; older selected profiles may still name these retired flags.
     known = _published("FEATURES", FEATURES).keys()
-    return sorted(set(settings.features) - known - _published("RETIRED_FEATURES", RETIRED_FEATURES))
+    return sorted(set(settings.features) - known - SWITCHES - _published("RETIRED_FEATURES", RETIRED_FEATURES))
 
 
 for _function in (feature_catalog, feature_enabled, unknown_features):
     _function.__module__ = _PUBLISHED_MODULE
 
-__all__ = ["FEATURES", "RETIRED_FEATURES", "feature_catalog", "feature_enabled", "unknown_features"]
+__all__ = ["FEATURES", "RETIRED_FEATURES", "SWITCHES", "feature_catalog", "feature_enabled", "unknown_features"]

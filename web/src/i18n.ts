@@ -32,6 +32,7 @@ import { shell } from "./messages/shell";
 import { skills } from "./messages/skills";
 import { todo } from "./messages/todo";
 import { topics } from "./messages/topics";
+import { voice } from "./messages/voice";
 import { workspaces } from "./messages/workspaces";
 
 const en = {
@@ -67,6 +68,7 @@ const en = {
   ...settings,
   ...shell,
   ...skills,
+  ...voice,
   ...workspaces,
 } as const;
 

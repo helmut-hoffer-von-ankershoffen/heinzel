@@ -57,6 +57,7 @@ from heinzel.modules.heinzel._crew_net_operations import register_crew_net_opera
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
 from heinzel.modules.heinzel._dream_operations import register_dream_operations
+from heinzel.modules.heinzel._hearing_operations import register_hearing_operations
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
 from heinzel.modules.heinzel._job_yes import JobYes
@@ -222,6 +223,7 @@ register_artifact_operations(module)
 register_todo_operations(module)
 register_talk_operations(module)
 register_thing_operations(module)
+register_hearing_operations(module)
 register_message_operations(module)
 register_topic_operations(module)
 register_crew_net_operations(module)
