@@ -1158,7 +1158,7 @@ async function done(browser, options) {
   await group(CALLS).getByText("Plums are in season until October.").waitFor();
   await group(CALLS).getByText("hz hides what looks like a key or a password.").waitFor();
   await group(CALLS)
-    .getByText(/^Failed · /)
+    .getByText(/^Did not work · /)
     .waitFor();
   await search.scrollIntoViewIfNeeded();
   await picture("done-4-call");

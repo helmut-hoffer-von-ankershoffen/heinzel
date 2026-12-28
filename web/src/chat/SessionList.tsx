@@ -26,6 +26,7 @@ import { PageButton, ReadingPlace } from "@/chat/ReadingPlace";
 import { TurnSearched } from "@/chat/SearchQuestion";
 import { useSettledRows } from "@/chat/settledRows";
 import { CONVERSATION } from "@/chat/showInChat";
+import { StepsOf, StepsSoFar } from "@/chat/steps/Steps";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { inputComparison } from "@/chat/ToolLog";
 import { nothingBeforeStop, TurnEnding } from "@/chat/TurnEnding";
@@ -343,6 +344,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 {speakerLabel(speaker, heinzelName, message.role)}
               </p>
               <SentThings sessionId={sessionId} things={thingsOf(message)} />
+              <StepsOf sessionId={sessionId} message={message} />
               {!nothingBeforeStop(message) && (message.text || !thingsOf(message).length) && (
                 <MessageText
                   sessionId={sessionId}
@@ -465,7 +467,6 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 ) : null}
                 {message.role === "assistant" && !nothingBeforeStop(message) && (
                   <AnswerFoot
-                    sessionId={sessionId}
                     message={message}
                     record={record}
                     onAgain={
@@ -588,6 +589,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               <div className={cn("flex min-w-0 gap-2 text-sm", TIME_ROOM)}>
                 <HeinzelAvatar view="bust" {...look} state="thinking" className="size-6 shrink-0 overflow-hidden" />
                 <div className="min-w-0 flex-1">
+                  {working && <StepsSoFar sessionId={sessionId} work={working} text={text} onGrown={grew} />}
                   {text !== null && !replied(query.data?.messages, live?.turn ?? null) && (
                     <div
                       data-message-speaker="heinzel"
@@ -604,6 +606,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                       sessionId={sessionId}
                       name={heinzelName}
                       work={working}
+                      newest={newestKey}
                       stopping={stopping}
                       finishing={finishing}
                     />

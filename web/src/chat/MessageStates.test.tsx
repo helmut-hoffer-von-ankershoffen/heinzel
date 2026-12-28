@@ -422,7 +422,7 @@ describe("a message that hz was cut off in", () => {
   });
 
   it.each([
-    ["one that still runs", "Thinking", { status: "unresolved" as const, running: true }],
+    ["one that still runs", "thinks …", { status: "unresolved" as const, running: true }],
     ["one that was never begun", /^Not answered/, { status: "pending" as const }],
   ])("is not %s: the next message waits for that", async (_which, said, state) => {
     journal([{ id: "old", text: first, ...state }]);
@@ -554,7 +554,7 @@ describe("after a reload", () => {
     ]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("Thinking")).toBeInTheDocument();
+    expect(await panel.findByText("thinks …")).toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     Object.assign(turns[0] as Turn, { status: "completed", running: false });
     expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -570,7 +570,7 @@ describe("after a reload", () => {
     ]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("Thinking")).toBeInTheDocument();
+    expect(await panel.findByText("thinks …")).toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     Object.assign(turns[0] as Turn, { status: "completed" });
     expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -583,7 +583,7 @@ describe("after a reload", () => {
     ]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("Thinking")).toBeInTheDocument();
+    expect(await panel.findByText("thinks …")).toBeInTheDocument();
     expect(await panel.findByRole("button", { name: "Try again" }, { timeout: 8000 })).toBeInTheDocument();
     Object.assign(turns[0] as Turn, { status: "completed" });
     expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -615,7 +615,7 @@ describe("the one server decides", () => {
     const again = await panel.findByRole("button", { name: "Try again" });
     Object.assign(turns[0] as Turn, { running: true });
     await userEvent.click(again);
-    await waitFor(() => expect(panel.getByText(/Thinking|still being answered/)).toBeInTheDocument());
+    await waitFor(() => expect(panel.getByText(/thinks …|still being answered/)).toBeInTheDocument());
     expect([...launched, ...left]).toHaveLength(0);
     expect(turns).toHaveLength(1);
   });
@@ -733,7 +733,7 @@ describe("a message another window sent", () => {
     journal([{ id: "menubar", text: "Summarise today", status: "pending", at: new Date().toISOString() }]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("Thinking")).toBeInTheDocument();
+    expect(await panel.findByText("thinks …")).toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Leave it" })).not.toBeInTheDocument();
   });
 

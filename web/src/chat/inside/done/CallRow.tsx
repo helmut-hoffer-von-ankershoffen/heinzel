@@ -1,12 +1,20 @@
-// One call of a tool: opened it shows what went in and what came back, and for a sub-Heinzel each call it made.
+// One call of a tool: opened it shows what went in and what came back, for a command what it prints, and for a
+// sub-Heinzel each call it made. It stands in "Look inside" and among the steps of an answer, there in the language of
+// the talk (ADR 0252).
 import { Ban, Check, CircleDashed, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
 import { useState } from "react";
 import type { SchemaDoneCall, SchemaDoneCallOpened } from "@/api/schema";
-import { t } from "@/i18n";
-import { NotYet, Row } from "../Block";
+import { useOpened } from "@/chat/steps/opened";
+import { Reading } from "@/chat/steps/Reading";
+import { useInTalk, useSay } from "@/chat/steps/talk";
+import { lasting } from "@/chat/steps/words";
+import { Button } from "@/components/ui/button";
+import { timeOfDay } from "@/lib/dayTime";
+import { Row } from "../Block";
 import { Kept, Quiet, Under } from "./Pieces";
+import { Command } from "./Printed";
 import { useCall } from "./read";
-import { facts, lasted, when } from "./words";
+import { facts, when } from "./words";
 
 const SIGNS: Record<SchemaDoneCall["status"], LucideIcon> = {
   completed: Check,
@@ -20,52 +28,110 @@ const SIGNS: Record<SchemaDoneCall["status"], LucideIcon> = {
 /** The first line of what a sub-Heinzel's answer comes in; the heading says it. */
 const FOUND = /^What your (?:helper|sub-Heinzel) found:\n/;
 
-function Words({ opened, helper }: Readonly<{ opened: SchemaDoneCallOpened; helper: boolean }>) {
-  if (opened.copy_kept !== "yes") return <Quiet>{t(`done.calls.${opened.copy_kept}`)}</Quiet>;
+/** Who was asked, for what and how much was found, where hz may keep nothing else of a web search. */
+function Searched({ of }: Readonly<{ of: NonNullable<SchemaDoneCallOpened["searched"]> }>) {
+  const say = useSay();
+  const found = of.found ?? 0;
+  const key = of.why ? "steps.searched" : found === 1 ? "steps.searchedOne" : "steps.searchedFound";
+  return <Quiet>{say(key, { words: of.words, who: of.goes_to, count: found })}</Quiet>;
+}
+
+function Words({
+  opened,
+  helper,
+  waits,
+  onAll,
+}: Readonly<{ opened: SchemaDoneCallOpened; helper: boolean; waits: boolean; onAll?: () => void }>) {
+  const say = useSay();
   const went = opened.went_in ?? [];
   const [only] = went;
+  const kept = opened.copy_kept === "yes";
   return (
     <>
-      <Kept title={t("done.calls.wentIn")}>
-        {went.length === 1 && only
-          ? only.value
-          : went.map(({ name, value }) => `${name}: ${value}`).join("\n") || t("done.calls.nothingIn")}
-      </Kept>
-      {opened.came_back ? (
-        <Kept title={t(helper ? "done.calls.found" : "done.calls.cameBack")} mono={!helper}>
+      {opened.searched && <Searched of={opened.searched} />}
+      {(kept || went.length > 0) && (
+        <Kept title={say("steps.wentIn")}>
+          {went.length === 1 && only
+            ? only.value
+            : went.map(({ name, value }) => `${name}: ${value}`).join("\n") || say("steps.nothingIn")}
+        </Kept>
+      )}
+      {opened.outside && kept && opened.came_back && <Quiet>{say("steps.outside")}</Quiet>}
+      {waits ? (
+        <Quiet>{say("steps.notBack")}</Quiet>
+      ) : !kept ? (
+        <Quiet>{say(`steps.noCopy.${opened.copy_kept as "run" | "search" | "no"}`)}</Quiet>
+      ) : opened.came_back ? (
+        <Kept title={say(helper ? "steps.found" : "steps.cameBack")} mono={!helper}>
           {helper ? opened.came_back.replace(FOUND, "") : opened.came_back}
         </Kept>
       ) : (
-        <Quiet>{t("done.calls.nothingBack")}</Quiet>
+        <Quiet>{say("steps.nothingBack")}</Quiet>
       )}
-      {opened.whole === false && <Quiet>{t("done.cut")}</Quiet>}
-      {opened.hidden && <Quiet>{t("done.hidden")}</Quiet>}
+      {kept && opened.whole === false && (
+        <>
+          <Quiet>{say(onAll ? "steps.cut" : "steps.cutForGood")}</Quiet>
+          {onAll && (
+            <Button type="button" data-pane-action size="sm" className="self-start" onClick={onAll}>
+              {say("steps.all")}
+            </Button>
+          )}
+        </>
+      )}
+      {opened.hidden && <Quiet>{say("steps.hidden")}</Quiet>}
     </>
   );
 }
 
-function Opened({ sessionId, call }: Readonly<{ sessionId: string; call: SchemaDoneCall }>) {
-  const read = useCall(sessionId, call.id);
+function Opened({ sessionId, call, live }: Readonly<{ sessionId: string; call: SchemaDoneCall; live: boolean }>) {
+  const say = useSay();
+  const inTalk = useInTalk();
+  const [all, setAll] = useState(false);
+  const read = useCall(sessionId, call, all, live);
   const inner = call.calls ?? [];
+  const commands = call.commands ?? [];
+  // What a command prints says it all, unless one of them did not begin or did not work: then the reason counts too.
+  const told = commands.length > 0 && !call.commands_failed && ["running", "completed"].includes(call.status);
+  const waits = (read.data?.coming || (live && read.data?.copy_kept === "no")) ?? false;
   return (
     <Under>
-      {read.data ? (
-        <Words opened={read.data} helper={call.tool === "hz:helper"} />
+      {commands.map((command) => (
+        <Command key={command} sessionId={sessionId} id={command} named={commands.length > 1} />
+      ))}
+      {told ? null : read.data ? (
+        <Words
+          opened={read.data}
+          helper={call.tool === "hz:helper"}
+          waits={waits}
+          onAll={all ? undefined : () => setAll(true)}
+        />
       ) : (
-        <NotYet read={read} failed={t("done.unread")} />
+        <Reading read={read} />
       )}
+      {inTalk && call.status === "proposed" && <Quiet>{say("steps.card")}</Quiet>}
       {inner.length > 0 && (
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="text-xs font-medium text-muted-foreground">{t("done.calls.itsCalls")}</p>
-          <CallList sessionId={sessionId} calls={inner} />
+          <p className="text-xs font-medium text-muted-foreground">{say("steps.itsSteps")}</p>
+          <CallList sessionId={sessionId} calls={inner} live={live} />
         </div>
       )}
     </Under>
   );
 }
 
-function CallRow({ sessionId, call }: Readonly<{ sessionId: string; call: SchemaDoneCall }>) {
-  const [open, setOpen] = useState(false);
+export function CallRow({
+  sessionId,
+  call,
+  live = false,
+}: Readonly<{
+  sessionId: string;
+  call: SchemaDoneCall;
+  /** Its answer is still being worked on. */
+  live?: boolean;
+}>) {
+  const say = useSay();
+  const inTalk = useInTalk();
+  const [open, setOpen] = useOpened(`${sessionId}.${call.id}`);
   const failed = call.commands_failed ?? 0;
   return (
     <li className="flex flex-col">
@@ -73,24 +139,28 @@ function CallRow({ sessionId, call }: Readonly<{ sessionId: string; call: Schema
         icon={SIGNS[call.status]}
         title={call.about ? `${call.title}: ${call.about}` : call.title}
         note={facts(
-          t(`done.calls.${call.status}`),
-          failed > 0 && t(failed === 1 ? "done.calls.oneFailed" : "done.calls.someFailed", { count: failed }),
-          when(call.at),
-          call.seconds != null && lasted(call.seconds),
+          say(`steps.how.${call.status}`),
+          failed > 0 && say(failed === 1 ? "steps.how.oneFailed" : "steps.how.someFailed", { count: failed }),
+          inTalk ? timeOfDay(call.at) : when(call.at),
+          call.seconds != null && lasting(say, call.seconds),
         )}
         expanded={open}
         onClick={() => setOpen(!open)}
       />
-      {open && <Opened sessionId={sessionId} call={call} />}
+      {open && <Opened sessionId={sessionId} call={call} live={live} />}
     </li>
   );
 }
 
-export function CallList({ sessionId, calls }: Readonly<{ sessionId: string; calls: SchemaDoneCall[] }>) {
+export function CallList({
+  sessionId,
+  calls,
+  live,
+}: Readonly<{ sessionId: string; calls: SchemaDoneCall[]; live?: boolean }>) {
   return (
     <ul className="flex flex-col">
       {calls.map((call) => (
-        <CallRow key={call.id} sessionId={sessionId} call={call} />
+        <CallRow key={call.id} sessionId={sessionId} call={call} live={live} />
       ))}
     </ul>
   );

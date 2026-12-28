@@ -1,14 +1,16 @@
-// While an answer is worked on, one line says what hz does now, which step that is and for how long; the steps behind
-// it fold under the line, and later under the answer. The words are each operation's own title, never the model's.
-import { useQuery } from "@tanstack/react-query";
+// While an answer is worked on, one line under what it has done so far (`steps/`) says for how long, what goes on now and
+// how much runs beside it. It opens to what runs, each with Stop.
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { api, problem } from "@/api/client";
-import { keys } from "@/api/keys";
-import type { SchemaTurnStep, SchemaUserTurnState } from "@/api/schema";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { SchemaAnswerDid, SchemaUserTurnState } from "@/api/schema";
 import type { StreamEvent } from "@/api/stream";
-import { showInChat } from "@/chat/showInChat";
-import { type MessageKey, t } from "@/i18n";
+import { useKeepsFocus } from "@/chat/steps/opened";
+import { useLanguage, useSoFar } from "@/chat/steps/read";
+import type { Say } from "@/chat/steps/talk";
+import { besideWords, nowWords } from "@/chat/steps/words";
+import { AtWork } from "@/crew/AtWork";
+import { useAtWork } from "@/crew/works";
+import { t, tIn } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 /** What is known of a running answer: from its stream in the window that waits for it, else from the turn's state. */
@@ -24,6 +26,9 @@ export type Work = {
   writing?: boolean;
   /** A run of the Heinzel's own that ends before the answer begins, as a Stop names it; `began` is then the run's. */
   behind?: string;
+  /** What it has said and done, and when that was read; missing where this window has its stream (`steps/read.ts`). */
+  did?: SchemaAnswerDid | null;
+  asked?: number;
 };
 
 /** What the stream says next; null for an event that says nothing about the work. */
@@ -52,6 +57,8 @@ export const workOf = (state: SchemaUserTurnState, readAt: number): Work => ({
   step: state.step ?? 0,
   title: state.doing ?? "",
   began: readAt - (state.seconds ?? 0) * 1000,
+  did: state.did ?? null,
+  asked: readAt,
   ...(state.waits_for ? { behind: state.waits_for } : {}),
 });
 
@@ -78,68 +85,106 @@ function useClock({ requestId: id, behind = "", began }: Work): string {
   return clock((now - first.current.began) / 1000);
 }
 
+/** What goes on, in hz's own words for the step it is at and never those of one that has ended. */
+function doingNow(say: Say, work: Work, did: SchemaAnswerDid | null, named: string): string {
+  if (work.turn === null && work.title) return work.title; // it is on its way to hz
+  if (work.writing) return say("steps.writes");
+  // The stream says at once that a step is over; what was read of it may be older.
+  return work.title && did?.now ? nowWords(say, did.now, named) : say("steps.thinks");
+}
+
 export function WorkingLine({
   sessionId,
   name,
   work,
+  newest = "",
   stopping,
   finishing = "",
 }: {
   sessionId: string;
   name: string;
   work: Work;
+  /** The newest message, as the line above the message box has it. */
+  newest?: string;
   stopping: boolean;
   /** What has begun to change something, and ends before the answer stops. */
   finishing?: string;
 }) {
   const time = useClock(work);
+  const { running } = useAtWork(sessionId, newest, true);
+  const [open, setOpen] = useState(false);
+  const waited = running.find((each) => each.waited && each.kind === "command");
+  const beside = running.filter((each) => !each.waited).length;
+  const { did } = useSoFar(sessionId, work);
+  const language = useLanguage(sessionId, did);
+  const say: Say = (key, values) => tIn(language, key, values);
   const doing = stopping
     ? finishing
       ? t("chat.stopping.first", { title: finishing })
       : t("chat.stopping")
     : work.behind
       ? t("chat.work.behind", { name })
-      : work.writing
-        ? t("chat.work.writing")
-        : work.title || t("chat.work.thinking");
+      : doingNow(say, work, did, waited?.title ?? "");
+  const keeps = useKeepsFocus(`${sessionId}.now`);
+  const at = useRef<HTMLElement>(null);
+  const place = useCallback(
+    (element: HTMLElement | null) => {
+      at.current = element;
+      return keeps(element);
+    },
+    [keeps],
+  );
   const line = (
-    // The words give way at a narrow width, unless they say what one waits for; the step and the time always stay.
+    // The words give way at a narrow width, unless they say what one waits for; the time and the count always stay.
     <span className="flex min-w-0 flex-1 items-baseline">
+      <span data-elapsed="" className="shrink-0 whitespace-pre tabular-nums">
+        {time} ·{" "}
+      </span>
       <span data-doing="" className={cn("min-w-0", !work.behind && "truncate")}>
         {doing}
       </span>
-      <span data-elapsed="" className="shrink-0 whitespace-pre tabular-nums">
-        {work.step > 0 && ` · ${t("chat.work.step", { step: String(work.step) })}`} · {time}
-      </span>
+      {beside > 0 && (
+        <span data-beside="" className="shrink-0 whitespace-pre">
+          {" "}
+          · {besideWords(say, beside)}
+        </span>
+      )}
     </span>
   );
+  const row = "flex min-h-11 w-full min-w-0 items-center gap-1 rounded text-left pointer-fine:min-h-9";
   return (
     <div data-working-line="" className="min-w-0 text-sm text-muted-foreground">
       {/* Said once to a screen reader; the line itself changes every second and is read when it is looked for. */}
       <span role="status" className="sr-only">
         {t("chat.work.for", { name })}
       </span>
-      {work.turn && work.step > 0 ? (
-        <Fold summary={line}>
-          <StepList sessionId={sessionId} turnId={work.turn} step={work.step} />
-        </Fold>
+      {running.length > 0 || open ? (
+        <button
+          ref={place}
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={cn(row, "hover:text-foreground")}
+        >
+          {line}
+          <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-icon", open && "rotate-90")} />
+        </button>
       ) : (
-        <div className="flex min-h-9 items-center">{line}</div>
+        <div ref={place} tabIndex={-1} className={cn(row, "outline-none")}>
+          {line}
+        </div>
       )}
+      {open && <AtWork sessionId={sessionId} name={name} newest={newest} answering field={at} listed />}
     </div>
   );
 }
 
-/** Under an answer: how many steps it took and for how long, and the steps when they are asked for. */
+/** Under an answer: how many steps it took and for how long. The steps themselves stand above its words. */
 export function StepsTaken({
-  sessionId,
-  turnId,
   steps,
   seconds,
   children,
 }: {
-  sessionId: string;
-  turnId: string;
   steps: number;
   seconds?: number | null;
   /** The exact record, under the plain words. */
@@ -150,9 +195,7 @@ export function StepsTaken({
     <div data-steps-taken="" className="min-w-0 text-xs text-muted-foreground">
       <Fold summary={<span>{t("answer.more")}</span>}>
         <p>{typeof seconds === "number" ? `${count} · ${clock(seconds)}` : count}</p>
-        <StepList sessionId={sessionId} turnId={turnId}>
-          {children}
-        </StepList>
+        {children}
       </Fold>
     </div>
   );
@@ -169,79 +212,5 @@ export function Fold({ summary, children }: { summary: ReactNode; children: Reac
       </summary>
       {open && <div className="space-y-2 pb-1">{children}</div>}
     </details>
-  );
-}
-
-const ENDED: Partial<Record<SchemaTurnStep["status"], MessageKey>> = {
-  running: "chat.steps.running",
-  proposed: "chat.steps.proposed",
-  failed: "chat.steps.failed",
-  denied: "chat.steps.denied",
-  dropped: "chat.steps.dropped",
-};
-
-function StepList({
-  sessionId,
-  turnId,
-  step,
-  children,
-}: {
-  sessionId: string;
-  turnId: string;
-  step?: number;
-  /** Comes with the steps, never before them: they would push it away from under a finger. */
-  children?: ReactNode;
-}) {
-  const steps = useQuery({
-    queryKey: keys.heinzel.chatTurnSteps(sessionId, turnId, step),
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/heinzel/chat-turn-steps", {
-        params: { query: { session_id: sessionId, turn_id: turnId } },
-      });
-      if (!response.ok || !data) throw problem(response.status, error);
-      if (data.turn_id !== turnId) throw new Error("Unexpected turn");
-      return data;
-    },
-    placeholderData: (previous) => previous, // the list stays while the next step is read
-    retry: false,
-  });
-  const list = useRef<HTMLElement>(null);
-  const read = steps.data !== undefined;
-  useEffect(() => {
-    if (read) showInChat(list.current); // opened at the end of the chat, it is seen whole
-  }, [read]);
-  if (steps.isError)
-    return (
-      <>
-        <p role="alert" className="text-xs">
-          {t("chat.steps.unread")}
-        </p>
-        {children}
-      </>
-    );
-  return (
-    <>
-      <section
-        ref={list}
-        aria-label={t("chat.steps.list")}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: a long list scrolls in here, by the keyboard as well
-        tabIndex={0}
-        className="max-h-60 overflow-y-auto rounded border border-border px-2 py-1 text-xs"
-      >
-        <ol>
-          {(steps.data?.items ?? []).map((item) => {
-            const ended = ENDED[item.status];
-            return (
-              <li key={item.step} data-step={item.status} className="flex min-w-0 gap-2 py-0.5">
-                <span className="w-5 shrink-0 text-right tabular-nums">{item.step}</span>
-                <span className="min-w-0 flex-1 break-words text-foreground">{item.title}</span>
-                <span className="shrink-0 tabular-nums">{ended ? t(ended) : clock(Math.round(item.seconds ?? 0))}</span>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
-      {read && children}
-    </>
   );
 }

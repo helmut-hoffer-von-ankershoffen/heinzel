@@ -30,6 +30,7 @@ import { runtime } from "./messages/runtime";
 import { settings } from "./messages/settings";
 import { shell } from "./messages/shell";
 import { skills } from "./messages/skills";
+import { type StepsKey, steps, stepsInGerman } from "./messages/steps";
 import { todo } from "./messages/todo";
 import { topics } from "./messages/topics";
 import { workspaces } from "./messages/workspaces";
@@ -67,17 +68,25 @@ const en = {
   ...settings,
   ...shell,
   ...skills,
+  ...steps,
   ...workspaces,
 } as const;
 
 export type MessageKey = keyof typeof en;
 
+type Values = Record<string, string | number>;
+const filled = (text: string, values: Values): string =>
+  text.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? shownVersion(String(values[name])) : match));
+
 /** The message for `key`, with `{name}` placeholders filled from `values`. */
-export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-  return en[key].replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in values ? shownVersion(String(values[name])) : match,
-  );
+export function t(key: MessageKey, values: Values = {}): string {
+  return filled(en[key], values);
 }
+
+export type Language = "English" | "German";
+/** The same in the language of a talk; only what a Heinzel does for an answer has both (ADR 0252). */
+export const tIn = (language: Language, key: StepsKey, values: Values = {}): string =>
+  filled((language === "German" ? stepsInGerman : steps)[key], values);
 
 /** A build's version as people read it: `0.9.100-dev.31`, not the file form `0.9.100.dev31`. Other text stays. */
 export function shownVersion(text: string): string {

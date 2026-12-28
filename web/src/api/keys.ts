@@ -40,8 +40,6 @@ export const keys = {
         ["heinzel", "captured-write-activity", view, session, before] as const,
     },
     chatModel: (session: string) => ["heinzel", "chat-model", session] as const,
-    chatTurnSteps: (session: string, turn: Part, step?: Part) =>
-      ["heinzel", "chat-turn-steps", session, turn, step] as const,
     changes: (session: string) => ["heinzel", "changes", session] as const,
     /** What all of them do by themselves in so many days. */
     coming: (days: number) => ["heinzel", "coming", days] as const,
@@ -111,7 +109,11 @@ export const keys = {
       work: (session: string, one: string) => ["heinzel", "done", session, "work", one] as const,
       calls: (session: string, words: string, tool: string, failed: boolean) =>
         ["heinzel", "done", session, "calls", words, tool, failed] as const,
-      call: (session: string, one: number) => ["heinzel", "done", session, "call", one] as const,
+      /** `how` it stands: read anew once it has ended, or when all of it is asked for. */
+      call: (session: string, one: number, ...how: string[]) =>
+        ["heinzel", "done", session, "call", one, ...how] as const,
+      /** Every call of one answer. */
+      turn: (session: string, turn: string) => ["heinzel", "done", session, "turn", turn] as const,
     },
     commands: (session: string, newest: Part) => ["heinzel", "commands", session, newest] as const,
     /** Whether any Heinzel may run commands here, and what runs. */

@@ -55,7 +55,8 @@ export function AtWork({
   /** Only the list, open, as in "Look inside", whose heading says what it is. */
   listed?: boolean;
 }>) {
-  const { running, ended, stop } = useAtWork(sessionId, newest, answering);
+  const { running: now, ended, stop } = useAtWork(sessionId, newest, answering);
+  const running = now.toSorted((one, other) => Number(other.waited) - Number(one.waited)); // what holds it up comes first
   const [open, setOpen] = useState(listed);
   // Which stood in the open list; those that end meanwhile stay where they are.
   const [stood, setStood] = useState<string[]>([]);

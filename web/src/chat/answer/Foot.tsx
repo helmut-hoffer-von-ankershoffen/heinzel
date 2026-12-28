@@ -10,20 +10,12 @@ import { t } from "@/i18n";
 import { useCopy } from "./copy";
 import { plainText } from "./plainText";
 
-/** How the answer came about, always under one name: its steps, how long it took, and the record of its tools. */
-function About({
-  sessionId,
-  message,
-  children,
-}: {
-  sessionId: string;
-  message: SchemaSessionMessage;
-  children?: ReactNode;
-}) {
+/** How the answer came about, always under one name: how many steps, how long it took, and the record of its tools. */
+function About({ message, children }: { message: SchemaSessionMessage; children?: ReactNode }) {
   const { turn_id: turn, steps, seconds } = message;
   if (turn && steps)
     return (
-      <StepsTaken sessionId={sessionId} turnId={turn} steps={steps} seconds={seconds}>
+      <StepsTaken steps={steps} seconds={seconds}>
         {children}
       </StepsTaken>
     );
@@ -43,12 +35,10 @@ function About({
 }
 
 export function AnswerFoot({
-  sessionId,
   message,
   record,
   onAgain,
 }: {
-  sessionId: string;
   message: SchemaSessionMessage;
   /** What hz recorded about the answer's tools. */
   record?: ReactNode;
@@ -70,9 +60,7 @@ export function AnswerFoot({
         )}
       </div>
       <div className="min-w-0 flex-1 pointer-coarse:[&_summary]:min-h-11">
-        <About sessionId={sessionId} message={message}>
-          {record || null}
-        </About>
+        <About message={message}>{record || null}</About>
         <div className="flex min-h-9 items-center empty:hidden pointer-coarse:min-h-11">
           <CostLine message={message} />
         </div>

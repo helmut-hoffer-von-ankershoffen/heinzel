@@ -413,6 +413,7 @@ extend-glob = [
   "made-kit.mjs",
   "pyproject.toml.jinja",
   "says_it_changes_test.py",
+  "steps.ts",
   "words.ts",
 ]
 
