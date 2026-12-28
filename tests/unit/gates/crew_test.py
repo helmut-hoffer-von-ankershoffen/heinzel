@@ -27,6 +27,7 @@ def ask_at_once(evidence, _world):
     rights = SimpleNamespace(heard_a_stranger=lambda: give(evidence["heard"]), has_read=lambda: give(evidence["read"]))
     tools = object.__new__(CrewTools)
     tools._message, tools._stranger, tools._rights = evidence["message"], evidence["stranger"], rights
+    tools._fixes = evidence["fixes"]
     tools.unread = SimpleNamespace(read=lambda: give(evidence["unread"]))
     return tools._at_once()
 
@@ -106,7 +107,7 @@ GATES = [
     Gate(
         function=CrewTools._at_once,
         ask=ask_at_once,
-        good=lambda: Case(message="Make Pia.", stranger=False, heard=False, read=False, unread=[]),
+        good=lambda: Case(message="Make Pia.", stranger=False, heard=False, read=False, unread=[], fixes=False),
         parts=[],
         also={
             "nothing the person wrote": (("message",), ""),
@@ -115,6 +116,7 @@ GATES = [
             "a stranger in this turn": (("heard",), True),
             "private data read": (("read",), True),
             "a place that was read": (("unread",), ["mail"]),
+            "words that stand fixed for a job": (("fixes",), True),
         },
         refused=lambda passed: passed is False,
     ),

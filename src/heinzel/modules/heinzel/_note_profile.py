@@ -362,4 +362,4 @@ def prepared(text: str) -> str:
     return text
 
 
-__all__ = ["BY_HZ", "FACTS", "HEADINGS", "Profile", "Profiles", "in_parts"]
+__all__ = ["ABOUT_YOU", "BY_HZ", "FACTS", "HEADINGS", "Profile", "Profiles", "in_parts", "section_of"]

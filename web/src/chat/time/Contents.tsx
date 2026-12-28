@@ -136,11 +136,12 @@ export function Contents({
                   index === here && "bg-accent",
                 )}
               >
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   aria-current={index === here ? "location" : undefined}
                   onClick={() => onGo(index)}
-                  className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-auto min-h-11 min-w-0 flex-1 justify-start gap-3 px-2 text-left font-normal hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <time dateTime={section.at} className="shrink-0 text-xs text-muted-foreground tabular-nums">
                     {timeOfDay(section.at, zone)}
@@ -148,7 +149,7 @@ export function Contents({
                   <span className={cn("min-w-0 truncate", section.kind === "runs" && "text-muted-foreground")}>
                     {nameOf(section)}
                   </span>
-                </button>
+                </Button>
                 {section.kind === "talk" && (
                   <Button
                     type="button"
@@ -156,6 +157,7 @@ export function Contents({
                     size="icon"
                     className="size-11 shrink-0 text-icon pointer-fine:opacity-0 pointer-fine:group-hover/entry:opacity-100 pointer-fine:focus-visible:opacity-100"
                     aria-label={t("chatTime.rename", { name: nameOf(section) })}
+                    title={t("chatTime.rename", { name: nameOf(section) })}
                     onClick={(event) => {
                       pencil.current = event.currentTarget;
                       setRenames(index);

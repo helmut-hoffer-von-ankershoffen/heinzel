@@ -18,6 +18,7 @@ from pydantic_ai.messages import (
 
 from heinzel.modules.heinzel import _job_times, _turn_talk
 from heinzel.modules.heinzel._claude_subscription_model import _blocks, _pictures
+from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._turn_talk import PICTURE, files_in, in_front, length_of, line, talk_for
 from tests.unit.modules.long_turn_test import FakeClaude, desk, size  # noqa: F401
 from tests.unit.modules.turn_summary_test import talk  # noqa: F401
@@ -38,7 +39,7 @@ def test_a_question_repeats_the_one_before_it_letter_for_letter(talk):  # noqa: 
         talk.turn(number)
         now = lines(talk.sent[-1])
         assert now[: len(before)] == before
-        assert len(now) == len(before) + 3  # its answer, the new question, and its language
+        assert len(now) == len(before) + 4  # its answer, the new question, what the Heinzel runs on, and its language
         before = now
 
 
@@ -49,9 +50,11 @@ def test_the_person_says_when_and_nobody_else(talk):  # noqa: F811
     assert [(each["role"], "at" in each) for each in said] == [
         ("system", False),
         ("user", True),
-        ("system", False),
+        ("system", False),  # what it runs on
+        ("system", False),  # its language
         ("assistant", False),
         ("user", True),
+        ("system", False),
         ("system", False),
     ]
     assert said[0]["text"].startswith("All times are your person's own (")
@@ -67,6 +70,8 @@ class CachingClaude(FakeClaude):
     kept: set[tuple[str, ...]] = field(default_factory=set)
     anew: list[int] = field(default_factory=list)
     """How many letters of each request were in no cache."""
+    itself: list[int] = field(default_factory=list)
+    """How many of these are the one line about what it runs on."""
 
     def __call__(self, command, **options):
         if "--system-prompt" in command:
@@ -74,6 +79,7 @@ class CachingClaude(FakeClaude):
             blocks = (command[command.index("--system-prompt") + 1], *texts)
             found = max((at for at in range(1, len(blocks)) if blocks[:at] in self.kept), default=0)
             self.anew.append(sum(map(len, blocks[found:])))
+            self.itself.append(sum(len(each) for each in blocks[found:] if f"] {BEGINS}" in each))
             self.kept |= {blocks[:1], blocks}
         return super().__call__(command, **options)
 
@@ -98,7 +104,10 @@ def test_each_question_of_a_long_talk_pays_only_for_what_is_new(desk, tmp_path, 
     first, *others = claude.anew
     assert len(others) == 8
     assert first > 5000  # hz's rules and tools
-    assert max(others) < 1600  # the last answer, the new question, and nothing of the 9,000 letters before them
+    own = claude.itself[1:]
+    assert all(0 < each < 300 for each in own)  # the newest one alone: those before it are found again
+    rest = [new - line for new, line in zip(others, own, strict=True)]
+    assert max(rest) < 1600  # the last answer, the new question, and nothing of the 9,000 letters before them
 
 
 def talked(system, waited=timedelta()):

@@ -12,7 +12,9 @@ import { format, t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import {
   type Shares,
+  type Together,
   useAccept,
+  useAllow,
   useCut,
   useHandOver,
   useInvite,
@@ -190,7 +192,7 @@ function Joined({
       {one.waiting > 0 && (
         <p>{one.waiting === 1 ? t("workspaces.waitsOne") : t("workspaces.waits", { count: one.waiting })}</p>
       )}
-      {one.shares === "handed-over" && <HandHeinzels one={one} />}
+      {one.shares === "handed-over" ? <HandHeinzels one={one} /> : <TogetherSwitches one={one} />}
       {one.shares === "everything" && <Chats one={one} here={here} />}
       {asking ? (
         <div
@@ -269,6 +271,37 @@ function Chats({ one, here }: Readonly<{ one: Workspace; here: string }>) {
       )}
       {one.kept > 0 && <p>{one.kept === 1 ? t("workspaces.keptOne") : t("workspaces.kept", { count: one.kept })}</p>}
     </fieldset>
+  );
+}
+
+/** What two computers of one person do together, each with a switch: Heinzels move, and the skills are the same. */
+function TogetherSwitches({ one }: Readonly<{ one: Workspace }>) {
+  const allow = useAllow(one.id);
+  const id = useId();
+  const row = (what: Together, words: string, on: boolean) => (
+    <div className="flex min-h-9 items-center justify-between gap-4">
+      <span id={`${id}-${what}`} className="font-medium">
+        {words}
+      </span>
+      <Switch
+        labelledBy={`${id}-${what}`}
+        on={on}
+        disabled={allow.isPending}
+        onToggle={() => allow.mutate({ what, on: !on })}
+      />
+    </div>
+  );
+  return (
+    <div className="space-y-1">
+      {row("heinzels", t("workspaces.moves", { name: one.name }), one.moves_heinzels)}
+      {row("skills", t("workspaces.skills", { name: one.name }), one.shares_skills)}
+      {one.shares_skills && !one.skills_there && <p role="status">{t("workspaces.skillsOther", { name: one.name })}</p>}
+      {one.shares_skills && one.skills_there && one.skills_also.length > 0 && (
+        <p>{t("workspaces.skillsAlso", { name: one.name, others: one.skills_also.join(", ") })}</p>
+      )}
+      <p className="text-muted-foreground">{t("workspaces.skillsHint")}</p>
+      <Failed error={allow.error} />
+    </div>
   );
 }
 

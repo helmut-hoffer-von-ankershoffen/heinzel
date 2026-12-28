@@ -16,15 +16,16 @@ from pydantic import JsonValue
 
 from heinzel.modules.heinzel._change_models import MAX_WHY
 from heinzel.modules.heinzel._crew_words import look_schema
+from heinzel.modules.heinzel._job_setup import FIELDS
 from heinzel.modules.heinzel._job_tools import short
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day"})
+WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "of_month", "not_after"})
 """What a wish says about the times of a job."""
-JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"})
+JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"}) | FIELDS
 """What a wish says about a job."""
 MOST: Final = 6
 """How many new ones one call, and one answer, can make."""
@@ -34,8 +35,10 @@ CREW_SAYS: Final = (
     "they say you should tell, ask or write to one or to all, it is message_send with all they said, and each finds "
     "out itself what fits, so don't ask back for a time. What you yourself shall do later, at times or again and again "
     "is wake_me. For new Heinzels use heinzel_make, one call for all of them. Do these only when they ask for it, then "
-    "at once and without asking back; an idea of your own you say in words. “Undo” or “take that back” is about the "
-    "last change here, also when other messages came since: call heinzel_change with undo, for without it nothing is "
+    "at once and without asking back; an idea of your own you say in words (a skill is the exception: see "
+    "skill_write). “Undo” or “take that back” is about the "
+    "last change here, also when other messages came since: call heinzel_change with undo, or when the last thing was "
+    "a skill, skill_write with undo, for without it nothing is "
     "taken back, and never say that it is. Who is there, how they are and what they "
     "did, also in other workspaces, only heinzel_list and heinzel_read know. For other ongoing work propose its "
     "contract with agent:propose if that is listed, before anything that depends on it. "

@@ -32,6 +32,7 @@ set of modules truly needs a restart.
 | `hz.heinzel_things` | no | Read again from the person's own files each time a file is added, listed or read. |
 | `hz.heinzel_hands` | no | Read again before every answer and every command; within a minute of going off, what still runs is ended. |
 | `hz.heinzel_hands_network` | no | Read again before every command; within a minute of going off, what runs with the network is ended. |
+| `hz.heinzel_profile` | no | Read again from the person's own files before every answer. |
 | `hz.native_widgets` | no | Read afresh when a widget is asked for and at each turn. |
 | `hz.work_sessions` | no | Only a command uses it, and it reads it as it starts. |
 | `hz.disabled_modules` | yes | Which modules exist is decided once, when the server starts. |
@@ -80,6 +81,8 @@ set of modules truly needs a restart.
 | `heinzel.session_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.message_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.jobs_day_max_usd` | no | Read again before every run of a job. |
+| `heinzel.dreaming` | no | Read again each time a night is due, and before each of its steps. |
+| `heinzel.learn_skills` | no | Read again before every answer, and each time a Heinzel writes a skill. |
 | `heinzel.subscription_budget_mode` | no | Read again with every chat turn. |
 | `heinzel.chat_requests` | no | Read again with every chat turn. |
 | `heinzel.chat_minutes` | no | Read again with every chat turn. |

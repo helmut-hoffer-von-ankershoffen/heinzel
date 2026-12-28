@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { posted, renderPage } from "@/test/heinzelPage";
@@ -117,8 +117,8 @@ it("says before the press what can't be read here yet, with the way to mend it",
 });
 
 it("promises nothing about reading alone where a Heinzel works in a folder", () => {
-  show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog" }] } });
-  expect(facts()).toContain("Works in ~/blog and may run any command there, with your rights");
+  show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog", rehearsal: false }] } });
+  expect(facts()).toContain("Works in ~/blog by itself, with your rights and internet");
   expect(screen.queryByText(/Only reads/)).toBeNull();
 });
 
@@ -180,6 +180,21 @@ it("shows the title and every character of the task without a press, also for a 
   expect(screen.getByText("The \\u{200b}time")).toBeVisible();
   expect(screen.getByText(/Say the time\./)).toBeVisible();
   expect(screen.getByText(/Say the time\./).textContent).toBe("Say the time.\nThen\\u{200b} stop.");
+});
+
+it("shows word for word what stands fixed for each run, and nothing where nothing does", () => {
+  const fixed = [
+    { name: "REHEARSAL", value: "1\u200b" },
+    { name: "RUN", value: "{run}" },
+  ];
+  show({ ...kuno, jobs: [job({ ...kuno.jobs[0], setup: { fixed, ask_first: "tools/may-run --today" } })] });
+  const stands = screen.getByRole("region", { name: "Fixed for each run" });
+  expect(stands).toHaveTextContent("REHEARSAL=1\\u{200b} RUN={run}");
+  expect(stands).toHaveTextContent("In place of {run} stands hz's own name for the run.");
+  expect(within(stands).getByText("tools/may-run --today")).toBeVisible();
+  cleanup();
+  show(kuno);
+  expect(screen.queryByRole("region", { name: "Fixed for each run" })).toBeNull();
 });
 
 function hz(after: HeinzelJobs) {

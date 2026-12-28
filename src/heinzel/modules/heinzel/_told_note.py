@@ -47,6 +47,8 @@ NO_NOTE: Final = (
     "stands only in its own chat."
 )
 """The same where a note was asked for."""
+_LEFT_OUT: Final = frozenset({"undo", "your_person_said"})
+"""What only the person's own word in a chat can do."""
 _A_NOTE: Final = re.compile(r"\b(?:note[ds]?|noting|notiz\w*|notier\w*)\b", re.IGNORECASE)
 
 
@@ -79,7 +81,10 @@ def schema() -> "dict[str, JsonValue]":
     assert isinstance(shape, dict)  # noqa: S101 - hz's own schema
     fields = shape["properties"]
     assert isinstance(fields, dict)  # noqa: S101 - as above
-    return {**tool, "schema": {**shape, "properties": {key: each for key, each in fields.items() if key != "undo"}}}
+    return {
+        **tool,
+        "schema": {**shape, "properties": {key: each for key, each in fields.items() if key not in _LEFT_OUT}},
+    }
 
 
 def hold(kit: "NoteKit", arguments: "dict[str, JsonValue]", *, strange: bool) -> None:
@@ -92,6 +97,8 @@ def hold(kit: "NoteKit", arguments: "dict[str, JsonValue]", *, strange: bool) ->
     note = str(arguments.get("note") or "").strip().removeprefix("[[").removesuffix("]]")
     if strange:
         why = STRANGE
+    elif kit.is_profile(note or str(arguments.get("title") or "")):
+        why = "your person's profile changes only where they say it themselves, in a chat with you or on its page"
     elif arguments.get("undo"):
         why = "to take a note back your person has to say it in your chat, or press Undo on the note's page"
     elif kit.did and note not in {kit.did[-1].note, kit.did[-1].title}:

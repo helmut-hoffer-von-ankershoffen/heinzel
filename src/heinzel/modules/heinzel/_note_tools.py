@@ -11,8 +11,11 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_told",
+    "heinzel.modules.heinzel._profile_ask",
+    "heinzel.modules.heinzel._profile_talk",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._typed_words",
 ]
 
 import json
@@ -35,11 +38,14 @@ from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_profile import Profiles
 from heinzel.modules.heinzel._note_told import told
 from heinzel.modules.heinzel._pointing import PointedThings
+from heinzel.modules.heinzel._profile_ask import ask_for_profile
+from heinzel.modules.heinzel._profile_talk import NEWEST, ProfileTalk
 from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.modules.heinzel._said_language import language_of
 from heinzel.modules.heinzel._thing_tools import Things, ThingTools
 from heinzel.modules.heinzel._turn_pace import FILES
 from heinzel.modules.heinzel._turn_talk import Prompt
+from heinzel.modules.heinzel._typed_words import typed_here
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -148,6 +154,8 @@ class NoteTools(ThingTools):
         """The notes for this turn; None where nobody can say where they are."""
         if (kernel := self._kernel) is None:
             return None
+        if (book := or_none(lambda: NoteBook(kernel))) is None:
+            return None
         turn = Turn(
             session=self._session,
             about=self._notes_of.about,
@@ -163,8 +171,9 @@ class NoteTools(ThingTools):
             watched=self._typed,
             asks_alert=self._asks_alert,
             stranger=self._maybe_not_theirs,
+            profile=or_none(lambda: self._profile_of(book)),
         )
-        kit = or_none(lambda: NoteKit(NoteBook(kernel), turn))
+        kit = or_none(lambda: NoteKit(book, turn))
         if kit is not None:
             or_none(lambda: Profiles(kernel).refresh(self._session))  # what hz knows of this Heinzel, on its page
         return kit
@@ -172,6 +181,26 @@ class NoteTools(ThingTools):
     def _steered(self) -> bool:
         """Whether this turn has read something that could ask for what its person did not."""
         return not self._may_ask()
+
+    def _profile_of(self, book: NoteBook) -> ProfileTalk:
+        """The profile of the person, as far as what they typed here changes it."""
+        crud = self._journal.crud
+        return ProfileTalk(
+            book,
+            by=lambda: self._writes_as().by,
+            typed=lambda: typed_here(crud, self._session, most=NEWEST, at_home=True),
+            just_typed=bool(self._message.strip()),
+            elsewhere=self._was_written_elsewhere,
+            heard=lambda: self._read() if self._heard_a_stranger() else "",
+            ask=lambda wanted: ask_for_profile(
+                crud, self._session, wanted, after_reading=self._heard_a_stranger(), turn=self._turn
+            ),
+            language=lambda: language_of(self._name()),
+        )
+
+    def _was_written_elsewhere(self) -> bool:
+        """Whether the person wrote it at another computer: a chat with skills knows (`SkillTools`)."""
+        return False
 
     def _typed(self) -> bool:
         """Whether the person wrote in the app what this turn answers; a script or a linked page may send any words."""

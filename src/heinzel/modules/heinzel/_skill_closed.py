@@ -2,8 +2,8 @@
 
 Both read a copy that hz makes of the version that has the yes, never the folder a person or a program may change at any
 time. A command can start a program beside a skill. It gets a copy of its own, of what its Heinzel can use at that
-moment: what is laid out, changed or brought in while it runs never reaches it.
-A file of its own, which no published hz has loaded (ADR 0180).
+moment: what is laid out, changed or brought in while it runs never reaches it. From 0.9.99rc88 on, an hz whose files
+are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [

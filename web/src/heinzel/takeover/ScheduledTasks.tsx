@@ -114,7 +114,8 @@ function ReadPlan({ plan }: { plan: Plan }) {
       {plan.job === null ? (
         <p role="alert">{seen(plan.problem)}</p>
       ) : (
-        <div className="space-y-1 border-t border-border pt-3">
+        <div className="space-y-1">
+          <hr className="mb-3 border-border" />
           <p className="text-muted-foreground">{t("takeover.after")}</p>
           <Problem error={take.error} />
           <Button type="button" size="sm" disabled={take.isPending} onClick={() => take.mutate(undefined)}>

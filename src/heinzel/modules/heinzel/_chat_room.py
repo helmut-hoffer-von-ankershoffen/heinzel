@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._ai_failed",
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._context",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._never_answered",
@@ -31,6 +32,7 @@ from typing import TYPE_CHECKING, Final
 from heinzel import CurrentUser, HeinzelError, SessionEvent
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._ai_failed import why_it_failed
+from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._context import Talk, can_sum_up, context_of, first_unanswered, talk_of
 from heinzel.modules.heinzel._context_models import ChatContext, ChatSummary, SummaryLine
 from heinzel.modules.heinzel._data_journal import turns_that_read
@@ -152,7 +154,7 @@ class ChatRoom:
             HeinzelError: If there is nothing to sum up, an answer is being written, or no summary came of it.
         """
         self._chat.person()
-        with _once(session, _Press()) as work:
+        with at_work(self._crud, session), _once(session, _Press()) as work:
             events = self._events(session)
             talk = talk_of(self._crud, session, events, self._room(session, self._choice(session)[0]))
             if problem := self._why_not(session, events, talk):
@@ -186,6 +188,10 @@ class ChatRoom:
 
     async def prepare(self, session: str) -> bool:
         """Sum up all but the newest quarter once the talk fills three quarters of its room; whether hz did."""
+        with at_work(self._crud, session):  # it does not move away before that is written
+            return await self._prepare(session)
+
+    async def _prepare(self, session: str) -> bool:
         events = self._events(session)
         talk = talk_of(self._crud, session, events, self._room(session, self._choice(session)[0]))
         asked = sum(event.kind == "message.accepted" for event in events)

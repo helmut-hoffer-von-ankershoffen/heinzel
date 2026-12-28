@@ -56,7 +56,7 @@ FACTS: Final = (
     "followed-since",
 )
 """What hz can say about a Heinzel on its page, each a key of the head."""
-_KNOWN: Final = _OWN | {f"{_HZ}{name}" for name in ("profile", *FACTS)}
+_KNOWN: Final = _OWN | {f"{_HZ}{name}" for name in ("profile", "person", "count", *FACTS)}
 _CLIPPED: Final = ("source", "sources", "url", "resource", "link")
 """Where a program that saves pages names the page: then the text is somebody else's."""
 _ADDRESS: Final = re.compile(r"https?://", re.IGNORECASE)

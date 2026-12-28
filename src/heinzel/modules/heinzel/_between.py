@@ -12,12 +12,15 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_chats",
     "heinzel.modules.heinzel._between_doors",
     "heinzel.modules.heinzel._between_rounds",
+    "heinzel.modules.heinzel._between_skills",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._mood_journal",
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_view",
     "heinzel.modules.heinzel._this_workspace",
+    "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_talk",
 ]
 
@@ -27,11 +30,10 @@ import json
 import re
 import secrets
 import time
-from collections.abc import Callable, Generator, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final, override
+from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import ValidationError
 
@@ -46,9 +48,11 @@ from heinzel.modules.heinzel._between_keys import Keys, b64, new_key, prove, pub
 from heinzel.modules.heinzel._between_models import (
     MOST_PEOPLE,
     MOST_TAGS,
+    Behind,
     Code,
     Connect,
     Handed,
+    Hello,
     Invitation,
     Job,
     Neighbour,
@@ -58,25 +62,34 @@ from heinzel.modules.heinzel._between_models import (
     Record,
     Shares,
     Taken,
+    Together,
     Who,
     Workspaces,
     WorkspaceView,
 )
+from heinzel.modules.heinzel._between_neighbours import Crew, living_there, moment, neighbour
 from heinzel.modules.heinzel._between_notes import Copies, NoteFiles, digest
 from heinzel.modules.heinzel._between_reach import Here
 from heinzel.modules.heinzel._between_rounds import Asking, Cargo, Rounds, SaidNoError, Visits
+from heinzel.modules.heinzel._between_skills import LinkedSkills, SharedSkills
 from heinzel.modules.heinzel._between_store import Connection, Store, opens_chats
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._mood_journal import mood_words
+from heinzel.modules.heinzel._move_between import AsOwner, Moving
+from heinzel.modules.heinzel._move_marks import leaves_by
+from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from heinzel.modules.heinzel._this_workspace import as_folder, name_workspace, same_name, workspace_name
+from heinzel.modules.heinzel._turn_done import in_words
 from heinzel.modules.heinzel._turn_talk import moment_said
 from heinzel.services.core._identity import PRIVATE_READ
 from heinzel.spec._between import DoorAnswer, WorkspaceDoors
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._skill_between import SkillsBetween
 
 CODE_LASTS: Final = 600.0
 _PREFIX: Final = "hz-connect-"
@@ -85,10 +98,6 @@ _AUDIENCE: Final = "hz-between"
 NO_CODE: Final = "This is no code of another workspace. Copy all of it, from hz-connect- on"
 SHOWN_ANEW: Final = "This has changed since it was shown. Look at it again, then press"
 GONE: Final = "This connection is not there any more"
-
-
-def _moment(at: float | None) -> datetime | None:
-    return None if at is None else datetime.fromtimestamp(at, UTC)
 
 
 def _from_elsewhere(origin: str) -> bool:
@@ -118,38 +127,6 @@ def read_code(text: str) -> Code:
     return code
 
 
-@dataclass(frozen=True, slots=True)
-class Page:
-    """What the page of a Heinzel says about it, wherever it lives."""
-
-    workspace: str
-    session: str
-    path: str
-    """The file, from the folder of its workspace on."""
-    mood: str = ""
-    because: str = ""
-    tags: tuple[str, ...] = ()
-    marked: bool = False
-    """Whether somebody else's words or private data may stand in it: then only its file is told."""
-
-
-class Crew:
-    """What the notes know of the Heinzels; without notes it is nothing."""
-
-    def pages(self) -> Iterable[Page]:
-        """Every page, those that came from other workspaces too."""
-        return ()
-
-    def follows(self, heinzel: str) -> Iterable[str]:
-        """The tags a Heinzel of this workspace wants to hear of."""
-        del heinzel
-        return ()
-
-    def all_follow(self, heinzels: Iterable[str]) -> dict[str, list[str]]:
-        """The same of many, for each of them."""
-        return {each: list(self.follows(each)) for each in heinzels}
-
-
 class Between(WorkspaceDoors):
     """This workspace and the ones it is connected to."""
 
@@ -164,18 +141,22 @@ class Between(WorkspaceDoors):
         notes: Callable[[], Path],
         web: Callable[[], LocalWebRuntime | None],
         crew: Crew | None = None,
+        skills: "Callable[[], SkillsBetween] | None" = None,
         erasing: Erasing | None = None,
         carrier: Carrier | None = None,
         opener: Opener | None = None,
         here: Here | None = None,
+        moves: Moving | None = None,
+        tell: Callable[[str, str, str], None] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """`notes`: the folder of all notes; `web`: where this workspace is reached, in the process that serves it.
 
-        `crew`: what the notes say about the Heinzels; `erasing`: which of them were deleted for good.
-        `here`: what this workspace knows of its cards; without it none can be pressed from elsewhere.
+        `crew`: what the notes say about the Heinzels; `erasing`: which of them were deleted for good; `moves`: those
+        that move, without it none can; `skills`: the store of the skills; `tell`: one line for the person, a title, a
+        text and a key; `here`: what this workspace knows of its cards, without it none can be pressed from elsewhere.
         """
-        self._crew = crew or Crew()
+        self._crew, self._tell = crew or Crew(), tell
         self._state_dir, self.sessions, self._user = state_dir, sessions, user
         self._notes_root, self._web, self._clock = notes, web, clock
         self.store = Store(state_dir)
@@ -186,12 +167,18 @@ class Between(WorkspaceDoors):
         self._unread = ""
         """Why the notes of this workspace go nowhere now, for its own person."""
         self._asking = Asking(self.store, self._keys, carrier or Direct(), clock)
+        self._moves = AsOwner(moves, self.as_owner) if moves is not None else None
+        shelf = SharedSkills(skills, self.store.folder, lambda: self.name, clock) if skills else None
+        self.skills = LinkedSkills(shelf, self.store, self.as_owner)
         self._visits = Visits(
             self.store,
             self._asking,
             self._cargo,
             notes=self.all_notes,
             copies=self._copies,
+            moves=self._moves,
+            skills=self.skills,
+            news=self._new_macs,
             clock=clock,
             kept=self._deliver,
         )
@@ -268,19 +255,25 @@ class Between(WorkspaceDoors):
             shares=each.shares,
             state=each.state,
             there=each.there,
-            heard=_moment(each.heard),
+            heard=moment(each.heard),
             waiting=sum(record.kind != ERASED for record in self._cargo.waiting(each)) if joined else 0,
             heinzels=len(each.people or []),
             notes=len(self.store.copies(each.id)) if joined else 0,
-            until=_moment(each.until),
+            until=moment(each.until),
             problem=self._visits.problems.get(each.id, "")
             or self._erased.problem(each)
-            or (self._unread if joined else ""),
+            or (self._unread if joined else "")
+            or (self.skills.unread if joined else "")
+            or self._visits.skill_problems.get(each.id, ""),
+            shares_skills=self.store.shares_skills(each),
+            moves_heinzels=self.store.allows(each, "heinzels"),
+            skills_there=joined and self._visits.skills_there.get(each.id) is not None,
+            skills_also=sorted(self._visits.behind.get(each.id, {}).keys() - {self.name}) if joined else [],
             handed_heinzels=sorted(self.store.handed(each.id, "heinzel")),
             handed_notes=sorted(self.store.handed(each.id, "note")),
             shown=_shown(each),
             lets_chats=joined and chats.lets,
-            chats_used=_moment(chats.used),
+            chats_used=moment(chats.used),
             chats="closed" if not (joined and chats.there) else "shut" if chats.shut else "open",
             kept=sum(not one.why for one in self.store.kept(each.id)),
         )
@@ -452,6 +445,8 @@ class Between(WorkspaceDoors):
         ends = self._one(connection)
         key = self._keys.get(connection) if ends.peer_key and ends.state != "ended" else None
         self._cargo.given_up(ends, f"The connection to {ends.name} was cut")
+        if self._moves is not None:
+            self._moves.cut(ends.id)
         if ends.joined and self.store.can_have_copies(ends):
             self.store.part(ends, self._clock())
         self._forget(ends)
@@ -499,6 +494,20 @@ class Between(WorkspaceDoors):
         self.store.hand_over(to.id, kind, what, on=on)
         self.rounds.nudge()
 
+    def allow(self, connection: str, what: Together, *, on: bool) -> WorkspaceView:
+        """Let the skills be the same there, or Heinzels move, or stop it; both only while the other side does it, too.
+
+        Raises:
+            HeinzelError: If it is not connected, or gets only what is handed over.
+        """
+        to = self._one(connection)
+        if not to.joined or to.shares != "everything":
+            msg = f"This goes only to a workspace that shares everything; {to.name or 'this one'} does not"
+            raise HeinzelError(msg)
+        self.store.allow(to.id, what, on=on)
+        self.rounds.nudge()
+        return self._view(self._one(connection))
+
     # What was deleted for good ----------------------------------------------------------------------------------------
 
     def erase_waits(self, since: datetime) -> list[str]:
@@ -525,11 +534,10 @@ class Between(WorkspaceDoors):
         crew = {each.folder for each in joined if self.of_the_crew(each.folder)}
         opens = {each.id for each in joined if opens_chats(each, self.store.chats(each.id))}
         return [
-            _neighbour(
+            neighbour(
                 there, each, pages.get((there.folder, each.id)), believed=there.folder in crew, chats=there.id in opens
             )
-            for there in joined
-            for each in there.people or []
+            for there, each in living_there(joined, self.sessions)
         ]
 
     def told(self, about: str = "") -> list[dict[str, Any]]:
@@ -663,6 +671,13 @@ class Between(WorkspaceDoors):
         # Asked for each message that comes: only this one is read, not everybody (`Others.living`).
         return Others(JobJournal(self.sessions), "", hears_all=False).one(heinzel) is not None
 
+    def moved_away(self, heinzel: str) -> bool:
+        """Whether this Heinzel lived here and is on its way to another workspace, or lives there."""
+        repository = self.sessions.repository
+        if heinzel not in repository.reserved_session_ids():
+            return False
+        return leaves_by(repository.control_read(heinzel).events) is not None
+
     def _all_own(self) -> dict[str, NoteName]:
         """Every note of this workspace.
 
@@ -711,9 +726,49 @@ class Between(WorkspaceDoors):
         with self.as_owner(connection.id):
             return self._cargo.take(connection, record)
 
-    def visited(self, connection: Connection, notes: str | None) -> None:
+    def move(self, connection: Connection, asked: MoveAsk) -> MoveWord:
+        """What this workspace says about a Heinzel that moves; whoever wants to come is fetched at once."""
+        if self._moves is None:
+            return MoveWord(word="never", why="No Heinzel can move here")
+        if not self.store.allows(connection, "heinzels"):  # what began before still ends
+            no = MoveWord(word="never", why=f"On {self.name} it is switched off that Heinzels move there")
+            if asked.step == "offer":
+                return no
+            if asked.step == "settle" and not self._moves.knows(asked.move):
+                self._moves.answer(connection, asked.model_copy(update={"step": "end"}))  # that word lasts
+                return no
+        word = self._moves.answer(connection, asked)
+        if asked.step == "offer" and word.word == "wait":
+            self.rounds.heard(connection.id, None)
+        return word
+
+    def can_move_to(self, connection: str) -> bool:
+        """Whether that workspace said that a Heinzel can move there."""
+        return connection in self._visits.take_heinzels
+
+    def lets_move(self, connection: Connection) -> bool:
+        """Whether a Heinzel can move between this workspace and that one, as far as this side says."""
+        return self._moves is not None and self.store.allows(connection, "heinzels")
+
+    def behind(self, connection: Connection) -> list[Behind]:
+        """The other Macs that get the skills of this one."""
+        return self._visits.told_behind(connection)
+
+    def _new_macs(self, connection: Connection, new: list[str]) -> None:
+        """One line for the person: which Macs have the same skills from now on."""
+        others = [name for name in new if name != self.name]
+        if not others or self._tell is None:
+            return
+        with self.as_owner(connection.id):
+            self._tell(
+                f"Skills are the same on {in_words([self.name, *others[:-1]])} and {others[-1]}",
+                "One that arrives is off until your yes on that computer. Settings, Workspaces has the switch.",
+                f"skills-with-{connection.id}-{'-'.join(others)}",
+            )
+
+    def visited(self, connection: Connection, hello: Hello) -> None:
         """That workspace spoke by itself."""
-        self.rounds.heard(connection.id, notes)
+        self.rounds.heard(connection.id, hello)
 
     def ended(self, connection: Connection) -> None:
         """The other side cut it: here it stands as ended until the person has seen it."""
@@ -723,48 +778,8 @@ class Between(WorkspaceDoors):
         self.store.change(connection.id, "asks", "asked", "joined", state="ended", there=0, until=None)
         with self.as_owner(connection.id):
             self._cargo.given_up(connection, f"{connection.name} cut the connection")
-
-
-def _neighbour(there: Connection, one: Person, page: Page | None, *, believed: bool, chats: bool) -> Neighbour:
-    """One Heinzel of another workspace: what that one said, with what its page says.
-
-    `believed`: the copies of its notes count as the crew's word. Of a page that is not, or that may repeat a
-    stranger's words, only the file is told. A name from a workspace at work is cut to what a name needs.
-    """
-    said = page if page is not None and believed and not page.marked else None
-    return Neighbour(
-        id=one.id,
-        name=one.name if there.shares == "everything" else only_a_name(one.name),
-        workspace=there.name,
-        connection=there.id,
-        role=one.role,
-        jobs=one.jobs,
-        wakes=one.wakes if there.shares == "everything" else [],
-        look=_look(one),
-        mood=one.mood or (said.mood if said else ""),
-        because=said.because if said else "",
-        tags=list(said.tags) if said else [],
-        follows=one.follows if there.shares == "everything" else [],
-        page=page.path if page else "",
-        home=there.address,
-        path=f"/heinzel/{one.id}",
-        as_of=datetime.fromtimestamp(there.people_at or 0, UTC),
-        there=there.there,
-        heard=_moment(there.heard),
-        chats=chats,
-    )
-
-
-def only_a_name(name: str) -> str:
-    """Letters, digits and what stands between the parts of a name, three words at most: no room for an order."""
-    return " ".join(re.sub(r"[^\w' -]", " ", name).split()[:3])[:40].strip() or "A Heinzel"
-
-
-def _look(person: Person) -> HeinzelAppearance | None:
-    try:
-        return HeinzelAppearance.model_validate(person.look)
-    except ValidationError:
-        return None
+        if self._moves is not None:
+            self._moves.cut(connection.id)
 
 
 def _shown(connection: Connection) -> str:
@@ -780,4 +795,4 @@ def _shown(connection: Connection) -> str:
     return hashlib.sha256(json.dumps(told).encode()).hexdigest()[:32]
 
 
-__all__ = ["Between", "Crew", "Page", "read_code"]
+__all__ = ["Between", "read_code"]

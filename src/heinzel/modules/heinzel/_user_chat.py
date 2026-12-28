@@ -18,6 +18,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._first_word",
     "heinzel.modules.heinzel._go_on",
     "heinzel.modules.heinzel._helper_tools",
+    "heinzel.modules.heinzel._job_stop",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
@@ -26,6 +27,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._newer_message",
     "heinzel.modules.heinzel._plugin_choice",
+    "heinzel.modules.heinzel._profile_out",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._search_ways",
     "heinzel.modules.heinzel._session_crud",
@@ -71,6 +73,7 @@ from heinzel.modules.heinzel._context_kept import CLAUDE_WINDOW
 from heinzel.modules.heinzel._first_word import hears_first_word
 from heinzel.modules.heinzel._go_on import begins, next_time, slots_of
 from heinzel.modules.heinzel._helper_tools import Turn, offer_helpers
+from heinzel.modules.heinzel._job_stop import stopped_early
 from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._key_limit import key_limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
@@ -82,13 +85,11 @@ from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a publishe
     PluginModels,
     PluginTurnChoice,
 )
+from heinzel.modules.heinzel._profile_out import goes_out
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._search_ways import Answers, search_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import (
-    QUESTION_ASKED,
-    BackendBinding,
-)
+from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding
 from heinzel.modules.heinzel._stop_now import (
     StoppableWork,
     StoppedTurn,
@@ -387,8 +388,9 @@ class UserChatService(TurnAccess):
         else:
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter, job)
             hooks.append(hook)
-            limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
+            limits = limits.model_copy(update={"total_tokens": (job and job.tokens) or PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
+        from heinzel.modules.heinzel._runs_on import if_known  # noqa: PLC0415 - as above
 
         hooks.extend(reply_streams(emit, model))  # innermost: the guard checks and records a streamed request too
         scheduled_notice = None
@@ -428,6 +430,8 @@ class UserChatService(TurnAccess):
             if job is not None
             else None
         )
+        if rights is not None:
+            rights.repeats = goes_out(self._tools_kernel, self._crud, session)
         toolbox, diagnostics = (
             await prepare_toolbox(
                 # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down:
@@ -475,6 +479,7 @@ class UserChatService(TurnAccess):
             rights=rights,
             job=job,
             meter=meter,
+            runs=if_known(binding, plugin, self.last_named),
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"
@@ -732,18 +737,19 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If the caller is not the person who may write here, or the message is nobody's here.
         """
+        self.person()
+        origin = str(self.current.context().authentication)
+        if (early := stopped_early(self._crud, session, request, origin)) is not None:
+            return early
         run = is_run(self._crud.repository.control_read(session).events, request)
         self._owner(session, request, allow_chat_origin=True, allow_daemon_origin=run)
-        origin = str(self.current.context().authentication)
-        stopping = ask_to_stop(self._crud.repository, session, request, origin)
-        answer, finishing = (
-            end_now(self._crud, session, request, self.titles)
-            if stopping
-            else (reply_of(self._crud, session, interactive_turn_id(request)), [])
-        )
-        return StoppedTurn(
-            session_id=session, request_id=request, stopping=stopping, answer=answer, finishing=finishing
-        )
+        if ask_to_stop(self._crud.repository, session, request, origin):
+            answer, finishing = end_now(self._crud, session, request, self.titles)
+            return StoppedTurn(
+                session_id=session, request_id=request, stopping=True, answer=answer, finishing=finishing
+            )
+        answer = reply_of(self._crud, session, interactive_turn_id(request))
+        return StoppedTurn(session_id=session, request_id=request, stopping=False, answer=answer)
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"

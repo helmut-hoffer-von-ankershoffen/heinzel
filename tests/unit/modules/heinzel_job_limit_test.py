@@ -320,7 +320,7 @@ def test_a_run_that_ends_with_hz_is_counted(dear, monkeypatch):
     monkeypatch.setattr(dear.runs._journal, "end_run", ends)
     left = RunFile(dear.kernel.settings.state_dir, dear.session, run)
     left._said |= {"pid": 2**22 + 1, "born": "long ago"}
-    left._write()
+    left.write()
     assert dear.runs.tidy() == 1
     assert (dear.last().outcome, dear.last().cost_usd) == ("failed", 0.6)
     assert dear.day.used_usd == 0.6

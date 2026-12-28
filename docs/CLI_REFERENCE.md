@@ -972,6 +972,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `go-on`: Let jobs that have used up their day go on...
 * `graph`: (expert) Show the workflow your contracts...
 * `input-snapshot-history`: Show recent private exact-result...
+* `job-model`: Show what a job runs on, what else it...
 * `job-places`: List the places whose tools a Heinzel can...
 * `job-reports`: Show the latest reports of the jobs that...
 * `job-run`: Show one run with its report.
@@ -1004,6 +1005,11 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `own-schedule`: Show when a Heinzel wakes itself and with...
 * `pause-job`: Pause a job; it runs at none of its times...
 * `pause-own-entry`: Pause one entry of a Heinzel&#x27;s own...
+* `person-profile`: Show what you want of every Heinzel: your...
+* `person-profile-found`: Say whether Claude Code or Codex has a...
+* `person-profile-lines`: List what your Heinzels noted about you,...
+* `person-profile-save`: Write your profile; every Heinzel goes by...
+* `person-profile-undo`: Take the last change of your profile back.
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
 * `press-device-card`: Press a button of one of these widgets: it...
@@ -1046,6 +1052,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-back-to`: Go back to an older version of a skill;...
 * `skill-bring-back`: Take a skill out of the trash.
 * `skill-bring-in`: Bring in a skill from somewhere else, such...
+* `skill-deleted-there`: Say what happens here with skills that...
 * `skill-draft`: Read exact private skill draft files and...
 * `skill-drafts`: List private draft references without file...
 * `skill-drop`: Delete a skill in the trash for good, with...
@@ -1078,6 +1085,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `topic-write`: Write into a topic: every Heinzel that...
 * `topics`: List the topics of your Heinzels: who...
 * `topics-of`: List the topics a Heinzel follows and...
+* `turns-compare`: Compare how a Heinzel&#x27;s turns went by...
 * `undo-change`: Take one change back; the old words, times...
 * `undo-dream`: Take back one thing a night did; the note...
 * `undo-offered`: Press the Undo button under an answer;...
@@ -2160,6 +2168,30 @@ $ hz heinzel input-snapshot-history [OPTIONS] {session_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel job-model`
+
+Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.
+
+**Usage**:
+
+```console
+$ hz heinzel job-model [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--job-id <str>`: The job; empty: one it doesn&#x27;t have yet.
+* `--thinking <quick|normal|thorough>`: Look at this simple choice for it.
+* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.
+* `--effort <low|medium|high|xhigh|max>`: How hard it thinks in every run, low to max; goes with `model`, or alone.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel job-places`
 
 List the places whose tools a Heinzel can use in its jobs: hz, plugins and MCP servers.
@@ -2820,6 +2852,92 @@ $ hz heinzel pause-own-entry [OPTIONS] {session_id} {entry_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel person-profile`
+
+Show what you want of every Heinzel: your taste, your tone, what to leave out.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-found`
+
+Say whether Claude Code or Codex has a file of what you want of it, without reading one.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-found [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-lines`
+
+List what your Heinzels noted about you, each on its own page.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-lines [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-save`
+
+Write your profile; every Heinzel goes by it from its next answer on.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-save [OPTIONS] {text}
+```
+
+**Arguments**:
+
+* `text <str>`: The whole text in Markdown; empty for none.  [required]
+
+**Options**:
+
+* `--version <str>`: The `version` you saw, empty for none; refused if it changed.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-undo`
+
+Take the last change of your profile back.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-undo [OPTIONS]
+```
+
+**Options**:
+
+* `--version <str>`: The `version` you saw, empty for none; refused if it changed.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel personal-artifacts`
 
 List local principal-submitted file associations without accessing the provider.
@@ -3327,7 +3445,7 @@ $ hz heinzel run-job-now [OPTIONS] {session_id} {job_id}
 
 ### `hz heinzel save-job`
 
-Give a Heinzel a job, or write one anew; it counts at once.
+Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.
 
 **Usage**:
 
@@ -3353,6 +3471,12 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--job-id <str>`: The job this replaces; empty: a new one.
 * `--thinking <quick|normal|thorough>`: How hard it thinks in each run; empty: hz chooses by the job.
 * `--skill <str>`: The skill whose steps it goes by; empty: none. Left out: as before.
+* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.
+* `--effort <low|medium|high|xhigh|max>`: How hard it thinks in every run, low to max; goes with `model`, or alone.
+* `--of-month <list[str]>`: Instead of days: days of each month, like 1, 15, last, last fri or first workday; `none`: every day. Left out: as before, unless you name days.
+* `--not-after <str>`: The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up for whenever it can be. Left out: as before.
+* `--fixed <list[str]>`: Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. Left out: as before. Another value waits for a press in the app.
+* `--ask-first <str>`: A command that is asked before each run and can say no; empty: none. Left out: as before.
 * `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -3742,6 +3866,27 @@ $ hz heinzel skill-bring-in [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel skill-deleted-there`
+
+Say what happens here with skills that were deleted on another of your Macs.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-deleted-there [OPTIONS] {names}... {keep}
+```
+
+**Arguments**:
+
+* `names... <list[str]>`: The skills with `leaving`, as you saw them.  [required]
+* `keep <bool>`: Keep them, here and on your other Macs; else they go here too.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel skill-draft`
 
 Read exact private skill draft files and requested sharing scope.
@@ -3890,6 +4035,7 @@ $ hz heinzel skill-undo [OPTIONS] {name}
 
 **Options**:
 
+* `--version <int>`: The version you saw; refused if another one counts by now. 0: whichever.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3906,7 +4052,7 @@ $ hz heinzel skills [OPTIONS]
 
 **Options**:
 
-* `--heinzel <str>`: For the page of this Heinzel: without those that wait.
+* `--heinzel <str>`: For the page of this Heinzel: `learns` is about this one.
 * `--away / --no-away`: What is in the trash instead; it stays there for 30 days.  [default: no-away]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -4413,6 +4559,28 @@ $ hz heinzel topics-of [OPTIONS] {session_id}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel turns-compare`
+
+Compare how a Heinzel&#x27;s turns went by model, version and effort: time, tokens, cost, failures.
+
+**Usage**:
+
+```console
+$ hz heinzel turns-compare [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--days <int>`: How many days back.  [default: 30]
+* `--kind <chat|job|helper>`: Only chat, job or helper; empty: all of them.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

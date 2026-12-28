@@ -9,7 +9,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_folder",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_model",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
 ]
@@ -27,7 +30,9 @@ from heinzel.modules.heinzel._change_models import ChangePart, HeinzelChange, He
 from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
+from heinzel.modules.heinzel._job_folder import agreed_to
 from heinzel.modules.heinzel._job_limit import dollars
+from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import (
     Access,
     HeinzelAsk,
@@ -39,6 +44,7 @@ from heinzel.modules.heinzel._job_models import (
     MayRead,
 )
 from heinzel.modules.heinzel._job_place_models import JobPlace, MayTools
+from heinzel.modules.heinzel._job_setup import setup_lines, setup_of
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
 from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
@@ -89,7 +95,9 @@ def _job_lines(job: HeinzelJob) -> list[str]:
         f"  Runs: {when_in_words(job.when)}",
         f"  Tells you: {_TELLS[job.tell]}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
+        *([f"  Runs on: {in_words(chosen)}"] if (chosen := getattr(job, "runs_on", None)) is not None else []),
         *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
+        *(line for each in setup_lines(setup_of(job)) for line in labelled("Fixed for each run:", each)),
     ]
 
 
@@ -131,10 +139,8 @@ def _entry_lines(may: May, *, new: bool) -> list[str]:
         return [f"  May{mark}: read your {WORDS[may.data]} by itself{answers}"]
     if isinstance(may, MayTools):
         return _place_lines(may, mark)
-    return [
-        *labelled(f"May{mark}: work by itself, with your rights, in the folder", may.folder),
-        "  With files, any command and the network. hz can't see what a program does.",
-    ]
+    how = "rehearse by itself in a copy of the folder" if may.rehearsal else "work by itself in the folder"
+    return [*labelled(f"May{mark}: {how}", may.folder), *(f"  {line}" for line in agreed_to(may))]
 
 
 _NEW_STATE: Final[dict[NewState, str]] = {"pause": "pause", "resume": "go on", "retire": "retire"}

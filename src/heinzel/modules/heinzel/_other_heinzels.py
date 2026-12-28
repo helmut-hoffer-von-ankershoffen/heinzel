@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._said_changes",
@@ -35,10 +36,11 @@ from heinzel.modules.heinzel import _new_self
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._job_fields import different
+from heinzel.modules.heinzel._job_fields import changed_in, different
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
+from heinzel.modules.heinzel._job_setup import with_setup
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._older_in_memory import jobs_of, profile_of
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, NewState, OtherHeinzel
@@ -246,7 +248,7 @@ class Others:
                     state, until = waits.other.state, waits.other.until
             if times is not None:
                 fields = fields | {"when": times(begun.when).model_dump()}
-            fields = freed(begun, fields)
+            fields = freed(begun, with_setup(begun, fields))
             after = HeinzelJob.model_validate(begun.model_dump() | fields)
             after = after if fields and after != was else None
         if state is not None and _is_so(meant, state, until):
@@ -340,7 +342,7 @@ class Others:
         if other.itself is not None or other.job_is is not None:
             changes = _new_self.do(self._journal, ask, other)
             return ChangedHeinzel(session_id=other.session_id, name=other.name, changes=changes)
-        fields = different(ask.was, other.job) if ask.was is not None and other.job is not None else {}
+        fields = changed_in(ask.was, other.job) if ask.was is not None and other.job is not None else {}
         author = Author(asked=True, after_reading=ask.after_reading)
         jobs = [
             (job.job_id, before != now)

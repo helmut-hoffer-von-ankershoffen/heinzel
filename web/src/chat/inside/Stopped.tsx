@@ -9,6 +9,7 @@ import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import type { HeinzelJobs } from "@/heinzel/jobs/types";
 import { useOwnSchedule } from "@/heinzel/own/queries";
 import { AsksLine } from "@/heinzel/page/AsksLine";
+import { Retired } from "@/heinzel/page/Retired";
 import { useWrongAi, type WrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
 import { isLocalServer, serverName } from "@/lib/browser";
@@ -72,7 +73,7 @@ type Props = {
 export function Stopped({ snapshot, chatSeen, customizes, openRow }: Readonly<Props>) {
   const { session_id: sessionId, name } = snapshot;
   const { why, jobs, wakes } = useWhyStopped(snapshot);
-  if (snapshot.state === "retired") return chatSeen ? null : <LifecycleSection snapshot={snapshot} part="restore" />;
+  if (snapshot.state === "retired") return chatSeen ? null : <Retired snapshot={snapshot} />;
   return (
     <>
       {why?.kind === "ai" && !chatSeen && (

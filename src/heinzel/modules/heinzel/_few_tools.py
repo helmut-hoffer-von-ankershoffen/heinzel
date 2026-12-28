@@ -42,6 +42,7 @@ _TOGETHER: Final[dict[str, tuple[str, dict[str, str]]]] = {
             "place": "place_change",
             "day_limit": "day_limit",
             "thinking": "think_change",
+            "job_model": "job_model",
         },
     ),
 }

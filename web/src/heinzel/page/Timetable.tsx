@@ -14,14 +14,16 @@ import { Switch } from "@/components/ui/switch";
 import { ExampleList } from "@/heinzel/ExampleList";
 import { EMPTY_JOB, type Example, examplesFor } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
+import { chosenWords } from "@/heinzel/jobs/JobAsk";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
 import { beginWith, useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
 import { Saved } from "@/heinzel/jobs/Saved";
+import { StopRun } from "@/heinzel/jobs/StopRun";
 import type { HeinzelJobs, JobView, JobWhen } from "@/heinzel/jobs/types";
 import { UndoChange } from "@/heinzel/jobs/UndoChange";
 import { useDraft } from "@/heinzel/jobs/useDraft";
-import { butWords, dayWords, momentWords, whenWords } from "@/heinzel/jobs/when";
+import { butWords, daysOf, latestWords, momentWords, whenWords } from "@/heinzel/jobs/when";
 import { OwnRow } from "@/heinzel/own/OwnSchedule";
 import { useOwnSchedule } from "@/heinzel/own/queries";
 import { comings } from "@/heinzel/own/WhenItComes";
@@ -45,7 +47,9 @@ function glance(
   const said = last && last.outcome !== "running" ? last : null;
   const wrong = said?.outcome === "failed" || said?.outcome === "skipped";
   return {
-    days: oneTime(job.when) ? `${dayWords(job.when.days)}${butWords(job.when.but)}` : whenWords(job.when),
+    days: oneTime(job.when)
+      ? `${daysOf(job.when)}${butWords(job.when.but)}${latestWords(job.when.not_after)}`
+      : whenWords(job.when),
     next:
       state === "paused"
         ? again
@@ -159,6 +163,7 @@ function Row({
   const [picked, setPicked] = useState(false);
   const clock = useRef<HTMLButtonElement>(null);
   const { days, next, last, wrong } = glance(view, jobs, name, waits);
+  const runsOn = chosenWords(job.runs_on);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
   const failure = attempt.error ?? change.error;
   const time = oneTime(job.when);
@@ -224,6 +229,7 @@ function Row({
                 ? days
                 : (off || held ? [next, days] : [days, next]).filter(Boolean).join(" · ")}
           </p>
+          {runsOn && !open && <p>{t("page.self.runsOn", { model: runsOn })}</p>}
           {last && !open && <p className={cn("line-clamp-3 [overflow-wrap:anywhere]", wrong && "text-warn")}>{last}</p>}
         </div>
       </div>
@@ -272,6 +278,7 @@ function Row({
             </section>
             {!retired && (
               <div data-row-actions="" className="flex flex-wrap gap-2">
+                <StopRun sessionId={sessionId} jobs={jobs} view={view} />
                 {view.state === "on" && (
                   <Button
                     type="button"
@@ -337,7 +344,7 @@ function Editor({ sessionId, name, view }: { sessionId: string; name: string; vi
   const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view);
   return (
     <div className="flex flex-col gap-1">
-      <JobWords job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
+      <JobWords sessionId={sessionId} job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
       <p role="status" className="min-h-5">
         {!missing && state === "saving" && t("jobs.save.saving")}
         {!missing && state === "saved" && <Saved />}
@@ -396,6 +403,7 @@ function NewRow({
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 text-sm"
     >
       <JobWords
+        sessionId={sessionId}
         job={job}
         name={name}
         missing={missing}

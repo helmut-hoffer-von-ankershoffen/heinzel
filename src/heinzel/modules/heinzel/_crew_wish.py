@@ -3,17 +3,30 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._one_day"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_schemas",
+    "heinzel.modules.heinzel._job_day_tool",
+    "heinzel.modules.heinzel._job_setup",
+    "heinzel.modules.heinzel._one_day",
+]
 
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import MAX_WHY
+from heinzel.modules.heinzel._crew_schemas import JOB, WHEN
+from heinzel.modules.heinzel._job_day_tool import named_fields
+from heinzel.modules.heinzel._job_setup import with_setup
 from heinzel.modules.heinzel._one_day import refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.spec._model import BaseModel
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from heinzel.modules.heinzel._job_models import HeinzelJob
 
 
 class Wish(BaseModel):
@@ -58,4 +71,9 @@ def fitting(wish: Wish, about_job: dict[str, JsonValue], words: str) -> Wish:
     return wish
 
 
-__all__ = ["Wish", "fitting"]
+def about_a_job(said: "Mapping[str, JsonValue]", job: "HeinzelJob | None") -> dict[str, Any]:
+    """What is said about a job but its times, for the one it is about; `auto` is no level, so hz chooses again."""
+    return with_setup(job, named_fields(said, *sorted(JOB - WHEN)))
+
+
+__all__ = ["Wish", "about_a_job", "fitting"]

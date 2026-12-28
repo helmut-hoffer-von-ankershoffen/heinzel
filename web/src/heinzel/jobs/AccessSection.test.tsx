@@ -112,12 +112,12 @@ it("answers nothing by itself that would give more than it takes back", async ()
 });
 
 it("offers no data to a Heinzel that works in a folder, and changes nothing of a retired one", async () => {
-  const access: Access = { may: [{ kind: "folder", folder: "/Users/ada/blog" }] };
+  const access: Access = { may: [{ kind: "folder", folder: "/Users/ada/blog", rehearsal: false }] };
   const first = show({ access });
-  expect(await rows()).toEqual(["Works in ~/blog and may run any command there, with your rightsTake back"]);
+  expect(await rows()).toEqual(["Works in ~/blog by itself, with your rights and internetTake back"]);
   expect(screen.getByText("A Heinzel that works in a folder reads none of your data.")).toBeVisible();
   first.unmount();
   show({ access }, true);
-  expect(await rows()).toEqual(["Works in ~/blog and may run any command there, with your rights"]);
+  expect(await rows()).toEqual(["Works in ~/blog by itself, with your rights and internet"]);
   expect(screen.queryByRole("button")).toBeNull();
 });

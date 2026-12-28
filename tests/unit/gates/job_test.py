@@ -13,7 +13,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobWhen, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unable
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, PAUSED, REMOVED, RETIRED, SAVED, TAKEN
-from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_stop import still_may
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import JobRights
 from heinzel.modules.heinzel._message_wakes import MessageWakes
@@ -68,7 +68,7 @@ def ask_run(evidence, _world):
     journal = SimpleNamespace(
         may_run=lambda *_: give(evidence["job"]), access=lambda _: SimpleNamespace(may=give(evidence["may"]))
     )
-    inner(JobRuns._turn, "verify", self=SimpleNamespace(_journal=journal), session=PIP, job=JOB, access=CALENDAR)()
+    still_may(journal, PIP, JOB.job_id, CALENDAR)()
     return "passed"
 
 
@@ -183,7 +183,7 @@ GATES = [
         crash="a run whose job can't be read has not begun: nothing catches it and goes on",
     ),
     Gate(
-        function=inner(JobRuns._turn, "verify"),
+        function=inner(still_may, "verify"),
         ask=ask_run,
         good=lambda: Case(job=JOB, may=CALENDAR.may),
         parts=[],

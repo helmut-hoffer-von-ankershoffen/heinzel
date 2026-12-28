@@ -1,5 +1,6 @@
 // The tab "Customize": all that can be changed about a Heinzel, in the order a person asks for it. Who it is and what
-// it does by itself stand open; what it works with says in one line each how it is now; retiring it comes last, apart.
+// it does by itself stand open; what it works with says in one line each how it is now; then where it lives, and retiring
+// it comes last, apart.
 import { BellRing } from "lucide-react";
 import { type RefObject, useId, useRef, useState } from "react";
 import { useLocation } from "react-router";
@@ -9,6 +10,7 @@ import { LifecycleSection } from "@/features/runtime/LifecycleSection";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import { Head } from "@/heinzel/page/Head";
 import { Lines } from "@/heinzel/page/Lines";
+import { MoveSection } from "@/heinzel/page/MoveSection";
 import { Timetable } from "@/heinzel/page/Timetable";
 import { t } from "@/i18n";
 import { useOpenChat } from "@/lib/chatIntent";
@@ -93,11 +95,13 @@ export default function Customize({ snapshot, summary, known, chatSeen, row, ...
           jobs={jobs}
           row={row}
           back={works}
+          leave={leave}
           ai={<OnlyHere snapshot={snapshot} />}
           tools={<Tools sessionId={sessionId} name={name} onLeave={leave(() => {})} />}
           costs={<ChatCost snapshot={snapshot} newest={newest} />}
         />
       </WorksWith>
+      <MoveSection heinzel={sessionId} name={name} />
       <div className="mt-3">
         <LifecycleSection snapshot={snapshot} part="retire" />
       </div>

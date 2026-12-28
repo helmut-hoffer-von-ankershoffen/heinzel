@@ -27,6 +27,7 @@ import { own } from "./messages/own";
 import { places } from "./messages/places";
 import { plugins } from "./messages/plugins";
 import { point } from "./messages/point";
+import { profile } from "./messages/profile";
 import { reading } from "./messages/reading";
 import { runtime } from "./messages/runtime";
 import { settings } from "./messages/settings";
@@ -68,6 +69,7 @@ const en = {
   ...places,
   ...plugins,
   ...point,
+  ...profile,
   ...runtime,
   ...settings,
   ...shell,

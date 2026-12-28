@@ -98,6 +98,17 @@ const switchOf = {
   json_schema: { type: "boolean", title: "Ask me before a search", default: false },
 } as unknown as SchemaSettingInfo;
 
+const dreaming = {
+  ...switchOf,
+  key: "dreaming",
+  section_title: "Contracts",
+  value: true,
+  default: true,
+  env: "HZ_HEINZEL__DREAMING",
+  description: "Once a night each Heinzel you talked with thinks back on its day.",
+  json_schema: { type: "boolean", title: "Dreaming at night", default: true },
+} as unknown as SchemaSettingInfo;
+
 type Mac = {
   plugins?: SchemaPluginInfo[] | (() => Promise<never>);
   catalogue?: string[];
@@ -107,7 +118,7 @@ function open(path: string, { plugins = [brave, larch], catalogue = [], standing
   sessionStorage.setItem("hz.token", "test-token");
   mockApi({
     ...shell,
-    "/api/system/config/show": { ...config, settings: [...config.settings, setting, switchOf] },
+    "/api/system/config/show": { ...config, settings: [...config.settings, setting, switchOf, dreaming] },
     "/api/system/plugin/list": plugins,
     "/api/system/plugin/search": {
       plugins: catalogue.map((name) => ({
@@ -149,7 +160,7 @@ function open(path: string, { plugins = [brave, larch], catalogue = [], standing
       ...standing,
     },
   });
-  renderAt(path);
+  return renderAt(path);
 }
 const dialog = () => screen.findByRole("dialog", { name: "Settings" });
 type User = ReturnType<typeof userEvent.setup>;
@@ -252,4 +263,14 @@ it("has the switch for the search beside the connectors, with a search service a
   open("/?settings=connectors", { plugins: [larch] });
   const part = within(await dialog());
   expect(await part.findByRole("switch", { name: /Ask me before a search/ })).not.toBeChecked();
+});
+
+it("has one plain switch for the nights of all Heinzels, on their own page and not among the contracts", async () => {
+  const { container } = open("/doctor?settings=heinzels");
+  const nav = await screen.findByRole("navigation", { name: "Settings" });
+  expect(await within(nav).findByRole("button", { name: "Heinzels" })).toHaveAttribute("aria-current", "page");
+  const night = await screen.findByRole("region", { name: "At night" });
+  expect(within(night).getByRole("switch", { name: /Dreaming at night/ })).toBeChecked();
+  expect(within(await dialog()).queryByText("Contracts")).not.toBeInTheDocument();
+  await expectAccessible(container);
 });

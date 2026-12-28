@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, override
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._between import Crew, Page
+from heinzel.modules.heinzel._between_neighbours import Crew, Page
 from heinzel.modules.heinzel._note_profile import Profiles
 from heinzel.modules.heinzel._topics import Topics, followed_by
 

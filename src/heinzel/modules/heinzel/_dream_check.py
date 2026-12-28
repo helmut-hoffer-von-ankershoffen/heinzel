@@ -96,13 +96,22 @@ def why_not(thing: Thing, day: Day) -> str | None:
     return f"nobody said {', '.join(sorted(strange))}" if strange else None
 
 
-_YES: Final = re.compile(r"\s*(?:yes|yep|right|exactly|correct|ok|okay|ja|genau|stimmt|richtig|passt)\b", re.IGNORECASE)
+_NOT: Final = frozenset(
+    ("no", "not", "never", "none", "nobody", "cannot", "nicht", "nie", "niemand", "kein", "keine", "keinen", "keiner")
+)
+_YES: Final = re.compile(
+    r"\s*(?:(?:yes|yep|exactly|correct|ok|okay|ja|genau|stimmt|passt)\b|(?:right|richtig)\s*(?:[.,;!]|$))",
+    re.IGNORECASE,
+)
+_YES_BUT: Final = _NOT | {"but", "aber", "sondern", "instead", "rather"}
 
 
 def _said_yes_to(entry: Entry, day: Day) -> bool:
     """Whether the person's next words are a yes. Else a number or a day only the Heinzel named may be its guess."""
     after = day.at(entry.place + 1)
-    return after is not None and after.who == "person" and _YES.match(after.text) is not None
+    if after is None or after.who != "person" or _YES.match(after.text) is None:
+        return False
+    return not numbers_in(after.text) and not _words(after.text) & _YES_BUT
 
 
 def _numbers_not_said(text: str, entries: Sequence[Entry]) -> set[str]:
@@ -176,9 +185,6 @@ def bare(line: str) -> str:
 type Change = Literal["known", "ended", "reworded", "beside"]
 _SENTENCE: Final = re.compile(rf"(?<=[\w)][.!?])\s+(?!(?i:{_NAMES}|märz)\b)(?=[^\W\d_a-z])")
 """Where a sentence begins; “14. März” is no such place."""
-_NOT: Final = frozenset(
-    ("no", "not", "never", "none", "nobody", "cannot", "nicht", "nie", "niemand", "kein", "keine", "keinen", "keiner")
-)
 
 
 def _words(text: str) -> set[str]:

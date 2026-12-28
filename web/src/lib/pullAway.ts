@@ -13,6 +13,7 @@ export function slide(thing: HTMLElement, fades = false) {
   let gliding: (() => void) | null = null;
   let waiting = 0;
   let pulled = 0;
+  let ended = false;
   const place = (by: string, glides = false) => {
     thing.style.transition = glides ? `transform ${GLIDE}ms ease-out, opacity ${GLIDE}ms ease-out` : "";
     thing.style.transform = by;
@@ -56,14 +57,24 @@ export function slide(thing: HTMLElement, fades = false) {
       glide(beyond ? `translateX(${pulled}px)` : `translateX(${way * 100}%)`, () => {
         const going = away();
         if (!(going instanceof Promise)) return clear();
-        going.then(() => {
-          waiting = window.setTimeout(back, STAYS);
-        }, back);
+        going.then(
+          () => {
+            if (!ended) waiting = window.setTimeout(back, STAYS);
+          },
+          () => {
+            if (!ended) back();
+          },
+        );
       });
     },
     /** Whatever the person does next finds it where it was going. */
     rest: () => gliding?.(),
     clear,
+    /** It is off the page: what was waited for moves nothing any more. */
+    end: () => {
+      ended = true;
+      clear();
+    },
   };
 }
 
@@ -80,7 +91,7 @@ export function pullAway(sheet: HTMLElement, away: () => void): () => void {
   return () => {
     moves.rest();
     stop();
-    moves.clear();
+    moves.end();
   };
 }
 
@@ -102,6 +113,6 @@ export function pullCard(card: HTMLElement, away: (() => unknown) | null): () =>
   return () => {
     moves.rest();
     stop();
-    moves.clear();
+    moves.end();
   };
 }

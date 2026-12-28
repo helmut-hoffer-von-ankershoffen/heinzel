@@ -21,8 +21,10 @@ import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
+import { FolderFacts } from "./Folder";
 import { AfterReading, WantedBy } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
+import { SetupLines } from "./SetupLines";
 import { useNoticePlace, useUsage } from "./thisHz";
 import type { HeinzelAsk, NewHeinzel, Source } from "./types";
 import { createdWords, timeWords } from "./when";
@@ -95,6 +97,7 @@ export function NewHeinzelCard({
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">
           <p className="font-medium [overflow-wrap:anywhere]">{seen(job.title)}</p>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
+          <SetupLines setup={job.setup} />
         </div>
       ))}
       <ul className="flex flex-col gap-1.5">
@@ -117,6 +120,7 @@ export function NewHeinzelCard({
         {access.may.length === 0 && <Fact icon={ShieldCheck}>{t("jobs.new.noAccess")}</Fact>}
         <MayFacts may={access.may} home={home} sources={sources} />
         <ReadsFact access={access} />
+        <FolderFacts access={access} />
         <BetweenFact access={access} />
         {unable ? (
           <Fact icon={TriangleAlert}>{t("jobs.new.problem", { problem: unable })}</Fact>

@@ -1706,6 +1706,56 @@ Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'c
 }
 ```
 
+## `heinzel_turns_compare`
+
+Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.
+
+Module `heinzel`. Read-only. Result: `TurnsCompared {since: string, turns: integer, groups: list[TurnsAlike], notes: list[string]}`.
+
+```json
+{
+  "properties": {
+    "session_id": {
+      "description": "The stable personal session id returned by new-chat or sessions.",
+      "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "days": {
+      "default": 30,
+      "description": "How many days back.",
+      "maximum": 366,
+      "minimum": 1,
+      "title": "Days",
+      "type": "integer"
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "chat",
+            "job",
+            "helper"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only chat, job or helper; empty: all of them.",
+      "title": "Kind"
+    }
+  },
+  "required": [
+    "session_id"
+  ],
+  "title": "heinzel_turns_compareArguments",
+  "type": "object"
+}
+```
+
 ## `heinzel_list`
 
 List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run.

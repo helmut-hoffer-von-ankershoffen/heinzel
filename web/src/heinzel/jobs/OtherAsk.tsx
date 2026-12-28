@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { type HeinzelChange, useHeinzelChanges } from "./changes";
 import { JobParts, Part } from "./JobAsk";
 import { reasonOf } from "./JobAsks";
+import { JobCosts } from "./JobCosts";
 import { CARD, CardHead, QuestionCard, type QuestionProps } from "./QuestionCard";
 import { useBringBack, useHeinzelJobs } from "./queries";
 import { Saved } from "./Saved";
@@ -96,7 +97,10 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
       ) : itself ? (
         <ItselfParts itself={itself} name={other.name} wasRole={question.ask.was_role} />
       ) : job ? (
-        <JobParts job={job} was={was} />
+        <>
+          <JobParts job={job} was={was} />
+          <JobCosts sessionId={other.session_id} job={job} was={was} />
+        </>
       ) : (
         touches.length > 0 && (
           <Part

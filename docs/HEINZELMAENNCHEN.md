@@ -232,8 +232,24 @@ what really happened, and it fades within two days. Say "cheer up" and it may mo
 face shows it in the list, in the chat and in "Inside NAME", with the word beside it. A mood changes nothing about its work
 and asks nothing of you ([why](adr/0221-a-heinzel-has-a-mood-made-of-what-happened-to-it.md)).
 
-It also senses where it lives: when it was born, its Mac and how busy that is, how many others live there, your name,
-role and team, the device you write from, and the weather if a plugin tells it. It hears of these with your message, and
+Write once how you like things. In the account menu, **My profile** has a text for it: how to talk to you, what you like,
+what to leave out. Every Heinzel goes by it from its next answer on, in chats, jobs and when it wakes by itself, and so
+does its AI. Only a job that works in a folder does not hear it. It gives no Heinzel a right, and hz refuses what would send its words out. You can also say it, "from
+now on, all of you, short answers": hz checks that you typed what the Heinzel goes by, the Heinzel words the line, and
+the line above its answer shows it, so you can say "undo". Where hz does not find it, or the chat holds somebody else's
+words or private data and the line is not word for word yours, a card asks you first. The page shows what single
+Heinzels noted about you, to move what all of them shall know, and one switch stops it without losing the
+text. From the CLI:
+
+```bash
+hz heinzel person-profile          # the text, its file and who changed it last
+hz heinzel person-profile-undo     # take the last change back
+```
+
+It knows in every turn which model, version and effort it runs on, and can look up how its turns went on each
+(`hz heinzel turns-compare` shows you the same). It also senses where it lives: when it was born, its Mac, how busy that
+is and since when it runs and is awake, how many others live there, your name, role and team, the device you write from,
+and the weather if a plugin tells it. It hears of these with your message, and
 only what is different; it brings them up when they matter or when you ask. To read exactly what it hears, press "Look
 inside" above the chat, then the line under "What Helmi senses", then "Word for word, as its AI reads it"
 ([why](adr/0229-a-heinzel-senses-its-surroundings.md)).
@@ -285,6 +301,14 @@ Helmi", under Customize: press its picture beside the chat, then the time and pi
 new Heinzel has three examples there; a press on one sets it up, and Undo takes it back. What it is there for counts at
 once too: "from now on answer me in German" holds for every answer and every run.
 
+A job can come on days of the month too: "on the first of the month", "on the last Friday". Where a late run is of no
+use, say so: "if you miss it, not after nine". Then it is left out, and the chat says so.
+
+For a job that runs programs of your own, ask the Heinzel to set a few words for each of its runs, such as `REHEARSAL=1`
+or `RUN={run}`, hz's own name for the run, and one command that is asked first: if it says no, the run is left out at no
+cost, and you read why. hz sets the words, not the AI, and only after your press on a card; each other value is a new
+press, and so is taking one back: press Undo on its page. They are plain text and no place for a password.
+
 You can say it to any other Heinzel too: "Anton should only come every two hours, and never at night". A card shows how
 Anton's job would be and how it is, and one press changes it. Pausing Anton, starting him again and retiring him are
 such cards as well. If nobody or more than one is called so, you are asked whom you mean.
@@ -303,8 +327,9 @@ If you and the Heinzel write the same words at the same time, the later text is 
 press puts yours in place.
 
 **What it may use** is a list of its own, and empty at first; one sentence under Customize says it. A Heinzel asks when it needs more, and only your press in
-the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
-work in follow. You can take all of it back at any time. For a brief in the morning, say:
+the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents follow. Instead of
+reading, it can work in one folder by itself: name the folder in its chat. The card says what it may do there, and your
+Mac asks for your finger or password. You can take all of it back at any time. For a brief in the morning, say:
 
 > Create a Heinzel named Helga who reads my new mail and all my calendars every morning and shows a summary on Today.
 
@@ -312,6 +337,13 @@ The card names what Helga will read, such as your mailbox and each calendar you 
 mailbox is connected yet. The latest report stands on Today then, with its time. What was not read, such as one calendar
 of several or a second mailbox, stands before it in hz's own words. Other programs you connect over MCP get neither
 these reports nor `hz mail new`.
+
+**At night it dreams.** After a day on which you talked with it, a Heinzel thinks back on that day once: it keeps what
+will still help in a month in its notes, joins notes about one thing, learns from what went wrong and goes on with the
+story of its life. Each line names the day and the message it is from. Its page shows in the morning what it did, with
+Undo for each part. It waits while your Mac runs on battery or you work, and has a small limit for what it may use of
+your AI: 60,000 tokens a night, and 5 cents where hz knows the price. With a dear model that is less of a long day.
+"Dreaming at night" in Settings, under Heinzels, switches it off for all; "Pause" in its own schedule for one.
 
 **Answers to your mail** it can write, too, and send none by itself:
 
@@ -367,6 +399,7 @@ From the CLI:
 ```bash
 hz heinzel save-job <session-id> "Say what time it is now." --every-minutes 60 --tell every-time
 hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00 --today
+hz heinzel save-job <session-id> "Say that the rent is due." --at 06:00 --of-month 1 --not-after 09:00
 hz heinzel job-reports                          # the reports that stand on Today
 hz org calendars                                # the calendars it reads, by name
 hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use
@@ -432,6 +465,33 @@ hz heinzel amend-scheduled-agent <session-id> <request-id> <expected-revision> <
 
 A proposal changes nothing by itself, and amending it asks for a new review. The budget in a proposal is not enforced
 yet. The scheduled model turn is proven only with fakes: no live provider has run one end to end.
+
+### 16. Show a Heinzel how you want it done
+
+A skill is a page of steps for work that comes again, such as your weekly report. All your Heinzels can go by it.
+
+You need not ask for one. Correct a Heinzel twice, lead it through the work, or say how it shall be from now on, and it
+writes that down as a skill, or changes the one that is there. The answer says so in its first line, with **Undo** below.
+Where hz is not sure that it is what you want, a card asks you first.
+
+Or say it in the chat:
+
+- "Make a skill of that", "Which skills do you have?", "Show me the one for the weekly report"
+- "Change it: the figures come first", "Undo", "Put it in the trash"
+- "Don't use this skill any more": only this Heinzel stops, the others keep it
+- "Don't make a skill of this", or "Never make skills by yourself"
+
+To have no Heinzel write any unasked, switch off *Make skills from what you say* in Settings, *Heinzels*. When you ask
+for a skill in plain words, like "Make a skill of that", it still writes one. Where hz is not sure that you did, you get
+a card.
+
+```bash
+hz heinzel skills                               # which there are, who made each, and how they did
+hz system config set heinzel.learn_skills false # skills only when you ask
+```
+
+A skill opens no data and no place: what a Heinzel may use stays as it is
+([why](adr/0237-a-heinzel-has-skills-makes-them-and-changes-them.md)).
 
 ## The figures
 

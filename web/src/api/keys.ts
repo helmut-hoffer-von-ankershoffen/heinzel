@@ -21,6 +21,8 @@ export const keys = {
     usage: (period: string) => ["ai", "usage", period] as const,
   },
   heinzel: {
+    /** Everything about every Heinzel: for a press after which none of it may be as it was. */
+    all: ["heinzel"],
     agentContractReview: (session: string, request: Part) =>
       ["heinzel", "agent-contract-review", session, request] as const,
     agentProposal: (session: string) => ["heinzel", "agent-proposal", session] as const,
@@ -40,6 +42,9 @@ export const keys = {
         ["heinzel", "captured-write-activity", view, session, before] as const,
     },
     chatModel: (session: string) => ["heinzel", "chat-model", session] as const,
+    /** What the jobs of a Heinzel run on; `choice`: what somebody looks at before it is saved. */
+    jobModel: (session: string, job: string, choice: string) => ["heinzel", "job-model", session, job, choice] as const,
+    jobModels: (session: string) => ["heinzel", "job-model", session] as const,
     chatTurnSteps: (session: string, turn: Part, step?: Part) =>
       ["heinzel", "chat-turn-steps", session, turn, step] as const,
     changes: (session: string) => ["heinzel", "changes", session] as const,
@@ -48,10 +53,13 @@ export const keys = {
     home: (session: string) => ["heinzel", "home", session] as const,
     life: (session: string) => ["heinzel", "life", session] as const,
     mind: (session: string) => ["heinzel", "mind", session] as const,
+    /** What the person wants of every Heinzel: `text`, what Heinzels `noted`, files of other programs that are `there`. */
+    person: (what: "text" | "noted" | "there") => ["heinzel", "person", what] as const,
     skills: {
       all: ["heinzel", "skills"],
       lists: ["heinzel", "skills", "list"],
       list: (away: boolean) => ["heinzel", "skills", "list", away] as const,
+      of: (session: string, newest: Part) => ["heinzel", "skills", "list", session, newest] as const,
       one: (name: string, number: number | null) => ["heinzel", "skills", "one", name, number] as const,
     },
     /** What Heinzels made: widgets on Today and in the top bar. */
@@ -236,6 +244,7 @@ export const keys = {
     /** Every message that waits for another workspace. */
     allKept: ["heinzel", "kept"],
     kept: (connection: string, heinzel: string) => ["heinzel", "kept", connection, heinzel] as const,
+    move: (session: string) => ["heinzel", "move", session] as const,
     workspaces: ["heinzel", "workspaces"],
     show: (name: string) => ["heinzel", "show", name] as const,
     toolActivity: {

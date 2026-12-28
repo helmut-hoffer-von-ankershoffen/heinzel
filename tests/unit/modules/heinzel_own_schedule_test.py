@@ -26,6 +26,7 @@ from heinzel.modules.heinzel._own_standing import StandingEntry, register_standi
 from heinzel.modules.heinzel._own_times import _clocks, in_plain_words, next_own
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._page_fetch import Brought
+from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._session_models import MessageRequest
 from tests.unit.modules.heinzel_job_runs_test import ALL, House
 
@@ -161,7 +162,9 @@ def test_every_hour_until_six_and_then_it_is_gone(house):
     assert house.ticks(30) == 0
     assert house.lines() == []
     first, last = house.prompts[0], house.prompts[-1]
-    assert first.startswith("It is Saturday, 2026-12-26, 11:00 (Europe/Berlin). This is its time.")
+    itself, _, said = first.partition("\n")
+    assert itself.startswith(BEGINS)
+    assert said.startswith("It is Saturday, 2026-12-26, 11:00 (Europe/Berlin). This is its time.")
     assert "You set yourself to wake now: looks whether the washing machine is done (entry own-" in first
     assert "\nLook whether the washing machine is done. It began at ten.\n" in first
     assert "It comes again by itself, next today at 12:00, also when this time is done" in first
@@ -740,6 +743,23 @@ def test_what_hz_sets_may_wait_for_a_better_moment(house, dreams):
     house.wait(minutes=1)
     house.tick()
     assert len(dreams) == 1  # the same moment, later
+
+
+def test_what_hz_sets_comes_the_same_night_though_another_entry_has_used_up_its_day(house, dreams, monkeypatch):
+    busy = [True]
+    entry = _own_standing.standing_entry("own-hz-dream")
+    register_standing_entry(replace(entry, waits=lambda _crud, _session, _now: busy[0]))
+    house.now = datetime(2026, 12, 27, 5, 0, tzinfo=UTC)
+    house.says(WASHING | {"every_minutes": 5, "until": None, "times": 6})
+    monkeypatch.setattr("heinzel.modules.heinzel._own_journal.A_DAY", 1)
+    assert house.ticks(5) == 1
+    house.wait(minutes=5)
+    said = house.tick()
+    assert (said.until, dreams) == (house.now + timedelta(minutes=15), [])
+    assert "times today" in said.result.reason
+    busy[0], house.now = False, said.until
+    house.tick()
+    assert len(dreams) == 1
 
 
 def test_a_day_of_the_schedule_holds_what_the_owner_asked_for():

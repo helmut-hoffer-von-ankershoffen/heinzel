@@ -29,6 +29,7 @@ from heinzel.modules.system import _github, _release_index
 from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
 from heinzel.modules.system.updater import _adapter_tags
+from heinzel.services.core import _person_here
 from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home, scaled
 
 load_lightly()  # as hz does at its start, so the tests run with the packages as it loads them
@@ -199,10 +200,13 @@ def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_surroundings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No Heinzel of a test senses the load, the model or the name of the machine the tests run on (ADR 0229)."""
-    from heinzel.modules.heinzel import _senses
+    """No Heinzel of a test senses the load, the model, the name or the battery of the machine the tests run on."""
+    from heinzel.modules.heinzel import _senses, _this_mac
 
     monkeypatch.setattr(_senses, "_in_the_background", lambda _read: None)
+    monkeypatch.setattr(_this_mac, "_look", _this_mac._reading.release)  # nor starts a program of macOS to ask
+    monkeypatch.setattr(_this_mac, "power", str)
+    monkeypatch.setattr(_senses, "_power", str)
 
 
 @pytest.fixture(autouse=True)
@@ -311,6 +315,18 @@ def no_catalog_feed_requests(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError(message)
 
     monkeypatch.setattr(_feed, "_fetch", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _nobody_is_asked_for_a_finger(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test opens macOS's window for a finger or the password; one that needs an answer gives its own (ADR 0199)."""
+
+    def refuse(does: str, seconds: float) -> str:
+        del seconds
+        message = f"a test asked the person at this Mac: {does}"
+        raise AssertionError(message)
+
+    monkeypatch.setattr(_person_here, "_by_macos", refuse)
 
 
 @pytest.fixture

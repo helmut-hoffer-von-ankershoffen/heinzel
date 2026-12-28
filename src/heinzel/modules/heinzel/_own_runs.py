@@ -22,6 +22,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._senses_so",
@@ -33,6 +34,7 @@ __lazy_modules__ = [
 import contextlib
 import hashlib
 import logging
+from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
 from typing import TYPE_CHECKING, Final, override
 
@@ -43,7 +45,7 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Ker
 from heinzel.modules.heinzel._answer_language import woken_in
 from heinzel.modules.heinzel._job_first import name_of_person
 from heinzel.modules.heinzel._job_going import goes_on
-from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_runs import LONGEST, MARGIN, JobRuns
 from heinzel.modules.heinzel._job_times import moment_words
@@ -56,6 +58,7 @@ from heinzel.modules.heinzel._own_records import own_facts
 from heinzel.modules.heinzel._own_run_tools import OwnRunTools
 from heinzel.modules.heinzel._own_standing import StandingWake, begin_standing, standing_entry
 from heinzel.modules.heinzel._own_times import Due, next_at
+from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._senses import on_waking
 from heinzel.modules.heinzel._senses_so import IN_WORDS
@@ -67,6 +70,7 @@ from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
     from heinzel import SessionEvent
@@ -114,12 +118,13 @@ class OwnRuns(JobRuns):
         self, session: str, found: list[Due], events: "list[SessionEvent]", now: datetime
     ) -> "JsonValue | JobInactive | heinzel.NothingDue":
         """Begin the first of these that may."""
-        facts, waits = own_facts(events), ""
+        facts, waits, stands = own_facts(events), "", False
         for its in found:
             entry_id = its.kept.entry.entry_id
             if standing_entry(entry_id) is not None:
                 if begin_standing(self._journal, session, its):
                     return self._after(session, {"entry": entry_id, "said": self._stand(session, its)})
+                stands = True
             elif why := used_up(its.kept, facts, now):
                 if its.kept.entry.when.it_is is not None:  # it is no news any more by tomorrow
                     self._looks(session).woke(its.kept, now)
@@ -131,7 +136,13 @@ class OwnRuns(JobRuns):
             entries = entries_of(self._crud, session, events, now)
             free = [e for e in entries if standing_entry(e.entry.entry_id) is not None or not used_up(e, facts, now)]
             comes = next_of(free, now)  # another one may still come today
+            if stands:  # and what hz set comes as soon as its moment is better
+                tomorrow = min(tomorrow, now + _QUIET)
             return self._rest(waits, tomorrow if comes is None else min(tomorrow, comes))
+        if stands:  # nobody waits for it, so hz does not ask again each minute of the day
+            comes = next_of(entries_of(self._crud, session, events, now), now)
+            later = now + _QUIET
+            return self._rest("what hz set waits for a better moment", later if comes is None else min(later, comes))
         return JobInactive(reason="the run before it still goes on")
 
     def _looks(self, session: str) -> Looks:
@@ -225,8 +236,24 @@ class OwnRuns(JobRuns):
         return self._kernel.settings.state_dir / "daemon" / _jobs_changed.FILE
 
     @override
-    def _tools(self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None) -> OwnRunTools:
+    @contextmanager
+    def _place(
+        self, session: str, run: JobRun, access: Access, ends: "Callable[[], bool]", *, own_process: bool
+    ) -> "Generator[None]":
+        """Nowhere: the words of this run are the Heinzel's own, and a folder is for the jobs its person wrote.
+
+        Yields:
+            Nothing.
+        """
+        del session, run, access, ends, own_process
+        yield None
+
+    @override
+    def _tools(
+        self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None, at: object = None
+    ) -> OwnRunTools:
         """Those of a job's run, and the two that look at the Heinzels."""
+        del at
         turn = interactive_turn_id(run.run_id)
         crud, kernel = self._crud, self._kernel
         its = self._its[run.run_id].kept.entry
@@ -247,7 +274,9 @@ class OwnRuns(JobRuns):
         return tools
 
     @override
-    def _said(self, job: HeinzelJob, role: str, run: JobRun, before: datetime | None, sample: str, mails: str) -> str:
+    def _said(
+        self, job: HeinzelJob, role: str, run: JobRun, before: datetime | None, sample: str, mails: str, at: object
+    ) -> str:
         """What the Heinzel hears when it wakes itself: its own words, and what it has to know about this time."""
         its = self._its[run.run_id]
         entry, number, person = its.kept.entry, its.kept.standing.used + 1, name_of_person(self._kernel)
@@ -258,6 +287,8 @@ class OwnRuns(JobRuns):
             lines.append(f"The last time you did this was {moment_words(before)}.")
         if person:
             lines.append(f"Your person's name is “{person}”; hz knows no more about who they are.")
+        if profile := profile_line(self._kernel):
+            lines.append(profile)
         if role:
             lines.append(f"What you are there for: {role}")
         lines += on_waking(self._kernel, self._crud, self._woken)

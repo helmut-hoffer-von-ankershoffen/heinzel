@@ -8,12 +8,16 @@ from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_
 
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
+from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_place_models import MayTools
+from heinzel.modules.heinzel._job_setup import JobSetup
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._model_names import TalkAsk
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._outside_agent_models import HearsAsk
 from heinzel.modules.heinzel._own_ask_models import WakeAsk
+from heinzel.modules.heinzel._own_months import MonthDay
+from heinzel.modules.heinzel._profile_models import ProfileAsk
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.modules.heinzel._skill_models import SkillAsk, SkillWord
 from heinzel.spec._model import BaseModel
@@ -85,6 +89,17 @@ class JobWhen(_Fixed):
     but: list[OneDay] | None = Field(
         default=None, max_length=31, description="Single days with other times; every other day stays as it is."
     )
+    of_month: list[MonthDay] | None = Field(
+        default=None,
+        max_length=31,
+        description="Instead of weekdays, only on these days of each month: `1`, `last`, `last fri`, `first workday`. "
+        "A month without a 31st has its last day for it.",
+    )
+    not_after: ClockTime | None = Field(
+        default=None,
+        description="The latest start of a run that was missed or had to wait: the first such time after its own, one "
+        "exactly then counts. Later it is left out, and hz says so. Null: it is made up for whenever it can be.",
+    )
 
     @model_validator(mode="after")
     def one_way(self) -> "JobWhen":
@@ -94,6 +109,7 @@ class JobWhen(_Fixed):
             ValueError: If both are set, days stand without times, something is there twice, or times are too close.
         """
         self._between()
+        self._in_a_month()
         if self.every_minutes is not None and (self.times or (self.days and self.first is None)):
             msg = "Choose clock times or every so many minutes, not both"
             raise ValueError(msg)
@@ -109,6 +125,25 @@ class JobWhen(_Fixed):
             msg = f"Leave at least {MINUTES_APART} minutes between two times"
             raise ValueError(msg)
         return self
+
+    def _in_a_month(self) -> None:
+        """Days of the month and a latest start go with times, and leave a run some minutes to begin.
+
+        Raises:
+            ValueError: If they stand alone or beside weekdays, or the latest start is a time of the job itself.
+        """
+        if self.of_month and self.days:
+            msg = "Choose weekdays or days of the month: of_month stands instead of days"
+            raise ValueError(msg)
+        if self.not_after is None:
+            return
+        if not self.times and self.first is None:
+            msg = "A latest start goes with clock times, or with the first and the last time of the day"
+            raise ValueError(msg)
+        latest = int(self.not_after[:2]) * 60 + int(self.not_after[3:])
+        if any((latest - int(at[:2]) * 60 - int(at[3:])) % (24 * 60) < MINUTES_APART for at in self.times):
+            msg = f"Leave at least {MINUTES_APART} minutes between a time and the latest start after it"
+            raise ValueError(msg)
 
     def _between(self) -> None:
         """The first and the last time of the day belong together, and to an interval that meets the clock.
@@ -147,6 +182,15 @@ class HeinzelJob(_Fixed):
     skill: SkillWord | None = Field(
         default=None, description="The skill whose steps each run goes by (ADR 0237); null for none."
     )
+    runs_on: JobModel | None = Field(
+        default=None,
+        description="The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`.",
+    )
+    setup: JobSetup | None = Field(
+        default=None,
+        description="What hz sets for the commands of each run and asks before it; null for nothing. A Heinzel can "
+        "propose it, and only your yes on a card makes it count.",
+    )
 
 
 OtherHeinzel.model_rebuild(_types_namespace={"HeinzelJob": HeinzelJob})  # its file can't import this one
@@ -182,6 +226,11 @@ class MayFolder(_Fixed):
     kind: Literal["folder"] = Field(default="folder", description="This entry works in a folder.")
     folder: Folder = Field(
         description="The folder, as a full path; `~/` is your home folder, and hz keeps the real path it leads to."
+    )
+    rehearsal: bool = Field(
+        default=False,
+        description="Whether each run only rehearses: it works in a fresh copy of the folder, without any network and "
+        "without a sign-in, so the folder stays as it is and no command sends anything from this Mac.",
     )
 
 
@@ -282,6 +331,10 @@ class HeinzelAsk(BaseModel):
         default=None,
         description="A skill it would write, change or retire (ADR 0237); the folder has nothing of it yet.",
     )
+    profile: ProfileAsk | None = Field(
+        default=None,
+        description="Your profile as it would be, for every Heinzel (ADR 0218); nothing of it is written yet.",
+    )
     look: HeinzelAppearance | None = Field(default=None, description="How that other Heinzel looks.")
     touches: list[HeinzelJob] = Field(
         default_factory=list[HeinzelJob], description="The jobs of the other Heinzel it is about, as they stand today."
@@ -324,7 +377,7 @@ class HeinzelAsk(BaseModel):
         """
         one_of = [
             *(self.access, self.heinzel, self.job, self.day, self.talk, self.role, self.other, self.wake),
-            *(self.skill, self.hears),
+            *(self.skill, self.hears, self.profile),
         ]
         if one_of.count(None) != len(one_of) - 1:
             msg = "A question asks for one thing"
@@ -405,6 +458,7 @@ class HeinzelJobs(BaseModel):
     readable: list[DataWord] = Field(
         description="The kinds of data a Heinzel can read here now; asking for another one is refused."
     )
+    folders: bool = Field(default=False, description="Whether a Heinzel can be given a folder to work in here now.")
     sources: list[JobSource] = Field(
         default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
     )

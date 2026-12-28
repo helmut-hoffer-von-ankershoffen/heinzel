@@ -37,6 +37,7 @@ from heinzel.modules.heinzel._web_count import WebCount
 from heinzel.modules.heinzel._web_document import Document, document
 from heinzel.modules.heinzel._web_save import file_name, save
 from heinzel.services.core._outside import is_public, never_public
+from heinzel.services.session._stays_private import NOT_SENT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -166,6 +167,8 @@ class TurnFetch:
     _next: dict[str, set[str]] = field(default_factory=dict[str, set[str]], init=False)
     """The links on the pages of a site, by that site."""
     _asked: int = field(default=0, init=False)
+    repeats: Callable[[str], bool] = lambda _: False
+    """Whether an address repeats the private profile of the person (`_profile_out`)."""
     helps: bool = False
     """Whether it is a helper of a chat: it asks nobody, and may open what that chat could open without asking."""
     count: WebCount = field(default_factory=WebCount)
@@ -199,6 +202,8 @@ class TurnFetch:
         if had is None:
             self._not_again(address)
             self._refuse(address)
+            if address != self.approved and self.repeats(address):
+                raise HeinzelError(NOT_SENT)
             brought = self._bring(address, SAVES if save_as else READS)
             if brought.why:
                 with self._lock:

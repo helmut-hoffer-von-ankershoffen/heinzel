@@ -57,14 +57,16 @@ from heinzel.modules.heinzel._command_operations import register_command_operati
 from heinzel.modules.heinzel._crew_net_operations import register_crew_net_operations
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
-from heinzel.modules.heinzel._dream_operations import register_dream_operations
+from heinzel.modules.heinzel._dream_operations import register_dream_operations, register_dreaming
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
+from heinzel.modules.heinzel._job_model_operations import register_job_model_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
 from heinzel.modules.heinzel._job_yes import JobYes
 from heinzel.modules.heinzel._made_files import register_made_operations
 from heinzel.modules.heinzel._measure import Measurements, Sent
 from heinzel.modules.heinzel._message_operations import register_message_operations
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
+from heinzel.modules.heinzel._move_operations import register_move_operations
 from heinzel.modules.heinzel._native_operations import register_native_operations
 from heinzel.modules.heinzel._native_preview import register_native_preview
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
@@ -73,6 +75,7 @@ from heinzel.modules.heinzel._own_operations import register_own_operations
 from heinzel.modules.heinzel._place_operations import register_place_operations
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
 from heinzel.modules.heinzel._point_list import register_point_operations
+from heinzel.modules.heinzel._profile_operations import register_profile_operations
 from heinzel.modules.heinzel._promises import ContractPromises
 from heinzel.modules.heinzel._results import (
     CheckReport,
@@ -100,6 +103,7 @@ from heinzel.modules.heinzel._thing_operations import register_folder_operations
 from heinzel.modules.heinzel._todo_operations import register_todo_operations
 from heinzel.modules.heinzel._topic_operations import register_topic_operations
 from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
+from heinzel.modules.heinzel._turns_operations import register_turns_operations
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._run_changes import RunYes
 from heinzel.spec._skill_declarations import SkillFolders
@@ -228,6 +232,7 @@ register_native_operations(module)
 register_native_preview(module)
 register_todo_operations(module)
 register_talk_operations(module)
+register_job_model_operations(module)
 register_thing_operations(module)
 register_message_operations(module)
 register_outside_operations(module)
@@ -238,6 +243,7 @@ register_inside_operations(module)
 register_chat_time_operations(module)
 register_note_operations(module)
 register_note_changes(module)
+register_profile_operations(module)
 register_skill_operations(module)
 register_folder_operations(module)
 register_command_operations(module)
@@ -248,7 +254,10 @@ register_done_operations(module)
 register_place_operations(module)
 register_search_operations(module)
 register_between_operations(module)
+register_move_operations(module)
 register_dream_operations(module)
+register_dreaming()
+register_turns_operations(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")

@@ -30,7 +30,9 @@ from heinzel.modules.heinzel._turn_history import messages_before, newest_that_f
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.services.core import _left_programs
+from heinzel.services.core._person_here import PersonHere
 from heinzel.testing import scaled
+from tests.unit.modules.folder_tools import person_here
 from tests.unit.modules.heinzel_job_cases_test import DINNER, HOURLY, Life, life
 from tests.unit.modules.heinzel_job_operations_test import (  # noqa: F401 - fixtures
     CLOCK,
@@ -103,8 +105,9 @@ def pip(make_kernel, did):
 
 
 @pytest.fixture
-def folders(monkeypatch):
-    """As it will be once a Heinzel may work in a folder; until then hz refuses the question."""
+def folders(kernel, monkeypatch):  # noqa: F811
+    """A person who says yes to their Mac, and an hz that looks at the folder itself only in the tests about that."""
+    kernel.bind(PersonHere, person_here())
     monkeypatch.setattr("heinzel.modules.heinzel._job_operations.refuse_unable", lambda *_: None)
 
 

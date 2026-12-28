@@ -1,6 +1,6 @@
 // What a Heinzel works with, one closed line each that says how it is now: what it may use, its AI, what it costs, its
 // skills, what it remembers, what it may alert to. A press opens what can be changed about it; an address can as well.
-import { BellRing, Brain, Coins, Eye, History, ScrollText } from "lucide-react";
+import { BellRing, Brain, Coins, Eye, History } from "lucide-react";
 import { type ReactNode, type RefObject, useRef } from "react";
 import { AlertRights } from "@/alerts/AlertRights";
 import { useAlertRights } from "@/alerts/queries";
@@ -17,8 +17,7 @@ import { useChosenAi } from "@/heinzel/jobs/thisHz";
 import type { HeinzelJobs } from "@/heinzel/jobs/types";
 import { momentWords, together } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
-import { HeinzelSkills } from "@/heinzel/skills/HeinzelSkills";
-import { useSkillsOf } from "@/heinzel/skills/queries";
+import { SkillsLine } from "@/heinzel/skills/SkillsLine";
 import { t } from "@/i18n";
 import { useAgainAt } from "@/lib/useAgainAt";
 import { zoneTime } from "@/lib/zoneTime";
@@ -89,23 +88,6 @@ function historyWords(changes: readonly HeinzelChange[], jobs: HeinzelJobs | und
   return t(changes.length === 1 ? "page.changed.once" : "page.changed.times", { count: changes.length, when });
 }
 
-/** The skills that are on for it; no line before there is a skill at all. */
-function SkillsLine({ sessionId, name }: { sessionId: string; name: string }) {
-  const skills = useSkillsOf(sessionId);
-  if (skills.length === 0) return null;
-  const [first, ...more] = skills.filter(({ on }) => on);
-  const says = !first
-    ? t("skills.of.off", { name })
-    : more.length > 0
-      ? t("skills.of.more", { name, count: more.length + 1 })
-      : t("skills.of.one", { name, skill: seen(first.skill.title) });
-  return (
-    <Line sign={<ScrollText aria-hidden />} says={says}>
-      <HeinzelSkills sessionId={sessionId} name={name} />
-    </Line>
-  );
-}
-
 /** What it may bring up on the screen at once: no line before anything was allowed, and it stays when all is taken back. */
 function AlertsLine({ sessionId, name, opened }: { sessionId: string; name: string; opened: boolean }) {
   const rights = useAlertRights(sessionId).data?.rights ?? [];
@@ -150,6 +132,7 @@ export function Lines({
   tools,
   costs,
   back,
+  leave = (go) => go,
 }: {
   snapshot: Snapshot;
   jobs: HeinzelJobs | undefined;
@@ -163,8 +146,11 @@ export function Lines({
   costs?: ReactNode;
   /** Its heading, for the focus of a line that is gone. */
   back?: RefObject<HTMLElement | null>;
+  /** Wraps a press that leads elsewhere, where something has to make room first. */
+  leave?: (go: () => void) => () => void;
 }) {
   const { session_id: sessionId, name } = snapshot;
+  const newest = snapshot.messages?.at(-1)?.id ?? "";
   const sees = useSeesWords(sessionId, name, jobs);
   const { thinks, pays } = useAiWords(sessionId, name);
   return (
@@ -188,7 +174,7 @@ export function Lines({
           <CostSection sessionId={sessionId} name={name} />
         </div>
       </Line>
-      <SkillsLine sessionId={sessionId} name={name} />
+      <SkillsLine {...{ sessionId, name, jobs, newest, leave }} opened={row === "skills"} />
       <Mind sessionId={sessionId} name={name} back={back} />
       <AlertsLine sessionId={sessionId} name={name} opened={row === "alerts"} />
     </ul>

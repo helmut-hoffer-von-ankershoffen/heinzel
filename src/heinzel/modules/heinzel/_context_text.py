@@ -225,7 +225,7 @@ class ContextReader:
             case "said":
                 return "itself", "note", {"ref": f"said:{each.sum}"}
             case _:
-                return "talk", "note", {}
+                return "itself" if each.whose == "profile" else "talk", "note", {}
 
     @cached_property
     def _things(self) -> Sequence[Any]:

@@ -9,12 +9,14 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._call_id",
     "heinzel.modules.heinzel._done_copies",
     "heinzel.modules.heinzel._helper_run",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._turn_tracked",
 ]
 
 import asyncio
@@ -28,9 +30,12 @@ from importlib import import_module
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Final
 
+from pydantic import JsonValue
+
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel import _helper_record as record
+from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._call_id import call_id
 from heinzel.modules.heinzel._done_copies import calls_only
 from heinzel.modules.heinzel._helper_run import PACE, Asked, Caller, Done, Hears, work
@@ -38,6 +43,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_progress import Titles
 from heinzel.modules.heinzel._turn_stop import stop_wanted
+from heinzel.modules.heinzel._turn_tracked import helper_on
 from heinzel.services.core._error_kind import broke
 from heinzel.spec._private_data import DataRights
 
@@ -73,8 +79,25 @@ class _Work:
     problem: str = ""
 
     def run(self) -> None:
+        """Do it and hand its answer over; until both are done its Heinzel does not move away from it.
+
+        Raises:
+            HeinzelError: If the end of one that was begun can't be written down.
+        """
+        crud = self.caller.chat._crud  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
+        try:
+            with at_work(crud, self.caller.session):
+                self._run(crud.repository)
+        except HeinzelError as exc:
+            if self.begun.is_set():
+                raise
+            self.problem = str(exc)
+        finally:
+            self.begun.set()
+            self.over.set()
+
+    def _run(self, repository: "SessionRepository") -> None:
         caller, asked = self.caller, self.asked
-        repository = caller.chat._crud.repository  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
         try:
             with record.place(caller.kernel.settings.state_dir, caller.session, asked.id):
                 self._write_start(repository)
@@ -90,6 +113,7 @@ class _Work:
                     outside=self.done.outside,
                     private=self.done.private,
                     spent=(self.done.cost_usd, self.done.billing),
+                    used=self.done.used,
                 )
         except HeinzelError as exc:  # no place for one more: it was never begun
             self.problem = str(exc)
@@ -150,12 +174,18 @@ class _Work:
         def began(model: str, effort: str) -> None:
             with repository.control_writer(session) as writer:
                 writer.append(
-                    "helper.ran", key=f"{asked.id}-ran", data={"id": asked.id, "model": model, "effort": effort}
+                    "helper.ran",
+                    key=f"{asked.id}-ran",
+                    data={"id": asked.id, "model": model, "effort": effort, **on},
                 )
+
+        on = dict[str, JsonValue]()
 
         rights = caller.rights if self.wait else self._own_rights()
         try:
-            doing = work(caller, asked, rights, Hears(wanted_stop, step, began, keep))
+            doing = work(
+                caller, asked, rights, Hears(wanted_stop, step, began, keep, lambda runs: on.update(helper_on(runs)))
+            )
             return asyncio.run(asyncio.wait_for(doing, PACE.seconds + 90))
         except HeinzelError as exc:
             return Done("failed", str(exc)[:300])
@@ -182,6 +212,7 @@ class _Work:
             f"{self.caller.turn}.{self.asked.id}",
             attended=False,
         )
+        rights.repeats = getattr(before, "repeats", None)
         # Its task is in the words of a turn that may have read private data or a stranger's words by now.
         if getattr(before, "has_read", lambda: True)():
             rights.note_read("heard")

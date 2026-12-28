@@ -290,7 +290,17 @@ private extension View {
     }
 }
 
+/// hz also starts this program to ask for the person themself (`PersonCheck`); then it never becomes the app.
 @main
+enum HeinzelMain {
+    @MainActor static func main() {
+        #if os(macOS)
+        PersonCheck.runIfAsked()
+        #endif
+        HeinzelApp.main()
+    }
+}
+
 struct HeinzelApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(LocalService.self) private var service

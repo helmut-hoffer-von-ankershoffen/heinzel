@@ -36,11 +36,10 @@ import select
 import shutil
 import sys
 import time
-from collections.abc import Callable, Collection, Generator, Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Final
 
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _command_beside as beside
@@ -60,6 +59,7 @@ from heinzel.modules.heinzel._command_ending import (
     end_in,
     keeper_of,
 )
+from heinzel.modules.heinzel._command_known import KEPT, Known, Reach, Running
 from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
@@ -87,55 +87,17 @@ PRINTED: Final = 200 * 1024 * 1024
 """The most bytes one command prints."""
 MEMORY: Final = min(8 << 30, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2)
 """The most bytes of memory one command holds with all it started; the keeper looks once a second."""
-KEPT: Final = 7 * 86_400.0
-"""Seconds the output of a command stays."""
 _ALPHABET: Final = "0123456789abcdefghjkmnpqrstvwxyz"
-
-
-class Reach(NamedTuple):
-    """What one command may use, and what that makes of what it prints and writes."""
-
-    openings: fence.Openings
-    outside: int
-    read: bool
-
-
-@dataclass(slots=True)
-class Running:
-    """A command that has been started, or why it was not."""
-
-    asked: Asked
-    about: Command | None = None
-    problem: str = ""
-    asks: bool = False
-    """Whether it was not started because its person has to say yes first."""
-    pipe: int = -1
-    ended: Ended | None = None
-    changes: list[Change] = field(default_factory=list[Change])
-    hidden: int = 0
-    """How many places stayed closed to it because they may hold a stranger's words."""
-
-
-@dataclass(frozen=True, slots=True)
-class Known:
-    """One command as it stands now."""
-
-    about: Command
-    ended: Ended | None
-    later: bool
-    """Whether it runs in the background."""
-
-    def is_old(self) -> bool:
-        """Whether it ended more than a week ago; its output is packed then, and no list names it."""
-        return self.ended is not None and datetime.now(UTC).timestamp() - self.ended.at > KEPT
 
 
 class Commands:
     """The commands of one Heinzel; the limits count those of all."""
 
-    def __init__(self, kernel: "Kernel", crud: "SessionCrud", session: str) -> None:
-        """`crud`: opened by the person whose Heinzel it is."""
-        self._kernel, self._crud, self._session = kernel, crud, session
+    def __init__(
+        self, kernel: "Kernel", crud: "SessionCrud", session: str, fixed: Mapping[str, str] | None = None
+    ) -> None:
+        """`crud`: opened by the person whose Heinzel it is; `fixed`: words its commands find beside hz's own."""
+        self._kernel, self._crud, self._session, self._fixed = kernel, crud, session, fixed or {}
         self._state = kernel.settings.state_dir.resolve()
         self._root = self._state / FOLDER
         self._mine = self._root / session
@@ -184,12 +146,16 @@ class Commands:
         return [
             Runs(whose(about), self._heard_beside(about, folder), about.started.timestamp())
             for about in beside.unnoted(self._root)
-            if about.lost or meets(folder, [self.files(), *paths(about.given)])
+            if about.lost or meets(folder, self._open_to(about, about.given))
         ]
 
     def _reaches(self, about: Command, folder: Path) -> bool:
         """Whether it may read what comes into there."""
-        return about.lost or meets(folder, [self.files(), *paths(about.given, about.looks)])
+        return about.lost or meets(folder, self._open_to(about, about.given, about.looks))
+
+    def _open_to(self, about: Command, *given: str) -> list[Path]:
+        """Where it reads and writes: the shared files too, but for one of a job in a folder."""
+        return [*([] if about.alone else [self.files()]), *paths(*given)]
 
     def _heard_beside(self, about: Command, folder: Path) -> int:
         """Its mark with what has come by now to where else it reads: what it wrote into this folder may repeat that."""
@@ -208,7 +174,8 @@ class Commands:
 
     def _records(self, about: Command) -> list[SpaceRecord]:
         """Those of every folder this command may change."""
-        return [self.record(), *map(self.record, self._gave(about, change=True) or paths(about.given))]
+        shared = [] if about.alone else [self.record()]
+        return [*shared, *map(self.record, self._gave(about, change=True) or paths(about.given))]
 
     def _all_records(self, about: Command) -> list[SpaceRecord]:
         """Also those of what it may only read."""
@@ -291,12 +258,15 @@ class Commands:
         raise HeinzelError(msg)
 
     def _going(self) -> list[Known]:
-        """Those of all Heinzels that run now; what the others changed is noted before anything else begins."""
+        """Those of all Heinzels that run now; what the others changed is noted before anything else begins.
+
+        One of a job in a folder is not among them: nothing it reads or writes is anybody else's.
+        """
         every = self.everybodys()
         for each in every:
             if each.ended is not None and not beside.is_noted(self._root / each.about.session / each.about.id):
                 self._note(each.about)
-        return [each for each in every if each.ended is None]
+        return [each for each in every if each.ended is None and not each.about.alone]
 
     def _meet(self, going: list[Known], mark: Mark) -> None:
         """Tell those that run what runs or is written beside them from now on."""
@@ -319,7 +289,7 @@ class Commands:
         folder.mkdir(mode=0o700)
         (home / "bin").mkdir(mode=0o700, parents=True)
         notes = shared_folder(self._kernel.settings) / NOTES
-        env = fence.environment(home, openings, notes.resolve())
+        env = {**self._fixed, **fence.environment(home, openings, notes.resolve())}
         try:
             lay_for_a_command(Path(env["SKILLS"]), skills)
         except (HeinzelError, OSError):
@@ -794,4 +764,4 @@ class Commands:
             return False
 
 
-__all__ = ["FLAG", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]
+__all__ = ["FLAG", "KEPT", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]

@@ -55,7 +55,7 @@ def helps(info: AgentInfo) -> bool:
 
 
 def task_of(messages: list[ModelMessage]) -> str:
-    return str(messages[0].parts[-1].content).split("\n")[1]
+    return str(messages[0].parts[-1].content).partition("Your task:\n")[2].split("\n")[0]
 
 
 def ask_helpers(*tasks: str, **more) -> ModelResponse:

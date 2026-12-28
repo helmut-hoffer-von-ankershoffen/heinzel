@@ -56,9 +56,12 @@ Larch is where the person sits, birch is where the Heinzel lives.
    - A no gives nothing away and can come from larch. The page says where the yes is.
    - **A wish in words makes no difference.** At home hz carries out what the person has just written
      ([0220](0220-one-heinzel-knows-changes-and-makes-heinzels-at-its-persons-word.md)). On a message from larch it leaves the card
-     instead: for a new Heinzel, a job, a time, a name or a look, a skill, the money of a day, how hard it thinks, and a
+     instead: for a new Heinzel, a job, a time, a name or a look, a skill, the profile
+     ([0218](0218-heinzels-share-notes-as-linked-markdown-files.md)), the money of a day, how hard it thinks, what a job runs on, and a
      page that stands on Today, calls by itself or tells the person. The card says that the wish came from another computer. Nothing is
-     taken back in words either.
+     taken back in words either, and no Heinzel moves to another workspace
+     ([0225](0225-a-heinzel-moves-between-connected-workspaces.md)). A skill or a line of the profile that rests on
+     words from larch waits for the press too, also when the Heinzel thinks of it later.
    - What still counts at once is what a chat is for: notes, its checklist, files in the shared folder and in folders
      that were given to change, what it shows, where a page stays in the chat, and which topics it and the others
      follow. A small tile that hz draws itself, such as the count of notes or a countdown, stands on Today or in the top

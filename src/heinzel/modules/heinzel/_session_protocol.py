@@ -39,6 +39,14 @@ class SessionRepository(Protocol):
         """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
         ...
 
+    def take_in(self, session_id: str, request_id: str) -> None:
+        """Let a Heinzel that another workspace made belong to this owner, by the id it has; again changes nothing."""
+        ...
+
+    def reserved_session_ids(self) -> tuple[str, ...]:
+        """Every Heinzel this owner has or had, by id."""
+        ...
+
     def budget_read(self, session_id: str) -> SessionRead:
         """Read the authenticated owner's shared budget ledger after checking session ownership."""
         ...
@@ -95,7 +103,14 @@ class SessionRepository(Protocol):
         ...
 
     def control_writer(self, session_id: str) -> AbstractContextManager[SessionWriter]:
-        """Own only the short control append; never acquire or wait for the main writer here."""
+        """Own only the short control append; never acquire or wait for the main writer here.
+
+        Neither this one nor the main writer adds anything for a Heinzel that has left by a move (ADR 0225).
+        """
+        ...
+
+    def mover_writer(self, session_id: str) -> AbstractContextManager[SessionWriter]:
+        """The control writer of the move itself, the only one that writes where a Heinzel has left or comes in."""
         ...
 
     def body(self, session_id: str, body_id: str, *, expected_hash: str, control: bool = False) -> list[JsonValue]:

@@ -53,6 +53,8 @@ from heinzel.spec._model import BaseModel
 from heinzel.spec._untrusted import framed
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from heinzel import Kernel
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -103,6 +105,16 @@ class HandTools(TalkTools):
     def written_elsewhere(self) -> None:
         """The message of this turn was written at another computer (ADR 0243): it has no commands."""
         self._hands = None
+
+    @property
+    def hands(self) -> Commands | None:
+        """The commands of this turn, with what `sets` gave them; None where it runs none."""
+        return self._hands
+
+    def sets(self, words: "Mapping[str, str]") -> None:
+        """Give every command of this turn these words of the environment: those of a job, in its runs."""
+        if self._hands is not None and self._mac is not None:
+            self._hands = Commands(self._mac, self._journal.crud, self._session, words)
 
     @property
     @override

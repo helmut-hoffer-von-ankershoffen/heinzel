@@ -1,5 +1,10 @@
 """Private per-principal session namespaces and the durable creation reservation catalog."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._left_writer",
+]
+
+import hashlib
 import os
 import secrets
 import stat
@@ -11,6 +16,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, SessionHead, SessionProjector, SessionRead, SessionStore, SessionWriter
 from heinzel.kernel import Authentication
+from heinzel.modules.heinzel._left_writer import LeftWriter
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
 
 _SESSION = TypeAdapter(SessionId)
@@ -102,6 +108,25 @@ class PersonalSessionRepository:
                 "creation.reserved", key=request_id, data={"session_id": session_id, "payload_hash": payload_hash}
             )
             return session_id
+
+    def take_in(self, session_id: str, request_id: str) -> None:
+        """Let a Heinzel that another workspace made belong to this owner, by the id it has; again changes nothing.
+
+        Raises:
+            HeinzelError: If the id is none, or the catalog is damaged.
+        """
+        _SESSION.validate_python(session_id)
+        _REQUEST.validate_python(request_id)
+        catalog = self._store("catalog")
+        with catalog.writer("creations", wait=True) as writer:
+            try:
+                events = _verified(catalog.read("creations")).events
+            except FileNotFoundError:
+                events = []
+            if not any(e.kind == "creation.reserved" and e.data.get("session_id") == session_id for e in events):
+                digest = hashlib.sha256(request_id.encode()).hexdigest()
+                data: dict[str, JsonValue] = {"session_id": session_id, "payload_hash": digest}
+                writer.append("creation.reserved", key=request_id, data=data)
 
     def reserved(self, request_id: str) -> str | None:
         """The session this creation request has reserved, without reserving one."""
@@ -343,11 +368,19 @@ class PersonalSessionRepository:
         """One long turn writer, acquired before the short control writer if both are needed.
 
         Yields:
-            The owner's active main writer.
+            The owner's active main writer; it adds nothing for one that has left by a move.
         """
         self._owned(session_id)
-        with self._store("main").writer(session_id, wait=wait) as writer:
-            yield writer
+        with self._store("main").writer(session_id, wait=wait) as writer, self._asking(writer) as asking:
+            yield asking
+
+    @contextmanager
+    def _asking(self, writer: SessionWriter) -> Generator[SessionWriter]:
+        asking = LeftWriter(writer, self._store("control").root / writer.session / "session.jsonl")
+        try:
+            yield asking
+        finally:
+            asking.active = False
 
     def is_main_writer(self, session_id: str, writer: SessionWriter) -> bool:
         """Check the scoped active owner/session writer before dispatching a granted operation."""
@@ -357,6 +390,17 @@ class PersonalSessionRepository:
     @contextmanager
     def control_writer(self, session_id: str) -> Generator[SessionWriter]:
         """Wait only for this short control journal, never for a main turn writer.
+
+        Yields:
+            The owner's short control writer; it adds nothing for one that has left by a move.
+        """
+        self._owned(session_id)
+        with self._store("control").writer(session_id, wait=True) as writer, self._asking(writer) as asking:
+            yield asking
+
+    @contextmanager
+    def mover_writer(self, session_id: str) -> Generator[SessionWriter]:
+        """As `control_writer`, for the move itself: it alone writes where a Heinzel has left or comes in.
 
         Yields:
             The owner's short control writer.

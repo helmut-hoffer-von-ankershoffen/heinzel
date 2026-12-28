@@ -4,7 +4,7 @@ import pytest
 
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _command_kept as kept
-from heinzel.modules.heinzel import _commands
+from heinzel.modules.heinzel import _command_known
 from heinzel.modules.heinzel._command_ended import tell
 from heinzel.modules.heinzel._command_forget import forget
 from heinzel.modules.heinzel._command_mark import inside
@@ -122,7 +122,7 @@ def test_what_a_command_changed_comes_back_with_everything_switched_off(pip):
 
 def test_nothing_of_a_deleted_chat_stays_in_memory(pip, monkeypatch):
     pip.run(one("echo x", "Secret plan"))
-    monkeypatch.setattr(_commands, "KEPT", -10.0)  # long ago
+    monkeypatch.setattr(_command_known, "KEPT", -10.0)  # long ago
     gone = pip.session
     with pip.user.local("web-session"):
         assert pip.commands.pack() == 1

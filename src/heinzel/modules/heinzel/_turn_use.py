@@ -62,6 +62,8 @@ class TurnMeter:
     asked: str | None = None
     """The model that was chosen of a plugin's; the one that answers may call itself otherwise."""
     entries: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
+    own: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
+    """Those of the answer itself. A search runs on a small model of its own, so only these say which model answers."""
     read: int = field(default=0, init=False)
     """How many tokens the AI had before it when it answered last, whatever its cache held of them."""
     searches_usd: float = field(default=0.0, init=False)
@@ -70,11 +72,13 @@ class TurnMeter:
     def record(self, entry: UsageEntry, *, beside: bool = False) -> None:
         """Keep one request; a ledger that fails is logged, never a failed answer.
 
-        `beside`: it was not for the answer itself, such as a search the AI made, so it says nothing about `read`.
+        `beside`: it was not for the answer itself, such as a search the AI made, so it says nothing about `read`
+        and `own`.
         """
         entry = self._ours(entry)
         self.entries.append(entry)
         if not beside:
+            self.own.append(entry)
             self.read = entry.input_tokens + entry.cache_read_tokens + entry.cache_write_tokens
         self._write(entry)
         if self.counted is not None:
@@ -132,7 +136,7 @@ class TurnMeter:
             return None
         return TurnUse(
             requests=len(self.entries),
-            model=max(self.entries, key=lambda entry: entry.output_tokens).model,
+            model=max(self.own, key=lambda entry: entry.output_tokens).model if self.own else None,
             input_tokens=sum(entry.input_tokens for entry in self.entries),
             cache_read_tokens=sum(entry.cache_read_tokens for entry in self.entries),
             cache_write_tokens=sum(entry.cache_write_tokens for entry in self.entries),

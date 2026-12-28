@@ -60,7 +60,7 @@ def test_nothing_of_the_cut_off_one_is_done_again_and_the_ai_hears_that_nobody_k
     cut_off.ask("weather", "Will it rain?")
     assert len(cut_off.asked) == 1, "only the new message went to the AI"
     [sent] = cut_off.sent
-    _times, asked, note, *_rest, newest, language = conversation(sent)
+    _times, asked, note, *_rest, newest, _what_it_runs_on, language = conversation(sent)
     assert (asked["role"], asked["text"]) == ("user", "Send the invoice")
     assert note["role"] == "system"
     for word in ("got no answer", "uncertain outcome", "not retried", "mail:send", "unless the person asks"):

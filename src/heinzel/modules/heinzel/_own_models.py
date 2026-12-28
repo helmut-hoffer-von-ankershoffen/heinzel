@@ -103,8 +103,8 @@ class OwnWhen(JobWhen):
 
     @property
     def clock(self) -> JobWhen:
-        """The same without its end: the times of a job."""
-        return JobWhen.model_validate(self.model_dump(include=set(JobWhen.model_fields)))
+        """The same without its end and its days of the month: the times of a job."""
+        return JobWhen.model_validate(self.model_dump(include=set(JobWhen.model_fields) - {"of_month"}))
 
 
 class OwnPause(BaseModel):

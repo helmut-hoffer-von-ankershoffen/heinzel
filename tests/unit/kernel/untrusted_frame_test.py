@@ -32,6 +32,7 @@ PLACES = {
     "modules/heinzel/_command_tools.py": 2,  # more lines of what a command printed, and what a helper says it is on
     "modules/heinzel/_command_words.py": 1,  # what a command printed, when it ended
     "modules/heinzel/_done_copies.py": 1,  # frames nothing: it knows hz's own line again in what a call brought
+    "modules/heinzel/_folder_tools.py": 1,  # what a command of a job in a folder printed
     "modules/heinzel/_message_told.py": 1,  # what Heinzels wrote to each other
     "modules/heinzel/_outside_turn.py": 1,  # the task of an outside agent, and what both said about it
     "heads/web/_share.py": 1,  # Send to Heinzel: a link or text a device shared

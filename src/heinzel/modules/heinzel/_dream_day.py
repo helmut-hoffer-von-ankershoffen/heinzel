@@ -40,8 +40,8 @@ ROOM: Final = 36_000
 LONGEST_MESSAGE: Final = 1_500
 DREAMED: Final = "dream.ended"
 """A night is over: `until` is the last place it looked at, unless it broke off (`failed`)."""
-LATE: Final = timedelta(hours=12)
-"""A Mac that slept dreams when it wakes."""
+LATE: Final = timedelta(hours=20)
+"""A Mac that slept or ran on its battery makes up for the last night, once, when it has power and nobody works."""
 _KEY: Final = re.compile(
     r"-----BEGIN[^-]*-----.*?(?:-----END[^-]*-----|\Z)"
     r"|(?<=://)[^/@\s]+@"
@@ -101,6 +101,17 @@ def dreamed_until(events: Sequence[SessionEvent]) -> int:
     """The last place an earlier night has looked at; one that broke off does not count."""
     seen = (event.data.get("until") for event in events if event.kind == DREAMED and not event.data.get("failed"))
     return max((place for place in seen if isinstance(place, int)), default=0)
+
+
+TRIES: Final = 2
+"""So often a night breaks off over the same talk; after that it waits until the person says something new."""
+
+
+def broke_off(events: Sequence[SessionEvent]) -> int:
+    """How many nights have broken off over the talk as it stands: since the person's last words."""
+    said = max((e.seq for e in events if e.kind == "message.accepted" and own_words(e, "yes")), default=0)
+    failed = (event.data.get("until") for event in events if event.kind == DREAMED and event.data.get("failed"))
+    return sum(isinstance(place, int) and place >= said for place in failed)
 
 
 def day_of(crud: "SessionCrud", session: str, events: Sequence[SessionEvent], since: int | None = None) -> Day:

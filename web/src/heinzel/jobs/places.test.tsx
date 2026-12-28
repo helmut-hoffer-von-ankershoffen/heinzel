@@ -146,7 +146,7 @@ it("says why what the Claude app is connected to is missing, and where hz's own 
 });
 
 it("offers no place beside a folder", async () => {
-  const folder: Access = { may: [{ kind: "folder", folder: "/home/ada/blog" }] };
+  const folder: Access = { may: [{ kind: "folder", folder: "/home/ada/blog", rehearsal: false }] };
   mockApi({ "/api/heinzel/jobs": () => heinzelJobs({ access: folder }) });
   renderPage(<AccessSection sessionId={pip} name="Pip" retired={false} />);
   expect(await screen.findByText("A Heinzel that works in a folder reads none of your data.")).toBeVisible();

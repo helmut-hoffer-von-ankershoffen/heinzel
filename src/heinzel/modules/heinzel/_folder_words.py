@@ -126,7 +126,10 @@ def _in_all(  # noqa: PLR0913, PLR0917 - what is asked, where, and what is known
     if shown < len(have):
         head += f" Here are the newest {shown}; ask with more exact words or `below` for the others."
     if not have and not said and len(names) == 1:
-        head += " If the files may be in another language than your words, look again with the words of that one."
+        head += (
+            " Only these words were looked for, not what they mean. Unless you did, look again now with the same words "
+            "in English and in your person's language; only then say that there is nothing."
+        )
     return [head + _not_opened(files, late + len(pdfs) - len(looked_at), away), *names, *said]
 
 

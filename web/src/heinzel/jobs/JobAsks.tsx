@@ -11,9 +11,11 @@ import { WakeAsk } from "@/heinzel/own/WakeAsk";
 import { SkillAsk } from "@/heinzel/skills/SkillAsk";
 import { t } from "@/i18n";
 import { useFollows } from "@/lib/useFollows";
+import { ProfileAsk } from "@/profile/ProfileAsk";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
 import { DayAsk } from "./DayAsk";
+import { AsksYou } from "./Folder";
 import { JobAsk, RoleAsk } from "./JobAsk";
 import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
 import { ChangedOther, OtherAsk } from "./OtherAsk";
@@ -42,7 +44,9 @@ const place = (ask: HeinzelAsk) =>
                   ? `skill ${ask.skill.name}`
                   : ask.hears
                     ? `hears ${ask.hears.agent}`
-                    : ask.ask_id;
+                    : ask.profile
+                      ? "profile"
+                      : ask.ask_id;
 
 /** What is said after a yes, where the card does not say it itself. */
 const doneWith = (ask: HeinzelAsk) =>
@@ -57,10 +61,14 @@ const doneWith = (ask: HeinzelAsk) =>
           : ask.wake
             ? "own.ask.done"
             : ask.skill
-              ? "skills.ask.done"
+              ? ask.skill.did === "retire"
+                ? "skills.ask.gone"
+                : "skills.ask.done"
               : ask.hears
                 ? "outside.done"
-                : "jobs.may.done";
+                : ask.profile
+                  ? "mine.ask.done"
+                  : "jobs.may.done";
 
 /** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */
 export const reasonOf = (error: unknown): string =>
@@ -179,7 +187,8 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                     ask.talk ||
                     ask.wake ||
                     ask.hears ||
-                    ask.skill
+                    ask.skill ||
+                    ask.profile
                   ) && <Unreadable name={name} />}
                   {ask.wake && (
                     <WakeAsk
@@ -257,6 +266,16 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       onAnswer={(yes, digest) => press(ask, yes, digest)}
                     />
                   )}
+                  {ask.profile && (
+                    <ProfileAsk
+                      {...card}
+                      ask={ask}
+                      profile={ask.profile}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
                   {ask.other && (
                     <OtherAsk
                       {...card}
@@ -287,6 +306,10 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       onAnswer={(yes, digest) => press(ask, yes, digest)}
                     />
                   )}
+                  <AsksYou
+                    ask={ask}
+                    pressed={answer.isPending && answer.variables.yes && answer.variables.ask_id === ask.ask_id}
+                  />
                 </AskBoundary>
               </Waiting>
             );

@@ -1,8 +1,9 @@
 """The words of a skill: its SKILL.md in the open form, its name, and what it asks for (ADR 0237).
 
 The form is that of agentskills.io: a head in YAML with `name` and `description`, then plain steps in Markdown. hz reads
-heads that other programs wrote, with keys it doesn't know, and keeps them; nothing in a head changes what a Heinzel
-may do. A file of its own, which no published hz has loaded (ADR 0180).
+heads that other programs wrote, with keys it doesn't know, and keeps them; nothing in a head changes what a Heinzel may
+do. From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR
+0180).
 """
 
 import re

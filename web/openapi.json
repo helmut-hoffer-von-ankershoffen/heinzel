@@ -1797,6 +1797,27 @@
         "title": "After",
         "type": "object"
       },
+      "Again": {
+        "description": "One thing a Heinzel was allowed where it lived before.",
+        "properties": {
+          "needs": {
+            "description": "What is missing here for it, or where you give it; empty: this press gives it.",
+            "title": "Needs",
+            "type": "string"
+          },
+          "says": {
+            "description": "What it was, in plain words.",
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "says",
+          "needs"
+        ],
+        "title": "Again",
+        "type": "object"
+      },
       "Agenda": {
         "description": "The meeting you are in now and your next one, or why they can't be read.",
         "properties": {
@@ -2580,6 +2601,12 @@
             ],
             "description": "The Heinzel a yes has made; null otherwise.",
             "title": "Created"
+          },
+          "folders": {
+            "default": false,
+            "description": "Whether a Heinzel can be given a folder to work in here now.",
+            "title": "Folders",
+            "type": "boolean"
           },
           "home": {
             "description": "Your home folder in this workspace; a folder may start with `~/` for it.",
@@ -5367,6 +5394,8 @@
               "tell",
               "thinking",
               "skill",
+              "runs_on",
+              "setup",
               "today",
               "state",
               "model",
@@ -14353,7 +14382,7 @@
           },
           "problem": {
             "default": "",
-            "description": "Why it broke off, if it did; the next night then looks again.",
+            "description": "Why it broke off, if it did; a later night then looks again.",
             "title": "Problem",
             "type": "string"
           },
@@ -14941,6 +14970,13 @@
         "title": "File",
         "type": "object"
       },
+      "FileOf": {
+        "enum": [
+          "claude-code",
+          "codex"
+        ],
+        "type": "string"
+      },
       "FileView": {
         "description": "One page of a file, for its person.",
         "properties": {
@@ -15110,6 +15146,31 @@
           "plugin"
         ],
         "title": "FirstRunNotice",
+        "type": "object"
+      },
+      "FixedWord": {
+        "additionalProperties": false,
+        "description": "One name and its value, as every command of a run finds it.",
+        "properties": {
+          "name": {
+            "description": "The name of the environment variable, such as REHEARSAL.",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value; `{run}` in it is hz's own sign of the run.",
+            "maxLength": 200,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "FixedWord",
         "type": "object"
       },
       "Folder": {
@@ -15464,6 +15525,44 @@
           "heinzel"
         ],
         "title": "Follower",
+        "type": "object"
+      },
+      "FoundFile": {
+        "description": "A file in which you may have said the same to another program; hz has not opened it.",
+        "properties": {
+          "file": {
+            "description": "Where it is.",
+            "title": "File",
+            "type": "string"
+          },
+          "of": {
+            "$ref": "#/components/schemas/FileOf",
+            "description": "Whose it is."
+          }
+        },
+        "required": [
+          "of",
+          "file"
+        ],
+        "title": "FoundFile",
+        "type": "object"
+      },
+      "FoundFiles": {
+        "description": "Those that are there.",
+        "properties": {
+          "files": {
+            "description": "The files; none has been read.",
+            "items": {
+              "$ref": "#/components/schemas/FoundFile"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "FoundFiles",
         "type": "object"
       },
       "FoundServer": {
@@ -17257,6 +17356,17 @@
             "description": "Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.",
             "title": "Problem"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileAsk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your profile as it would be, for every Heinzel (ADR 0218); nothing of it is written yet."
+          },
           "role": {
             "anyOf": [
               {
@@ -17671,6 +17781,28 @@
             "title": "Job Id",
             "type": "string"
           },
+          "runs_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`."
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSetup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What hz sets for the commands of each run and asks before it; null for nothing. A Heinzel can propose it, and only your yes on a card makes it count."
+          },
           "skill": {
             "anyOf": [
               {
@@ -17761,6 +17893,12 @@
             },
             "title": "Asks",
             "type": "array"
+          },
+          "folders": {
+            "default": false,
+            "description": "Whether a Heinzel can be given a folder to work in here now.",
+            "title": "Folders",
+            "type": "boolean"
           },
           "home": {
             "description": "Your home folder in this workspace; a folder may start with `~/` for it.",
@@ -18376,6 +18514,71 @@
         "title": "HeinzelMood",
         "type": "object"
       },
+      "HeinzelMove": {
+        "description": "Where a Heinzel lives, and how far its move is.",
+        "properties": {
+          "can_stay": {
+            "description": "Whether you can still stop it here.",
+            "title": "Can Stay",
+            "type": "boolean"
+          },
+          "can_take_back": {
+            "description": "Whether only you can say that it lives here: the connection is cut.",
+            "title": "Can Take Back",
+            "type": "boolean"
+          },
+          "connection": {
+            "description": "The connection to that one; empty when it is cut or it lives here.",
+            "title": "Connection",
+            "type": "string"
+          },
+          "homes": {
+            "description": "Your other workspaces, when it lives here.",
+            "items": {
+              "$ref": "#/components/schemas/Home"
+            },
+            "title": "Homes",
+            "type": "array"
+          },
+          "moved_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovedIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it came from, if it moved here."
+          },
+          "says": {
+            "description": "What you should know, in one sentence; empty: nothing.",
+            "title": "Says",
+            "type": "string"
+          },
+          "to": {
+            "description": "The workspace it moves to or lives in; empty when it lives here.",
+            "title": "To",
+            "type": "string"
+          },
+          "way": {
+            "$ref": "#/components/schemas/Way",
+            "description": "`here`; `waits` until it has answered; `packs`: its things go over; `asks`: the other workspace has the last word; `elsewhere`: it lives there."
+          }
+        },
+        "required": [
+          "way",
+          "to",
+          "connection",
+          "can_stay",
+          "can_take_back",
+          "says",
+          "homes",
+          "moved_in"
+        ],
+        "title": "HeinzelMove",
+        "type": "object"
+      },
       "HeinzelRole": {
         "additionalProperties": false,
         "description": "What a Heinzel is there for: the words it works by, in its chat and in each of its runs.",
@@ -18437,6 +18640,17 @@
           "folder": {
             "description": "The folder they are in.",
             "title": "Folder",
+            "type": "string"
+          },
+          "learns": {
+            "default": "on",
+            "description": "Whether a Heinzel makes skills from what you say: `on`; `told`: you told this one in its chat to make none by itself; `off`: switched off in Settings, for all of them.",
+            "enum": [
+              "on",
+              "told",
+              "off"
+            ],
+            "title": "Learns",
             "type": "string"
           },
           "problems": {
@@ -18977,6 +19191,33 @@
           "session_id"
         ],
         "title": "HistorySearchRequest",
+        "type": "object"
+      },
+      "Home": {
+        "description": "A workspace this Heinzel can move to, or why it can't.",
+        "properties": {
+          "connection": {
+            "description": "The connection to it.",
+            "title": "Connection",
+            "type": "string"
+          },
+          "name": {
+            "description": "What it is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it can't move there now; empty: it can.",
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "name",
+          "problem"
+        ],
+        "title": "Home",
         "type": "object"
       },
       "Homebrew": {
@@ -19737,6 +19978,148 @@
         "title": "JobInfo",
         "type": "object"
       },
+      "JobModel": {
+        "additionalProperties": false,
+        "description": "What the runs of a job run on, because somebody chose it for this job.",
+        "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The way to the AI it was chosen for.",
+            "title": "Access"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks; null: as the Heinzel usually does.",
+            "title": "Effort"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model, as job-model names it; null: only the effort was chosen.",
+            "title": "Model"
+          },
+          "title": {
+            "default": "",
+            "description": "What the model was called for a person then.",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "JobModel",
+        "type": "object"
+      },
+      "JobModelView": {
+        "description": "What a job runs on, and what it would run on with the choice that was asked about.",
+        "properties": {
+          "costs_more": {
+            "description": "Whether it will clearly cost more than now, or hz can't tell.",
+            "title": "Costs More",
+            "type": "boolean"
+          },
+          "instead": {
+            "description": "Why it runs on something else than was chosen for it; empty when it does not.",
+            "title": "Instead",
+            "type": "string"
+          },
+          "models": {
+            "description": "The models to choose from, in the order to show them.",
+            "items": {
+              "$ref": "#/components/schemas/TalkOffer"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it runs on as it is saved; for a new job what hz chooses."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no job of this Heinzel can run now; none when one can.",
+            "title": "Problem"
+          },
+          "simple": {
+            "description": "What quick, normal, thorough and hz's own choice mean here.",
+            "items": {
+              "$ref": "#/components/schemas/SimpleRuns"
+            },
+            "title": "Simple",
+            "type": "array"
+          },
+          "warning": {
+            "description": "What more it costs, in a sentence or two; empty when it is not more.",
+            "title": "Warning",
+            "type": "string"
+          },
+          "would": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it would run on with this choice."
+          }
+        },
+        "required": [
+          "models",
+          "simple",
+          "now",
+          "would",
+          "costs_more",
+          "warning",
+          "instead",
+          "problem"
+        ],
+        "title": "JobModelView",
+        "type": "object"
+      },
       "JobPlace": {
         "description": "A place whose tools a Heinzel could use by itself here, once the person says yes on a card.",
         "properties": {
@@ -20045,6 +20428,31 @@
         "title": "JobRun",
         "type": "object"
       },
+      "JobSetup": {
+        "additionalProperties": false,
+        "description": "What hz sets and asks for each run of a job, as its person approved it.",
+        "properties": {
+          "ask_first": {
+            "default": "",
+            "description": "A command that is asked before each run; ends it with another code than 0, the run is left out. Empty: none.",
+            "maxLength": 1000,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Ask First",
+            "type": "string"
+          },
+          "fixed": {
+            "description": "Words every command of a run has.",
+            "items": {
+              "$ref": "#/components/schemas/FixedWord"
+            },
+            "maxItems": 12,
+            "title": "Fixed",
+            "type": "array"
+          }
+        },
+        "title": "JobSetup",
+        "type": "object"
+      },
       "JobSource": {
         "description": "Where one kind of data comes from, as far as hz knows without asking the service.",
         "properties": {
@@ -20238,6 +20646,36 @@
             "description": "With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
             "title": "Last"
           },
+          "not_after": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest start of a run that was missed or had to wait: the first such time after its own, one exactly then counts. Later it is left out, and hz says so. Null: it is made up for whenever it can be.",
+            "title": "Not After"
+          },
+          "of_month": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^([1-9]|[12]\\d|3[01]|last|(first|second|third|fourth|last) (mon|tue|wed|thu|fri|sat|sun|workday))$",
+                  "type": "string"
+                },
+                "maxItems": 31,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of weekdays, only on these days of each month: `1`, `last`, `last fri`, `first workday`. A month without a 31st has its last day for it.",
+            "title": "Of Month"
+          },
           "times": {
             "description": "Clock times, HH:MM.",
             "items": {
@@ -20425,6 +20863,90 @@
           "file"
         ],
         "type": "string"
+      },
+      "KnownLine": {
+        "description": "What one Heinzel noted about you.",
+        "properties": {
+          "heinzel": {
+            "description": "Whose page it stands on.",
+            "maxLength": 100,
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line, letter for letter as it stands there.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel",
+          "line"
+        ],
+        "title": "KnownLine",
+        "type": "object"
+      },
+      "KnownLineView": {
+        "description": "The same, for you to look at.",
+        "properties": {
+          "heinzel": {
+            "description": "Whose page it stands on.",
+            "maxLength": 100,
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line, letter for letter as it stands there.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Line",
+            "type": "string"
+          },
+          "marked": {
+            "description": "Whether somebody else's words or private data may be on that page.",
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What the Heinzel is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "words": {
+            "description": "The line without the mark of a list in front of it.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel",
+          "line",
+          "name",
+          "words",
+          "marked"
+        ],
+        "title": "KnownLineView",
+        "type": "object"
+      },
+      "KnownLines": {
+        "description": "What the Heinzels that live here noted about you, each on its own page.",
+        "properties": {
+          "lines": {
+            "description": "The lines below “What I know about you”.",
+            "items": {
+              "$ref": "#/components/schemas/KnownLineView"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "KnownLines",
+        "type": "object"
       },
       "LastTest": {
         "description": "The last live check of an option, as `hz ai access test` kept it.",
@@ -21994,6 +22516,12 @@
             "description": "This entry works in a folder.",
             "title": "Kind",
             "type": "string"
+          },
+          "rehearsal": {
+            "default": false,
+            "description": "Whether each run only rehearses: it works in a fresh copy of the folder, without any network and without a sign-in, so the folder stays as it is and no command sends anything from this Mac.",
+            "title": "Rehearsal",
+            "type": "boolean"
           }
         },
         "required": [
@@ -23307,6 +23835,43 @@
           "at"
         ],
         "title": "MoodFact",
+        "type": "object"
+      },
+      "MovedIn": {
+        "description": "A Heinzel that came from another workspace, and what it was allowed there.",
+        "properties": {
+          "again": {
+            "description": "What it was allowed there and is not allowed here yet; empty: nothing.",
+            "items": {
+              "$ref": "#/components/schemas/Again"
+            },
+            "title": "Again",
+            "type": "array"
+          },
+          "at": {
+            "description": "When it began to live here.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "came_from": {
+            "description": "The workspace it lived in before.",
+            "title": "Came From",
+            "type": "string"
+          },
+          "shown": {
+            "description": "This list in one word, for the press.",
+            "title": "Shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "came_from",
+          "at",
+          "again",
+          "shown"
+        ],
+        "title": "MovedIn",
         "type": "object"
       },
       "MovedTo": {
@@ -30096,6 +30661,62 @@
         "title": "Profile",
         "type": "object"
       },
+      "ProfileAsk": {
+        "additionalProperties": false,
+        "description": "What a Heinzel would write into the profile, for one press.",
+        "properties": {
+          "after": {
+            "description": "The whole text as it would be after a yes, letter for letter.",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "description": "The whole text as it stands today; empty when there is none.",
+            "title": "Before",
+            "type": "string"
+          },
+          "saw": {
+            "default": "",
+            "description": "The version it was written over.",
+            "maxLength": 64,
+            "title": "Saw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "ProfileAsk",
+        "type": "object"
+      },
+      "ProfileBeside": {
+        "description": "A note with the name of the profile that is none, until its person has looked at it and saves it.",
+        "properties": {
+          "note": {
+            "description": "The note.",
+            "title": "Note",
+            "type": "string"
+          },
+          "text": {
+            "description": "What it says.",
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "description": "What a save must name to put a profile in its place.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "text",
+          "version"
+        ],
+        "title": "ProfileBeside",
+        "type": "object"
+      },
       "ProfileProposal": {
         "additionalProperties": false,
         "description": "Private suggested identity and appearance; applying it requires a separate user save.",
@@ -30152,6 +30773,118 @@
           "preview_sha256"
         ],
         "title": "ProfileProposal",
+        "type": "object"
+      },
+      "ProfileView": {
+        "description": "What you want of every Heinzel, as it stands now.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was written.",
+            "title": "At"
+          },
+          "beside": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileBeside"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A note with its name that is no profile yet."
+          },
+          "by": {
+            "$ref": "#/components/schemas/NoteBy",
+            "description": "Who wrote it."
+          },
+          "file": {
+            "description": "Its file on this computer, also while there is none yet.",
+            "title": "File",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Whether something that looks like a key was left out of what a Heinzel hears.",
+            "title": "Keys",
+            "type": "boolean"
+          },
+          "letters": {
+            "description": "How many letters it has.",
+            "title": "Letters",
+            "type": "integer"
+          },
+          "most": {
+            "description": "How many of them a Heinzel hears.",
+            "title": "Most",
+            "type": "integer"
+          },
+          "note": {
+            "description": "The note it is, with its versions; empty while there is none.",
+            "title": "Note",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether the Heinzels go by it.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "other": {
+            "description": "The note with what another Mac wrote at the same time and does not count.",
+            "title": "Other",
+            "type": "string"
+          },
+          "over": {
+            "description": "How many letters too many it has; a Heinzel hears only what stands before them.",
+            "title": "Over",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The whole text in Markdown; empty when there is none.",
+            "title": "Text",
+            "type": "string"
+          },
+          "undo": {
+            "description": "Whether its last change can be taken back here.",
+            "title": "Undo",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The text in a few letters; a save must name it.",
+            "title": "Version",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "The workspace whose file counts.",
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "letters",
+          "most",
+          "over",
+          "keys",
+          "on",
+          "file",
+          "note",
+          "workspace",
+          "version",
+          "at",
+          "by",
+          "undo",
+          "other",
+          "beside"
+        ],
+        "title": "ProfileView",
         "type": "object"
       },
       "ProgressWidget": {
@@ -35040,6 +35773,45 @@
         "title": "SignInStatus",
         "type": "object"
       },
+      "SimpleRuns": {
+        "description": "What one of the simple choices means for this job.",
+        "properties": {
+          "runs_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model and effort of a run then; none when none can start."
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quick",
+                  "normal",
+                  "thorough"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "quick, normal or thorough; null: hz chooses by the job.",
+            "title": "Thinking"
+          }
+        },
+        "required": [
+          "thinking",
+          "runs_on"
+        ],
+        "title": "SimpleRuns",
+        "type": "object"
+      },
       "SiteImport": {
         "description": "What came in for one site.",
         "properties": {
@@ -35429,7 +36201,7 @@
           },
           "comes_with": {
             "default": "",
-            "description": "What brings it: `hz`, or a plugin's name. It is only read here.",
+            "description": "What brings it: `hz`, a plugin's name, or `personal` for your own skill folder. It is only read here.",
             "title": "Comes With",
             "type": "string"
           },
@@ -35470,6 +36242,23 @@
             ],
             "description": "The last time it was used."
           },
+          "leaving": {
+            "default": "",
+            "description": "Your other Mac where it was deleted; here it waits for a press.",
+            "title": "Leaving",
+            "type": "string"
+          },
+          "made": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first version: who made it. Null for one that comes with something, or that can't be read."
+          },
           "name": {
             "description": "Its name, which is also the name of its folder.",
             "title": "Name",
@@ -35490,6 +36279,17 @@
             },
             "title": "Needs",
             "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version that counts; the same as `made` when nobody changed it."
           },
           "source": {
             "default": "",
@@ -35540,7 +36340,7 @@
           },
           "workspace": {
             "default": "",
-            "description": "The other workspace it was written in; empty for this one.",
+            "description": "Your other Mac it came from; empty for one of this Mac.",
             "title": "Workspace",
             "type": "string"
           },
@@ -35689,7 +36489,7 @@
           },
           "comes_with": {
             "default": "",
-            "description": "What brings it: `hz`, or a plugin's name. It is only read here.",
+            "description": "What brings it: `hz`, a plugin's name, or `personal` for your own skill folder. It is only read here.",
             "title": "Comes With",
             "type": "string"
           },
@@ -35744,6 +36544,12 @@
             ],
             "description": "The last time it was used."
           },
+          "leaving": {
+            "default": "",
+            "description": "Your other Mac where it was deleted; here it waits for a press.",
+            "title": "Leaving",
+            "type": "string"
+          },
           "left_out": {
             "description": "What hz does not use of its folder, and why.",
             "items": {
@@ -35751,6 +36557,17 @@
             },
             "title": "Left Out",
             "type": "array"
+          },
+          "made": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first version: who made it. Null for one that comes with something, or that can't be read."
           },
           "name": {
             "description": "Its name, which is also the name of its folder.",
@@ -35772,6 +36589,17 @@
             },
             "title": "Needs",
             "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version that counts; the same as `made` when nobody changed it."
           },
           "print": {
             "description": "This very text in a few letters: whoever writes over it says which one they saw.",
@@ -35856,7 +36684,7 @@
           },
           "workspace": {
             "default": "",
-            "description": "The other workspace it was written in; empty for this one.",
+            "description": "Your other Mac it came from; empty for one of this Mac.",
             "title": "Workspace",
             "type": "string"
           },
@@ -35993,6 +36821,18 @@
             "description": "How often it used the skill.",
             "title": "Times",
             "type": "integer"
+          },
+          "well": {
+            "default": 0,
+            "description": "How many runs of its jobs with the skill went well; a chat never counts.",
+            "title": "Well",
+            "type": "integer"
+          },
+          "wrong": {
+            "default": 0,
+            "description": "How many of them did not.",
+            "title": "Wrong",
+            "type": "integer"
           }
         },
         "required": [
@@ -36020,10 +36860,40 @@
             "$ref": "#/components/schemas/NoteBy",
             "description": "Who wrote it."
           },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place in that chat it came from: what you wrote there, or else the answer or the report. Null when that is not known, the chat is gone, or it was written elsewhere.",
+            "title": "Cursor"
+          },
+          "how": {
+            "default": "",
+            "description": "Whose idea it was: `asked`: you wanted a skill; `own`: the Heinzel's own; `night`: suggested at night. Empty: not recorded, as in an older one or one you wrote yourself.",
+            "enum": [
+              "",
+              "asked",
+              "own",
+              "night"
+            ],
+            "title": "How",
+            "type": "string"
+          },
           "number": {
             "description": "Its number.",
             "title": "Number",
             "type": "integer"
+          },
+          "session": {
+            "default": "",
+            "description": "The Heinzel whose chat `cursor` leads into.",
+            "title": "Session",
+            "type": "string"
           },
           "undoes": {
             "anyOf": [
@@ -36038,15 +36908,27 @@
             "title": "Undoes"
           },
           "what": {
-            "description": "`made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.",
+            "description": "`made`, `changed`, `by-hand`, `undone`, `brought-in`, `back` or `came`.",
             "title": "What",
             "type": "string"
           },
           "why": {
             "default": "",
-            "description": "Why, in the writer's words.",
+            "description": "Why, in the writer's words, never in yours.",
             "title": "Why",
             "type": "string"
+          },
+          "yes": {
+            "default": false,
+            "description": "Whether it counts because you said yes on a card.",
+            "title": "Yes",
+            "type": "boolean"
+          },
+          "yours": {
+            "default": false,
+            "description": "Whether you wrote what stands at that place; else it is an answer, a report or another's words.",
+            "title": "Yours",
+            "type": "boolean"
           }
         },
         "required": [
@@ -38133,6 +39015,41 @@
           "followers"
         ],
         "title": "TagJoin",
+        "type": "object"
+      },
+      "TakenFile": {
+        "description": "One of them, read once and kept nowhere.",
+        "properties": {
+          "file": {
+            "description": "Where it is.",
+            "title": "File",
+            "type": "string"
+          },
+          "of": {
+            "$ref": "#/components/schemas/FileOf",
+            "description": "Whose it is."
+          },
+          "others": {
+            "description": "The files it names with an @, which were not read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "text": {
+            "description": "What it says.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "of",
+          "file",
+          "text",
+          "others"
+        ],
+        "title": "TakenFile",
         "type": "object"
       },
       "TakenOver": {
@@ -40549,6 +41466,13 @@
         ],
         "type": "string"
       },
+      "Together": {
+        "enum": [
+          "skills",
+          "heinzels"
+        ],
+        "type": "string"
+      },
       "ToggleControl": {
         "additionalProperties": false,
         "description": "A provider-owned toggle whose deliberate change authorizes exactly one server-resolved operation.",
@@ -41425,6 +42349,317 @@
           "requests"
         ],
         "title": "TurnUse",
+        "type": "object"
+      },
+      "TurnsAlike": {
+        "description": "The turns of one kind on one model, version and effort.",
+        "properties": {
+          "access": {
+            "description": "The ways to the AI they went.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Access",
+            "type": "array"
+          },
+          "asked_again": {
+            "description": "After how many the person asked the same once more.",
+            "title": "Asked Again",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of these, tokens from the AI's memory."
+          },
+          "calls": {
+            "description": "Tool calls in all.",
+            "title": "Calls",
+            "type": "integer"
+          },
+          "calls_failed": {
+            "description": "Tool calls that failed or were refused.",
+            "title": "Calls Failed",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dollars at list prices for one turn, also on a plan."
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thought; null when it takes none or nobody recorded it.",
+            "title": "Effort"
+          },
+          "ended": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many ended how: done, stopped, limit, failed, refused.",
+            "title": "Ended",
+            "type": "object"
+          },
+          "enough": {
+            "description": "Whether these are at least 10; with fewer nothing follows from them.",
+            "title": "Enough",
+            "type": "boolean"
+          },
+          "first": {
+            "description": "When the first of them began.",
+            "format": "date-time",
+            "title": "First",
+            "type": "string"
+          },
+          "first_word_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long until the first word was there."
+          },
+          "hz_versions": {
+            "description": "The versions of hz they ran in.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hz Versions",
+            "type": "array"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens read, also those from the AI's memory."
+          },
+          "job": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job, by its title, or its id when it is gone.",
+            "title": "Job"
+          },
+          "kind": {
+            "description": "An answer in the chat, a run of a job, or the work of a sub-Heinzel.",
+            "enum": [
+              "chat",
+              "job",
+              "helper"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last": {
+            "description": "When the last of them began.",
+            "format": "date-time",
+            "title": "Last",
+            "type": "string"
+          },
+          "model": {
+            "description": "The model's name.",
+            "title": "Model",
+            "type": "string"
+          },
+          "other_answered": {
+            "description": "How many another model answered than the one that was asked for.",
+            "title": "Other Answered",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens written."
+          },
+          "question_changed": {
+            "description": "After how many the person wrote the question anew.",
+            "title": "Question Changed",
+            "type": "integer"
+          },
+          "refused_cards": {
+            "description": "How many cards the person said no to: those that ask for leave to change, make or read something or to search. A draft that was sent back is none.",
+            "title": "Refused Cards",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long they took."
+          },
+          "takes_effort": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "False: the model takes no effort.",
+            "title": "Takes Effort"
+          },
+          "turns": {
+            "description": "How many turns.",
+            "title": "Turns",
+            "type": "integer"
+          },
+          "undone": {
+            "description": "How many changes the person took back.",
+            "title": "Undone",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its exact name; null when it was not recorded.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "kind",
+          "model",
+          "version",
+          "effort",
+          "turns",
+          "enough",
+          "first",
+          "last",
+          "calls",
+          "calls_failed",
+          "ended",
+          "other_answered",
+          "asked_again",
+          "question_changed",
+          "undone",
+          "refused_cards",
+          "access",
+          "hz_versions"
+        ],
+        "title": "TurnsAlike",
+        "type": "object"
+      },
+      "TurnsCompared": {
+        "description": "How the turns of a Heinzel went, by model, version and effort.",
+        "properties": {
+          "groups": {
+            "description": "Those alike together, the most turns first in each kind.",
+            "items": {
+              "$ref": "#/components/schemas/TurnsAlike"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "notes": {
+            "description": "What to bear in mind before comparing them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "since": {
+            "description": "From when on hz looked.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "turns": {
+            "description": "How many turns that were, all together.",
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "turns",
+          "groups",
+          "notes"
+        ],
+        "title": "TurnsCompared",
+        "type": "object"
+      },
+      "Typical": {
+        "description": "One number over many turns.",
+        "properties": {
+          "middle": {
+            "description": "Half of the turns were at or below it.",
+            "title": "Middle",
+            "type": "number"
+          },
+          "slow": {
+            "description": "Nine of ten turns were at or below it.",
+            "title": "Slow",
+            "type": "number"
+          },
+          "turns": {
+            "description": "How many turns it comes from; the others did not record it.",
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "middle",
+          "slow",
+          "turns"
+        ],
+        "title": "Typical",
         "type": "object"
       },
       "UndoHere": {
@@ -42764,6 +43999,16 @@
         "title": "Watching",
         "type": "object"
       },
+      "Way": {
+        "enum": [
+          "here",
+          "waits",
+          "packs",
+          "asks",
+          "elsewhere"
+        ],
+        "type": "string"
+      },
       "Week": {
         "additionalProperties": false,
         "description": "Promises due in one ISO week, by how they ended: the team's flow, never anyone's performance.",
@@ -43931,6 +45176,11 @@
             "title": "Lets Chats",
             "type": "boolean"
           },
+          "moves_heinzels": {
+            "description": "Whether a Heinzel can move there and come from there.",
+            "title": "Moves Heinzels",
+            "type": "boolean"
+          },
           "name": {
             "description": "What the other workspace is called.",
             "title": "Name",
@@ -43950,10 +45200,28 @@
             "$ref": "#/components/schemas/Shares",
             "description": "What both sides share."
           },
+          "shares_skills": {
+            "description": "Whether you share your skills with it.",
+            "title": "Shares Skills",
+            "type": "boolean"
+          },
           "shown": {
             "description": "Names what this says, for the press on it.",
             "title": "Shown",
             "type": "string"
+          },
+          "skills_also": {
+            "description": "The Macs behind it that get them, too.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills Also",
+            "type": "array"
+          },
+          "skills_there": {
+            "description": "Whether it shares its skills with this one, as heard last.",
+            "title": "Skills There",
+            "type": "boolean"
           },
           "state": {
             "$ref": "#/components/schemas/Stand",
@@ -43998,6 +45266,10 @@
           "problem",
           "handed_heinzels",
           "handed_notes",
+          "moves_heinzels",
+          "shares_skills",
+          "skills_there",
+          "skills_also",
           "shown",
           "lets_chats",
           "chats_used",
@@ -46128,6 +47400,90 @@
         "title": "heinzel_go_on_Input",
         "type": "object"
       },
+      "heinzel_heinzel_move_allow_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "shown": {
+            "description": "`shown` of the list you saw.",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Shown",
+            "type": "string"
+          },
+          "yes": {
+            "default": true,
+            "description": "false: leave all of it out.",
+            "title": "Yes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "heinzel",
+          "shown"
+        ],
+        "title": "heinzel_heinzel_move_allow_Input",
+        "type": "object"
+      },
+      "heinzel_heinzel_move_start_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection to the other workspace.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel",
+          "connection"
+        ],
+        "title": "heinzel_heinzel_move_start_Input",
+        "type": "object"
+      },
+      "heinzel_heinzel_move_stop_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel"
+        ],
+        "title": "heinzel_heinzel_move_stop_Input",
+        "type": "object"
+      },
+      "heinzel_heinzel_move_take_back_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel"
+        ],
+        "title": "heinzel_heinzel_move_take_back_Input",
+        "type": "object"
+      },
       "heinzel_indexed_conversation_search_Input": {
         "additionalProperties": false,
         "properties": {
@@ -46664,6 +48020,84 @@
           "entry_id"
         ],
         "title": "heinzel_pause_own_entry_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_move_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "Those you ticked.",
+            "items": {
+              "$ref": "#/components/schemas/KnownLine"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "version": {
+            "default": "",
+            "description": "The `version` you saw, empty for none; refused if it changed.",
+            "maxLength": 64,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "heinzel_person_profile_move_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_save_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "The whole text in Markdown; empty for none.",
+            "maxLength": 40000,
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "description": "The `version` you saw, empty for none; refused if it changed.",
+            "maxLength": 64,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "heinzel_person_profile_save_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_take_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "of": {
+            "$ref": "#/components/schemas/FileOf",
+            "description": "Which of the two files."
+          }
+        },
+        "required": [
+          "of"
+        ],
+        "title": "heinzel_person_profile_take_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_undo_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "default": "",
+            "description": "The `version` you saw, empty for none; refused if it changed.",
+            "maxLength": 64,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "heinzel_person_profile_undo_Input",
         "type": "object"
       },
       "heinzel_prepare_connected_read_set_review_Input": {
@@ -47850,6 +49284,19 @@
       "heinzel_save_job_Input": {
         "additionalProperties": false,
         "properties": {
+          "ask_first": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A command that is asked before each run and can say no; empty: none. Left out: as before.",
+            "title": "Ask First"
+          },
           "at": {
             "anyOf": [
               {
@@ -47880,6 +49327,25 @@
             "description": "With clock times, like mon; empty: every day.",
             "title": "Days"
           },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks in every run, low to max; goes with `model`, or alone.",
+            "title": "Effort"
+          },
           "every_minutes": {
             "anyOf": [
               {
@@ -47900,6 +49366,21 @@
             "title": "First",
             "type": "string"
           },
+          "fixed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. Left out: as before. Another value waits for a press in the app.",
+            "title": "Fixed"
+          },
           "job_id": {
             "default": "",
             "description": "The job this replaces; empty: a new one.",
@@ -47912,6 +49393,46 @@
             "description": "And not after this one, like 22:00.",
             "title": "Last",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.",
+            "title": "Model"
+          },
+          "not_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up for whenever it can be. Left out: as before.",
+            "title": "Not After"
+          },
+          "of_month": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of days: days of each month, like 1, 15, last, last fri or first workday; `none`: every day. Left out: as before, unless you name days.",
+            "title": "Of Month"
           },
           "saw": {
             "default": 0,
@@ -48650,6 +50171,32 @@
         "title": "heinzel_skill_bring_in_Input",
         "type": "object"
       },
+      "heinzel_skill_deleted_there_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "description": "Keep them, here and on your other Macs; else they go here too.",
+            "title": "Keep",
+            "type": "boolean"
+          },
+          "names": {
+            "description": "The skills with `leaving`, as you saw them.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names",
+          "keep"
+        ],
+        "title": "heinzel_skill_deleted_there_Input",
+        "type": "object"
+      },
       "heinzel_skill_drop_Input": {
         "additionalProperties": false,
         "properties": {
@@ -48826,6 +50373,13 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "version": {
+            "default": 0,
+            "description": "The version you saw; refused if another one counts by now. 0: whichever.",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -49423,6 +50977,33 @@
           "shown"
         ],
         "title": "heinzel_workspace_accept_Input",
+        "type": "object"
+      },
+      "heinzel_workspace_allow_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "on": {
+            "description": "false: stop it; what has arrived there stays there.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "what": {
+            "$ref": "#/components/schemas/Together",
+            "description": "The same skills on both, or Heinzels that move."
+          }
+        },
+        "required": [
+          "connection",
+          "what",
+          "on"
+        ],
+        "title": "heinzel_workspace_allow_Input",
         "type": "object"
       },
       "heinzel_workspace_chats_let_Input": {
@@ -51761,7 +53342,7 @@
     },
     "/heinzel/answer-ask": {
       "post": {
-        "description": "Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.\n\nRaises:\n    HeinzelError: If it isn't you in the app, or the question is closed or changed.",
+        "description": "Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.\n\nA yes to a folder waits up to a minute, while the Mac hz runs on asks for your finger or password.\n\nRaises:\n    HeinzelError: If it isn't you in the app, you did not confirm it, or the question is closed or changed.",
         "operationId": "heinzel_answer_ask",
         "requestBody": {
           "content": {
@@ -55364,6 +56945,217 @@
         ]
       }
     },
+    "/heinzel/heinzel-move": {
+      "get": {
+        "description": "Show where a Heinzel lives and how far its move is.\n\nRaises:\n    HeinzelError: If it isn't you.",
+        "operationId": "heinzel_heinzel_move",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "heinzel",
+            "required": true,
+            "schema": {
+              "title": "Heinzel",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show where a Heinzel lives and how far its move is.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-allow": {
+      "post": {
+        "description": "Give a Heinzel that moved here again what it was allowed where it lived before.\n\nRaises:\n    HeinzelError: If it isn't your press, or the list is another one by now.",
+        "operationId": "heinzel_heinzel_move_allow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_allow_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a Heinzel that moved here again what it was allowed where it lived before.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-start": {
+      "post": {
+        "description": "Let a Heinzel move to another of your workspaces, with its chats, jobs and notes.\n\nRaises:\n    HeinzelError: If it isn't your press, or it can't move there now.",
+        "operationId": "heinzel_heinzel_move_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_start_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a Heinzel move to another of your workspaces, with its chats, jobs and notes.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-stop": {
+      "post": {
+        "description": "Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet.\n\nRaises:\n    HeinzelError: If it isn't your press, or it is not on its way.",
+        "operationId": "heinzel_heinzel_move_stop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_stop_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-take-back": {
+      "post": {
+        "description": "Say that a Heinzel does not live in the other workspace, after the connection was cut half way.\n\nRaises:\n    HeinzelError: If it isn't your press, or the other workspace can still say it.",
+        "operationId": "heinzel_heinzel_move_take_back",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_take_back_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say that a Heinzel does not live in the other workspace, after the connection was cut half way.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/home": {
       "get": {
         "description": "Show on which Mac a Heinzel lives, in which town, and since when.",
@@ -55499,6 +57291,127 @@
           }
         },
         "summary": "Show recent private exact-result comparisons from approved reads, without source contents.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/job-model": {
+      "get": {
+        "description": "Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.",
+        "operationId": "heinzel_job_model",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The job; empty: one it doesn't have yet.",
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "The job; empty: one it doesn't have yet.",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Look at this simple choice for it.",
+            "in": "query",
+            "name": "thinking",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "quick",
+                    "normal",
+                    "thorough"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Look at this simple choice for it.",
+              "title": "Thinking"
+            }
+          },
+          {
+            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.",
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.",
+              "title": "Model"
+            }
+          },
+          {
+            "description": "How hard it thinks in every run, low to max; goes with `model`, or alone.",
+            "in": "query",
+            "name": "effort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How hard it thinks in every run, low to max; goes with `model`, or alone.",
+              "title": "Effort"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobModelView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.",
         "tags": [
           "heinzel"
         ]
@@ -57778,6 +59691,240 @@
         ]
       }
     },
+    "/heinzel/person-profile": {
+      "get": {
+        "description": "Show what you want of every Heinzel: your taste, your tone, what to leave out.",
+        "operationId": "heinzel_person_profile",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show what you want of every Heinzel: your taste, your tone, what to leave out.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-found": {
+      "get": {
+        "description": "Say whether Claude Code or Codex has a file of what you want of it, without reading one.",
+        "operationId": "heinzel_person_profile_found",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundFiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether Claude Code or Codex has a file of what you want of it, without reading one.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-lines": {
+      "get": {
+        "description": "List what your Heinzels noted about you, each on its own page.",
+        "operationId": "heinzel_person_profile_lines",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnownLines"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List what your Heinzels noted about you, each on its own page.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-move": {
+      "post": {
+        "description": "Move what your Heinzels noted about you into your profile, so that all of them know it.",
+        "operationId": "heinzel_person_profile_move",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_move_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move what your Heinzels noted about you into your profile, so that all of them know it.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-save": {
+      "post": {
+        "description": "Write your profile; every Heinzel goes by it from its next answer on.",
+        "operationId": "heinzel_person_profile_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_save_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write your profile; every Heinzel goes by it from its next answer on.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-take": {
+      "post": {
+        "description": "Read one of these files for the field of your profile; nothing is saved.",
+        "operationId": "heinzel_person_profile_take",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_take_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakenFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read one of these files for the field of your profile; nothing is saved.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-undo": {
+      "post": {
+        "description": "Take the last change of your profile back.",
+        "operationId": "heinzel_person_profile_undo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_undo_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take the last change of your profile back.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/personal-artifacts": {
       "get": {
         "description": "List local principal-submitted file associations without accessing the provider.",
@@ -59531,7 +61678,7 @@
     },
     "/heinzel/save-job": {
       "post": {
-        "description": "Give a Heinzel a job, or write one anew; it counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
+        "description": "Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
         "operationId": "heinzel_save_job",
         "requestBody": {
           "content": {
@@ -59565,7 +61712,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Give a Heinzel a job, or write one anew; it counts at once.",
+        "summary": "Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.",
         "tags": [
           "heinzel"
         ]
@@ -60519,6 +62666,48 @@
         ]
       }
     },
+    "/heinzel/skill-deleted-there": {
+      "post": {
+        "description": "Say what happens here with skills that were deleted on another of your Macs.",
+        "operationId": "heinzel_skill_deleted_there",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_skill_deleted_there_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelSkills"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say what happens here with skills that were deleted on another of your Macs.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/skill-draft": {
       "get": {
         "description": "Read exact private skill draft files and requested sharing scope.",
@@ -60973,13 +63162,13 @@
         "operationId": "heinzel_skills",
         "parameters": [
           {
-            "description": "For the page of this Heinzel: without those that wait.",
+            "description": "For the page of this Heinzel: `learns` is about this one.",
             "in": "query",
             "name": "heinzel",
             "required": false,
             "schema": {
               "default": "",
-              "description": "For the page of this Heinzel: without those that wait.",
+              "description": "For the page of this Heinzel: `learns` is about this one.",
               "title": "Heinzel",
               "type": "string"
             }
@@ -62065,6 +64254,84 @@
         ]
       }
     },
+    "/heinzel/turns-compare": {
+      "get": {
+        "description": "Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.",
+        "operationId": "heinzel_turns_compare",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many days back.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "How many days back.",
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only chat, job or helper; empty: all of them.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "chat",
+                    "job",
+                    "helper"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only chat, job or helper; empty: all of them.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnsCompared"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/undo-change": {
       "post": {
         "description": "Take one change back; the old words, times or look count again at once.",
@@ -62335,6 +64602,48 @@
           }
         },
         "summary": "Say yes to the workspace that used your code.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/workspace-allow": {
+      "post": {
+        "description": "Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.\n\nRaises:\n    HeinzelError: If it isn't your press, or that workspace gets only what you hand over.",
+        "operationId": "heinzel_workspace_allow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_workspace_allow_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.",
         "tags": [
           "heinzel"
         ]

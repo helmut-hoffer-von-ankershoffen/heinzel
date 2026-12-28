@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._message_names",
     "heinzel.modules.heinzel._other_heinzels",
+    "heinzel.modules.heinzel._this_mac",
 ]
 
 import contextlib
@@ -49,6 +50,7 @@ from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._message_names import Names
 from heinzel.modules.heinzel._mood import Happened, Kind
 from heinzel.modules.heinzel._other_heinzels import Others
+from heinzel.modules.heinzel._this_mac import all_of_it, look_ahead
 from heinzel.services.core._computer import computer_name
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -83,6 +85,9 @@ KINDS: Final = {"rain": "wet", "drizzle": "wet", "snow": "snow", "thunder": "sto
 """The kinds of weather; everything else is dry."""
 _NEARLY: Final = 0.8
 """From which part of its day a Heinzel hears that its limit is near."""
+_NOT_IN_THE_TALK: Final = ("used_today", "power", "your_mac")
+"""What is wrong a minute later, and the line would stay: a real AI repeated it. Its Mac and its power stand in the line
+of their own that every turn has anew (`_runs_on`)."""
 _ENOUGH: Final = "there is enough again"
 _LOW: Final = 20
 """Below how many percent a battery is nearly empty."""
@@ -143,6 +148,7 @@ def look_around(kernel: "Kernel | None", crud: "SessionCrud") -> None:
     """Have the sheet read again when it isn't fresh. This returns at once and never raises."""
     if kernel is None:
         return
+    look_ahead()
     try:
         whose = _whose(crud)
     except Exception as exc:  # noqa: BLE001 - as below: the talk goes on
@@ -324,7 +330,10 @@ def sensed(
         told["lives_on"] = {what: said for what, said in home.items() if said}
         if tokens := (sheet.tokens or {}).get(session):  # none yet, or not counted yet
             used["tokens"] = tokens
-    return told | _moving(sheet, session, events, message) | {"used_today": used}
+    mac, moving = all_of_it(now), _moving(sheet, session, events, message)
+    if power := mac.pop("power", ""):
+        moving["power"] = power
+    return told | moving | {"your_mac": mac, "used_today": used}
 
 
 def _not_of_another(computer: str, person: str) -> str:
@@ -388,10 +397,15 @@ def senses_told(
     known = heard(before)
     if known.get("day") != f"{crud.clock().astimezone():%Y-%m-%d}":
         told = sensed(crud, session, events, message)
-        told.pop("used_today")  # the line stays in the talk, and this is wrong a minute later: a real AI repeated it
     else:
         told = news(_moving(sheet, session, events, message), known)
+    told = _to_stay(told)
     return SENSED + json.dumps(told, ensure_ascii=False) if told else None
+
+
+def _to_stay(told: dict[str, Any]) -> dict[str, Any]:
+    """What of it may stand in a line that stays in the talk."""
+    return {what: said for what, said in told.items() if what not in _NOT_IN_THE_TALK}
 
 
 def matters_now(crud: "SessionCrud", session: str) -> dict[str, Any]:
@@ -449,8 +463,7 @@ def on_waking(kernel: "Kernel | None", crud: "SessionCrud", session: str) -> lis
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         if kernel is not None and _sheet(crud, FRESH) is None:
             _kept[_whose(crud)] = read_sheet(kernel, crud)
-        told = sensed(crud, session, crud.repository.control_read(session).events, "")
-        told.pop("used_today")
+        told = _to_stay(sensed(crud, session, crud.repository.control_read(session).events, ""))
         return [SENSED + json.dumps(told, ensure_ascii=False)]
     return []
 

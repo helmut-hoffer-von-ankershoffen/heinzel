@@ -9,7 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import takewhile
 from typing import Any, Final, cast
@@ -60,8 +60,9 @@ class Written:
 
     @property
     def written_in(self) -> str:
-        """The workspace it was written in; empty: this one."""
-        return str(self.event.data.get("written_in") or (self.by.workspace if self.by is not None else ""))
+        """The workspace it was written in; empty: this one. Its writer may have moved since."""
+        by = cast("dict[str, Any] | None", self.event.data.get("by"))
+        return str(self.event.data.get("written_in") or (by or {}).get("workspace") or "")
 
     @property
     def topics(self) -> frozenset[str]:
@@ -268,11 +269,19 @@ class MessageFacts:
                     self._reach(message, ("", woken.heinzel), event, said)
             case "message.held":
                 self.held[str(data["heinzel"])] = Held(str(data["why"]), datetime.fromisoformat(str(data["until"])))
+            case _:
+                self._elsewhere(event.kind, data)
+
+    def _elsewhere(self, kind: str, data: dict[str, Any]) -> None:
+        """The same for what is about another workspace."""
+        match kind:
             case "message.told-back":
                 place = str(data["workspace"]), str(data["heinzel"])
                 state, over = cast("State", data["state"]), data.get("over") is True
                 self.told_back.add((message := str(data["message"]), place, state, over))
                 self._tells(message, place)
+            case "message.moved":
+                self._move((str(data["was"]), str(data["heinzel"])), str(data["now"]), str(data.get("name", "")))
             case "message.carried":
                 message, where = str(data["message"]), str(data["workspace"])
                 self.carried.add((message, where))
@@ -298,7 +307,12 @@ class MessageFacts:
         self.reached[written.key] = {
             each.place: Reached(to=each, state="arrived" if each.here else "sent", at=event.ts) for each in to
         }
+        for came in map(Reached.model_validate, data.get("reached") or []):  # it came along with who wrote or read it
+            self.reached[key][came.to.place] = came
+            self.told_back.add((key, came.to.place, came.state, came.over))
         for each in to:
+            if self.reached[key][each.place].state != "arrived":
+                continue
             if each.here and written.key not in (waits := self.unread.get(each.heinzel, ())):
                 self.unread[each.heinzel] = (*waits, written.key)
         if not written.written_in:
@@ -341,6 +355,35 @@ class MessageFacts:
             waits.pop((key, place), None)
         else:
             waits[key, place] = None
+
+    def _move(self, place: Place, to: str, name: str) -> None:
+        """Let all that is by or for this Heinzel lead to where it lives now."""
+
+        def there(each: Address) -> Address:
+            return each.model_copy(update={"workspace": to, "workspace_name": name}) if each.place == place else each
+
+        goes = to, place[1]
+        those = [each.key for each in self.about(place)]
+        for key in those:
+            each = self.written[key]
+            by = there(each.by) if each.by is not None else None
+            self.written[key] = replace(each, by=by, to=tuple(map(there, each.to)))
+            self.reached[key] = {
+                there(one.to).place: one.model_copy(update={"to": there(one.to)}) for one in self.reached[key].values()
+            }
+            if each.written_in:
+                self.untold.get(each.written_in, {}).pop((key, place), None)
+                self._tells(key, goes)
+            else:
+                self._leaves(key)
+        both = {*those, *(each.key for each in self.about(goes))}
+        ordered = sorted(both, key=lambda key: self.written[key].number)
+        self.linked.pop(("about", "/".join(place)), None)
+        self.linked["about", "/".join(goes)] = Growing(ordered, len(ordered))
+        for workspace, heinzel in (place, goes):
+            if not workspace:
+                mine = [key for key in ordered if self.written[key].is_for(heinzel)]
+                self.unread[heinzel] = tuple(key for key in mine if self.reached[key]["", heinzel].state == "arrived")
 
     def _reach(self, message: str, place: Place, event: SessionEvent, data: dict[str, Any]) -> None:
         readers = self.reached.get(message, {})

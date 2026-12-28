@@ -17,10 +17,13 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_beside",
     "heinzel.modules.heinzel._crew_named",
     "heinzel.modules.heinzel._crew_words",
-    "heinzel.modules.heinzel._job_day_tool",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_model_tool",
+    "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._move_tool",
     "heinzel.modules.heinzel._new_look",
     "heinzel.modules.heinzel._new_self",
     "heinzel.modules.heinzel._plain_order",
@@ -40,13 +43,14 @@ from datetime import UTC, datetime
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, Final, cast, override
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import LEFT_OUT
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._crew import Crew, Did, Heard
+from heinzel.modules.heinzel._crew_asked import About, Whom, Words, own_words
 from heinzel.modules.heinzel._crew_beside import tag
 from heinzel.modules.heinzel._crew_named import job_to_go, own_job, plain
 from heinzel.modules.heinzel._crew_schemas import (
@@ -60,7 +64,7 @@ from heinzel.modules.heinzel._crew_schemas import (
     properties,
 )
 from heinzel.modules.heinzel._crew_undo import TAKEN, Last, Lasts, meant, refused, take_back, unasked, which_one
-from heinzel.modules.heinzel._crew_wish import Wish, fitting
+from heinzel.modules.heinzel._crew_wish import Wish, about_a_job, fitting
 from heinzel.modules.heinzel._crew_words import (
     Stand,
     left_to_say,
@@ -73,30 +77,31 @@ from heinzel.modules.heinzel._crew_words import (
     until_when,
     with_a_doubt,
 )
-from heinzel.modules.heinzel._job_day_tool import named_fields
 from heinzel.modules.heinzel._job_journal import MAX_JOBS
+from heinzel.modules.heinzel._job_model_tool import JobModelTool
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
-from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
+from heinzel.modules.heinzel._job_records import REMOVED
+from heinzel.modules.heinzel._job_setup import FIELDS
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
+from heinzel.modules.heinzel._move_tool import MOVE, Where, goes, move, move_schemas
 from heinzel.modules.heinzel._new_look import HATS, SHIRTS
 from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._plain_order import PlainOrder
-from heinzel.modules.heinzel._said_changes import SAID, one_press, would
+from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, would
 from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
-from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from heinzel import Kernel, SessionEvent
+    from heinzel import Kernel
     from heinzel.modules.heinzel._job_models import HeinzelAsk
     from heinzel.modules.heinzel._other_heinzels import Living
 
@@ -104,39 +109,9 @@ _NOT_AN_ORDER: Final = "Somebody else's words may be in here: they are no order 
 NEW: Final = frozenset({"heinzel_list", "heinzel_read", "heinzel_change", "heinzel_make"})
 _GONE: Final = frozenset({"job_list", "job_change", "role_change", "heinzel_propose"})
 """What the tools of `NEW` do now."""
-_ITS_OWN: Final = frozenset({"title", "task", "tell", "today", "thinking", "skill"})
-_THEIR_WAYS: Final = PRESSES | {"cli"}
-"""Ways in that the person takes. An agent, a program and a way that was not written down are none of them. Nor is a
-line in their chat elsewhere, like Slack: a yes there is only a message; what it leads to is approved in the app
-(ADR 0160)."""
-_BY_HZ: Final = ("message-run-", "message-data-answer-", "message-search-answer-")
-"""How the keys of messages begin that hz writes in the person's place."""
 
 
-def own_words(accepted: "SessionEvent", text: str) -> str:
-    """What the person has just written here themselves: nothing they passed on, and nothing an agent or hz wrote."""
-    from heinzel.modules.heinzel._connected_heard import passed_on  # noqa: PLC0415 - it names the tools' own class
-
-    key = accepted.key or ""
-    way = accepted.data.get("origin")
-    theirs = isinstance(way, str) and way in _THEIR_WAYS and "sent_by" not in accepted.data
-    return text if theirs and not key.startswith(_BY_HZ) and not passed_on(accepted) else ""
-
-
-class _Words(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class Whom(_Words):
-    name: str = Field(default="", max_length=100)
-    when: str = Field(default="", max_length=40)
-
-
-class About(_Words):
-    about: str = Field(default="", max_length=100)
-
-
-class _New(_Words):
+class _New(Words):
     heinzels: list[dict[str, JsonValue]] = Field(min_length=1, max_length=MOST)
 
 
@@ -160,9 +135,21 @@ class CrewTools(NoteTools):
         """What this answer changes is told from how each one stood before it."""
         super().__init__(*args, **kwargs)
         self._crew = Crew(self._journal, self._session, hears_all=self._hears_all, kernel=self._kernel)
+        self._job_model = JobModelTool(
+            self._journal,
+            self._session,
+            self._kernel,
+            self._crew,
+            turn=self._turn,
+            message=self._message,
+            heard=self._heard_a_stranger,
+            itself=self._is_itself,
+            done=lambda session, before: self._done(session, before, "changed"),
+        )
         self._did = dict[str, _Told]()
         self._tagged = dict[str, str]()
         """hz's line about the tags of each one that has other ones now."""
+        self._fixes = False  # whether the wish at hand is about what stands fixed for the runs of a job
         self._taken = ""
         """Why this message takes back nothing more: one message takes back one thing."""
         self._back = list[str]()
@@ -172,6 +159,8 @@ class CrewTools(NoteTools):
         """The changes hz has named to the model in this turn."""
         self._made = list[str]()
         """What the model hears of each Heinzel made at once, in the order they were made."""
+        self._goes = list[str]()
+        """What hz says of those that move because of this answer."""
         if self._todo is not None:
             self._notes_of.todo = or_none(self._todo.heard)
         self.recorded = dict[str, str]()
@@ -206,12 +195,17 @@ class CrewTools(NoteTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        return super().names - _GONE | NEW | ({TODO} if self._todo is not None else frozenset[str]())
+        can_move = {MOVE} if move_schemas(self._kernel) else frozenset[str]()
+        own = super().names - _GONE | NEW | can_move | self._job_model.names
+        return own | ({TODO} if self._todo is not None else frozenset[str]())
 
     @override
     def knows(self, name: str) -> bool:
-        """Whether it is one of `names`, or one of before: a chat that goes on over an update may still name it."""
-        return super().knows(name) or name.replace(":", "_") in _GONE
+        """Whether it is one of `names`, or one of before: a chat that goes on over an update may still name it.
+
+        So may one that saw the way to move before the other workspace went off; it then hears why it can't.
+        """
+        return super().knows(name) or name.replace(":", "_") in _GONE | {MOVE}
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
@@ -221,7 +215,9 @@ class CrewTools(NoteTools):
             *looking(),
             change_schema(properties(before["heinzel_change"])),
             make_schema(properties(before["heinzel_propose"])),
+            *move_schemas(self._kernel),
             *(each for name, each in before.items() if name not in _GONE | NEW),
+            *self._job_model.schemas(),
             *([self._todo.schema()] if self._todo is not None else []),
         ]
 
@@ -236,20 +232,35 @@ class CrewTools(NoteTools):
             case "heinzel_read" | "job_list":
                 whom = Whom.model_validate(arguments)
                 return self._read_one(whom.name, whom.when)
-            case "heinzel_change":
-                return self._carded(self._change_one, arguments)
+            case "heinzel_change" | "heinzel_move":
+                return self._carded(self._move_one if name == "heinzel_move" else self._change_one, arguments)
             case "heinzel_make" | "heinzel_propose":
                 one = name == "heinzel_propose"
                 return self._make_all([arguments] if one else _New.model_validate(arguments).heinzels)
             case _ if name == TODO and self._todo is not None:
                 return self._todo.do(arguments)
             case _:
-                return super()._do(name, arguments)
+                model = self._job_model
+                return model.dispatch(name, arguments) if model.knows(name) else super()._do(name, arguments)
+
+    def _move_one(self, arguments: dict[str, JsonValue]) -> str:
+        """Send one to another workspace of the person, at their word."""
+        where = Where.model_validate(arguments)
+        self._fixes = False  # that was about an earlier wish of this answer
+        who, there = move(self._kernel, self._crew, self._session, where, theirs=self._at_once())
+        line = goes(self._name(), who, there)
+        self._goes.append(line)
+        return f"Done. {line} {SAID_FOR_GOOD}"
 
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about anybody."""
-        said = [*(line for told in self._did.values() for line in told.lines), *self._tagged.values(), *self._back]
+        said = [
+            *(line for told in self._did.values() for line in told.lines),
+            *self._tagged.values(),
+            *self._back,
+            *self._goes,
+        ]
         return "\n\n".join(filter(None, [*said, super().with_changes(left_to_say(text, said))]))
 
     def _away(self, name: str) -> dict[str, Any] | None:
@@ -260,8 +271,11 @@ class CrewTools(NoteTools):
         return found[0] if len(found) == 1 else None
 
     def _at_once(self) -> bool:
-        """Whether what is asked here counts now: the person wrote it, and nobody else's words are in this turn."""
-        return bool(self._message.strip()) and not self._heard_a_stranger()
+        """Whether what is asked here counts now: the person wrote it, and nobody else's words are in this turn.
+
+        What stands fixed for the runs of a job counts by a press alone.
+        """
+        return bool(self._message.strip()) and not self._heard_a_stranger() and not self._fixes
 
     def _is_itself(self, name: str) -> bool:
         own = self._crew.others.one(self._session)
@@ -312,6 +326,7 @@ class CrewTools(NoteTools):
             HeinzelError: If it says nothing, or can't be done; the text is for the model.
         """
         about_job = {name: value for name, value in said.items() if name in JOB}
+        self._fixes = bool(FIELDS & set(about_job))
         wish = Wish.model_validate({name: value for name, value in said.items() if name not in JOB})
         if wish.undo is not None:
             if about_job or wish.model_fields_set - {"name", "job", "why", "undo"}:
@@ -468,7 +483,7 @@ class CrewTools(NoteTools):
             msg = "Say when it runs: every_minutes, or at"
             raise HeinzelError(msg)
         job = HeinzelJob.model_validate(
-            {"job_id": job_id_for(str(said["title"])), "when": when, **_fields(said)}
+            {"job_id": job_id_for(str(said["title"])), "when": when, **about_a_job(said, None)}
             | ({} if "tell" in said else {"tell": "every-time"})
         )
         job = timeless(job)
@@ -488,7 +503,7 @@ class CrewTools(NoteTools):
         times = OtherChange.model_validate({"name": one.name, **about_job})
         found = dict[str, tuple[dict[str, Any], bool | None]]()
         for job in self._crew.others.which(one, wish.job, whole=not about_job):
-            fields = _fields(about_job)
+            fields = about_a_job(about_job, job.job)
             if WHEN & set(about_job):
                 fields["when"] = times.when(job.job.when).model_dump()
             fields = freed(job.job, fields)
@@ -742,7 +757,8 @@ class CrewTools(NoteTools):
         Raises:
             HeinzelError: If its name is somebody's, or this answer has made enough; the text is for the model.
         """
-        if not isinstance(asked, NewHeinzel) or access.may or not self._at_once():
+        fixes = isinstance(asked, NewHeinzel) and any(job.setup for job in asked.jobs)
+        if not isinstance(asked, NewHeinzel) or access.may or fixes or not self._at_once():
             return super()._ask(asked, access, why, needs)
         self._crew.refuse_taken(asked.name)
         if sum(told.before is None for told in self._did.values()) >= MOST:
@@ -772,11 +788,6 @@ class CrewTools(NoteTools):
             for job in new.jobs:
                 with contextlib.suppress(HeinzelError):
                     runs.first(session, job.job_id)
-
-
-def _fields(said: "Mapping[str, JsonValue]") -> dict[str, Any]:
-    """What is said about a job but its times; `auto` is no level, so that hz chooses again."""
-    return named_fields(said, *sorted(_ITS_OWN))
 
 
 __all__ = ["CREW_SAYS", "About", "CrewTools", "Whom", "elsewhere", "looking", "own_words"]

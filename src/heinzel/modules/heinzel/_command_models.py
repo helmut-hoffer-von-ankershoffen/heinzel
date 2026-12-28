@@ -78,6 +78,8 @@ class Command(BaseModel):
     """The folder of its person it may change beside `Files`; empty when there is none."""
     looks: str = ""
     """The folder of its person it may only read; empty when there is none."""
+    alone: bool = False
+    """Whether it belongs to a job in a folder: it reaches `given` and nothing else, not the shared files either."""
     lost: bool = False
     """Whether hz can't read what was written down of it. Then it counts as one that may do and has seen everything."""
     turn: str = ""

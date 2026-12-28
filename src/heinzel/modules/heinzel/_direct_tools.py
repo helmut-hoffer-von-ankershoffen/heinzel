@@ -97,7 +97,7 @@ OWN_READS: Final = frozenset(
     }
 )
 """The turn's own tools that only read (`use_tool`); every other one leaves a suggestion for the person."""
-_LOOKS_UP: Final = frozenset({"transcript_read", "transcript_search", "transcript_timeline"})
+_LOOKS_UP: Final = frozenset({"transcript_read", "transcript_search", "transcript_timeline", "turns_compare"})
 """Those with a name of their own that only read, and can always be asked again."""
 EXTERNAL: Final = "mcp__external__"
 """How the tools that reach servers outside hz are named."""

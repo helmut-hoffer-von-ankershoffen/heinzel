@@ -1,12 +1,13 @@
 """The skills of your Heinzels in the app and at a terminal: look, write, take back, bring in, put away (ADR 0237).
 
-Only the person whose hz it is, never an agent. What a Heinzel does with skills are its tools (`_skill_kit`). A file of
-its own, which no published hz has loaded (ADR 0180).
+Only the person whose hz it is, never an agent. What a Heinzel does with skills are its tools (`_skill_kit`). From
+0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._skill_between",
     "heinzel.modules.heinzel._skill_folder",
     "heinzel.modules.heinzel._skill_models",
     "heinzel.modules.heinzel._skill_shelf",
@@ -22,6 +23,7 @@ from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.modules.heinzel._job_operations import owner_only
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.modules.heinzel._skill_folder import from_place, given
 from heinzel.modules.heinzel._skill_models import HeinzelSkills, SkillShown
 from heinzel.modules.heinzel._skill_shelf import ChangedMeanwhileError, Known, SkillShelf, print_of
@@ -56,7 +58,7 @@ def register_skill_operations(module: Module) -> None:
         kernel: Kernel,
         service: SessionCrud,
         heinzel: Annotated[
-            str, Field(max_length=100, description="For the page of this Heinzel: without those that wait.")
+            str, Field(max_length=100, description="For the page of this Heinzel: `learns` is about this one.")
         ] = "",
         away: Annotated[bool, Field(description="What is in the trash instead; it stays there for 30 days.")] = False,
     ) -> HeinzelSkills:
@@ -127,10 +129,18 @@ def _register_writing(module: Module) -> None:
         return shown(service, shelf, known)
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
-    def skill_undo(current: CurrentUser, kernel: Kernel, service: SessionCrud, name: Which) -> SkillShown:
+    def skill_undo(
+        current: CurrentUser,
+        kernel: Kernel,
+        service: SessionCrud,
+        name: Which,
+        version: Annotated[
+            int, Field(ge=0, description="The version you saw; refused if another one counts by now. 0: whichever.")
+        ] = 0,
+    ) -> SkillShown:
         """Take the last change of a skill back; taking back the first one puts it into the trash."""
         shelf = _shelf(current, kernel)
-        return shown(service, shelf, shelf.undo(_YOU, _any(shelf, name)))
+        return shown(service, shelf, shelf.undo(_YOU, _any(shelf, name), version))
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
     def skill_back_to(
@@ -233,6 +243,21 @@ def _register_the_trash(module: Module) -> None:
         shelf = _shelf(current, kernel)
         shelf.drop(shelf.named(name, "retired"))
         return listed(kernel, service, shelf, away=True, heinzel="")
+
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
+    def skill_deleted_there(
+        current: CurrentUser,
+        kernel: Kernel,
+        service: SessionCrud,
+        names: Annotated[
+            list[str], Field(min_length=1, max_length=1000, description="The skills with `leaving`, as you saw them.")
+        ],
+        keep: Annotated[bool, Field(description="Keep them, here and on your other Macs; else they go here too.")],
+    ) -> HeinzelSkills:
+        """Say what happens here with skills that were deleted on another of your Macs."""
+        shelf = _shelf(current, kernel)
+        SkillsBetween(kernel).decide(names, keep=keep)
+        return listed(kernel, service, shelf, away=False, heinzel="")
 
 
 __all__ = ["register_skill_operations"]

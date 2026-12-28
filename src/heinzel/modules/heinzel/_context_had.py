@@ -2,8 +2,8 @@
 
 The talk is in the journal already, so of each message only its place, its length and a fingerprint are kept. hz's own
 words and the tools are the same from one answer to the next: each text is kept once, under its fingerprint, and the
-answers that had it name it. What a person may take away elsewhere, such as a note, is not copied: its length and name
-stay, and a reader sees it as it is today. The runs of jobs are not kept at all.
+answers that had it name it. What a person may take away elsewhere, such as a note or their profile, is not copied: its
+length and the name of a note stay, and a reader sees the note as it is today. The runs of jobs are not kept at all.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._summed_ahead",
@@ -31,6 +32,7 @@ from pydantic import Field, JsonValue, ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._beside import BESIDE, beside_key, lines_of
 from heinzel.modules.heinzel._context_kept import ANSWERING, Measured, Place
+from heinzel.modules.heinzel._person_profile import BEGINS
 from heinzel.modules.heinzel._rewind import still_told
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._summed_ahead import in_use
@@ -53,7 +55,7 @@ _SUMMARY: Final = "summary_of_older_messages"
 _NOTES: Final = frozenset({"notes", "learned"})
 """What a turn hears of notes: they are files of their person's, who may take them away, so no copy of them is kept."""
 
-type Whose = Literal["message", "beside", "summary", "content", "said", "notes", "unknown"]
+type Whose = Literal["message", "beside", "summary", "content", "said", "notes", "profile", "unknown"]
 
 
 class Words(BaseModel):
@@ -75,7 +77,8 @@ class Line(Words):
 
     whose: Whose = Field(
         description="`message` and `beside` are at `seq` in the journal, `summary` is the one written at `seq`, "
-        "`content` is what is in the file `id`, `said` is kept as words, and of `notes` and `unknown` nothing is kept."
+        "`content` is what is in the file `id`, `said` is kept as words, and of `notes`, "
+        "`profile` and `unknown` nothing is kept."
     )
     seq: int | None = Field(default=None, exclude_if=lambda value: value is None)
     id: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -207,6 +210,8 @@ class _Lines:
             fit = cast("list[dict[str, Any]]", said.get("fit", []))
             line.whose, line.id = "notes", str(role)
             line.names = [str(note.get("note", "")) for note in fit]
+        elif role == "system" and str(text).startswith(BEGINS):
+            line.whose = "profile"  # a file of its person's, too, who may empty it
         elif role == "system":
             line.whose = "said"
             self.words[line.sum] = raw

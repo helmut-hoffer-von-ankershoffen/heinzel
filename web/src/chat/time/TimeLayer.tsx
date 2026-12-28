@@ -33,7 +33,7 @@ const HOUR = 3_600_000;
 
 /** The date and the way back: small to look at, 44 px high to a finger. */
 const PILL =
-  "pointer-events-auto relative flex h-7 items-center gap-1 rounded-full border border-border bg-popover px-3 text-xs font-medium text-muted-foreground shadow-sm before:absolute before:inset-x-0 before:-inset-y-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "pointer-events-auto relative flex h-7 items-center gap-1 rounded-full border border-border bg-popover px-3 text-xs font-medium text-muted-foreground shadow-sm [&_svg]:size-3 before:absolute before:inset-x-0 before:-inset-y-2 hover:bg-popover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 type Quick = { words: string; go: () => void };
 
@@ -136,9 +136,10 @@ function DateButton({
   const at = useSyncExternalStore(spot.subscribe, () => axis.sections[sectionAt(axis, spot.now().place)]?.at);
   if (!at) return null;
   return (
-    <button
+    <Button
       ref={button}
       type="button"
+      variant="ghost"
       data-chat-date=""
       aria-expanded={open}
       aria-label={t("chatTime.date", { day: dayHeading(at, now, zone) })}
@@ -146,8 +147,8 @@ function DateButton({
       className={PILL}
     >
       {dayShort(at, now, zone)}
-      <ChevronDown aria-hidden className="size-3" />
-    </button>
+      <ChevronDown aria-hidden />
+    </Button>
   );
 }
 
@@ -157,16 +158,17 @@ function BackButton({ time }: { time: ChatTime }) {
   const back = useSyncExternalStore(spot.subscribe, () => spot.now().back);
   if (!back) return null;
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       aria-label={t("chatTime.back")}
       title={t("chatTime.back")}
       onClick={goBack}
       className={cn(PILL, "gap-1")}
     >
-      <Undo2 aria-hidden className="size-3" />
+      <Undo2 aria-hidden />
       {t("chatTime.back.short")}
-    </button>
+    </Button>
   );
 }
 

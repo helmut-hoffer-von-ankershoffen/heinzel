@@ -13,7 +13,9 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._helper_profile",
     "heinzel.modules.heinzel._long_turn",
     "heinzel.modules.heinzel._meant_tool",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._plugin_choice",
+    "heinzel.modules.heinzel._runs_on",
     "heinzel.modules.heinzel._talk_model",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_use",
@@ -36,7 +38,9 @@ from heinzel.modules.heinzel._engine import TurnAuthority, TurnDeps
 from heinzel.modules.heinzel._helper_profile import profile_text, profile_tools
 from heinzel.modules.heinzel._long_turn import answer_text, run_long_turn
 from heinzel.modules.heinzel._meant_tool import MeantTool
+from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._plugin_choice import PluginTurnChoice
+from heinzel.modules.heinzel._runs_on import NamedAtWork, if_known, line_of
 from heinzel.modules.heinzel._talk_model import Wanted
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import TurnWork
@@ -52,6 +56,9 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._engine import EngineCheckpoint
     from heinzel.modules.heinzel._job_turn import JobTurn
     from heinzel.modules.heinzel._levels import LevelChoice
+    from heinzel.modules.heinzel._runs_on import RunsOn
+    from heinzel.modules.heinzel._session_models import BackendBinding
+    from heinzel.modules.heinzel._turn_use import TurnUse
     from heinzel.modules.heinzel._user_chat import UserChatService
 
 PACE: Final = TurnPace(requests=12, seconds=300.0, history_bytes=0, closing_seconds=60.0, request_seconds=240.0)
@@ -129,12 +136,14 @@ class Done:
     cost_usd: float | None = None
     """What its own requests cost, or are worth on a plan; None when not every one named a price."""
     billing: str = ""
+    used: "TurnUse | None" = None
+    """What its AI read and wrote, and the model as its provider names it."""
 
 
-def prompt_of(asked: Asked) -> str:
-    """The task, and what the Heinzel passed on."""
+def prompt_of(asked: Asked, here: str = "") -> str:
+    """The task, and what the Heinzel passed on; `here`: what this helper runs on, in one line before it."""
     passed = f"\n\nWhat the Heinzel passes on:\n{asked.context}" if asked.context else ""
-    return f"Your task:\n{asked.task}{passed}"
+    return "\n\n".join(filter(None, [here, f"Your task:\n{asked.task}{passed}"]))
 
 
 def chosen(caller: Caller, asked: Asked) -> "PluginTurnChoice | LevelChoice":
@@ -165,6 +174,7 @@ class _Model:
     """None for Claude Code."""
     hooks: tuple[Any, ...] = ()
     """What stands around its requests; on a key one of them holds them to the person's limits."""
+    binding: "BackendBinding | None" = None
 
 
 async def _model(caller: Caller, asked: Asked, meter: Any) -> _Model:  # noqa: ANN401 - a TurnMeter
@@ -176,12 +186,14 @@ async def _model(caller: Caller, asked: Asked, meter: Any) -> _Model:  # noqa: A
     chat, job = caller.chat, caller.job
     choice = await asyncio.to_thread(chosen, caller, asked)
     if isinstance(choice, PluginTurnChoice):
-        model, still, _, hook = await chat._plugin_model(choice, caller.verify, meter, job)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
-        return _Model(model, still, choice.offer.title or choice.offer.id, choice.effort or "", choice, (hook,))
-    model, still, _ = await chat._claude_model(  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
+        model, still, binding, hook = await chat._plugin_model(choice, caller.verify, meter, job)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
+        return _Model(
+            model, still, choice.offer.title or choice.offer.id, choice.effort or "", choice, (hook,), binding
+        )
+    model, still, binding = await chat._claude_model(  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
         meter, caller.verify, PACE.requests, PACE.seconds, job, slots_for=asked.id, level=choice
     )
-    return _Model(model, still, choice.model or "", choice.effort or "")
+    return _Model(model, still, choice.model or "", choice.effort or "", binding=binding)
 
 
 async def _web(caller: Caller, answers: _Model, meter: Any, rights: DataRights | None, hears: "Hears") -> list[Any]:  # noqa: ANN401 - as `_model`
@@ -254,6 +266,8 @@ class Hears:
     """The model and the effort it runs on."""
     keep: "Callable[[EngineCheckpoint], None]" = lambda _item: None
     """Keeps a copy of its work when it has ended, for its person to look at."""
+    on: "Callable[[RunsOn], None]" = lambda _runs: None
+    """All that is known of what it runs on; told just before `began`."""
 
 
 def _on_this_mac(caller: Caller, asked: Asked, rights: DataRights | None, hears: Hears) -> Done | None:
@@ -292,6 +306,10 @@ async def _on_its_ai(caller: Caller, asked: Asked, rights: DataRights | None, he
     meter = meter_of(chat._crud, caller.session, caller.turn, cause, chat._usage, caller.job)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
     answers = await _model(caller, asked, meter)
     model, hooks, plugin = answers.model, list(answers.hooks), answers.plugin is not None
+    runs = if_known(answers.binding, answers.plugin, chat.last_named)
+    if runs is not None:
+        hears.on(runs)
+        hooks.append(NamedAtWork(runs, meter))
     hears.began(answers.name, answers.effort)
     box = await asyncio.to_thread(caller.toolbox, rights)
     stopwork = TurnWork(ends=chat._ends() if chat._ends is not None else lambda: False)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
@@ -329,12 +347,17 @@ async def _on_its_ai(caller: Caller, asked: Asked, rights: DataRights | None, he
         ),
     )
     last = _Last(box, never=_keeps_nothing(caller))
+    profile = await asyncio.to_thread(profile_line, caller.kernel)
     async with stopwork.watching(hears.wanted_stop):
         ended = await run_long_turn(
             model,
             deps,
-            prompt_of(asked),
-            instructions=_HOW + who + (_LOOK_UP if web else "") + (" " + box.instructions if box is not None else ""),
+            prompt_of(asked, line_of(runs) if runs is not None else ""),
+            instructions=_HOW
+            + who
+            + (_LOOK_UP if web else "")
+            + (" " + box.instructions if box is not None else "")
+            + (f"\n{profile}" if profile else ""),
             pace=PACE,
             work=stopwork,
             limits=limits,
@@ -355,7 +378,7 @@ async def _on_its_ai(caller: Caller, asked: Asked, rights: DataRights | None, he
         state, words = "stopped", "Stopped."
     elif ended.ending is not None:
         state, words = "ended-by-hz", "It used up its time or its steps."
-    return Done(state, words, text, outside, private, meter.cost_usd, meter.billing or "")
+    return Done(state, words, text, outside, private, meter.cost_usd, meter.billing or "", meter.used)
 
 
 class _Last:

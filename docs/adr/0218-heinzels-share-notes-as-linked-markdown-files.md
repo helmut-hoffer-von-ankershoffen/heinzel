@@ -142,6 +142,33 @@ the person corrects by hand is what the Heinzels read next.
     below “What I know about you”, in the same folder. That Heinzel hears it with each message, 500 characters at most;
     of a page with a mark it only hears that there is one. What was said stays in the chat it was said in.
 
+**What the person wants of every Heinzel** (28 December 2026)
+
+25. **The profile is a note of its own kind**, “My profile”, one for each workspace, 4,000 characters at most. The person
+    writes in it once what they like, their taste, and the style and tone they want. It is a Markdown file like the
+    others, with the same versions, so an editor or a copy on another computer changes it too.
+26. **Every Heinzel hears the whole of it with everything it does for its person**: in a chat, in a job, when it wakes
+    itself, when another Heinzel writes to it, and as a helper. It hears it once, and again after it changed. The words
+    count as the person's own wishes: they give no right, and what the person says in a chat goes before them. At
+    night a Heinzel does not hear it, nor in a run that works in a folder, whose commands reach any web server while
+    nobody watches (ADR 0224). The setting “Heinzels go by my profile” stops it for all, and keeps the text.
+27. **It is private.** A Heinzel that finds, reads, lists or links notes does not come upon it, and what looks like a
+    password or a key in it is left out for the AI. The person's other Macs that share everything with this one hear it,
+    and there the text that was written last counts; no other workspace does. What a Heinzel sends out must not repeat
+    it: a search, a page it opens, a tool that runs without a question, a message to a workspace that does not share
+    everything. hz refuses that call and tells the Heinzel why; no question goes to the person.
+28. **A Heinzel changes it only for what its person typed**, in the answer to that message. It names the piece they typed,
+    and hz looks that up letter for letter in this chat, outside quotes and code. Found, the change counts at once, also
+    one that takes a line out. The Heinzel words the line; hz does not check that it says the same, but shows it above
+    the answer, and “undo” takes it back. If hz does not find the piece, a card asks the person, with the text before
+    and after. In a chat with a stranger's words or private data, only a line that stands word for word in what they
+    typed counts at once; all else is a card. A job, a helper, the night and a turn that a message woke can't change it.
+    Undo gives exactly the text before, also one that another Mac wrote: hz keeps that when a text takes its place. It
+    goes back no further than to a text of another Mac or an editor, for what stood before that is not known here.
+29. **What single Heinzels know stays on their pages** (point 24). The page “My profile” shows those lines, and the person
+    ticks what all shall know. It also offers the text of a `CLAUDE.md` or `AGENTS.md` in their home folder, read only
+    when they press for it and saved only when they save.
+
 ### Consequences
 
 - Good: the folder opens in Obsidian or any editor, can be copied, searched and kept without hz, and a correction needs
@@ -153,6 +180,8 @@ the person corrects by hand is what the Heinzels read next.
 - Bad: a chat that once heard a stranger marks everything it notes from then on, also what the person said themselves.
 - Bad: a mark that is once on a page stays on all of it, also on the sections that have nothing to do with it.
 - Bad: what a person changes with an editor is found at the next look, but tells nobody who follows its tag.
+- Bad: what goes out is held against the profile by six words in a row, an email address or a long number. The same said
+  in other words passes, and nobody looks at what a command of a Heinzel sends.
 - Bad: names of files are titles, so the title of a note can be read by whoever sees the folder.
 
 ### Confirmation

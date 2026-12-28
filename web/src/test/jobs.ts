@@ -16,6 +16,11 @@ export const reads = (...kinds: Extract<May, { kind: "read" }>["data"][]): Acces
   may: kinds.map((data) => ({ kind: "read", data, answers: false })),
 });
 
+/** The blog's own folder, or only a copy of it. */
+export const inFolder = (rehearsal = false): Access => ({
+  may: [{ kind: "folder", folder: "/Users/ada/blog", rehearsal }],
+});
+
 /** The town library: a place whose tools Pip may use. */
 export const library = (more: Partial<Extract<May, { kind: "tools" }>> = {}): Extract<May, { kind: "tools" }> => ({
   kind: "tools",
@@ -34,11 +39,22 @@ export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({
   job_id: "job-blog-0001",
   title: "Look after the blog",
   task: "Look whether the blog is well: the page answers, no link is dead, and the last text went out. Say what needs me.",
-  when: { times: ["00:25", "07:25"], days: [], every_minutes: null, first: null, last: null, but: null },
+  when: {
+    times: ["00:25", "07:25"],
+    days: [],
+    every_minutes: null,
+    first: null,
+    last: null,
+    but: null,
+    of_month: null,
+    not_after: null,
+  },
   tell: "needs-you",
   today: false,
   thinking: null,
+  runs_on: null,
   skill: null,
+  setup: null,
   ...more,
 });
 
@@ -55,6 +71,8 @@ export const morning = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
       first: null,
       last: null,
       but: null,
+      of_month: null,
+      not_after: null,
     },
     ...more,
   });
@@ -65,7 +83,16 @@ export const talks = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
     job_id: "job-talks-0001",
     title: "Get my one-to-ones ready",
     task: "Look at what changed in the issues and at my calendar. Write me one question for each one-to-one.",
-    when: { times: ["08:00"], days: ["mon"], every_minutes: null, first: null, last: null, but: null },
+    when: {
+      times: ["08:00"],
+      days: ["mon"],
+      every_minutes: null,
+      first: null,
+      last: null,
+      but: null,
+      of_month: null,
+      not_after: null,
+    },
     ...more,
   });
 
@@ -77,6 +104,7 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   why: "You asked me twice this week what stands in your calendar. I can look before you wake up.",
   access: reads("calendar"),
   skill: null,
+  profile: null,
   heinzel: null,
   hears: null,
   wanted_by: null,
@@ -118,7 +146,16 @@ export const kuno: NewHeinzel = {
       job_id: "job-time-0001",
       title: "Tell the time",
       task: "Send me a notification with the current time.",
-      when: { times: [], days: [], every_minutes: 60, first: null, last: null, but: null },
+      when: {
+        times: [],
+        days: [],
+        every_minutes: 60,
+        first: null,
+        last: null,
+        but: null,
+        of_month: null,
+        not_after: null,
+      },
       tell: "every-time",
     }),
   ],
@@ -142,7 +179,16 @@ export const helga: NewHeinzel = {
     morning({
       title: "Morning brief",
       task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
-      when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null, but: null },
+      when: {
+        times: ["07:00"],
+        days: [],
+        every_minutes: null,
+        first: null,
+        last: null,
+        but: null,
+        of_month: null,
+        not_after: null,
+      },
       tell: "never",
       today: true,
     }),
@@ -191,6 +237,7 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   zone: "Europe/Berlin",
   home: "/Users/ada",
   readable: ["work-items", "calendar"],
+  folders: false,
   sources: [],
   ...more,
 });

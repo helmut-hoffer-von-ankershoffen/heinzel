@@ -7,13 +7,14 @@ import pytest
 from pydantic_ai.tools import ToolDefinition
 
 from heinzel import HeinzelError, __version__
-from heinzel.modules.heinzel import _context_text
+from heinzel.modules.heinzel import _context_text, _interactive_turn
 from heinzel.modules.heinzel._chat_rules import Rules
 from heinzel.modules.heinzel._context_had import HAD, WORDS, had_by, note_heard, tools_text
 from heinzel.modules.heinzel._context_kept import ANSWERING
 from heinzel.modules.heinzel._context_operations import person_only
 from heinzel.modules.heinzel._context_text import ContextReader
 from heinzel.modules.heinzel._first_word import first_word_after, hears_first_word
+from heinzel.modules.heinzel._person_profile import BEGINS
 from heinzel.modules.heinzel._rewind_operations import Rewinds
 from heinzel.modules.heinzel._tool_words import ToolWords
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -81,6 +82,17 @@ def test_the_journal_holds_no_second_copy_of_the_talk_and_one_of_the_rules(chat)
     assert len(words) == len(set(words))
     had = [had_by(chat.crud, chat.session, chat.events(HAD), interactive_turn_id(f"turn-{n}")) for n in (1, 2)]
     assert had[0].rules.sum == had[1].rules.sum
+
+
+def test_the_profile_of_the_person_is_not_copied_into_the_chat(chat, monkeypatch):
+    """They may empty it, and then no chat still holds it."""
+    front, wants = _interactive_turn.in_front, f"{BEGINS}Nele likes short answers."
+    monkeypatch.setattr(_interactive_turn, "in_front", lambda *notes: front(*notes, wants))
+    chat.turn(1)
+    assert any("Nele likes" in each for each in chat.sent_lines()), "the AI had it"
+    kept = [json.dumps(chat.crud.read_body(chat.session, each)) for each in chat.events(WORDS) + chat.events(HAD)]
+    assert not any("Nele likes" in each for each in kept)
+    assert None in [item.ref for item in part(chat.reader("turn-1").of_answer(), "itself").items]
 
 
 def test_the_rules_are_those_the_answer_had(chat):

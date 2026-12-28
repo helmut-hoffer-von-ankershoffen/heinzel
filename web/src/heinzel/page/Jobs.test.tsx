@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import type { HeinzelJob, HeinzelJobs } from "@/heinzel/jobs/types";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { heinzelJobs, job, morning, pip, run, talks, view } from "@/test/jobs";
+import { heinzelJobs, inFolder, job, morning, pip, reads, run, talks, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { HelpsWith } from "./HelpsWith";
 import { Timetable } from "./Timetable";
@@ -18,6 +18,8 @@ type Saved = {
   every_minutes?: number;
   first?: string;
   last?: string;
+  of_month?: string[];
+  not_after?: string;
 } & Omit<HeinzelJob, "when">;
 
 /** The two parts of the page that show and change them. */
@@ -47,8 +49,26 @@ function show(start: HeinzelJobs, more: Record<string, unknown> = {}, retired = 
     "/api/heinzel/save-job": async (request: Request) => {
       const body = (await request.clone().json()) as Saved;
       saved.push(body);
-      const { session_id: _, at = [], days = [], every_minutes = null, first, last, ...rest } = body;
-      const when = { times: at, days, every_minutes, first: first || null, last: last || null } as HeinzelJob["when"];
+      const {
+        session_id: _,
+        at = [],
+        days = [],
+        every_minutes = null,
+        first,
+        last,
+        of_month: month,
+        not_after: latest,
+        ...rest
+      } = body;
+      const when = {
+        times: at,
+        days,
+        every_minutes,
+        first: first || null,
+        last: last || null,
+        not_after: latest || null,
+        of_month: month?.[0] === "none" ? null : month,
+      } as HeinzelJob["when"];
       const kept = { ...rest, when, job_id: rest.job_id || "job-new", title: rest.title || "Its first words" };
       const jobs = now.jobs.some((one) => one.job.job_id === kept.job_id)
         ? now.jobs.map((one) => (one.job.job_id === kept.job_id ? { ...one, job: kept } : one))
@@ -94,8 +114,9 @@ it("saves what is typed, at once and without a question, and keeps times that ar
   await userEvent.type(box, " Only look.");
   fireEvent.blur(box);
   expect(await screen.findByText("Saved")).toBeVisible();
-  const { when, ...rest } = job();
-  const times = { at: when.times, days: when.days, first: "", last: "" };
+  // What it runs on and what stands fixed are not said, for nobody chose them here: hz leaves both as they are.
+  const { when, runs_on: _, setup: __, ...rest } = job();
+  const times = { at: when.times, days: when.days, first: "", last: "", of_month: ["none"], not_after: "" };
   expect(saved).toEqual([
     { session_id: pip, ...rest, task: `${job().task} Only look.`, ...times, skill: "", saw: view().saved },
   ]);
@@ -122,12 +143,49 @@ it("changes the time, the notification and Today, each with nothing beside it (a
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ tell: "never", today: false }));
   await userEvent.click(screen.getByRole("switch", { name: "Also show it on my Today page" }));
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ tell: "never", today: true, at: ["06:30"] }));
-  const thinks = screen.getByRole("combobox", { name: "How hard it thinks" });
-  expect(thinks).toHaveDisplayValue("Auto");
-  await userEvent.selectOptions(thinks, "Thorough");
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: "thorough", today: true }));
-  await userEvent.selectOptions(thinks, "Auto");
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: null }));
+});
+
+it("puts a job on a day of the month with a latest start, and neither is lost by another change", async () => {
+  const { saved } = show(heinzelJobs({ jobs: [view({ job: morning() })] }));
+  await task("Prepare my day");
+  const when = screen.getByRole("combobox", { name: "When" });
+  await userEvent.selectOptions(when, "Once a month");
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ at: ["07:00"], days: [], of_month: ["1"], not_after: "" }));
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "On" }), "the last day");
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ of_month: ["last"] }));
+  await userEvent.click(screen.getByText("Short name, latest start, and what it runs on"));
+  const latest = screen.getByLabelText("If missed, start no later than");
+  fireEvent.change(latest, { target: { value: "09:00" } });
+  fireEvent.blur(latest);
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ of_month: ["last"], not_after: "09:00" }));
+  fireEvent.change(screen.getByLabelText("At"), { target: { value: "06:30" } });
+  fireEvent.blur(screen.getByLabelText("At"));
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ at: ["06:30"], of_month: ["last"], not_after: "09:00" }));
+  await userEvent.selectOptions(when, "Every hour");
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ every_minutes: 60, of_month: ["none"], not_after: "" }));
+  expect(screen.queryByLabelText("If missed, start no later than")).toBeNull();
+});
+
+it("keeps days of the month that are none of the choices, and says what stands fixed for each run", async () => {
+  const fixed = job({
+    when: { ...morning().when, days: [], of_month: ["last fri"], not_after: "09:00" },
+    setup: { fixed: [{ name: "REHEARSAL", value: "1" }], ask_first: "tools/may-run" },
+  });
+  const { saved, container } = show(heinzelJobs({ jobs: [view({ job: fixed })] }));
+  expect(await screen.findByText(/On the last Friday of each month, if missed not after 09:00/)).toBeVisible();
+  const box = await task();
+  expect(screen.getByRole("combobox", { name: "When" })).toHaveDisplayValue(
+    "On the last Friday of each month at 07:00",
+  );
+  const stands = screen.getByRole("region", { name: "Fixed for each run" });
+  expect(stands).toHaveTextContent("REHEARSAL=1");
+  expect(stands).toHaveTextContent("If it says no, the run is left out:tools/may-run");
+  expect(stands).toHaveTextContent("tell Pip in the chat");
+  await userEvent.type(box, " Only look.");
+  fireEvent.blur(box);
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ of_month: ["last fri"], not_after: "09:00" }));
+  expect(saved.at(-1)).not.toHaveProperty("fixed"); // left out: hz keeps it
+  await expectAccessible(container);
 });
 
 it("gives it a job with one press, from a text and a time (leading a team)", async () => {
@@ -152,6 +210,8 @@ it("gives it a job with one press, from a text and a time (leading a team)", asy
       days: ["mon", "tue", "wed", "thu", "fri"],
       first: "",
       last: "",
+      of_month: ["none"],
+      not_after: "",
       tell: "every-time",
       today: false,
       thinking: null,
@@ -341,4 +401,20 @@ it("reads the end of a run also when the list of jobs heard of it first", async 
   expect(await said.findByText("It is working now.")).toBeVisible();
   expect(await said.findByText(/The blog is well\./, undefined, { timeout: 5_000 })).toBeVisible();
   expect(said.queryByText("It is working now.")).toBeNull();
+});
+
+it("stops a run in a folder with one press, and offers that for no other run", async () => {
+  const working = view({ last_run: run({ outcome: "running", report: "", seconds: null }) });
+  const answer = { session_id: pip, request_id: run().run_id, stopping: true, answer: null, finishing: [] };
+  const stop = { "/api/heinzel/stop-chat-turn": answer, "/api/heinzel/job-runs": () => [working.last_run] };
+  const { calls, unmount } = show(heinzelJobs({ jobs: [working], access: inFolder() }), stop);
+  await userEvent.click(await row());
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(await screen.findByRole("button", { name: "Stopping …" })).toBeDisabled();
+  const [call] = calls.filter(({ url }) => url.endsWith("/heinzel/stop-chat-turn"));
+  expect(await call?.json()).toEqual({ session_id: pip, request_id: run().run_id });
+  unmount();
+  show(heinzelJobs({ jobs: [working], access: reads("calendar") }), stop);
+  await userEvent.click(await row());
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
 });

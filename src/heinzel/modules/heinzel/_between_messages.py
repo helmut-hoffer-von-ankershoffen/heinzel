@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._between_neighbours",
     "heinzel.modules.heinzel._message_journal",
 ]
 
@@ -22,8 +23,9 @@ from typing import Annotated, Final, Literal, Protocol, Self, override
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._between import Between, only_a_name
+from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_models import MOST_PEOPLE, MOST_TAGS, Record, Tag, Taken, Wire
+from heinzel.modules.heinzel._between_neighbours import only_a_name
 from heinzel.modules.heinzel._between_store import Connection
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import MAX_TEXT, Address, HeinzelMessage, Mark, MessageChain, Reached
@@ -40,6 +42,7 @@ GIVES_UP: Final = timedelta(days=14)
 NEW: Final = timedelta(minutes=10)
 """So long what was written into a topic elsewhere is news for whoever follows it here."""
 NOBODY: Final = "Nobody here can be written to under this name"
+ELSEWHERE: Final = "This Heinzel lives in another workspace now; connect to that one to write to it"
 UNREADABLE: Final = "This message can't be read here; update hz on both sides"
 Name = Annotated[str, Field(max_length=200)]
 
@@ -264,7 +267,8 @@ class MessageCargo:
         own = connection.shares == "everything"
         said_there = text.kind == "message" and bool(text.topics)
         if not readers and not (said_there and own):
-            return Taken(id=message_id, fate="refused", why=NOBODY)
+            away = own and any(self._between.moved_away(each.heinzel) for each in text.to)
+            return Taken(id=message_id, fate="refused", why=ELSEWHERE if away else NOBODY)
 
         def there(one: One) -> Address:
             name = clean_text(one.name)[:80]

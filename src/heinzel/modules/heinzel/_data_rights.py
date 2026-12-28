@@ -88,6 +88,8 @@ class TurnDataRights:
         self._has_read = False
         self._strangers = set[str]()
         self._reads_now = False
+        self.repeats: Callable[[str], bool] | None = None
+        """Whether a text that goes out repeats the private profile of the person (`_profile_out`)."""
 
     @property
     def attended(self) -> bool:

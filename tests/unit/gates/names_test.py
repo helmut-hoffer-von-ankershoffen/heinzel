@@ -38,6 +38,7 @@ from heinzel.modules.heinzel import (
     _about_a_card,
     _between_chats,
     _between_reach,
+    _between_store,
     _claude_subscription_model,
     _claude_verifier,
     _connected_read_set_inputs,
@@ -58,6 +59,7 @@ from heinzel.modules.heinzel import (
     _render,
     _session_crud,
     _session_operations,
+    _skill_wish,
     _unanswered,
 )
 from heinzel.modules.heinzel import _connected_read_operations as _read_operations
@@ -67,6 +69,7 @@ from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._crew import Crew
+from heinzel.modules.heinzel._dream_ask import Asking
 from heinzel.modules.heinzel._skill_shared import SharedSkills
 from heinzel.modules.org import _attention_effects, _reminder_maintenance
 from heinzel.modules.system import _listed_releases, _startup_adoption, daemon, plugin, write
@@ -131,11 +134,13 @@ from tests.unit.gates import (
     data_test,
     dream_test,
     install_test,
+    job_folder_test,
     job_places_test,
     job_test,
     live_page_test,
     make_test,
     own_test,
+    profile_test,
     promote_test,
     release_test,
     search_test,
@@ -158,9 +163,11 @@ TABLES = (
     data_test,
     dream_test,
     job_test,
+    job_folder_test,
     job_places_test,
     make_test,
     own_test,
+    profile_test,
     search_test,
     skill_test,
     stores_test,
@@ -276,6 +283,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _action_port.DeviceActionPort.trust_paired,
         Notifications.trust_paired,
         _push.Pusher.allow,
+        _between_store.Store.allow,
         _writes.WriteLog._ready,
         _uninstall_recovery.publish_gate,
         _removal_journal.RemovalJournal._gate,
@@ -285,6 +293,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
 OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     "checks a document, a picture, a tool or a limit": (
         _never_answered.refuse_too_long,
+        Asking._may_write,  # how long an answer may be; whether the question is asked at all is said by `_room`
         script("changelog_combines")._refuse_combine_lines,
         script("check_docs").allowed,
         script("notifier")._svg_ready,
@@ -334,6 +343,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         inner(_resident.ResidentService._wait, "ready"),
         _claude.ClaudeService._require_store,
         LocalMind.ready,  # whether a model or a rule answers; an answer is a guess either way
+        _skill_wish._may_ask,  # what only may ask for a skill is a card, never one that counts at once
         _local_model.ready,  # why a helper can't have it; asked there, it says so again
         suggest.ready,  # whether the entry is shown: `suggest.send` asks the feature and the tracker itself
     ),

@@ -10,8 +10,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._message_journal",
+    "heinzel.modules.heinzel._message_road",
     "heinzel.modules.heinzel._message_told",
     "heinzel.modules.heinzel._message_wakes",
+    "heinzel.modules.heinzel._profile_out",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._topics",
     "heinzel.modules.heinzel._turn_now",
@@ -33,12 +35,15 @@ from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._message_journal import MessageFacts, MessageJournal, Written
 from heinzel.modules.heinzel._message_models import A_TURN, MAX_TEXT, STEPS, WAIT, Address, HeinzelMessage
 from heinzel.modules.heinzel._message_names import Names, and_so_on
+from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_told import before_it, heard_outside, mark_of, may_read, row, told, when
 from heinzel.modules.heinzel._message_wakes import MessageWakes
+from heinzel.modules.heinzel._profile_out import goes_out
 from heinzel.modules.heinzel._said_language import called, named, say
 from heinzel.modules.heinzel._session_models import RequestId
 from heinzel.modules.heinzel._topics import Topics
 from heinzel.modules.heinzel._turn_now import SAY, WORK
+from heinzel.services.session._stays_private import NOT_SENT
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -202,6 +207,7 @@ class TalkTools(JobTools):
         self.about = ""
         """In a run: its job in the person's words. One that is about nobody else goes without these tools: they would
         cost more than the whole of a small job."""
+        self._repeats = goes_out(self._kernel, self._crud, self._session)
         self._patience = WAIT.total_seconds()
         """What is left of the time this turn waits, all its messages together."""
 
@@ -314,6 +320,7 @@ class TalkTools(JobTools):
         if paused and not (to := [each for each in to if each not in paused]):
             msg = f"Nobody was asked: {and_so_on(map(self.others.of, paused))} is paused by your person"
             raise HeinzelError(msg)
+        self._keeps_the_profile(asked.text, to)
         events = self._crud.repository.control_read(self._session).events
         message = self._messages.write(
             self.others.me,
@@ -339,6 +346,21 @@ class TalkTools(JobTools):
         if answer_in:
             return self._asked_into(message, paused)
         return self._answered(message) if self._awaits else self._arrived(message)
+
+    def _keeps_the_profile(self, text: str, to: Sequence[Address]) -> None:
+        """Nothing of the person's private profile goes to a workspace that does not share everything with this one.
+
+        Raises:
+            HeinzelError: If the text repeats it.
+        """
+        far, kernel = {each.workspace for each in to if not each.here}, self._kernel
+        if not far:
+            return
+        crew = kernel.resolve(MessageRoad).crew() if kernel is not None and kernel.provides(MessageRoad) else ()
+        if far <= {each.workspace for each in crew}:
+            return
+        if self._repeats(text):
+            raise HeinzelError(NOT_SENT)
 
     def _answer_in(self, asked: _Send, to: Sequence[Address], topics: Sequence[str]) -> str:
         """The topic the others shall write into.

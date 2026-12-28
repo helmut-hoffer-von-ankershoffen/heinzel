@@ -50,7 +50,7 @@ def told_before(events: Iterable[SessionEvent], job_id: str, run_id: str) -> str
     return told.get(before[-1], "") if before else ""
 
 
-def _emitter(notifications: Notifications, **more: str | None) -> Callable[..., bool]:
+def emitter(notifications: Notifications, **more: str | None) -> Callable[..., bool]:
     """How a notice goes out; the service of an older hz still in memory may know no order and no place."""
     emit = notifications.emit_once
     known = signature(emit).parameters
@@ -106,7 +106,7 @@ class RunNotice:
         helper, now = notice_helper(self._crud, self._session, "one of its jobs"), datetime.now(UTC)
         try:
             order = f"{self._session}:{self._job.job_id}" if ordered else None
-            _emitter(self._notifications(), order=order, where=self.where)(
+            emitter(self._notifications(), order=order, where=self.where)(
                 NoticeKind.HEINZEL,
                 self._job.title if not self._private else helper.name if helper is not None else "A Heinzel",
                 outside if self._private else text,

@@ -11,6 +11,8 @@ from heinzel.modules.heinzel._job_operations import jobs_view
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._own_view import own_times
+from heinzel.modules.heinzel._person_profile import person_profile
+from heinzel.modules.heinzel._rewind_operations import Rewinds
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.modules.heinzel._this_workspace import name_workspace
 from heinzel.modules.heinzel._topics import Topics
@@ -34,6 +36,9 @@ WISHES = {
     "the money of a day": ("day_limit", {"usd": 0.5}),
     "how hard it thinks": ("think_change", {"effort": "high"}),
 }
+
+SAYS = {"a skill": "Make a skill of that."}
+"""A skill is only written when the person asks for one in so many words (ADR 0237)."""
 
 
 class There(Chats):
@@ -76,7 +81,7 @@ def there(make_kernel, monkeypatch):
 def test_a_wish_from_another_computer_waits_on_a_card(there, wish):
     helmi, sunday = there.new("Helmi"), there.new("Sunday")
     before = there.stands(helmi, sunday)
-    there.say(helmi, "Please do that for me.", WISHES[wish])
+    there.say(helmi, SAYS.get(wish, "Please do that for me."), WISHES[wish])
     asks = there.asks(helmi)
     assert len(asks) == 1, there.back
     assert asks[0].heard in (["elsewhere"], []), "the card says where the wish was written"
@@ -87,7 +92,7 @@ def test_the_same_wishes_count_at_once_where_the_heinzel_lives(there):
     there.away = False
     helmi = there.new("Helmi")
     for wish in ("a new Heinzel", "a skill", "a wake time"):
-        there.say(helmi, "Please do that for me.", WISHES[wish])
+        there.say(helmi, SAYS.get(wish, "Please do that for me."), WISHES[wish])
     assert there.asks(helmi) == []
     assert [each.name for each in SkillShelf(there.kernel).all()] == ["water-the-plants"]
     assert len(there.crud.repository.heads()) == 2
@@ -101,6 +106,46 @@ def test_the_next_message_that_is_written_here_counts_at_once_again(there):
     there.away = False
     there.say(helmi, "Make a skill of it.", WISHES["a skill"])
     assert [each.name for each in SkillShelf(there.kernel).all()] == ["water-the-plants"]
+
+
+SHORT = "From now on I like short answers"
+PROFILE = ("note_write", {"note": "profile", "add": "I like short answers", "your_person_said": SHORT})
+OWN_IDEA = (
+    "skill_write",
+    SKILL | {"why": "It comes every week.", "your_person_said": ["From now on look at the plants first"]},
+)
+
+
+def test_the_profile_of_the_person_waits_for_a_press_also_when_their_very_words_go_in(there):
+    helmi = there.new("Helmi")
+    there.say(helmi, SHORT, PROFILE)
+    assert len(there.asks(helmi)) == 1, there.back
+    assert "at another computer" in str(there.back)
+    there.away = False
+    there.say(helmi, "And what is new?", PROFILE)
+    assert person_profile(there.kernel).text == "", "a later message here doesn't make it a word that was typed here"
+    there.say(helmi, SHORT, PROFILE)
+    assert person_profile(there.kernel).text == "I like short answers", there.back
+
+
+def test_nor_does_what_the_person_went_back_from_count_for_the_profile(there):
+    there.away = False
+    helmi = there.new("Helmi")
+    there.say(helmi, SHORT)
+    Rewinds(there.crud, helmi).to(there.crud.snapshot(helmi).messages[0].id, look=False)
+    there.say(helmi, "And what is new?", PROFILE)
+    assert person_profile(there.kernel).text == "", there.back
+
+
+@pytest.mark.parametrize("away", [True, False])
+def test_a_skill_of_its_own_idea_that_rests_on_words_from_there_waits_too(there, away):
+    there.away = away
+    helmi = there.new("Helmi")
+    there.say(helmi, "From now on look at the plants first.")
+    there.away = False
+    there.say(helmi, "And what is new?", OWN_IDEA)
+    made = [each.name for each in SkillShelf(there.kernel).all()]
+    assert (made, len(there.asks(helmi))) == (([], 1) if away else (["water-the-plants"], 0)), there.back
 
 
 def test_nothing_is_taken_back_in_words_from_there(there):
