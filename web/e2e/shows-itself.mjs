@@ -42,7 +42,7 @@ function changing() {
     Object.assign(now, what, { revision: now.revision + 1 });
     tags = others ?? tags;
     seq += 1;
-    tell("self", "changes", ...(others ? ["notes", "topics"] : []));
+    tell("self", "changes", ...(others ? ["notes", "topics", "mind"] : []));
   };
   says("user", "Good morning!");
   says("assistant", "Good morning, Ada.", { turn_id: "t1" });

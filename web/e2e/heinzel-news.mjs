@@ -150,6 +150,8 @@ try {
 
   // Changed elsewhere: at once in all windows, and nobody reads the Heinzel for it.
   const elsewhere = [];
+  // How often the busiest window reads. The middle one counts: now and then a minute is over, and it reads its meetings.
+  const reading = { elsewhere: [], pressed: [] };
   const HATS = ["blue", "purple", "rust", "teal", "blue"];
   for (const hat of HATS) {
     const [ms, by] = await asked(all(), async () => {
@@ -157,11 +159,12 @@ try {
       return everywhere(all(), { hat }, "elsewhere", 5_000);
     });
     elsewhere.push(ms);
-    const most = Math.max(...by.map((paths) => paths.length));
-    assert.ok(most <= 4, `a change elsewhere: ${JSON.stringify(by.find((paths) => paths.length === most))}`);
+    reading.elsewhere.push(by.toSorted((one, two) => two.length - one.length)[0]);
     assert.ok(!by.flat().includes("/api/heinzel/session"), "its look stands in the news");
   }
   took.elsewhere = middle(elsewhere);
+  took.reads = middle(reading.elsewhere.map((paths) => paths.length));
+  assert.ok(took.reads <= 3, `reads after a change elsewhere: ${JSON.stringify(reading.elsewhere)}`);
   if (pictures) {
     await mine.screenshot({ path: `${pictures}/elsewhere-computer-${engine}.png` });
     await phone.screenshot({ path: `${pictures}/elsewhere-phone-${engine}.png` });
@@ -192,9 +195,11 @@ try {
       return everywhere(all(), await presses(1), "a press", 5_000, began);
     });
     pressed.push(ms);
-    assert.ok(paths.length <= 6, `a press: ${JSON.stringify(paths)}`);
+    reading.pressed.push(paths);
   }
   took.press = middle(pressed);
+  took["reads after a press"] = middle(reading.pressed.map((paths) => paths.length));
+  assert.ok(took["reads after a press"] <= 6, `reads after a press: ${JSON.stringify(reading.pressed)}`);
 
   // Pressed faster than hz answers: what was pressed last stays.
   const last = await presses(4);
