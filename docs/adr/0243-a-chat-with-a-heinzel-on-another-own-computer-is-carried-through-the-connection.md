@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-28
 implementation: built
 decision-makers: owner (only the person's own computers, one press, no new sign-in), architect (shape)
-related: 0046, 0180, 0193, 0219, 0224
+related: 0046, 0180, 0193, 0219, 0224, 0234, 0242, 0249
 ---
 
 # 0243: A chat with a Heinzel on another own computer is carried through the connection
@@ -38,9 +38,10 @@ Larch is where the person sits, birch is where the Heinzel lives.
    number and whether it is the last, so a part that is forged, moved, repeated or played again is no answer, and one
    that is cut off never counts as whole. There is no link, code or token that opens a chat, so none can be stolen. The
    door refuses whatever carries `Origin`, `Cookie` or `Sec-Fetch-Site`.
-3. **A short list says what goes** (`_between_reach.py`), and larch and birch both check it: reading the chat and what is
-   shown in it, writing, stopping, and a press on a card of this chat for this once. Each entry names its parameters and
-   whose chat it is about, and only the Heinzel the request is for counts. A new operation is refused by itself.
+3. **A short list says what goes** (`_between_reach.py`), and larch and birch both check it: reading the chat, what is
+   shown in it and what an answer changed, writing, stopping, and a press on a card of this chat for this once. Each
+   entry names its parameters and whose chat it is about, and only the Heinzel the request is for counts. A new
+   operation is refused by itself.
 4. **At larch only the person's own window or paired device asks**, `/api/there/...`, behind the API's token. A command
    of a Heinzel has no such token.
 5. **A card is answered here and done there**, once. A yes names what was shown (`seen`); birch compares it with the card
@@ -94,7 +95,13 @@ Larch is where the person sits, birch is where the Heinzel lives.
 - Bad: a wish of the person that is written at larch takes one more press than at home, and the press is at birch.
 - Bad: a job that stands at birch already reads the notes and files it always reads, also those that were written from
   larch.
-- Bad: files can't be added from larch yet, and undo, jobs and settings open at birch only.
+- Bad: files can't be added from larch yet, and undo, jobs and settings open at birch only. So do the view inside a
+  Heinzel with what an answer had in mind, going back in a talk, its search and its days
+  ([0242](0242-everything-about-a-heinzel-can-be-seen-in-one-place.md),
+  [0234](0234-a-chat-is-walked-by-its-time-and-its-sections.md)), and the press that puts a widget on the person's
+  devices or takes it off
+  ([0249](0249-a-native-widget-of-a-heinzel-is-data-that-one-widget-of-the-app-draws.md)). The page at larch says where
+  that press is.
 
 ### Confirmation
 

@@ -36,6 +36,7 @@ const talk = (...messages: object[]) => ({
   costs: {},
 });
 const gone = { status: 424, body: { error: "birch is not there now", code: "away" } };
+const turn = `interactive-${"a".repeat(64)}`;
 const path = (request: Request) => new URL(request.url).pathname;
 
 function open(answers: Parameters<typeof mockApi>[0], one: () => Neighbour = () => elsewhere) {
@@ -152,6 +153,55 @@ describe("a chat with a Heinzel on another computer", () => {
     await user.click(chat.getByText("About this answer"));
     expect(chat.getByText("Answered by")).toBeInTheDocument();
     expect(chat.queryByRole("button", { name: "Look at it" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { wrote: "nothing", notes: [], says: "Nothing" },
+    { wrote: "a note", notes: [{ note: "n-1", title: "Washing", did: "new" }], says: "Washing · written" },
+  ])("asks where the Heinzel lives what an answer changed that wrote $wrote", async ({ notes, says }) => {
+    const user = userEvent.setup();
+    const answer = { ...said("m2", 2, "assistant", "Good morning"), turn_id: turn };
+    const { calls } = open({
+      [`${at}/heinzel/session`]: talk(said("m1", 1, "user", "Hello"), answer),
+      [`${at}/heinzel/changes`]: { session_id: nele, changes: [], more: false, elsewhere: [], offered: [] },
+      [`${at}/heinzel/artifacts`]: { artifacts: [] },
+      [`${at}/heinzel/answer-done`]: { session_id: nele, turn_id: turn, did: [], notes },
+    });
+    const chat = await panel();
+    await user.click(await chat.findByText("About this answer"));
+    const changed = chat.getByText("What it changed").nextElementSibling;
+    await waitFor(() => expect(changed).toHaveTextContent(says));
+    // `test_of_all_that_hz_can_do_only_the_chat_is_reached` holds that this goes over, with nothing beside these two.
+    const [asked] = calls.filter((call) => path(call).endsWith("/heinzel/answer-done"));
+    expect(asked?.url.endsWith(`${at}/heinzel/answer-done?session_id=${nele}&turn_id=${turn}`)).toBe(true);
+    expect(chat.queryByRole("button", { name: "Washing" })).not.toBeInTheDocument(); // its page is not here
+  });
+
+  it.each([
+    { places: ["chat"], says: "“Put it on your devices” is on birch." },
+    { places: ["chat", "device"], says: "“Take it off your devices” is on birch." },
+  ])("says where the press for a widget on the devices is: $says", async ({ places, says }) => {
+    const widget = {
+      artifact: {
+        ...{ artifact_id: "art-00000001", kind: "widget", title: "Merged today", places, size: "medium", every: null },
+        ...{ order: 0, made_at: "2026-12-28T10:00:00Z" },
+        shows: { kind: "page", html: "", script: "", data: [], rules: [] },
+        native: { faces: {}, memory: {}, paint: [], german: false, typed: [] },
+      },
+      ...{ session_id: nele, name: "Nele", version: 1, saved_at: "2026-12-28T10:00:00Z" },
+      ...{ shown_in: turn, turns: [turn], goes_on: "", asks: [], makes_itself: false, after_reading: false },
+      look: { age: "grown", build: "regular", accessories: [] },
+    };
+    const answer = { ...said("m2", 2, "assistant", "Press the button below"), turn_id: turn, changed: true };
+    const { calls } = open({
+      [`${at}/heinzel/session`]: talk(said("m1", 1, "user", "A widget for my phone"), answer),
+      [`${at}/heinzel/changes`]: { session_id: nele, changes: [], more: false, elsewhere: [], offered: [] },
+      [`${at}/heinzel/artifacts`]: { artifacts: [widget] },
+    });
+    const chat = await panel();
+    expect(await chat.findByRole("heading", { name: "Merged today" })).toBeInTheDocument();
+    expect(await chat.findByText(says)).toBeInTheDocument();
+    expect(calls.map(path).filter((each) => /device/.test(each))).toEqual([]);
   });
 
   it("keeps what is written while the other computer is away, and lets it be taken back", async () => {

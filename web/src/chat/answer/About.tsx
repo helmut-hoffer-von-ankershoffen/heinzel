@@ -175,7 +175,8 @@ function Changed({ sessionId, message }: { sessionId: string; message: SchemaSes
   const navigate = useNavigate();
   const changes = useHeinzelChanges(sessionId);
   const chats = useQuery(readActions(sessionId, message.id));
-  const pages = useMade(useThere(sessionId) === undefined ? undefined : sessionId);
+  const elsewhere = useThere(sessionId) !== undefined;
+  const pages = useMade(elsewhere ? sessionId : undefined);
   const done = useQuery({
     queryKey: keys.heinzel.room.done(sessionId, turn ?? ""),
     queryFn: () =>
@@ -218,8 +219,8 @@ function Changed({ sessionId, message }: { sessionId: string; message: SchemaSes
         ))}
         {notes.map(({ note, title, did: became }) => (
           <li key={note}>
-            {became === "deleted" ? (
-              title || t("about.note")
+            {became === "deleted" || elsewhere ? (
+              title || t("about.note") // a note that is gone, or lies on the other computer, has no page here
             ) : (
               <Button type="button" data-pane-action size="sm" onClick={() => navigate(`/heinzel/note/${note}`)}>
                 {title || t("about.note")}

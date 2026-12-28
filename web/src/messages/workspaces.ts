@@ -69,6 +69,7 @@ export const workspaces = {
   "there.pressedThere": "A yes to this is pressed on {place}. Here you can only say no.",
   "there.againThere": "To do it again, press on {place}.",
   "there.undo": "Undo is on {place}.",
+  "there.press": "“{what}” is on {place}.",
   "workspaces.handHeinzels": "Heinzels that {name} may write to",
   "workspaces.another": "Connect another workspace",
   "workspaces.share": "What they share",

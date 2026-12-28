@@ -19,7 +19,8 @@ function InChat({ made }: { made: Made }) {
   const { artifact } = made;
   const { shows } = artifact;
   const drawn = shows.kind === "page" && (shows.html || shows.script);
-  const elsewhere = useThere(made.session_id) !== undefined;
+  const elsewhere = useThere(made.session_id)?.workspace;
+  const onDevices = artifact.places.includes("device");
   return (
     <section
       data-made={artifact.artifact_id}
@@ -31,7 +32,12 @@ function InChat({ made }: { made: Made }) {
         <MadeBy made={made} />
       </div>
       {drawn && <MadePage key={made.saved_at} made={made} whole />}
-      {artifact.native && <NativeLook made={made} />}
+      {artifact.native && !elsewhere && <NativeLook made={made} />}
+      {artifact.native && elsewhere && (
+        <p className="text-xs text-muted-foreground">
+          {t("there.press", { what: t(onDevices ? "made.offDevices" : "made.toDevices"), place: elsewhere })}
+        </p>
+      )}
       {!elsewhere && <MadeGoesOn made={made} />}
       {!elsewhere && drawn && !artifact.places.includes("today") && (
         <PaneActions>

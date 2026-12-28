@@ -69,6 +69,18 @@ def test_the_chat_streams_here_and_stands_there(two):
     assert two.larch.http.get("/api/heinzel/sessions", headers=HERE).text.count("Hello from larch") == 0
 
 
+def test_what_an_answer_changed_is_told_here_and_what_its_ai_had_is_not(two):
+    two.script.does = [("note_write", {"title": "Washing", "text": "It is out."})]
+    two.say("one", "Note that the washing is out")
+    two.answered("one")
+    answer = two.get("heinzel/session").json()["messages"][-1]
+    done = two.get("heinzel/answer-done", turn_id=answer["turn_id"])
+    assert done.status_code == 200, done.text
+    assert [(note["title"], note["did"]) for note in done.json()["notes"]] == [("Washing", "new")]
+    had = two.get("heinzel/answer-context", turn_id=answer["turn_id"])
+    assert had.json()["code"] == "only-there"
+
+
 def test_stop_here_stops_it_there(two):
     two.say("one", "Tell me something long")
     two.script.on.clear()
