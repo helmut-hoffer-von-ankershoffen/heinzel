@@ -53,12 +53,13 @@ import { SessionCards } from "@/chat/SessionCards";
 import { SessionField } from "@/chat/SessionField";
 import { SessionHead } from "@/chat/SessionHead";
 import { SessionList } from "@/chat/SessionList";
-import { readSession, result, sharedSession } from "@/chat/sessionQuery";
+import { result, sessionOptions } from "@/chat/sessionQuery";
 import { showInChat } from "@/chat/showInChat";
 import { useLong, useStopTurn } from "@/chat/stopTurn";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
+import { heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import { useChangesFollow } from "@/heinzel/jobs/changes";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
@@ -338,11 +339,7 @@ function useDurableChat({
   /** The answer this window asked for has not begun, for a run of the Heinzel's own comes first. */
   const behindRun = useRef(false);
   const query = useQuery({
-    queryKey: keys.heinzel.session(sessionId),
-    queryFn: () => readSession(sessionId),
-    structuralSharing: sharedSession,
-    retry: false,
-    placeholderData: (previous) => previous,
+    ...sessionOptions(sessionId),
     // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
     // until its reply lands, so opening the chat mid-turn shows it without a manual check.
     refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
@@ -674,21 +671,19 @@ function useDurableChat({
     });
   }, [approvalActions, approvalChatId, approvalQuery.isError, approvalQuery.isPending, setParams]);
   const refreshConversation = async () => {
-    for (const kind of [
-      "session",
+    // A talk can change its own Heinzel and any other: how they look is read first, and its other cards beside it.
+    const changed = heinzelChanged(client);
+    const cards = [
       "tool-activity",
       "input-snapshot-history",
       "notification-proposals",
       "agent-proposal",
-      "profile-proposal",
       "latest-schedule-suggestion",
       "latest-source-suggestion",
       "connected-read-set",
-      "level", // it may have reached a limit in dollars
       "records",
-    ])
-      await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
-    await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
+    ].map((kind) => client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] }));
+    await Promise.all([changed, ...cards]);
   };
   /**
    * `retry`: a message that got no answer, instead of what stands in the composer. `from`: "link-" for a text nobody
@@ -927,7 +922,7 @@ function useDurableChat({
       if (behindRun.current && acceptedConfirmed) {
         // Only the wait for a run came to an end, for example because hz restarts: nothing was wrong with the message.
         // hz has it and answers it by itself, and this page looks for that as after a reload.
-        await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+        await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
         return;
       }
       const limit = acceptedConfirmed && reason instanceof ApiError && reason.code === "subscription_usage_limit";
@@ -945,7 +940,7 @@ function useDurableChat({
         void client.invalidateQueries({ queryKey: keys.heinzel.levels });
         void client.invalidateQueries({ queryKey: keys.ai.access.list });
       }
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
     } finally {
       sent.taken.resolve(null); // whoever waits for its place in the record waits no longer
       if (!sent.over) nothingRuns();
@@ -1223,8 +1218,8 @@ function useDurableChat({
         }),
       );
       updateComposer({ checkInRequest: null });
-      client.setQueryData(["heinzel", "session", sessionId], proposed);
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      heinzelIs(client, proposed);
+      await heinzelChanged(client, [sessionId]);
       return proposed;
     } catch (reason) {
       setScheduleError(true);
@@ -1317,7 +1312,7 @@ function useDurableChat({
         // The stored proposal remains safe; a reload can inspect it from the chat list.
       }
     } finally {
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await heinzelChanged(client);
       setScheduleBusy(false);
     }
   };
@@ -1330,7 +1325,7 @@ function useDurableChat({
         api.POST("/system/runner/chat/recover", { params: { query: { session: agentChat.id, action } } }),
       );
       rememberChat(updated, agentChat.id);
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await heinzelChanged(client);
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(reason instanceof Error ? reason.message : null);
@@ -1378,7 +1373,7 @@ function useDurableChat({
       );
       rememberChat(updated, approvalChat.id);
       if (updated.actions?.find((item) => item.id === action)?.status === "done") forgetApprovalChat();
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await heinzelChanged(client);
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(visibleScheduleError(reason));

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { heinzelChanged } from "@/heinzel/changed";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import type { Full } from "./types";
 
@@ -52,15 +53,9 @@ export function useUndoOffered(sessionId: string) {
     onSuccess: async (now, { session_id }) => {
       await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
       client.setQueryData(keys.heinzel.changes(sessionId), now);
-      for (const one of new Set([sessionId, session_id])) {
-        if (one !== sessionId) void client.invalidateQueries({ queryKey: keys.heinzel.changes(one) });
-        void client.invalidateQueries({ queryKey: keys.heinzel.jobs(one) });
-        void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(one) });
-        void client.invalidateQueries({ queryKey: keys.heinzel.session(one) });
-      }
-      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+      void heinzelChanged(client, [sessionId, session_id], [keys.heinzel.changes(sessionId)]);
     },
-    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) }),
+    onError: () => heinzelChanged(client, [sessionId]),
   });
 }
 
@@ -81,13 +76,10 @@ export function useUndoChange(sessionId: string) {
       // A read that began before the press must not bring back what stood before it.
       await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
       client.setQueryData(keys.heinzel.changes(sessionId), now);
-      void client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
-      void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
+      void heinzelChanged(client, [sessionId], [keys.heinzel.changes(sessionId)]);
       void client.invalidateQueries({ queryKey: keys.heinzel.artifacts });
-      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
-      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     },
     // Something may have changed since: what stands now is shown before anything is pressed again.
-    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) }),
+    onError: () => heinzelChanged(client, [sessionId]),
   });
 }

@@ -1,4 +1,5 @@
 // What a Heinzel's turn proposed with its tools, as cards in its chat: each runs only on Do it (ADR 0045, 0162).
+
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -11,6 +12,7 @@ import { LetterCard } from "@/chat/LetterCard";
 import { UnsureCard } from "@/chat/UnsureCard";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
+import { heinzelChanged } from "@/heinzel/changed";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -257,7 +259,7 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
               } finally {
                 setBusy(false);
                 void client.invalidateQueries({ queryKey: heinzelActionsKey(sessionId) });
-                void client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // how many wait
+                void heinzelChanged(client); // a card can change any Heinzel, also when its answer was lost
               }
             })();
           };

@@ -1,9 +1,11 @@
 // What a chat runs on: its AI model and how hard that thinks, as hz says it, and the press that changes it for this chat.
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaRanOn, SchemaSessionMessage, SchemaTalkOffer } from "@/api/schema";
+import { heinzelChanged } from "@/heinzel/changed";
 
 /** What an answer runs on, in ready words. `effort` is null where the model takes none. */
 export type RunsOn = SchemaRanOn;
@@ -49,6 +51,7 @@ export function useChatModel(sessionId: string, messages: readonly SchemaSession
     onSuccess: (view) => {
       client.setQueryData(keys.heinzel.chatModel(sessionId), view);
       void client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) });
+      void heinzelChanged(client, [sessionId], [keys.heinzel.chatModel(sessionId)]);
     },
   });
   const view = read.data ?? null;

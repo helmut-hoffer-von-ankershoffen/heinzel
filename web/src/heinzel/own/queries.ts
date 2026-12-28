@@ -1,8 +1,10 @@
 // When a Heinzel wakes itself, as the API gives it (`hz heinzel own-schedule`), and the three presses on an entry.
+
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { heinzelChanged } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
@@ -61,6 +63,7 @@ export function useChangeOwn(sessionId: string) {
       // A read that began before the press must not bring back what stood before it.
       await client.cancelQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
       client.setQueryData(keys.heinzel.ownSchedule(sessionId), now);
+      void heinzelChanged(client, [sessionId], [keys.heinzel.ownSchedule(sessionId)]);
     },
     // The Heinzel may have changed or dropped it meanwhile: what stands now is shown before anything is pressed again.
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) }),

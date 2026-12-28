@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
 import { useSteadyCards } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
-import { appearanceLook } from "@/heinzel/look";
 import { WakeAsk } from "@/heinzel/own/WakeAsk";
 import { SkillAsk } from "@/heinzel/skills/SkillAsk";
 import { t } from "@/i18n";
@@ -68,8 +67,8 @@ type Said = {
   done: ReturnType<typeof doneWith>;
   created: string | null;
   changed: Answered["changed"];
-  /** The face of the other Heinzel the question was about. */
-  face: HeinzelLook | undefined;
+  /** The look of the other Heinzel the question was about, on that question. */
+  look: HeinzelAsk["look"];
   several: boolean;
 };
 type Refused = { place: string; digest: string; reason: string };
@@ -125,9 +124,8 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       { ask_id: ask.ask_id, digest, yes },
       {
         onSuccess: ({ created = null, changed = null }) => {
-          const face = ask.look ? appearanceLook(ask.look) : undefined;
           const several = ask.other?.several ?? false;
-          setSaid({ yes, heinzel: ask.heinzel, done: doneWith(ask), created, changed, face, several });
+          setSaid({ yes, heinzel: ask.heinzel, done: doneWith(ask), created, changed, look: ask.look, several });
           box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
         onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
@@ -142,7 +140,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       className="flex flex-col gap-2 text-sm outline-none"
     >
       {gone && <p role="alert">{t("jobs.ask.closed")}</p>}
-      {said?.changed && <ChangedOther changed={said.changed} look={said.face} several={said.several} />}
+      {said?.changed && <ChangedOther changed={said.changed} look={said.look} several={said.several} />}
       {said && !said.changed && !(said.yes && said.heinzel) && (
         <p role="status" className="text-muted-foreground">
           {said.yes ? t(said.done, { name }) : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}

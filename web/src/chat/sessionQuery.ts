@@ -1,6 +1,7 @@
 // One conversation as hz keeps it, read the same way by its chat and by a box that is about to open that chat.
-import { replaceEqualDeep } from "@tanstack/react-query";
+import { queryOptions, replaceEqualDeep } from "@tanstack/react-query";
 import { api, problem, type SchemaSessionSnapshot } from "@/api/client";
+import { keys } from "@/api/keys";
 
 /** What a call answered, or the problem it told as an error. */
 export async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -31,3 +32,21 @@ export function sharedSession(before: unknown, now: unknown): unknown {
   const others = replaceEqualDeep(rest, next);
   return same && others === rest ? was : { ...others, messages };
 }
+
+/**
+ * The newest page of a conversation, and with it the Heinzel's name, look and state: one read for its chat, its page and
+ * every box about it. A press can put its answer there while a read is still out that began before it: that read is the
+ * older one by its place in the record, and what stands there stays.
+ */
+export const sessionOptions = (sessionId: string) =>
+  queryOptions({
+    queryKey: keys.heinzel.session(sessionId),
+    queryFn: async ({ client }) => {
+      const before = client.getQueryData<SchemaSessionSnapshot>(keys.heinzel.session(sessionId));
+      const read = await readSession(sessionId);
+      const now = client.getQueryData<SchemaSessionSnapshot>(keys.heinzel.session(sessionId));
+      return now && now !== before && now.last_seq > read.last_seq ? now : read;
+    },
+    structuralSharing: sharedSession,
+    retry: false,
+  });

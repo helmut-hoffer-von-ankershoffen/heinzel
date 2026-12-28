@@ -3,6 +3,7 @@ import { Bot, MessageSquare, Plus, RefreshCw } from "lucide-react";
 import { Fragment } from "react";
 import { useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
@@ -12,12 +13,13 @@ import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { createDraftPath } from "@/lib/chatIntent";
 
+/** The clock of the list, on every page: what another device, the CLI or another Heinzel changed comes with it. */
 const useDurableHeinzels = () =>
   useQuery({
-    queryKey: ["heinzel", "sessions"],
+    queryKey: keys.heinzel.sessions,
     queryFn: () => unwrap(api.GET("/heinzel/sessions")),
     refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always", // who comes back sees how each one is now, not how it was half a minute ago
     retry: false,
   });
 

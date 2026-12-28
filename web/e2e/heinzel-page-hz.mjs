@@ -580,5 +580,5 @@ export function madeUpHz(state) {
         return route.fulfill({ json: answer(body, url.searchParams) ?? null });
       },
     );
-  return { serve, presses, now };
+  return { serve, presses, now, answers };
 }

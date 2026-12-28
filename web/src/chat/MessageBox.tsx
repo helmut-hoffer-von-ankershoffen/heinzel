@@ -6,10 +6,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, SendHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { keys } from "@/api/keys";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
+import { heinzelChanged } from "@/heinzel/changed";
 import { type Example, examplesFor } from "@/heinzel/examples";
 import { beginWith } from "@/heinzel/jobs/queries";
 import { Figure } from "@/heinzel/LookEditor";
@@ -20,7 +20,7 @@ import { useComposerFocus, useOpenChat } from "@/lib/chatIntent";
 import { cn } from "@/lib/utils";
 import { rememberHeinzel } from "./defaultHeinzel";
 import { COMPOSER_LENGTH, prefillDurableDraft, queueDurableSend } from "./durableDraft";
-import { readSession } from "./sessionQuery";
+import { sessionOptions } from "./sessionQuery";
 import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
 import { WrongAiLine } from "./WrongAiLine";
 
@@ -76,8 +76,7 @@ export function MessageBox({
   /** With the first letter its conversation is read, so that the words need not wait for that once they are sent. */
   const type = (now: string) => {
     if (to && !text && now) {
-      const { session_id } = to;
-      void client.prefetchQuery({ queryKey: keys.heinzel.session(session_id), queryFn: () => readSession(session_id) });
+      void client.prefetchQuery(sessionOptions(to.session_id));
     }
     setText(now);
   };
@@ -89,8 +88,9 @@ export function MessageBox({
     setBusy(true);
     setFailed(null);
     try {
-      await act(to?.session_id ?? (await makeFirstHeinzel(client, fresh.name, fresh.look)));
-      if (!to) void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+      const sessionId = to?.session_id ?? (await makeFirstHeinzel(client, fresh.name, fresh.look));
+      await act(sessionId);
+      if (!to) void heinzelChanged(client, [sessionId]);
     } catch {
       setFailed(otherwise);
     } finally {

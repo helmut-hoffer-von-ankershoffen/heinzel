@@ -1,11 +1,13 @@
 // A Heinzel's name and look, saved with the press that changes them: the page shows the new ones at once, and Undo puts
 // back what stood before. One after the other, each over what hz answered to the one before, so quick presses never meet
 // each other; a change made elsewhere meanwhile (the chat, the CLI) is refused by hz and shown, never written over.
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api, problem } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import type { Look } from "@/heinzel/surprise";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
@@ -26,6 +28,8 @@ export function useProfile(snapshot: Snapshot) {
   const [wanted, setWanted] = useState<Profile | null>(null);
   const [earlier, setEarlier] = useState<Profile[]>([]);
   const [undone, setUndone] = useState(false);
+  /** What hz answered to our last save. */
+  const [ours, setOurs] = useState<Profile | null>(null);
   // The revision on the screen; after a save of ours the one hz answered with, before the page has drawn it.
   const seen = useRef(revision);
   const save = useMutation({
@@ -46,18 +50,22 @@ export function useProfile(snapshot: Snapshot) {
       return data;
     },
     onSuccess: (data, sent) => {
-      client.setQueryData(keys.heinzel.session(sessionId), data);
+      heinzelIs(client, data);
+      setOurs(profileOf(data));
       setWanted((now) => (now === sent ? null : now)); // a newer press is still on its way
-      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+      void heinzelChanged(client, [sessionId], [keys.heinzel.session(sessionId)]);
     },
     onError: () => {
       setWanted(null);
       setEarlier([]);
-      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+      void heinzelChanged(client, [sessionId]);
     },
   });
   if (!save.isPending) seen.current = revision;
   const shown = wanted ?? saved;
+  // Somebody changed it since then, in the chat or elsewhere: an Undo of ours would take that away with it.
+  const passed = ours !== null && wanted === null && !sameProfile(ours, saved);
+  const steps = passed ? [] : earlier;
   const put = (next: Profile) => {
     setWanted(next);
     save.mutate(next);
@@ -66,21 +74,21 @@ export function useProfile(snapshot: Snapshot) {
     shown,
     change: (next: Profile) => {
       if (sameProfile(next, shown)) return;
-      setEarlier((steps) => [...steps, shown]);
+      setEarlier([...steps, shown]);
       setUndone(false);
       put(next);
     },
     undo: () => {
-      const before = earlier.at(-1);
+      const before = steps.at(-1);
       if (!before) return;
-      setEarlier((steps) => steps.slice(0, -1));
+      setEarlier(steps.slice(0, -1));
       setUndone(true);
       put(before);
     },
-    canUndo: earlier.length > 0,
+    canUndo: steps.length > 0,
     state: save.isError
       ? ("failed" as const)
-      : !save.isSuccess || wanted
+      : !save.isSuccess || wanted || passed
         ? null
         : undone
           ? ("undone" as const)
