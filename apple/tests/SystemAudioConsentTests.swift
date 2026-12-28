@@ -5,12 +5,21 @@ import Foundation
 /// yes for each workspace, and what a workspace on another computer gets of the sound. Nothing here opens a tap.
 /// Compile with apple/App/SystemAudio.swift:
 /// swiftc -parse-as-library apple/App/SystemAudio.swift apple/tests/SystemAudioConsentTests.swift -o apple/.build/system-audio-consent-tests
+/// Keeps the yes in memory: macOS writes a test's own preferences to the person's real folder.
+final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    override func stringArray(forKey key: String) -> [String]? { values[key] as? [String] }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func removeObject(forKey key: String) { values[key] = nil }
+}
+
 @main
 struct SystemAudioConsentTests {
     static func main() {
-        let suite = "SystemAudioConsentTests.\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suite) else { preconditionFailure("no test defaults") }
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemoryDefaults()
         func consent(_ origin: String) -> SystemAudioConsent {
             SystemAudioConsent(origin: URL(string: origin)!, defaults: defaults)
         }

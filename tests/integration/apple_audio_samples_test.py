@@ -115,6 +115,10 @@ def test_every_way_out_of_a_workspace_takes_the_yes_along():
     connect = source.split("do { try await target.verify() }", 1)[1].split("private func installWorkspace", 1)[0]
     for caught in connect.split("catch ConnectionError.authentication")[1:]:
         assert f"{HELPER}target.origin)" in caught[:260], caught[:260]
+    # A fresh link may lead to another machine, though nothing was refused: the draft says so, whatever its source.
+    assert "pastedLink: true)" in _function(source, "connectDraft")
+    assert f"if selection.pastedLink {{ {HELPER}target.origin) }}" in _function(source, "installWorkspace")
+    assert "menuRevision: menuRevision, pastedLink: pastedLink)" in connect
     # One helper does it, so a new place has one thing to call.
     assert source.count(").withdraw()") == 1
     assert "SystemAudioConsent(origin: origin).withdraw()" in _function(source, "withdrawSystemAudio")

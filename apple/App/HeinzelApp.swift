@@ -1359,6 +1359,8 @@ struct ConnectionView: View {
         let cloudSignInRejected: Bool
         let menuRevision: Int
         var startsLocal = false
+        /// The person gave a sign-in link: another machine may answer at its address now.
+        var pastedLink = false
     }
 
     @State private var pendingSwitch: PendingSwitch?
@@ -3890,7 +3892,7 @@ struct ConnectionView: View {
         let value = link
         let storedSource = recentWorkspaces.first { $0.address == target.origin.absoluteString }?.source
         editingLink = false
-        Task { await connect(value, source: storedSource ?? .pasted) }
+        Task { await connect(value, source: storedSource ?? .pasted, pastedLink: true) }
     }
 
     private func refreshSyncedWorkspaces() {
@@ -3951,7 +3953,7 @@ struct ConnectionView: View {
 
     private func connect(_ input: String, remember: Bool = true, checkHost: Bool = true,
                          fallBackToWorkspace: Bool = false, source: RecentWorkspace.Source? = nil,
-                         initialStartup: Bool = false) async {
+                         initialStartup: Bool = false, pastedLink: Bool = false) async {
         // A removal still clearing storage must not erase the sign-in this attempt is about to store.
         await siteDataRemoval?.value
         guard !connecting else { return }
@@ -4026,7 +4028,7 @@ struct ConnectionView: View {
             let selection = PendingSwitch(page: page(target),
                                           previousEndpoint: previousEndpoint, previousRevision: previousRevision,
                                           remember: remember, source: source, cloudSignInRejected: cloudSignInRejected,
-                                          menuRevision: menuRevision)
+                                          menuRevision: menuRevision, pastedLink: pastedLink)
             if staged {
                 _ = await stageWorkspace(selection)
                 return
@@ -4048,6 +4050,7 @@ struct ConnectionView: View {
 
     private func installWorkspace(_ selection: PendingSwitch, staged: Bool) {
         let target = selection.page.endpoint
+        if selection.pastedLink { withdrawSystemAudio(from: target.origin) }
         monitorGeneration &+= 1
         remoteRecovery = nil
         #if os(macOS)
