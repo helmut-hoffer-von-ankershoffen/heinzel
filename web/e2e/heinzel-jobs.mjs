@@ -29,6 +29,7 @@ const blog = {
   tell: "needs-you",
   today: false,
   thinking: null,
+  runs_on: null,
   skill: "",
 };
 const talks = {
@@ -39,6 +40,7 @@ const talks = {
   tell: "every-time",
   today: false,
   thinking: null,
+  runs_on: null,
 };
 const meals = {
   job_id: "job-meals",
@@ -48,6 +50,7 @@ const meals = {
   tell: "every-time",
   today: false,
   thinking: null,
+  runs_on: null,
 };
 const asked = (letter, rest = {}) => ({
   ask_id: `ask-${letter}`,
@@ -691,9 +694,13 @@ async function day(options) {
   await model.selectOption("named");
   await press(card.getByRole("radio", { name: /Opus 5\.6/ }));
   await sound("model-named");
+  // The warning goes with the press, the save comes a moment later.
+  const kept = page.waitForResponse((answer) => answer.url().includes("/api/heinzel/save-job"));
   await press(card.getByRole("button", { name: "Use it all the same" }));
+  await kept;
   await card.getByText(DEAR).waitFor({ state: "detached" });
   assert.equal(hz.now.saved.length, before + 1);
+  assert.equal(hz.now.saved.at(-1).runs_on.model, "opus");
   await press(card.getByText("Short name, and what it runs on"));
 
   await press(page.getByRole("button", { name: "Pip asks before looking at anything" }));
