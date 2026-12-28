@@ -364,6 +364,20 @@ class SessionMessage(BaseModel):
         description="The model and effort this reply ran on; absent for other messages and where none was recorded.",
         exclude_if=lambda value: value is None,
     )
+    hz_version: str | None = Field(
+        default=None,
+        description="The hz that ran the turn of this reply; absent for other messages and where none was recorded.",
+        max_length=64,
+        exclude_if=lambda value: value is None,
+    )
+    first_word_seconds: float | None = Field(
+        default=None,
+        description="How long after that turn began the first word of this reply was there; absent where nobody saw it "
+        "being written, and where none was recorded.",
+        ge=0,
+        allow_inf_nan=False,
+        exclude_if=lambda value: value is None,
+    )
     job_run: MessageJobRun | None = Field(
         default=None, description="The job's run this message belongs to; null for everything else."
     )

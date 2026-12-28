@@ -15,6 +15,7 @@ from heinzel.modules.heinzel import _few_tools, _left_turns, _steer, _taken_up
 from heinzel.modules.heinzel._data_journal import note_read
 from heinzel.modules.heinzel._direct_tools import OWN_READS
 from heinzel.modules.heinzel._go_on import TIMES, WENT_ON, WITHIN, goes_on, know_again
+from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import STOP
@@ -81,7 +82,8 @@ def test_it_goes_on_where_it_was_and_repeats_nothing(desk):  # noqa: F811
     first = desk.sent[-1]  # the first request after the restart has what was read before it
     assert [answer.split("x")[0].strip('" ') for answer in results(first)] == ["page 1", "page 2"]
     assert [each["role"] for each in said_to(first)][-1] == "system"
-    assert "hz was restarted" in said_to(first)[-1]["text"]
+    assert "hz was restarted" in said_to(first)[-2]["text"]
+    assert said_to(first)[-1]["text"].startswith(BEGINS)  # what goes on now may be another model
     assert sum(each["text"] == "Sort my week" for each in said_to(first)) == 1
     assert len(desk.events("interactive.started")) == len(desk.events(WENT_ON)) == 1
     assert (state(desk).status, state(desk).goes_on) == ("completed", None)

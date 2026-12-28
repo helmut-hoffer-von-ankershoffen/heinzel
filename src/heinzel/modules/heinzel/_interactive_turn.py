@@ -22,6 +22,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_tools",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._priced_model",
+    "heinzel.modules.heinzel._runs_on",
     "heinzel.modules.heinzel._senses_at_work",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -35,6 +36,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_summary",
     "heinzel.modules.heinzel._turn_talk",
+    "heinzel.modules.heinzel._turn_tracked",
     "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._web_tools",
     "heinzel.modules.heinzel._who_it_is",
@@ -43,6 +45,7 @@ __lazy_modules__ = [
 import contextlib
 import hashlib
 import json
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -55,10 +58,12 @@ from pydantic import JsonValue
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model
 
+import heinzel
 from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._artifact_told import pages_here
+from heinzel.modules.heinzel._beside import as_said
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._call_groups import group_of
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
@@ -83,6 +88,7 @@ from heinzel.modules.heinzel._note_tools import ThingsAndNotes, tell_of_stranger
 from heinzel.modules.heinzel._own_files import require_own_files
 from heinzel.modules.heinzel._plain_order import ASKED_AGAIN
 from heinzel.modules.heinzel._priced_model import ReservedModel, priced
+from heinzel.modules.heinzel._runs_on import NamedAtWork, RunsOn, told_in
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotifications
 from heinzel.modules.heinzel._senses_at_work import SensesAtWork
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -111,7 +117,8 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_records import TurnRecords
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
-from heinzel.modules.heinzel._turn_talk import HOW, Prompt, in_front, moment_said
+from heinzel.modules.heinzel._turn_talk import HOW, Prompt, in_front, line, moment_said
+from heinzel.modules.heinzel._turn_tracked import begins_on, first_word
 from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import steps_of
 from heinzel.modules.heinzel._web_tools import WebTools
@@ -260,6 +267,7 @@ class InteractiveTurn(TurnRecords):
         rights: TurnDataRights | None = None,
         job: JobTurn | None = None,
         meter: TurnMeter | None = None,
+        runs: RunsOn | None = None,
     ) -> SessionMessage:
         """Execute one accepted message; an interrupted attempt never automatically re-executes.
 
@@ -273,6 +281,8 @@ class InteractiveTurn(TurnRecords):
         its answer may leave hz: no exchange that may repeat such data is in its history.
 
         A run of a `job` hears its job and the time, nothing of the conversation (ADR 0194).
+
+        `runs`: what this turn runs on; every turn that knows it is told so in one line (`_runs_on`).
 
         The caller must select a trusted, already-authorized model. This method provides no model admission,
         generic grant management or approval issuer. It is intentionally not exposed to user-facing heads.
@@ -349,6 +359,9 @@ class InteractiveTurn(TurnRecords):
                 *(pages_here(self._crud, session_id, hears_all=hears_all) if wakes else []),
             ]
             room -= len(json.dumps([*front, *notes], ensure_ascii=True))
+            # Kept with its message, as every line that is another one at each question (`_beside`): behind the talk
+            # it would hide the talk from Claude's cache, which finds again only what it once held whole.
+            here = things.itself = told_in(self._crud, session_id, events, turn, runs) if runs is not None else ""
             told = newest_that_fit(self._crud, session_id, events, earlier, room, summary, untold)
             history = (told.turns if pace is None else answered(earlier)) - untold
             if rights is not None:
@@ -357,7 +370,7 @@ class InteractiveTurn(TurnRecords):
 
             def prompt_with(told: Told) -> Prompt:
                 asked = model, front, told.entries, current_item, message.at, notes
-                return things.prompt(*asked) if job is None else job.said
+                return things.prompt(*asked) if job is None else "\n".join(filter(None, [here, job.said]))
 
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.
@@ -377,8 +390,10 @@ class InteractiveTurn(TurnRecords):
                         data={
                             "message_id": request_id,
                             **({"billing": paid_by(backend_binding)} if backend_binding else {}),
+                            **begins_on(backend_binding, job=job is not None),
                         },
                     )
+            began = time.monotonic()
 
             job_tools = (
                 job.tools
@@ -485,7 +500,9 @@ class InteractiveTurn(TurnRecords):
             if job is None and isinstance(job_tools, CrewTools):
                 once_more = partial(self._direct_event, session_id, turn, 0, ASKED_AGAIN, "completed", looks=True)
                 order = job_tools.plain_order(once_more)
-            capabilities = [SensesAtWork(self._crud, session_id), *capabilities, *checks_of(toolbox, job, order)]
+            named = [NamedAtWork(runs, meter)] if runs is not None and meter is not None else []
+            around = [SensesAtWork(self._crud, session_id), *named]
+            capabilities = [*around, *capabilities, *checks_of(toolbox, job, order)]
             direct, anew = as_wanted(direct)
             if isinstance(model, ClaudeSubscriptionModel):  # every other model hears the whole schema of each tool
                 direct += details_tool(ToolWords.of(tool.tool_def) for tool in direct)
@@ -541,7 +558,9 @@ class InteractiveTurn(TurnRecords):
                     ended = await run_long_turn(
                         model,
                         deps,
-                        prompt_with(summed.told) if taken_up is None else GOES_ON,
+                        prompt_with(summed.told)
+                        if taken_up is None
+                        else "\n".join([GOES_ON, *map(line, as_said([here] if here else []))]),
                         instructions=instructions,
                         pace=pace,
                         work=work,
@@ -579,6 +598,8 @@ class InteractiveTurn(TurnRecords):
                 backend_binding=backend_binding,
                 # This meter knows only what came after a restart, and part of a price is no price.
                 **(price_of(meter, backend_binding) if again is None else {}),
+                hz_version=heinzel.__version__,
+                first_word_seconds=first_word(capabilities, began) if again is None else None,
                 **end,
             )
             self._check_owner()

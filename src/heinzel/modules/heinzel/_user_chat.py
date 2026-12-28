@@ -98,6 +98,7 @@ from heinzel.modules.heinzel._stop_now import (
 )
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._talk_length import as_chosen
+from heinzel.modules.heinzel._this_mac import look_ahead
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
 from heinzel.modules.heinzel._turn_ahead import turn_begins
@@ -356,6 +357,7 @@ class UserChatService(TurnAccess):
         """
         started = turn_begins()
         verify()
+        look_ahead()
         turn = interactive_turn_id(request)
         events = read_for_attempt(self._crud.repository, session, turn)
         if prior := reply_in(events, turn):
@@ -386,6 +388,7 @@ class UserChatService(TurnAccess):
             hooks.append(hook)
             limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
+        from heinzel.modules.heinzel._runs_on import if_known  # noqa: PLC0415 - as above
 
         hooks.extend(reply_streams(emit, model))  # innermost: the guard checks and records a streamed request too
         scheduled_notice = None
@@ -472,6 +475,7 @@ class UserChatService(TurnAccess):
             rights=rights,
             job=job,
             meter=meter,
+            runs=if_known(binding, plugin, self.last_named),
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"

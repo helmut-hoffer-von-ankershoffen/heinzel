@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { sensedRows } from "./sheet";
+
+const said = (now: Record<string, unknown>, known: Record<string, unknown> = {}) =>
+  Object.fromEntries(sensedRows(now, known).map((row) => [row.key, row]));
+
+describe("what a Heinzel senses, as one reads it", () => {
+  it("counts one Heinzel as one", () => {
+    expect(said({ heinzels: { here_with_you: 1 } }).heinzels?.now).toBe("1 Heinzel here");
+    expect(said({ heinzels: { here_with_you: 3 } }).heinzels?.now).toBe("3 Heinzels here");
+  });
+
+  it("tells what it is and where it runs in one order", () => {
+    const now = {
+      power: "on battery, 62%",
+      your_mac: {
+        running: "2 days 3 h, started Sat 2026-12-26 07:35",
+        awake: "4 min",
+        system: "macOS 27.2 (26B1)",
+        disk: "1 of 2 GB free",
+      },
+      lives_on: { computer: "Studio" },
+      runs_on: { model: "Sonnet 5.6", version: "claude-sonnet-5-6", effort: "high", through: "Claude Code" },
+    };
+    const rows = sensedRows(now, {});
+    expect(rows.map(({ key }) => key)).toEqual(["runs_on", "lives_on", "mac_since", "power", "mac_has"]);
+    expect(rows.map(({ now: is }) => is)).toEqual([
+      "Sonnet 5.6; claude-sonnet-5-6; effort high; Claude Code",
+      "Studio",
+      "for 2 days 3 h, started Sat 2026-12-26 07:35; awake: 4 min",
+      "on battery, 62%",
+      "macOS 27.2 (26B1); disk: 1 of 2 GB free",
+    ]);
+    expect(rows.filter(({ asked }) => asked).map(({ key }) => key)).toEqual(["mac_has"]);
+  });
+
+  it("never says that it last heard another power, for it hears that with every question", () => {
+    expect(said({ power: "plugged in, battery 80%" }, { power: "on battery" }).power?.heard).toBeNull();
+    expect(said({ net: "away" }, { net: "there again" }).net?.heard).toBe("there again");
+  });
+});

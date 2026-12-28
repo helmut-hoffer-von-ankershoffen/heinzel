@@ -64,7 +64,7 @@ def test_each_message_comes_with_its_language_and_the_talk_before_it_stays_the_s
         ]
     ):
         heard = asked(talk, number, text)
-        *_, message, line = [json.loads(each) for each in heard]
+        *_, message, _what_it_runs_on, line = [json.loads(each) for each in heard]
         assert message["text"] == text
         assert line["role"] == "system"
         assert says in line["text"]

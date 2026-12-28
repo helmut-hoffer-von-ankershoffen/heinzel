@@ -232,8 +232,10 @@ what really happened, and it fades within two days. Say "cheer up" and it may mo
 face shows it in the list, in the chat and on its page, with the word beside it. A mood changes nothing about its work
 and asks nothing of you ([why](adr/0221-a-heinzel-has-a-mood-made-of-what-happened-to-it.md)).
 
-It also senses where it lives: when it was born, its Mac and how busy that is, how many others live there, your name,
-role and team, the device you write from, and the weather if a plugin tells it. It hears of these with your message, and
+It knows in every turn which model, version and effort it runs on, and can look up how its turns went on each
+(`hz heinzel turns-compare` shows you the same). It also senses where it lives: when it was born, its Mac, how busy that
+is and since when it runs and is awake, how many others live there, your name, role and team, the device you write from,
+and the weather if a plugin tells it. It hears of these with your message, and
 only what is different; it brings them up when they matter or when you ask. To read exactly what it hears, open "Look
 inside", then "What Helmi hears of its surroundings"
 ([why](adr/0229-a-heinzel-senses-its-surroundings.md)).

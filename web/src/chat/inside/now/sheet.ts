@@ -4,6 +4,7 @@
 import type { SchemaHeinzelHeard } from "@/api/schema";
 import { type MessageKey, t } from "@/i18n";
 import { kilo } from "../room";
+import { EACH_TIME, macApart, macWords } from "./mac";
 
 type Value = unknown;
 type Sheet = Record<string, Value>;
@@ -15,10 +16,13 @@ const BEGINS = /^(?:\[([^\]]{1,40})\] )?What you sense: /;
 const ORDER = [
   "time",
   "outside",
+  "runs_on",
   "lives_on",
+  "mac_since",
   "load",
   "power",
   "net",
+  "mac_has",
   "your_person",
   "heinzels",
   "born",
@@ -29,7 +33,7 @@ const ORDER = [
 /** It is told with the time of each message, and by the day it only knows when all is said anew. */
 const LEFT_OUT = new Set(["day"]);
 /** These it only reads when it looks itself up, for they are different at every question. */
-const ASKED = new Set(["used_today"]);
+const ASKED = new Set(["used_today", "mac_has"]);
 
 const isSheet = (value: Value): value is Sheet => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -62,6 +66,8 @@ const joined = (...parts: Value[]): string => parts.map(text).filter(Boolean).jo
 /** What is told of one thing, as one reads it. */
 function words(key: string, value: Value): string {
   if (!isSheet(value)) return text(value);
+  const own = macWords(key, value);
+  if (own !== null) return own;
   const { ...rest } = value;
   if (key === "outside") {
     const degrees = typeof rest.degrees === "number" ? `${rest.degrees} °C` : "";
@@ -77,7 +83,7 @@ function words(key: string, value: Value): string {
   if (key === "heinzels") {
     const elsewhere = isSheet(rest.elsewhere_as_last_heard) ? Object.entries(rest.elsewhere_as_last_heard) : [];
     return joined(
-      t("senses.here", { count: text(rest.here_with_you) }),
+      t(rest.here_with_you === 1 ? "senses.here.one" : "senses.here", { count: text(rest.here_with_you) }),
       ...elsewhere.map(([place, count]) => t("senses.elsewhere", { count: text(count), place })),
     );
   }
@@ -100,14 +106,15 @@ const rank = (key: string) => (LABELS.has(key) ? ORDER.indexOf(key) : ORDER.leng
 const steady = (key: string, said: string) => (key === "load" ? said.split(" (")[0] : said);
 
 /** Every thing it senses now or was told of, in the order of a person's questions. */
-export function sensedRows(now: Sheet, known: Sheet): Sensed[] {
+export function sensedRows(senses: Sheet, known: Sheet): Sensed[] {
+  const now = macApart(senses);
   return [...new Set([...Object.keys(now), ...Object.keys(known)])]
     .filter((key) => !LEFT_OUT.has(key))
     .sort((a, b) => rank(a) - rank(b))
     .flatMap((key) => {
       const [is, was] = [words(key, now[key]), words(key, known[key])];
       if (!is && !was) return [];
-      const other = key !== "time" && !ASKED.has(key) && was !== "" && steady(key, is) !== steady(key, was);
+      const other = !EACH_TIME.has(key) && !ASKED.has(key) && was !== "" && steady(key, is) !== steady(key, was);
       return {
         key,
         label: labelOf(key),

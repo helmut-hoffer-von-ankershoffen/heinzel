@@ -96,6 +96,7 @@ _WORDS: Mapping[str, str] = {
     "transcript:read": "Read what was said there",
     "transcript:search": "Look up what was said",
     "transcript:timeline": "Look back on its life",
+    "turns:compare": "Look how its answers went",
     "web:fetch": "Read a page in the web",
     "widget": "Make or change a widget",
     "web:read": "Open a page it found",

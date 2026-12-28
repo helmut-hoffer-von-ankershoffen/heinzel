@@ -28,7 +28,7 @@ from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, key_pays, no_chat_
 from heinzel.modules.heinzel._job_turn import intelligence_of
 from heinzel.modules.heinzel._key_limit import used_up
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level, LevelChoice, declared_levels, resolve
-from heinzel.modules.heinzel._model_names import remember
+from heinzel.modules.heinzel._model_names import remember, seen
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._plugin_choice import PluginTurnChoice
 from heinzel.modules.heinzel._senses import look_around
@@ -137,6 +137,10 @@ class TurnAccess:
                 remember(folder, use.model)
 
         return hear
+
+    def last_named(self) -> dict[str, str]:
+        """Which model answered last for each family of Claude Code; nothing where none has yet."""
+        return seen(self.names_kept) if self.names_kept is not None else {}
 
     def runs_on(self, session: str, wanted: Wanted, job: "JobTurn | None" = None) -> "PluginTurnChoice | LevelChoice":
         """The one place that turns a model and an effort into what a run takes, on the Heinzel's own AI.

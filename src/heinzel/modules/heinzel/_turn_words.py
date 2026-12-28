@@ -76,6 +76,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "transcript:read": ("Read what was said there", "Read what was said there"),
     "transcript:search": ("Looked up what was said", "Look up what was said"),
     "transcript:timeline": ("Looked back on its life", "Look back on its life"),
+    "turns:compare": ("Looked how its answers went", "Look how its answers went"),
 }
 """A turn's own steps about jobs, as what it did and as what it did not. A record has the name with a colon, which every
 version reads; the model calls the tool `heinzel_propose`."""

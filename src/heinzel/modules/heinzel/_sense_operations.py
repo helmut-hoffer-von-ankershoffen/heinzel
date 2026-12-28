@@ -7,8 +7,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._runs_on",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._user_chat",
 ]
 
 from datetime import datetime
@@ -16,12 +18,15 @@ from typing import Annotated, Final
 
 from pydantic import Field, JsonValue
 
-from heinzel import CurrentUser, HeinzelError, Kernel, Module
+from heinzel import CurrentUser, HeinzelError, Kernel, Module, SessionEvent
 from heinzel.modules.heinzel._beside import KIND, lines_of
 from heinzel.modules.heinzel._job_operations import Identity
 from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._runs_on import in_parts, would_run_on
 from heinzel.modules.heinzel._senses import lives_on, look_around, looked_at, sensed
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._talk_model import newest, wanted_in
+from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._model import BaseModel
 
 _WEB: Final = frozenset({"web"})
@@ -64,6 +69,15 @@ def _person_only(current: CurrentUser) -> None:
         raise HeinzelError(msg)
 
 
+def _runs_on(chat: UserChatService, session: str, events: list[SessionEvent]) -> dict[str, JsonValue]:
+    """What its next answer runs on, as its AI will be told; nothing where none can start now."""
+    try:
+        wanted = wanted_in(newest(events)).on(chat.access_of(session) or "")
+        return {"runs_on": {**in_parts(would_run_on(chat.runs_on(session, wanted), chat.last_named))}}
+    except HeinzelError:
+        return dict[str, JsonValue]()
+
+
 def register_sense_operations(module: Module) -> None:
     """Declare both; no agent has them, for a Heinzel reads its own profile instead."""
 
@@ -77,8 +91,9 @@ def register_sense_operations(module: Module) -> None:
         return HeinzelHome(computer=computer, kind=kind, town=town, since=events[0].ts if events else None)
 
     @module.operation(private=True, heads=_WEB, audience="everyday")
-    def heard(
+    def heard(  # noqa: PLR0913, PLR0917 - its records, its AI, and who asks
         service: SessionCrud,
+        chat: UserChatService,
         kernel: Kernel,
         current: CurrentUser,
         session_id: Identity,
@@ -92,7 +107,7 @@ def register_sense_operations(module: Module) -> None:
         found = [HeardLines(at=each.ts, lines=lines_of(service, session_id, each)) for each in kept[-limit:]]
         return HeinzelHeard(
             heard=[each for each in reversed(found) if each.lines],
-            now=sensed(service, session_id, events),
+            now=_runs_on(chat, session_id, events) | sensed(service, session_id, events),
             as_of=looked_at(service),
         )
 

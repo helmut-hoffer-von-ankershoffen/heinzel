@@ -95,6 +95,7 @@ from heinzel.modules.heinzel._thing_operations import register_folder_operations
 from heinzel.modules.heinzel._todo_operations import register_todo_operations
 from heinzel.modules.heinzel._topic_operations import register_topic_operations
 from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
+from heinzel.modules.heinzel._turns_operations import register_turns_operations
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._run_changes import RunYes
 from heinzel.spec._skill_declarations import SkillFolders
@@ -239,6 +240,7 @@ register_place_operations(module)
 register_search_operations(module)
 register_between_operations(module)
 register_dream_operations(module)
+register_turns_operations(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")

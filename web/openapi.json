@@ -31414,6 +31414,19 @@
             "description": "Why the turn of this reply ended before its work was finished; absent when it finished.",
             "title": "Ending"
           },
+          "first_word_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long after that turn began the first word of this reply was there; absent where nobody saw it being written, and where none was recorded.",
+            "title": "First Word Seconds"
+          },
           "heard_in": {
             "anyOf": [
               {
@@ -31425,6 +31438,19 @@
             ],
             "description": "The turn that took this message in while it worked, for the short reply that says so; its answer is the answer to the message.",
             "title": "Heard In"
+          },
+          "hz_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hz that ran the turn of this reply; absent for other messages and where none was recorded.",
+            "title": "Hz Version"
           },
           "id": {
             "description": "The stable message id; accepted user messages retain their request id.",
@@ -38727,6 +38753,317 @@
           "requests"
         ],
         "title": "TurnUse",
+        "type": "object"
+      },
+      "TurnsAlike": {
+        "description": "The turns of one kind on one model, version and effort.",
+        "properties": {
+          "access": {
+            "description": "The ways to the AI they went.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Access",
+            "type": "array"
+          },
+          "asked_again": {
+            "description": "After how many the person asked the same once more.",
+            "title": "Asked Again",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of these, tokens from the AI's memory."
+          },
+          "calls": {
+            "description": "Tool calls in all.",
+            "title": "Calls",
+            "type": "integer"
+          },
+          "calls_failed": {
+            "description": "Tool calls that failed or were refused.",
+            "title": "Calls Failed",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dollars at list prices for one turn, also on a plan."
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thought; null when it takes none or nobody recorded it.",
+            "title": "Effort"
+          },
+          "ended": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many ended how: done, stopped, limit, failed, refused.",
+            "title": "Ended",
+            "type": "object"
+          },
+          "enough": {
+            "description": "Whether these are at least 10; with fewer nothing follows from them.",
+            "title": "Enough",
+            "type": "boolean"
+          },
+          "first": {
+            "description": "When the first of them began.",
+            "format": "date-time",
+            "title": "First",
+            "type": "string"
+          },
+          "first_word_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long until the first word was there."
+          },
+          "hz_versions": {
+            "description": "The versions of hz they ran in.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hz Versions",
+            "type": "array"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens read, also those from the AI's memory."
+          },
+          "job": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job, by its title, or its id when it is gone.",
+            "title": "Job"
+          },
+          "kind": {
+            "description": "An answer in the chat, a run of a job, or the work of a sub-Heinzel.",
+            "enum": [
+              "chat",
+              "job",
+              "helper"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last": {
+            "description": "When the last of them began.",
+            "format": "date-time",
+            "title": "Last",
+            "type": "string"
+          },
+          "model": {
+            "description": "The model's name.",
+            "title": "Model",
+            "type": "string"
+          },
+          "other_answered": {
+            "description": "How many another model answered than the one that was asked for.",
+            "title": "Other Answered",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens written."
+          },
+          "question_changed": {
+            "description": "After how many the person wrote the question anew.",
+            "title": "Question Changed",
+            "type": "integer"
+          },
+          "refused_cards": {
+            "description": "How many cards the person said no to.",
+            "title": "Refused Cards",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Typical"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long they took."
+          },
+          "takes_effort": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "False: the model takes no effort.",
+            "title": "Takes Effort"
+          },
+          "turns": {
+            "description": "How many turns.",
+            "title": "Turns",
+            "type": "integer"
+          },
+          "undone": {
+            "description": "How many changes the person took back.",
+            "title": "Undone",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its exact name; null when it was not recorded.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "kind",
+          "model",
+          "version",
+          "effort",
+          "turns",
+          "enough",
+          "first",
+          "last",
+          "calls",
+          "calls_failed",
+          "ended",
+          "other_answered",
+          "asked_again",
+          "question_changed",
+          "undone",
+          "refused_cards",
+          "access",
+          "hz_versions"
+        ],
+        "title": "TurnsAlike",
+        "type": "object"
+      },
+      "TurnsCompared": {
+        "description": "How the turns of a Heinzel went, by model, version and effort.",
+        "properties": {
+          "groups": {
+            "description": "Those alike together, the most turns first in each kind.",
+            "items": {
+              "$ref": "#/components/schemas/TurnsAlike"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "notes": {
+            "description": "What to bear in mind before comparing them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "since": {
+            "description": "From when on hz looked.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "turns": {
+            "description": "How many turns that were, all together.",
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "turns",
+          "groups",
+          "notes"
+        ],
+        "title": "TurnsCompared",
+        "type": "object"
+      },
+      "Typical": {
+        "description": "One number over many turns.",
+        "properties": {
+          "middle": {
+            "description": "Half of the turns were at or below it.",
+            "title": "Middle",
+            "type": "number"
+          },
+          "slow": {
+            "description": "Nine of ten turns were at or below it.",
+            "title": "Slow",
+            "type": "number"
+          },
+          "turns": {
+            "description": "How many turns it comes from; the others did not record it.",
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "middle",
+          "slow",
+          "turns"
+        ],
+        "title": "Typical",
         "type": "object"
       },
       "UndoOffer": {
@@ -57427,6 +57764,84 @@
           }
         },
         "summary": "List the topics a Heinzel follows and those it writes to.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/turns-compare": {
+      "get": {
+        "description": "Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs.",
+        "operationId": "heinzel_turns_compare",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many days back.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "How many days back.",
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only chat, job or helper; empty: all of them.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "chat",
+                    "job",
+                    "helper"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only chat, job or helper; empty: all of them.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnsCompared"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs.",
         "tags": [
           "heinzel"
         ]

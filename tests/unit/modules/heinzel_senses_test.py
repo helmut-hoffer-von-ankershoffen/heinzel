@@ -219,7 +219,7 @@ def test_what_is_unknown_or_too_old_is_left_out(sheet: dict[tuple[str, str], She
         sheet.clear()
     assert told([event("profile.updated", BORN), asks()]) == {}
     said = sensed(crud(), "hz-helmi", [event("profile.updated", BORN), asks()])
-    assert set(said) == {"day", "time", "born", "load", "used_today"}
+    assert set(said) == {"day", "time", "born", "load", "your_mac", "used_today"}
     assert set(said["used_today"]) == {"minutes_at_work"}
 
 
@@ -340,9 +340,9 @@ def test_what_was_once_said_stays_in_the_talk_letter_for_letter(  # the AI finds
         talk.turn(number)
         now = lines(talk.sent[-1])
         assert now[: len(before)] == before
-        # Its answer, the new question, what is new, and the question's language.
-        assert not before or len(now) == len(before) + 4
-        assert f'\\"here_with_you\\": {number}' in now[-2]
+        # Its answer, the new question, what is new, what it runs on, and the question's language.
+        assert not before or len(now) == len(before) + 5
+        assert f'\\"here_with_you\\": {number}' in now[-3]
         before = now
 
 
