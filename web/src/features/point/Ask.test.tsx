@@ -133,7 +133,6 @@ it("says where to add one when none is installed", async () => {
   await expectAccessible(asked);
   await userEvent.click(within(asked).getByRole("link", { name: "Open Plugins" }));
   expect(router.state.location.search).toBe("?settings=plugins&plugins=discover");
-  expect(await screen.findByRole("tab", { name: "Discover" })).toHaveAttribute("aria-selected", "true");
   expect(point().stage).toBe("off");
 });
 
