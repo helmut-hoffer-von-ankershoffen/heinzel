@@ -402,6 +402,8 @@ class InteractiveTurn(TurnRecords):
 
             if job is not None and isinstance(job_tools, WebTools):
                 job_tools.takes_rights(rights)
+                if self._search is not None:
+                    job_tools.search = self._search
             heard_from = partial(note_connected, repo, session_id, turn, rights=rights, tools=job_tools)
             tell_of_strangers(things, job_tools, heard_from, repo, turn)
             if passed_on(accepted):

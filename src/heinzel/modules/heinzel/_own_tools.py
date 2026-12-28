@@ -67,6 +67,8 @@ if TYPE_CHECKING:
 
     from heinzel.modules.heinzel._own_records import OwnFacts
 
+HAVE: Final = "You have this already"
+"""How the answer begins when an entry of the same words and times counts already."""
 NAME: Final = "wake_me"
 _DESCRIPTION: Final = (
     "Your own schedule: hz wakes you at these times with your own words, also when nobody is here. Use it when you "
@@ -539,7 +541,7 @@ class OwnTools:
                 msg = f"{THEIRS}: {self._line(each, now)}"
                 raise HeinzelError(msg)
             if each.entry.model_dump(include=same) == entry.model_dump(include=same) and not each.over(now):
-                return f"You have this already: {self._line(each, now)}."
+                return f"{HAVE}: {self._line(each, now)}."
         self._refuse_never(entry, now)
         self._refuse_unknown(when)
         if self._asks:

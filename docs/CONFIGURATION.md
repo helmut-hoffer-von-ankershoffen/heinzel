@@ -135,6 +135,8 @@ does not inherit it.
 | `chat_history_kb` | `HZ_HEINZEL__CHAT_HISTORY_KB` | `48` | How much of the conversation so far goes to the AI word for word with each message, in kilobytes. The saved conversation always stays complete. Never read from a project's hz.toml. |
 | `retention_days` | `HZ_HEINZEL__RETENTION_DAYS` | `90` | How long drafts and the inputs they were made from are kept, counted from when they were made; 0 keeps them forever. Receipts are always kept, with a hash of the draft instead of its text. Never read from a project's hz.toml. |
 | `shared_folder` | `HZ_HEINZEL__SHARED_FOLDER` | `None` | The folder all your Heinzels share with you: their notes, a page about each of them, and the files they make. Empty: Heinzel in your home folder. What is there already is not moved. Never read from a project's hz.toml. |
+| `outside_agents` | `HZ_HEINZEL__OUTSIDE_AGENTS` | `True` | A program of yours, such as Claude Code, can find your Heinzels, give them tasks and ask how far they are. What a Heinzel would change or send still waits for your own press. Never read from a project's hz.toml. |
+| `outside_agents_over_http` | `HZ_HEINZEL__OUTSIDE_AGENTS_OVER_HTTP` | `False` | The same for agents that reach hz over the network with a token you made. Never read from a project's hz.toml. |
 
 ## `[org]`
 

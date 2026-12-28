@@ -5,6 +5,7 @@ import { ApiError } from "@/api/client";
 import { useSteadyCards } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
 import { appearanceLook } from "@/heinzel/look";
+import { HearsAsk } from "@/heinzel/outside/HearsAsk";
 import { WakeAsk } from "@/heinzel/own/WakeAsk";
 import { SkillAsk } from "@/heinzel/skills/SkillAsk";
 import { t } from "@/i18n";
@@ -38,7 +39,9 @@ const place = (ask: HeinzelAsk) =>
                 ? `wake ${ask.wake.entry_id}`
                 : ask.skill
                   ? `skill ${ask.skill.name}`
-                  : ask.ask_id;
+                  : ask.hears
+                    ? `hears ${ask.hears.agent}`
+                    : ask.ask_id;
 
 /** What is said after a yes, where the card does not say it itself. */
 const doneWith = (ask: HeinzelAsk) =>
@@ -54,7 +57,9 @@ const doneWith = (ask: HeinzelAsk) =>
             ? "own.ask.done"
             : ask.skill
               ? "skills.ask.done"
-              : "jobs.may.done";
+              : ask.hears
+                ? "outside.done"
+                : "jobs.may.done";
 
 /** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */
 export const reasonOf = (error: unknown): string =>
@@ -170,6 +175,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                     ask.day ||
                     ask.talk ||
                     ask.wake ||
+                    ask.hears ||
                     ask.skill
                   ) && <Unreadable name={name} />}
                   {ask.wake && (
@@ -177,6 +183,16 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       {...card}
                       ask={ask}
                       wake={ask.wake}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.hears && (
+                    <HearsAsk
+                      {...card}
+                      ask={ask}
+                      hears={ask.hears}
                       name={name}
                       look={look}
                       onAnswer={(yes, digest) => press(ask, yes, digest)}
@@ -191,6 +207,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       unable={ask.problem}
                       afterReading={ask.after_reading}
                       heard={ask.heard}
+                      wantedBy={ask.wanted_by}
                       onAnswer={(yes) => press(ask, yes, ask.digest)}
                     />
                   )}

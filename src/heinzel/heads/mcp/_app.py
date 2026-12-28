@@ -12,6 +12,7 @@ from pydantic import AnyHttpUrl
 
 from heinzel import __version__
 from heinzel.heads import mcp
+from heinzel.heads._crew_server import mount_for_tokens
 from heinzel.heads._exposure import MCP_HTTP, Exposed, exposed
 from heinzel.heads._served_tools import bind_served_tools
 from heinzel.heads.mcp._auth import with_readable_devices
@@ -165,6 +166,8 @@ def build(
 
     handler = mcp.workspace_tool_handler(kernel, local=local)
     mount_workspace_tools(server, kernel, mcp.HEAD if local else MCP_HTTP, handler)
+    if not local:
+        mount_for_tokens(server, kernel)
     if local:  # skills may be internal: only for a client that started hz as you
         add_skills(server, kernel)
     return server

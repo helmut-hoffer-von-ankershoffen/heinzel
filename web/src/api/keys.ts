@@ -60,6 +60,7 @@ export const keys = {
     devicePreview: (artifact: string, version: string) =>
       ["heinzel", "artifacts", artifact, version, "devices"] as const,
     nights: (session: string) => ["heinzel", "nights", session] as const,
+    outsideAgents: ["heinzel", "outside-agents"],
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
     /** What is on the alert screen now, and what each Heinzel may bring up on it. */
     alerts: ["heinzel", "alerts"],
