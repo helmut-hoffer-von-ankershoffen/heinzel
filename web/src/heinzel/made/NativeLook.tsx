@@ -70,6 +70,11 @@ export function NativeLook({ made }: { made: Made }) {
         </div>
       )}
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {put.error && (
+        <p role="alert" className="text-xs wrap-anywhere">
+          {put.error.message}
+        </p>
+      )}
       <PaneActions>
         <PaneAction icon={Smartphone} disabled={put.isPending} onClick={() => put.mutate({ design, on: !there })}>
           {t(there ? "made.offDevices" : "made.toDevices")}

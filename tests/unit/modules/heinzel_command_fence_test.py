@@ -327,7 +327,7 @@ def test_all_that_a_command_started_is_found_by_its_mark_and_ended(space):
     assert space.run(line, name=mine)[0] == 0
     beside = subprocess.Popen(fence.around(near, space.openings, ["/bin/sleep", "300"]))
     try:
-        until = time.monotonic() + 10
+        until = time.monotonic() + scaled(10)
         while (len(inside(mine)), len(inside(near))) != (2, 1) and time.monotonic() < until:
             time.sleep(scaled(0.05))
         assert (len(inside(mine)), len(inside(near))) == (2, 1)

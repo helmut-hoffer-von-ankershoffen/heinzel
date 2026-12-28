@@ -155,8 +155,17 @@ def _asked(path: Path) -> datetime | None:
 
 
 def as_it_goes_on(state_dir: Path, session: str, artifact: Artifact) -> Artifact:
-    """The artifact with only those repeated readings that still count: a card's end with the card or the setting."""
-    if not isinstance(artifact.shows, Page) or not any(each.read and each.read.there for each in artifact.shows.data):
+    """The artifact with only those repeated readings that still count: a card's end with the card or the setting.
+
+    While widgets are off, a page that was made for a device and stands nowhere else rests, whoever asked for its
+    readings; one that was in the chat first goes on there.
+    """
+    if not isinstance(artifact.shows, Page):
+        return artifact
+    only_there = artifact.device_at == artifact.made_at and not {"today", "top"} & {*artifact.places}
+    if "device" in artifact.places and only_there and not users_feature_enabled(FEATURE):
+        return _resting(artifact)
+    if not any(each.read and each.read.there for each in artifact.shows.data):
         return artifact
     if "device" in artifact.places and users_feature_enabled(FEATURE):
         asked = _asked(seen_file(state_dir, session, artifact.artifact_id))
@@ -164,6 +173,19 @@ def as_it_goes_on(state_dir: Path, session: str, artifact: Artifact) -> Artifact
         if datetime.now(UTC) - last < _ASKED:
             return artifact
     return stopped(artifact)
+
+
+def _resting(artifact: Artifact) -> Artifact:
+    """The artifact with only the readings a rule of its person watches."""
+    page = cast("Page", artifact.shows)
+    ruled = {rule.value for rule in page.rules if not rule.asks}
+    data = [
+        each.model_copy(update={"read": each.read.model_copy(update={"every": None})})
+        if each.read is not None and each.name not in ruled
+        else each
+        for each in page.data
+    ]
+    return stopped(artifact.model_copy(update={"shows": page.model_copy(update={"data": data})}))
 
 
 def stopped(artifact: Artifact) -> Artifact:

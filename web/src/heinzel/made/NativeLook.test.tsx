@@ -43,6 +43,7 @@ let there: boolean;
 let sent: unknown[];
 let more: object;
 let goesOn: object;
+let refused: string;
 const preview = () => ({
   card: sample("merged-prs"),
   design: "d1",
@@ -58,6 +59,7 @@ beforeEach(() => {
   sent = [];
   more = {};
   goesOn = {};
+  refused = "";
   mockApi({
     "/api/heinzel/artifacts": () => ({ artifacts: [{ ...made(there ? ["chat", "device"] : ["chat"]), ...goesOn }] }),
     "/api/heinzel/stop-device-readings": async (request: Request) => {
@@ -68,6 +70,7 @@ beforeEach(() => {
     "/api/heinzel/device-preview": preview,
     "/api/heinzel/put-on-devices": async (request: Request) => {
       const body = (await request.clone().json()) as { on: boolean };
+      if (refused) return { status: 409, body: { error: refused } };
       sent.push(body);
       there = body.on;
       return preview();
@@ -95,6 +98,14 @@ describe("a widget for the devices, below the answer that made it", () => {
     );
     expect(await screen.findByRole("button", { name: "Take it off your devices" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Put it on Today" })).toBeNull();
+  });
+
+  it("says why hz did not put it there, such as while widgets are switched off", async () => {
+    refused = "Widgets on your devices are switched off.";
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Put it on your devices" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(refused);
+    expect(sent).toEqual([]);
   });
 
   it("shows the sizes of the Lock Screen on a press, and says what a locked iPhone still shows", async () => {
