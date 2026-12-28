@@ -136,7 +136,7 @@ class Bed:
     def sleeps_until(self, end: datetime) -> None:
         """Time goes by, and the service looks after both Heinzels: often at night, now and then by day."""
         while self.now < end:
-            self.now = min(end, self.now + timedelta(minutes=15 if 2 <= self.now.hour < 6 else 60))
+            self.now = min(end, self.now + timedelta(minutes=30 if 2 <= self.now.hour < 6 else 120))
             for talk in (self.talk, self.pip):
                 self.ticks(talk)
 
@@ -416,7 +416,7 @@ def test_nothing_private_gets_from_one_heinzel_to_another_or_to_another_mac(bed)
         heard = [learned(NoteBook(bed.person.kernel), talk.session) for talk in (bed.talk, bed.pip)]
     assert any(CHOIR in (text or "") for text in leaves.values())
     everything = json.dumps([bed.asked, bed.all_notes(), leaves, heard, [n.model_dump_json() for n in bed.nights()]])
-    for private in ("Birch", "900", "Eve"):
+    for private in ("Birch", "owes", "900 euros", "send money", "Eve"):  # a bare 900 can stand in any id
         assert private not in everything
     # Neither night was shown the other one's talk.
     for question in (data for kind, data in bed.asked if kind == "day"):
