@@ -53,6 +53,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz heinzel note",
   "hz heinzel note-graph",
   "hz heinzel notes",
+  "hz heinzel outside-agents",
   "hz heinzel own-schedule",
   "hz heinzel personal-artifacts",
   "hz heinzel playbooks",

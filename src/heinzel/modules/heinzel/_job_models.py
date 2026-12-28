@@ -11,6 +11,7 @@ from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._model_names import TalkAsk
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
+from heinzel.modules.heinzel._outside_agent_models import HearsAsk
 from heinzel.modules.heinzel._own_ask_models import WakeAsk
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.modules.heinzel._skill_models import SkillAsk, SkillWord
@@ -244,6 +245,9 @@ class HeinzelAsk(BaseModel):
     wake: WakeAsk | None = Field(
         default=None, description="A time at which it wants to wake itself, new or changed (ADR 0206)."
     )
+    hears: HearsAsk | None = Field(
+        default=None, description="Whether an outside agent may hear what the Heinzel read of your data (ADR 0247)."
+    )
     job: HeinzelJob | None = Field(
         default=None,
         description="One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private "
@@ -280,6 +284,9 @@ class HeinzelAsk(BaseModel):
         description="With `after_reading`: where the words came from that were read before this was written. Null when "
         "hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.",
     )
+    wanted_by: str | None = Field(
+        default=None, description="The outside agent whose task this came from (ADR 0247); null when there is none."
+    )
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
     state: Literal["open", "yes", "no"] = Field(default="open", description="How it stands.")
@@ -304,7 +311,7 @@ class HeinzelAsk(BaseModel):
         """
         one_of = [
             *(self.access, self.heinzel, self.job, self.day, self.talk, self.role, self.other, self.wake),
-            self.skill,
+            *(self.skill, self.hears),
         ]
         if one_of.count(None) != len(one_of) - 1:
             msg = "A question asks for one thing"

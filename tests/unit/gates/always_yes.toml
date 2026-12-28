@@ -116,6 +116,14 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "unit/modules/heinzel_replaced_files_test.py::test_a_question_waits_for_the_restart_and_is_answered_by_the_hz_that_starts"
 fails = "Failed: DID NOT RAISE RestartingError"
 
+["src/heinzel/modules/heinzel/_outside_agents.py:OutsideAgents.require_let_in"]
+test = "unit/modules/heinzel_outside_ask_test.py::test_an_agent_that_was_sent_away_does_nothing_until_it_is_let_in_again"
+fails = "Failed: DID NOT RAISE HeinzelError"
+
+["src/heinzel/modules/heinzel/_outside_runs.py:OutsideTasks._require_still"]
+test = "unit/modules/heinzel_outside_test.py::test_a_task_goes_on_only_while_it_is_wanted_and_nothing_is_taken_back"
+fails = "Failed: DID NOT RAISE HeinzelError"
+
 ["src/heinzel/modules/heinzel/_session_crud.py:SessionCrud.accept_within"]
 test = "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery"
 fails = "Failed: DID NOT RAISE HeinzelError"

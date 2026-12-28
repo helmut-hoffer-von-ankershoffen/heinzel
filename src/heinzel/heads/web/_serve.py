@@ -26,6 +26,7 @@ from heinzel.services.core._activity import sampling
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _replaced_files, _start_check
 from heinzel.services.session._first_answer import FirstAnswer
+from heinzel.services.session._outside_crew import OutsideCrew
 from heinzel.spec._picture_sessions import END, OPEN
 from heinzel.spec._updater_looks import ASK, READ
 
@@ -93,6 +94,7 @@ def _publish(
     """
     publication.publish(announce, browser=browser)
     _share_servers(kernel)
+    _hear_outside_agents(kernel)
     if supervised is not None and publication.control is not None:
         # An update restarted this server under the launcher the old code wrote: migrate it now.
         _head().migrate_own_launcher(kernel, supervised)
@@ -210,6 +212,15 @@ def _share_servers(kernel: "HeadKernel") -> None:
         servers = kernel.resolve(FoundMcpServers)
         servers.share()
         threading.Thread(target=servers.look_beside, name="mcp-found-lists", daemon=True).start()
+
+
+def _hear_outside_agents(kernel: "HeadKernel") -> None:
+    """Answer the small MCP servers that outside agents start; without the line they say that hz is not there."""
+    try:
+        if kernel.provides(OutsideCrew):
+            kernel.resolve(OutsideCrew).share()
+    except (HeinzelError, OSError) as exc:
+        log_event(log, "web.outside_agents", level=logging.WARNING, error=broke(exc))
 
 
 def _end_servers(kernel: "HeadKernel") -> None:
