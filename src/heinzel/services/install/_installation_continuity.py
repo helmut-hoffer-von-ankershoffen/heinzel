@@ -57,9 +57,6 @@ _ATTEMPTS = 5
 """Reads in all, counting those that noticed a change under them and start the pair again."""
 _RETRY_SECONDS = 0.05
 GONE = "Installation changed during inspection (entry gone)."
-_LEFT_RECORD = re.compile(r"\.heinzel-continuity-[0-9a-f]{32}")
-_RECORD_BYTES = 65
-"""A fingerprint in hex and its newline."""
 _settled: dict[Path, tuple[object, str, str, int]] = {}
 _seen: set[Path] = set()
 
@@ -655,30 +652,13 @@ def clear_stale_pending(
             return False  # a writer runs now and finishes its own marker
         if not _pending_exists(directory):
             return False
-        _remove_left_records(directory)
+        _continuity_records.remove_left_records(directory)
         if not matches(prefix, authority, pending=True) and not restarted():
             return False
         _remove_stale_marker(directory)
         return True
     finally:
         os.close(directory)
-
-
-def _remove_left_records(directory: int) -> None:
-    """Remove records a killed writer had not put in place; the caller holds the writer lock.
-
-    Only `record`'s own names, and only private regular files of this user with no more than a record's bytes.
-
-    Raises:
-        OSError: If the folder can't be read or one can't be removed.
-    """
-    with os.scandir(directory) as scan:
-        names = [entry.name for entry in scan if _LEFT_RECORD.fullmatch(entry.name)]
-    for name in names:
-        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-        private = info.st_uid == os.getuid() and not info.st_mode & 0o077 and info.st_nlink == 1
-        if stat.S_ISREG(info.st_mode) and private and info.st_size <= _RECORD_BYTES:
-            os.unlink(name, dir_fd=directory)
 
 
 def _validate_expected(expected: object) -> None:
