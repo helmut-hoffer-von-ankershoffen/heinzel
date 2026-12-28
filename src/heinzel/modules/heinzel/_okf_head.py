@@ -69,7 +69,8 @@ for _tag, _said, _first in (
     ("int", _WHOLE, [*"-+0123456789"]),
     ("float", _BROKEN, [*"-+.0123456789"]),
 ):
-    _Core.add_implicit_resolver(f"{_CORE}{_tag}", re.compile(rf"^(?:{_said})$"), _first)
+    _pattern = re.compile(rf"^(?:{_said})$")
+    _Core.add_implicit_resolver(f"{_CORE}{_tag}", _pattern, _first)  # pyright: ignore[reportUnknownMemberType] - PyYAML stubs
 
 
 def _whole_number(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int | str:

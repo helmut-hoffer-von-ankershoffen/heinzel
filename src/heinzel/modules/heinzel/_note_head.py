@@ -319,7 +319,8 @@ def with_checks(more: Mapping[str, JsonValue], now: datetime, *, person: bool, s
         return same_text or (at is not None and at < begin)
 
     kept = [each for each in listed(more.get("verified")) if before(each)][-_CHECKS:]
-    kept += [{"by": PERSON, "at": moment_said(now)}] if person else []
+    if person:
+        kept.append({"by": PERSON, "at": moment_said(now)})
     rest = {key: value for key, value in more.items() if key != "verified"}
     return {**rest, "verified": kept} if kept else rest
 
