@@ -98,6 +98,8 @@ enum CountdownTravel {
         return parts.url
     }
 
+    static let drivingTime = "countdown.drivingTime"
+
     /// "14 min by car", "1 h 05 by car".
     static func line(_ minutes: Int) -> String {
         minutes < 60 ? "\(minutes) min by car" : "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) by car"
@@ -105,8 +107,10 @@ enum CountdownTravel {
 
     /// Minutes by car from the current location. Only with location access the person already gave this app; it is
     /// never asked for here. Nil without it, for an address Maps can't find, or when the lookup fails.
+    /// Its own switch, off until the person turns it on (a right click on the address): the place is allowed for the
+    /// weather, not for sending the addresses of meetings to Apple Maps (ADR 0251).
     @MainActor static func minutes(to address: String) async -> Int? {
-        guard CLLocationManager.locationServicesEnabled(),
+        guard UserDefaults.standard.bool(forKey: drivingTime), CLLocationManager.locationServicesEnabled(),
               CLLocationManager().authorizationStatus == .authorizedAlways else { return nil }
         let search = MKLocalSearch.Request()
         search.naturalLanguageQuery = address
@@ -903,6 +907,13 @@ final class CountdownModel {
         return travel?.minutes
     }
 
+    /// The person's own switch for it; Apple Maps then gets the address and where this Mac is.
+    func showDrivingTime(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: CountdownTravel.drivingTime)
+        travel = nil
+        Task { await updateTravel() }
+    }
+
     /// Looked up once per countdown, once you are on your way to an address.
     private func updateTravel() async {
         guard let object, object.mode == .going, let address = object.next?.address, travel?.id != object.id else { return }
@@ -1585,6 +1596,12 @@ struct CountdownView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Toggle("Show time by car (asks Apple Maps)", isOn: Binding(
+                            get: { UserDefaults.standard.bool(forKey: CountdownTravel.drivingTime) },
+                            set: { model.showDrivingTime($0) }
+                        ))
+                    }
                     .help("Directions in Maps: \(shown.placeFull ?? place)")
                     .accessibilityLabel("Location: \(shown.placeFull ?? place)"
                         + (model.travelMinutes.map { ", \(CountdownTravel.line($0))" } ?? ""))

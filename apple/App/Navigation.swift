@@ -44,8 +44,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
               hasCommittedWorkspace, case .idle = provisionalLoad,
               workspace.url.map(endpoint.owns) == true else { return .unavailable }
         let revision = documentRevision
+        // What the page says of the device with every request of its own (`web/src/place/device.ts`).
         let arguments: [String: Any] = [
-            "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text
+            "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text,
+            "device": WhereIAm.shared.headers(for: endpoint.origin.absoluteString),
         ]
         let current = { [self] in
             revision == documentRevision && isWidgetWorkspaceCurrent() && widgetContextCurrent &&
@@ -61,7 +63,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
-                    headers: { ...options.headers, 'Content-Type': 'application/json' },
+                    headers: { ...options.headers, ...device, 'Content-Type': 'application/json' },
                     body: JSON.stringify({ session_id: sessionID, request_id: requestID, message: prompt, when_busy: 'follow_up' })
                 });
                 if (response.status === 401 || response.status === 403) return 'sign-in';
@@ -385,6 +387,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let openWorkspaceChooser: () -> Bool
     private let selectedWorkspaceName: () -> String?
     private let severalWorkspaces: () -> Bool
+    private let isOwnWorkspace: () -> Bool
     private let machineWorkspaces: () -> [MachineWorkspace]
     private let openChatElsewhere: (_ address: String, _ heinzel: String) -> Bool
     private let isEnrollmentViewCurrent: () -> Bool
@@ -395,6 +398,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
          reportError: @escaping (WorkspaceProblem) -> Void, isWidgetWorkspaceCurrent: @escaping () -> Bool,
          isMenuWorkspaceCurrent: @escaping () -> Bool, selectedWorkspaceName: @escaping () -> String?,
          severalWorkspaces: @escaping () -> Bool = { false },
+         isOwnWorkspace: @escaping () -> Bool = { false },
          openWorkspaceChooser: @escaping () -> Bool = { false },
          machineWorkspaces: @escaping () -> [MachineWorkspace] = { [] },
          openChatElsewhere: @escaping (_ address: String, _ heinzel: String) -> Bool = { _, _ in false },
@@ -414,6 +418,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.openWorkspaceChooser = openWorkspaceChooser
         self.selectedWorkspaceName = selectedWorkspaceName
         self.severalWorkspaces = severalWorkspaces
+        self.isOwnWorkspace = isOwnWorkspace
         self.machineWorkspaces = machineWorkspaces
         self.openChatElsewhere = openChatElsewhere
         self.isEnrollmentViewCurrent = isEnrollmentViewCurrent
@@ -437,6 +442,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         )
         NotificationCenter.default.addObserver(
             self, selector: #selector(pushTokenChanged), name: PushNotifications.tokenChanged, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(placeChanged), name: .heinzelPlaceChanged, object: nil
         )
         NotificationCenter.default.addObserver(
             self, selector: #selector(resumeWidgetRenewal), name: WidgetCredentialStore.resumeRenewal, object: nil
@@ -888,6 +896,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             }
             return (answer.page, nil)
         }
+        if message.name == "heinzelPlace" {
+            guard revision == documentRevision, case .idle = provisionalLoad, let action = message.body as? String else {
+                return (nil, "Workspace command unavailable")
+            }
+            return (await handlePlace(action), nil)
+        }
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (nil, "Workspace command unavailable")
@@ -1130,6 +1144,65 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-push-refresh'))")
     }
 
+    /// This device may be somewhere else now, so the page asks again and tells its workspace (ADR 0251).
+    @objc private func placeChanged() {
+        guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
+        workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-place-change'))")
+    }
+
+    /// A workspace that a link brought may be another person's. Asked once, after a press, and before the system asks.
+    private func askWhose(_ name: String) async -> PlaceConsent? {
+        guard let window = workspace?.window, window.isKeyWindow else { return nil }
+        #if os(macOS)
+        guard window.attachedSheet == nil else { return nil }
+        let alert = NSAlert()
+        alert.messageText = WhereIAm.whose(name)
+        alert.informativeText = WhereIAm.whoseMore
+        for each in WhereIAm.choices { alert.addButton(withTitle: each.title) }
+        let pressed = await alert.beginSheetModal(for: window).rawValue
+            - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return WhereIAm.choices.indices.contains(pressed) ? WhereIAm.choices[pressed].consent : nil
+        #else
+        guard let presenter = window.rootViewController, presenter.presentedViewController == nil else { return nil }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: WhereIAm.whose(name), message: WhereIAm.whoseMore, preferredStyle: .alert)
+            for each in WhereIAm.choices {
+                alert.addAction(UIAlertAction(title: each.title, style: .default) { _ in
+                    continuation.resume(returning: each.consent)
+                })
+            }
+            presenter.present(alert, animated: true)
+        }
+        #endif
+    }
+
+    /// Where this device is, for the page of this workspace alone. The page cannot say whose workspace it is.
+    private func handlePlace(_ action: String) async -> Any? {
+        let where_ = WhereIAm.shared
+        where_.question = { [weak self] in await self?.askWhose($0) }
+        #if os(iOS)
+        where_.inFront = { UIApplication.shared.applicationState == .active }
+        where_.onNew = { NotificationCenter.default.post(name: .heinzelPlaceChanged, object: nil) }
+        #endif
+        switch action {
+        case "now", "ask":
+            return await where_.answer(
+                ask: action == "ask", workspace: endpoint.origin.absoluteString,
+                name: selectedWorkspaceName() ?? endpoint.origin.host() ?? "this", isOwn: endpoint.isThisMac || isOwnWorkspace()
+            )
+        case "settings":
+            #if os(macOS)
+            let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")
+            return pane.map { NSWorkspace.shared.open($0) } ?? false
+            #else
+            guard let pane = URL(string: UIApplication.openSettingsURLString) else { return false }
+            return await UIApplication.shared.open(pane)
+            #endif
+        default: return nil
+        }
+    }
+
+
     @objc private func nativeNoticeChanged() {
         guard isSelected() else { return }
         guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
@@ -1256,6 +1329,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNowPlaying", contentWorld: .page)
         #endif
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNotices", contentWorld: .page)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelPlace", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(
             forName: "heinzelExternalLink", contentWorld: .defaultClient
         )

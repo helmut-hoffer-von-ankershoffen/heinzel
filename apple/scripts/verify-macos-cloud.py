@@ -134,6 +134,8 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
             f"signed or authorized push environment differs from {expected}",
         )
         _require(signed.get("com.apple.security.device.audio-input") is True, "signed audio access differs")
+        # Without it macOS never asks and never gives the hardened app a place (ADR 0251).
+        _require(signed.get("com.apple.security.personal-information.location") is True, "signed place access differs")
     elif bundle_id == SHARE:
         push = f"{prefix}.{PUSH_GROUP}"
         _require(

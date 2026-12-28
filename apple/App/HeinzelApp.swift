@@ -455,6 +455,8 @@ private struct PhoneCountdownHost: ViewModifier {
 
 extension Notification.Name {
     static let showHeinzelConnection = Notification.Name("showHeinzelConnection")
+    /// This device may be somewhere else than before: the page in the window tells its workspace.
+    static let heinzelPlaceChanged = Notification.Name("heinzelPlaceChanged")
 }
 
 #if os(macOS)
@@ -1478,6 +1480,7 @@ struct ConnectionView: View {
     #if os(macOS)
     @State private var connectionMenuIntent = MacConnectionIntent()
     @State private var follower = AppFollower()
+    @State private var place = WorkspacePlace(.shared)
 
     private var menuState: MacMenuState {
         MacMenuState(hasEndpoint: endpoint != nil, choosingWorkspace: choosingWorkspace,
@@ -2163,6 +2166,7 @@ struct ConnectionView: View {
             service.onRecovered = { restoreLocalSession($0) }
             service.setForeground(NSApp.isActive)
             followHz()
+            knowThePlace()
             statusMenu.prepareQuickChat = { prepareQuickChat() }
             statusMenu.refreshWorkspaces = {
                 refreshSyncedWorkspaces()
@@ -2200,6 +2204,7 @@ struct ConnectionView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             service.setSleeping(false)
             follower.setSleeping(false)
+            WhereIAm.shared.again()
         }
         .onDisappear {
             service.setForeground(false)
@@ -2754,6 +2759,8 @@ struct ConnectionView: View {
                 ? workspaceName(endpoint.origin) : nil
         }, severalWorkspaces: {
             directoryMerge(recentWorkspaces).rows.count > 1
+        }, isOwnWorkspace: {
+            availableCloudWorkspaces.contains { Endpoint($0.address)?.origin == endpoint.origin }
         }, machineWorkspaces: {
             guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision else { return [] }
             return machines(shownAt: endpoint)
@@ -4475,6 +4482,20 @@ struct ConnectionView: View {
             choosingWorkspace = false
         }
         returnAfterLocalRecovery = false
+    }
+
+    /// The page in the window tells its workspace where its person is; this Mac's own hz hears from the app where the
+    /// Mac is, whichever workspace is in the window (ADR 0251).
+    private func knowThePlace() {
+        let mine = WhereIAm.shared
+        mine.isOffered = service.knowsPlace
+        mine.inFront = { NSApp.isActive }
+        mine.onNew = {
+            NotificationCenter.default.post(name: .heinzelPlaceChanged, object: nil)
+            Task { await place.say() }
+        }
+        place.tell = { await service.tellPlace($0) }
+        place.start()
     }
 
     /// While another computer is in the window, no page of this Mac's hz asks for the app's update: the app does.

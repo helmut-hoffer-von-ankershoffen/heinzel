@@ -31,6 +31,7 @@ def test_refresh_requires_paired_capabilities(bundle, missing):
         "com.apple.security.app-sandbox": True,
         "com.apple.security.network.client": True,
         "com.apple.security.device.audio-input": True,
+        "com.apple.security.personal-information.location": True,
     }
     authorized = {guard.APP_ID: identity, guard.KEYCHAIN: [identity, shared]}
     info = {
@@ -82,6 +83,7 @@ def _cloud_app(environment: str, authorized_environment: str | None = None):
         guard.KEYCHAIN: [identity, push],
         guard.APS: environment,
         "com.apple.security.device.audio-input": True,
+        "com.apple.security.personal-information.location": True,
     }
     authorized = {
         guard.APP_ID: identity,

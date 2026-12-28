@@ -37,6 +37,8 @@ struct WorkspaceView: WebRepresentable {
     var openWorkspaceChooser: () -> Bool = { false }
     var selectedWorkspaceName: () -> String? = { nil }
     var severalWorkspaces: () -> Bool = { false }
+    /// Whether the workspace is this Mac's own, or came from the person's iCloud.
+    var isOwnWorkspace: () -> Bool = { false }
     var machineWorkspaces: () -> [MachineWorkspace] = { [] }
     /// Opens a Heinzel's chat in another workspace this app is signed in to; false when it can't.
     var openChatElsewhere: (_ address: String, _ heinzel: String) -> Bool = { _, _ in false }
@@ -63,7 +65,7 @@ struct WorkspaceView: WebRepresentable {
         Navigation(endpoint: endpoint, isSelected: isSelected, requiresVerification: requiresVerification, ready: ready, reportHostName: reportHostName, reportBackendVersion: reportBackendVersion,
                    reportWidgetBackendUnsupported: reportWidgetBackendUnsupported, reportError: reportError,
                    isWidgetWorkspaceCurrent: isWidgetWorkspaceCurrent, isMenuWorkspaceCurrent: isMenuWorkspaceCurrent,
-                   selectedWorkspaceName: selectedWorkspaceName, severalWorkspaces: severalWorkspaces,
+                   selectedWorkspaceName: selectedWorkspaceName, severalWorkspaces: severalWorkspaces, isOwnWorkspace: isOwnWorkspace,
                    openWorkspaceChooser: openWorkspaceChooser,
                    machineWorkspaces: machineWorkspaces, openChatElsewhere: openChatElsewhere,
                    isEnrollmentViewCurrent: isEnrollmentViewCurrent)
@@ -95,6 +97,9 @@ struct WorkspaceView: WebRepresentable {
         )
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelNotices"
+        )
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelPlace"
         )
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelAlbum"
@@ -207,6 +212,14 @@ struct WorkspaceView: WebRepresentable {
                         options ? { action, geometry: options } : action);
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
+                // Where this device is (`web/src/place`): the app asks and decides, and a question needs a press.
+                const place = Object.freeze({
+                    id: \(Self.javascriptString(WhereIAm.shared.id(for: endpoint.origin.absoluteString))),
+                    now: ask => window.webkit.messageHandlers.heinzelPlace.postMessage(
+                        ask === true && navigator.userActivation?.isActive ? "ask" : "now"),
+                    settings: () => navigator.userActivation?.isActive
+                        ? window.webkit.messageHandlers.heinzelPlace.postMessage("settings") : Promise.resolve(false)
+                });
                 const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
                 const screenshot = way => window.webkit.messageHandlers.heinzelScreenshot.postMessage(way === "window" ? "window" : "area");
                 const push = request => {
@@ -223,7 +236,7 @@ struct WorkspaceView: WebRepresentable {
                 };
                 // `addFiles`: this app opens its file panel for the page.
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, place, \(pushMember) album, albums: \(Self.albumIDs), share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,
