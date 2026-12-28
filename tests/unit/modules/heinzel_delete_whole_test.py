@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from heinzel import CurrentUser, HeinzelError
+from heinzel import CurrentUser, HeinzelError, UsageEntry, UsageLog
 from heinzel.modules.heinzel import _chat_parts, _heinzel_delete, _helper_record, _note_profile
 from heinzel.modules.heinzel._alert_board import AlertBoard
 from heinzel.modules.heinzel._alert_models import Alert
@@ -14,6 +14,8 @@ from heinzel.modules.heinzel._artifact_memory import Memory, recall, remember
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._chat_parts import PARTS
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
+from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import Address
@@ -96,6 +98,45 @@ def whole(make_kernel):
     kernel = make_kernel(builtins=True)
     with kernel.resolve(CurrentUser).local("web-session"):
         yield Whole(kernel)
+
+
+def used(whole: Whole, session: str | None, name: str, **more: object) -> None:
+    """One request of a Heinzel, as an answer writes it down."""
+    said = {"at": datetime.now(UTC), "cause": "chat", "input_tokens": 100, "cost_usd": 0.5, "turn": "turn-1"}
+    entry = UsageEntry.model_validate(said | {"session": session, "heinzel": name} | more)
+    whole.kernel.resolve(UsageLog).record(entry)
+
+
+def names_it(whole: Whole, *words: str) -> set[str]:
+    """Every file and folder below hz's own that has one of the `words` in it or in its name."""
+    root = whole.state.parent
+    return {
+        str(each.relative_to(root))
+        for each in root.rglob("*")
+        for word in words
+        if word in each.name or (each.is_file() and word.encode() in each.read_bytes())
+    }
+
+
+def test_its_name_is_nowhere_in_the_folder_of_hz_any_more(whole):
+    name, job = "Quillfeather", "Marmalade at dawn"
+    session = whole.crud.new_chat("create-quill", name, initial_message=f"Hello, I am {name}").session_id
+    Profiles(whole.kernel).refresh(session)
+    whole.book.make(Whose(NoteBy(heinzel=session, name=name)), f"Diary of {name}, December 2026", "Jam.", kind=DIARY)
+    said = HeinzelJob(job_id="jam", title=job, task="Cook.", when=JobWhen(times=["08:00"]))
+    JobJournal(whole.crud).save(session, said)
+    used(whole, session, name)
+    used(whole, session, name, turn="turn-2", job="jam", job_title=job, cause="scheduled")
+    assert "hz_state_dir/ai/usage.jsonl" in names_it(whole, name) & names_it(whole, job) & names_it(whole, session)
+
+    assert whole.deletion.delete(session).deleted_at
+
+    assert names_it(whole, name, job) == set()
+    used(whole, session, name, job="jam", job_title=job)  # an answer that ends only now
+    assert names_it(whole, name, job) == set()
+    # Its number alone stays: in the line that a Heinzel was deleted, and in the name of an empty lock.
+    kept = {each.split("/", 3)[-1] for each in names_it(whole, session)}
+    assert kept == {"catalog/creations/session.jsonl", "catalog/index.sqlite", f"notes/nights/{session}.lock"}
 
 
 def bos_alone(whole: Whole) -> dict[str, set[str]]:

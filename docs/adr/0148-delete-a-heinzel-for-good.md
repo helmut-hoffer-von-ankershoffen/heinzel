@@ -82,7 +82,10 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
    what it was waiting for; its files, photos and folders
    (a folder that was given stays where it is), and what this process holds of it in memory; its commands, which end
    first, with what they printed; the marks its sub-Heinzels left; its alerts on the screen; what its widgets last
-   showed; and its own page and diary with all older versions, also from the trash (ADR 0218). Which widgets were its
+   showed; its own page and diary with all older versions, also from the trash (ADR 0218); and in the record of what
+   the AI used (ADR 0057) its name, its id, and the names and ids of its jobs and answers. Tokens, cost, times and
+   models stay there as those of "deleted Heinzels", so the month's sums stay true; a digest of its id keeps a request
+   that ends later from bringing the name back. Which widgets were its
    own only its record says, so every value goes that belongs to no other Heinzel's widget; it is read anew if it is
    needed.
 
