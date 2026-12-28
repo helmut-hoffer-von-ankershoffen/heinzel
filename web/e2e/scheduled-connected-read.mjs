@@ -357,7 +357,8 @@ try {
     assert.ok(target);
     // The reload's ?chat= link starts a smooth scroll to the chat, whose first frames move by less than half a pixel,
     // so two equal frames do not mean it ended. Settled is: the control and every scrolled ancestor unchanged for ten
-    // frames and a quarter second, else the scroll resumes under the press and revoke leaves the pointer (bead z2i2b).
+    // frames and 0.7 seconds, else the scroll resumes under the press and revoke leaves the pointer (bead z2i2b). A card
+    // also takes no press in the first half second after it moved (steadyPress), as `pressOnCard` knows.
     await target.evaluate(async (node) => {
       const deadline = performance.now() + 3000;
       const geometry = () => {
@@ -375,7 +376,7 @@ try {
         const after = geometry();
         if (after.every((value, index) => Math.abs(value - before[index]) < 0.5)) {
           still += 1;
-          if (still >= 10 && performance.now() - since >= 250) return;
+          if (still >= 10 && performance.now() - since >= 700) return;
         } else {
           still = 0;
           since = performance.now();
