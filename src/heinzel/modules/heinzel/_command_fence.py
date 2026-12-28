@@ -252,12 +252,25 @@ def around(run_id: str, openings: Openings, argv: Sequence[str]) -> list[str]:
     return [python, "-I", "-S", "-c", LAUNCHER, *fenced]
 
 
+def _apple(found: list[str]) -> dict[str, str]:
+    """What lets `git`, `python3` and `cc` of `/usr/bin` start: they look for Apple's tools, also where it is closed.
+
+    The small package of tools is named to them, and its compilers find their headers. With Xcode alone that is not
+    enough, so its own programs stand before them in `found`, by their real place: a link on the way is closed.
+    """
+    small, *others = _APPLE
+    if (small / "usr/bin").is_dir():
+        return {"DEVELOPER_DIR": str(small)}
+    direct = dict.fromkeys(str(each.resolve() / "usr/bin") for each in others if (each / "usr/bin").is_dir())
+    at = found.index("/usr/bin") if "/usr/bin" in found else len(found)
+    found[at:at] = direct
+    return {}
+
+
 def environment(home: Path, openings: Openings, notes: Path) -> dict[str, str]:
     """The whole of it; nothing hz holds, no key and no line to the person's ssh agent, is in there."""
     found = [folder for folder in FOLDERS if Path(folder).is_dir()]
-    # Before `/usr/bin`: with Xcode alone its `git` looks for Apple's tools in folders that are closed here, and ends.
-    direct = [str(folder) for each in _APPLE if (folder := each / "usr/bin").is_dir()]
-    found[found.index("/usr/bin") : found.index("/usr/bin")] = direct
+    apple = _apple(found)
     real = certificates() if openings.network else None
     return {
         "PATH": ":".join([str(home / "bin"), *found]),
@@ -275,6 +288,7 @@ def environment(home: Path, openings: Openings, notes: Path) -> dict[str, str]:
         "GIT_AUTHOR_EMAIL": "heinzel@localhost",
         "GIT_COMMITTER_NAME": "Heinzel",
         "GIT_COMMITTER_EMAIL": "heinzel@localhost",
+        **apple,
         **({"TZ": os.environ["TZ"]} if os.environ.get("TZ") else {}),
         **({"SSL_CERT_FILE": str(real), "CURL_CA_BUNDLE": str(real)} if real is not None else {}),
     }
