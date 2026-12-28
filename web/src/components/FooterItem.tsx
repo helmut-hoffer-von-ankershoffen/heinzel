@@ -1,6 +1,7 @@
 // One item of the footer: only an icon, in the colour and shape of its state, or a short text; what it is called and
 // says in a pane above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with
 // this, so plugin items get it for free: they declare `tone` as data and the renderer does the rest.
+import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type About, AboutNumbers } from "@/components/AboutNumbers";
@@ -8,11 +9,11 @@ import type { AppIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
-import { usePreviewPane } from "@/lib/previewPane";
+import { useFingerPane, usePreviewPane } from "@/lib/previewPane";
 import { cn } from "@/lib/utils";
 import { watchViewport } from "@/lib/viewport";
 import { FOOTER_RELOCATED, useFooterVisibility, useOpenFooterOverflow } from "./FooterLayout";
-import { actionStructureProblems, PaneActions, PaneLeave, PaneTitle } from "./PaneActions";
+import { actionStructureProblems, PaneAction, PaneActions, PaneLeave, PaneTitle } from "./PaneActions";
 
 /** How long an open pane still holds its place after a release: a finger's click follows it a moment later. */
 const CLICK_MS = 300;
@@ -116,6 +117,7 @@ export function FooterItem({
   const visible = useFooterVisibility();
   const preview = usePreviewPane({ shown: visible, parts: [wrapper, pane] });
   const { pinned, close } = preview;
+  const finger = useFingerPane();
   const pin = useRef(preview.pin);
   pin.current = preview.pin;
   const id = useId();
@@ -302,6 +304,7 @@ export function FooterItem({
               pinned ? "z-[calc(var(--layer-popover,40)+1)]" : "z-[var(--layer-popover,40)]",
             )}
             style={{ visibility: positioned ? undefined : "hidden" }}
+            data-pane-kept={pinned ? "" : undefined}
             // The pointer's events reach the span around the button too: for React the pane is inside it.
             onFocus={preview.focusInside}
           >
@@ -316,8 +319,22 @@ export function FooterItem({
                   popoverClassName,
                 )}
               >
-                {(!hideHeading || about) && (
-                  <PaneTitle as={heading} chrome={about && <AboutNumbers about={about} />}>
+                {(!hideHeading || about || finger) && (
+                  <PaneTitle
+                    as={heading}
+                    chrome={
+                      (about || finger) && (
+                        <>
+                          {about && <AboutNumbers about={about} />}
+                          {finger && (
+                            <PaneAction ghost icon={X} onClick={close}>
+                              {t("pane.close")}
+                            </PaneAction>
+                          )}
+                        </>
+                      )
+                    }
+                  >
                     {label}
                   </PaneTitle>
                 )}

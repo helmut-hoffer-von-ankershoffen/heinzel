@@ -285,7 +285,8 @@ PaneAction.paneAction = true;
 
 /**
  * A container's title row: its words, then `chrome`, at most three ghost icon `PaneAction`s acting on the container
- * itself (Close, Dismiss, Collapse). Footer panes have no chrome: they close on their own.
+ * itself (Close, Dismiss, Collapse). A footer pane closes on its own; only for a finger on a small screen
+ * does it carry a Close here.
  */
 export function PaneTitle({
   children,

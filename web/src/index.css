@@ -694,6 +694,14 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
   pointer-events: none;
 }
 
+/* A tap inside a frame reaches nothing outside it: while a pane is kept open, a finger's tap on a frame lands on the
+   page and closes the pane, as any tap beside it does. */
+@media (pointer: coarse) {
+  body:has([data-pane-kept]) iframe {
+    pointer-events: none;
+  }
+}
+
 /* The native phone and narrow iPad keep the whole workspace visible until navigation is requested. */
 .mobile-navigation {
   position: fixed;

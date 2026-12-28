@@ -11,6 +11,7 @@ export const shell = {
   "health.more.many": "{count} more checks need attention.",
   "health.refresh": "Refresh health checks",
   "pane.actions": "Actions",
+  "pane.close": "Close",
   "status.about": "About Heinzelmännchen",
   "status.tagline": "Durable agents accelerating product teams,",
   "status.origin": "like the little elves from Cologne.",

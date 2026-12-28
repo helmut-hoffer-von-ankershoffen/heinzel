@@ -105,7 +105,7 @@ import { openLink } from "@/lib/openLink";
 import { appCallFor } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
 import { usePaneFocus } from "@/lib/paneFocus";
-import { usePreviewPane } from "@/lib/previewPane";
+import { useFingerPane, usePreviewPane } from "@/lib/previewPane";
 import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
 import { knownZone, zoneClock, zoneTime } from "@/lib/zoneTime";
@@ -568,6 +568,7 @@ function SidebarStatusItem({
   const box = useRef<HTMLDivElement>(null);
   const preview = usePreviewPane({ parts: [whole] });
   const { open } = preview;
+  const finger = useFingerPane();
   // It stands right after its button and describes it, so the focus stays there.
   usePaneFocus({ open, pane: box, opener: whole, onClose: preview.close, into: "none" });
   const item = current.item;
@@ -610,12 +611,28 @@ function SidebarStatusItem({
           ref={box}
           id={detailId}
           role="tooltip"
+          data-pane-kept={preview.pinned ? "" : undefined}
           className={cn(
             "absolute z-(--layer-popover) w-72 rounded-xl border border-border bg-popover p-1.5 text-sm text-foreground shadow-xl",
             compact ? "bottom-full left-0 mb-2" : "right-0 bottom-full mb-2",
           )}
         >
-          {item.about && <PaneTitle chrome={<AboutNumbers about={item.about} />}>{item.text}</PaneTitle>}
+          {(item.about || finger) && (
+            <PaneTitle
+              chrome={
+                <>
+                  {item.about && <AboutNumbers about={item.about} />}
+                  {finger && (
+                    <PaneAction ghost icon={X} onClick={preview.close}>
+                      {t("pane.close")}
+                    </PaneAction>
+                  )}
+                </>
+              }
+            >
+              {item.text}
+            </PaneTitle>
+          )}
           <ul>
             {detail.map((line) => (
               <li key={line.text} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
