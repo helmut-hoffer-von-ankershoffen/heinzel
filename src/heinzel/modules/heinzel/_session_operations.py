@@ -1,8 +1,8 @@
 """Private durable-session operations: one declared surface for CLI, stdio MCP, paired web and private API."""
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._about_a_card",
     "heinzel.modules.heinzel._autonomous_schedule",
+    "heinzel.modules.heinzel._chat_sent",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_operations",
     "heinzel.modules.heinzel._connected_read_set_reviews",
@@ -55,7 +55,6 @@ from heinzel.kernel import (
     record_usage,
 )
 from heinzel.kernel._approval import ApprovalConfirmation, ApprovalIssuer, arguments_hash
-from heinzel.modules.heinzel._about_a_card import AboutCard, PlaceFirst, Points, WhenBusy, Words, send
 from heinzel.modules.heinzel._autonomous_schedule import (
     AutonomousSchedules,
     ScheduleBinding,
@@ -63,6 +62,7 @@ from heinzel.modules.heinzel._autonomous_schedule import (
     ScheduleReviewPage,
     ScheduleReviewView,
 )
+from heinzel.modules.heinzel._chat_sent import register_chat
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_operations import (
     register_connected_read_operations,
@@ -101,9 +101,7 @@ from heinzel.modules.heinzel._scheduled_notifications import (
 from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import (
-    Along,
     HeinzelAppearance,
-    MessageAccepted,
     PersonalArtifact,
     PersonalArtifacts,
     ProfileProposal,
@@ -1036,17 +1034,4 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
                 expected_preview_hash,
             )
 
-    @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
-    def chat(  # noqa: PLR0913, PLR0917 - one message, to whom, what it is about and what goes along
-        service: SessionCrud,
-        session_id: Identity,
-        request_id: Request,
-        message: Words,
-        when_busy: WhenBusy = "follow_up",
-        about: AboutCard = None,
-        things: Along = None,
-        place_first: PlaceFirst = None,
-        pointed: Points = None,
-    ) -> MessageAccepted:
-        """Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer."""
-        return send(service, session_id, request_id, message, when_busy, things, pointed, about, place_first)
+    register_chat(module)
