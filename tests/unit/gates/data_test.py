@@ -8,7 +8,7 @@ import pytest
 
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _data_operations, _message_told, _told_note
+from heinzel.modules.heinzel import _data_operations, _helper_profile, _message_told, _told_note
 from heinzel.modules.heinzel._data_hour import HOUR, Around
 from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK
 from heinzel.modules.heinzel._data_rights import TurnDataRights
@@ -95,6 +95,13 @@ def hour():
         now=begins + HOUR / 2,
         journal=None,
     )
+
+
+def ask_look_up(evidence, _world):
+    """Whether a sub-Heinzel of this turn may hear what hz knows of the person."""
+    said = evidence["hears"]
+    rights = SimpleNamespace(hears_what_was_read=None if said is None else lambda: said)
+    return _helper_profile.may_look_up(SimpleNamespace(job=evidence["job"], rights=rights if evidence["has"] else None))
 
 
 def right(answer, turn=TURN):
@@ -198,6 +205,14 @@ GATES = [
             "nobody knows either company": (("both",), (None, None)),
             "neither has a name": (("both",), ("", "")),
         },
+        refused=lambda may: may is False,
+    ),
+    Gate(
+        function=_helper_profile.may_look_up,
+        ask=ask_look_up,
+        good=lambda: Case(hears=True, job=None, has=True),
+        parts=[("hears",)],
+        also={"a run of a job": (("job",), object()), "a turn without rights": (("has",), False)},
         refused=lambda may: may is False,
     ),
     Gate(

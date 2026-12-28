@@ -84,6 +84,12 @@ def ready(kernel: "Kernel", which: "Choice" = "auto") -> str:
     return "" if state.ready else state.says
 
 
+def offered(kernel: "Kernel") -> str:
+    """What the model that answers now is good for, as a Heinzel reads it; empty when none does."""
+    way = kernel.resolve(LocalMind).way()[0]
+    return "" if way is None else GOOD_FOR[way.name]
+
+
 def _on_battery() -> bool:
     """Whether this Mac runs on its battery; looked at once a minute."""
     global _power  # noqa: PLW0603 - one answer for the whole process
@@ -231,4 +237,4 @@ def ask(  # noqa: PLR0913 - a task, its material, its form and its bounds
     return replace(done, seconds=time.monotonic() - began)
 
 
-__all__ = ["GOOD_FOR", "MOST", "NAME", "Local", "ask", "at_once", "ready"]
+__all__ = ["GOOD_FOR", "MOST", "NAME", "Local", "ask", "at_once", "offered", "ready"]

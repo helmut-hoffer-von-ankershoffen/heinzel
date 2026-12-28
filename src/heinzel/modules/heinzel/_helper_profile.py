@@ -47,7 +47,7 @@ _ABOUT: Final = " What follows is what {name} is told of itself, as it is now. I
 def may_look_up(caller: "Caller") -> bool:
     """Whether this turn may hear what hz knows of the person: not a run, nor a turn that goes without it."""
     hears = getattr(caller.rights, "hears_what_was_read", None)
-    return caller.job is None and hears is not None and bool(hears())
+    return caller.job is None and hears is not None and hears() is True
 
 
 def profile_text(caller: "Caller") -> str:

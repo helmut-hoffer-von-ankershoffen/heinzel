@@ -3,7 +3,7 @@
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
-from heinzel.modules.heinzel import _helper_profile, _search_ways
+from heinzel.modules.heinzel import _helper_profile, _local_model, _search_ways, _user_chat
 from heinzel.modules.heinzel._web_tools import SEARCH
 from tests.unit.modules import heinzel_helper_test as bench
 from tests.unit.modules.long_turn_test import say
@@ -33,6 +33,9 @@ class Sent:
         monkeypatch.setattr(_search_ways, "service_search", lambda *_a: Web())
         monkeypatch.setattr(_search_ways, "own_search", lambda *_a: None)
         monkeypatch.setattr(_helper_profile, "facts_of", lambda _caller: FACT)
+        monkeypatch.setattr(_user_chat, "_person_watches", lambda: True)  # asked in the app
+        # The strictest rule of the card: whatever words go out after private data wait for a press.
+        monkeypatch.setattr(_search_ways, "tells_now", lambda *_a: True)
         desk.respond = self.respond
         self.desk = desk
 
@@ -69,3 +72,51 @@ def test_after_it_looked_the_person_up_its_search_waits_on_a_card(desk, monkeypa
     assert sent.heard[0] == FACT
     assert sent.heard[1].startswith("Not searched:"), sent.heard
     assert sent.went == []
+
+
+def _mac(monkeypatch, *, problem: str = "") -> list[tuple[str, str]]:
+    """A stand-in for the small model on this Mac; no model is there and none is fetched."""
+    asked: list[tuple[str, str]] = []
+
+    def ask(_kernel, task, context, _shape, **_how):
+        asked.append((task, context))
+        return _local_model.Local(problem=problem) if problem else _local_model.Local(text="Three bills.", by="open")
+
+    monkeypatch.setattr(_local_model, "ask", ask)
+    monkeypatch.setattr(_local_model, "offered", lambda _kernel: "headings and short summaries.")
+    return asked
+
+
+def _hand_down(desk) -> tuple[list[str], list[str]]:
+    """Have one task handed to `this-mac`; what the Heinzel heard, and how its tool described itself."""
+    heard, about = list[str](), list[str]()
+
+    def respond(messages, info):
+        if bench.helps(info):
+            return say(info, "the big one did it")
+        about.extend(tool.description or "" for tool in info.function_tools if tool.name == bench.HELPER)
+        if not bench.answered(messages):
+            return bench.ask_helpers("sum these up", model="this-mac", context="three letters")
+        heard[:] = bench.results(messages)
+        return say(info, "done")
+
+    desk.respond = respond
+    desk.ask("one")
+    return heard, about
+
+
+def test_small_work_goes_to_the_model_of_this_mac_and_the_answer_says_whose_it_is(desk, monkeypatch):
+    asked = _mac(monkeypatch)
+    heard, about = _hand_down(desk)
+    assert asked == [("sum these up", "three letters")]
+    assert "Answered by the small model on this Mac" in heard[0]
+    assert heard[0].endswith("Three bills.")
+    assert 'model` "this-mac"' in about[0]
+    assert "headings and short summaries. Its answer" in about[0]
+
+
+def test_what_the_small_model_cannot_do_the_heinzels_own_ai_does(desk, monkeypatch):
+    _mac(monkeypatch, problem="too-long")
+    heard, _ = _hand_down(desk)
+    assert "the big one did it" in heard[0]
+    assert "small model" not in heard[0]

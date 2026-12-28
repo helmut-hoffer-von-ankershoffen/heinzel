@@ -42,6 +42,23 @@ _ABOUT: Final = (
 )
 
 
+_ON_THIS_MAC: Final = (
+    ' `model` "this-mac" hands the task to the small model on this Mac: it costs nothing, has no tools, knows nothing '
+    "of who you are and sees only `task` and `context`. Good for: {good}. Its answer says that it is the small model's."
+)
+
+
+def _about(kernel: "Kernel") -> str:
+    """What the tool says of itself; with the small model of this Mac when one answers now."""
+    from heinzel.modules.heinzel._local_model import offered  # noqa: PLC0415 - only a turn with helpers asks
+
+    try:
+        good = offered(kernel)
+    except (HeinzelError, OSError):
+        good = ""
+    return _ABOUT + (_ON_THIS_MAC.format(good=good.rstrip(".")) if good else "")
+
+
 IN_RUNS = False
 """Off until a reviewer has said yes to helpers in runs (ADR 0193)."""
 
@@ -105,7 +122,7 @@ class Helpers:
             "at": {"type": "integer", "description": "With rest: the letter to go on from."},
         }
         schema = {"type": "object", "properties": fields, "additionalProperties": False}
-        return Tool.from_schema(invoke, TOOL, _ABOUT, schema)
+        return Tool.from_schema(invoke, TOOL, _about(self.caller.kernel), schema)
 
     def _rest(self, helper: str, at: int) -> str:
         repository = self.caller.chat._crud.repository  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
