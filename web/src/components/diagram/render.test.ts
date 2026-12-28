@@ -1,9 +1,10 @@
 // The drawing itself, as the worker does it: Mermaid needs no page for it.
-import { expect, it } from "vitest";
+import mermaid from "mermaid";
+import { expect, it, vi } from "vitest";
 import { block, ENGLISH, GERMAN } from "@/test/diagramKinds";
 import type { Look } from "./look";
 import type { Rgb } from "./paint";
-import { type Drawn, inert, LIMITS, render } from "./render";
+import { type Drawn, inert, LIMITS, ready, render } from "./render";
 
 const LOOK: Look = {
   ...{ ground: "#fffdf8", ink: "#263b32", quiet: "#56675e", soft: "#eee8db", line: "#d8ddd3", accent: "#a64028" },
@@ -39,6 +40,15 @@ it("takes nothing that runs, loads or leads anywhere, and no order about itself"
   expect(svg).toContain("&lt;img");
 });
 
+it("has Mermaid itself drop an address outside, before the picture is looked through", async () => {
+  const drawing = vi.spyOn(mermaid, "render");
+  await good('flowchart TD\n  A[one] --> B[two]\n  click A "https://evil.invalid" _blank');
+  const own = (await drawing.mock.results[0]?.value) as Awaited<ReturnType<typeof mermaid.render>>;
+  drawing.mockRestore();
+  expect(own.svg).toContain("one");
+  expect(own.svg).not.toContain("evil.invalid"); // every level but the strictest keeps the link
+});
+
 it("refuses a picture in which anything could run or load, whoever made it", () => {
   const svg = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="100%">${inside}</svg>`;
   for (const bad of [
@@ -67,6 +77,20 @@ it("says why there is no drawing, with the line", async () => {
   const many = Array.from({ length: 60 }, (_, at) => `a${at}`).join(" & ");
   expect(await draw(`flowchart TD\n${many} --> ${many}`)).toEqual({ why: "much" });
   expect(await draw(`flowchart TD\n${"subgraph x\n".repeat(40)}A\n${"end\n".repeat(40)}`)).toEqual({ why: "much" });
+});
+
+it.each([
+  ["a colon in its title", "---\ntitle: Plan: the week\n---\nflowchart TD\n  A --> B", 2],
+  ["a head that is never closed", "---\ntitle: Plan\nflowchart TD\n  A --> B", 4],
+])("names the line of %s, as the worker asks for it", async (_, text, line) => {
+  await ready(text);
+  expect(await draw(text)).toMatchObject({ why: "wrong", line, said: expect.stringMatching(/^[^`]+$/) });
+});
+
+it("passes on that Mermaid could not be fetched", async () => {
+  const fetching = vi.spyOn(mermaid, "preload").mockRejectedValue(new TypeError("Failed to fetch"));
+  await expect(ready("flowchart TD\n  A --> B")).rejects.toThrow("Failed to fetch");
+  fetching.mockRestore();
 });
 
 it("gives a reader the diagram's own words, and a phone a diagram that goes down instead of across", async () => {

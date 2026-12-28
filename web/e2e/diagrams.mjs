@@ -129,6 +129,9 @@ async function walk(page, { engine, size, mode, outside, broken }) {
   await page.getByRole("button", { name: "Ask for a repair" }).waitFor();
   await clean("a wrong diagram");
   await shot("wrong");
+  await show(block("---\ntitle: Plan: the week\n---\nflowchart TD\n  A --> B"));
+  await page.getByText(/can't be drawn\. Line 2: Invalid YAML/).waitFor();
+  await page.getByRole("button", { name: "Ask for a repair" }).waitFor();
 
   // Hostile ones: nothing runs, nothing is loaded, and the page never stands still.
   await page.evaluate(() => {

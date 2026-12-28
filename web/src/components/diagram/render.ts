@@ -71,14 +71,16 @@ function undrawn(error: unknown): Undrawn {
   return { why: "wrong", line, said: shortMessage?.replaceAll("`", "").replace(/\s+/g, " ").slice(0, 200) };
 }
 
-/** What has to be fetched for it, so that only the drawing itself is timed. */
+/** What has to be fetched for it, so that only the drawing itself is timed. It throws only if that can't be had. */
 export async function ready(text: string): Promise<void> {
   if (text.length > LIMITS.maxSourceLength) return;
+  let type: string;
   try {
-    await mermaid.preload({ types: [mermaid.detectType(text)], themes: ["default", "dark"] });
-  } catch (error) {
-    if ((error as { code?: string }).code !== "UNSUPPORTED_DIAGRAM") throw error;
+    type = mermaid.detectType(text);
+  } catch {
+    return; // A mistake in the text, such as in its head: `render` meets it again and names it.
   }
+  await mermaid.preload({ types: [type], themes: ["default", "dark"] });
 }
 
 export async function render({ text, look, width }: Ask, colour: (said: string) => Rgb): Promise<Drawn | Undrawn> {
