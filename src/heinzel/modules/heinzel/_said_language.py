@@ -150,7 +150,7 @@ _STEPS: Final = {
     "Use a tool of an MCP server": "Ein Werkzeug eines MCP-Servers benutzen",
     "Read how a tool works": "Nachlesen, wie ein Werkzeug arbeitet",
     "Look at your MCP servers": "Deine MCP-Server ansehen",
-    "hz asked once more to have it done": "hz hat noch einmal gebeten, es zu tun",
+    "hz asked once more to have it done": "Noch einmal gebeten, es zu tun",
     "Delete a note": "Eine Notiz löschen",
     "Read a note": "Eine Notiz lesen",
     "Look through the notes": "Die Notizen durchsehen",

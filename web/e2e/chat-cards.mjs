@@ -248,11 +248,13 @@ const MO = {
     },
   ],
 };
+/** The steps of `answer-steps-open`, as hz lists them, and the line that folds them. */
 const STEPS = [
-  { step: 1, title: "Look at your calendar", status: "completed", seconds: 2, at: at(-1) },
-  { step: 2, title: "Search your mail", status: "failed", seconds: 4, at: at(-1) },
-  { step: 3, title: "Look at your calendar", status: "completed", seconds: 1, at: at(-1) },
+  { id: 11, title: "Look at your calendar", tool: "calendar:events", status: "completed", seconds: 2, at: at(-1) },
+  { id: 12, title: "Search your mail", tool: "mail:search", status: "failed", seconds: 4, at: at(-1) },
+  { id: 13, title: "Look at your calendar", tool: "calendar:events", status: "completed", seconds: 1, at: at(-1) },
 ];
+const DID = { said: "", steps: [{ kind: "tool", count: 3 }], failed: 1, running: 0, first: 11, last: 13 };
 const BROKEN = "This Heinzel works through Claude Code, and nobody is signed in to it on this Mac.";
 
 const OPEN = `Here is a letter:
@@ -337,10 +339,11 @@ const states = {
       pips(2, "Two things: **judo** at 16:00, and the parents' evening at 19:30. I could not look into your mail.", {
         steps: 3,
         seconds: 12,
+        did: { language: "English", pieces: [DID] },
       }),
     ],
     does: async (page, press) => {
-      await press(page.locator("[data-steps-taken] summary"));
+      await press(page.getByRole("button", { name: "3 tools used, 1 step did not work" }));
       await page.getByText("Search your mail").waitFor();
     },
   },
@@ -583,10 +586,8 @@ function answersOf(state) {
         tools: 0,
         turn_id: "t9",
       }),
-      "/api/heinzel/chat-turn-steps": (_, query) => ({
-        session_id: pip,
-        turn_id: query.get("turn_id"),
-        items: STEPS,
+      "/api/heinzel/done-calls": () => ({
+        answers: [{ why: { turn: "t2", by: "person", asked: "", job: "" }, calls: STEPS }],
       }),
       "/api/heinzel/tool-activity": none,
       "/api/heinzel/input-snapshot-history": none,

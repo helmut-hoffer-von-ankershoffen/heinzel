@@ -1,7 +1,7 @@
 // What a Heinzel does shows in the chat while it does it, against a real isolated `hz ui` with a scripted model
 // (tests/e2e/web_while_it_works_test.py): its words and its steps in their order, each step one press away, the same in
 // a second window and after a reload, and in the answer afterwards.
-// argv: the app's URL and the browser. HZ_WHILE_IT_WORKS_PICTURES: a folder for pictures, in light and dark.
+// argv: the app's URL, the browser, and the made-up key that nothing may show. HZ_WHILE_IT_WORKS_PICTURES: a folder for pictures, in light and dark.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -16,16 +16,13 @@ import {
 import { scaled } from "./timing.mjs";
 
 const require = createRequire(import.meta.url);
-const [address, engine] = process.argv.slice(2);
+const [address, engine, key] = process.argv.slice(2);
 const url = new URL(address);
 const token = /(?:^#|&)token=([^&]+)/.exec(url.hash)?.[1] ?? "";
 url.pathname = "/doctor";
-const {
-  HZ_WHILE_IT_WORKS_PICTURES: pictures,
-  HZ_WHILE_IT_WORKS_GATES: gates,
-  HZ_WHILE_IT_WORKS_FILES: files,
-  HZ_WHILE_IT_WORKS_KEY: key,
-} = process.env;
+const { HZ_WHILE_IT_WORKS_PICTURES: pictures, HZ_WHILE_IT_WORKS_GATES: gates } = process.env;
+/** Commands only run on a Mac; theirs is this folder. */
+const files = process.platform === "darwin" && `${gates}/files`;
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const [TRAVEL, COUNTED] = ["Your day in Porto stands", "All is counted"];
 /** Lets the scripted turn go on: it waits until this browser has looked. */

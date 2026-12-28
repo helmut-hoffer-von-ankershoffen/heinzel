@@ -77,6 +77,9 @@ export const keys = {
     thingView: (session: string, thing: string, page: number, size: "large" | "small") =>
       ["heinzel", "thing-view", session, thing, page, size] as const,
     chatTurnState: (session: string, request: Part) => ["heinzel", "chat-turn-state", session, request] as const,
+    /** The same state, read by the window that waits for the answer: what was said and done so far. */
+    chatTurnSoFar: (session: string, request: string, authority: number) =>
+      ["heinzel", "chat-turn-state", session, request, authority, "so far"] as const,
     connectedReadOptions: (session: string) => ["heinzel", "connected-read-options", session] as const,
     connectedReadReview: (session: string, request: Part) =>
       ["heinzel", "connected-read-review", session, request] as const,

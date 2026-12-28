@@ -6,7 +6,7 @@ for its person alone.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-from typing import Final, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
@@ -111,6 +111,15 @@ class AnswerDid(BaseModel):
     )
 
 
+Did = Annotated[
+    AnswerDid | None,
+    Field(
+        description="What the Heinzel said and did on the way to this answer; absent for others and for agents.",
+        exclude_if=lambda value: value is None,
+    ),
+]
+"""That of a message (`SessionMessage.did`)."""
+
 __all__ = [
     "FEATURE",
     "HELPERS_WEB",
@@ -118,6 +127,7 @@ __all__ = [
     "SAID",
     "AnswerDid",
     "AnswerPiece",
+    "Did",
     "StepCount",
     "StepKind",
     "StepNow",

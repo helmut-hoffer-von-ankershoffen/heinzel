@@ -174,9 +174,8 @@ def served(make_kernel, tmp_path, monkeypatch, garden):
         log_dir=tmp_path / "logs",
     )
     kernel = make_kernel(builtins=True, settings_=settings, config=Config.load(tmp_path / "home"), garden=garden)
-    monkeypatch.setenv("HZ_WHILE_IT_WORKS_KEY", KEY)
     if sys.platform == "darwin":  # its commands run in this folder, and wait there for the browser
-        monkeypatch.setenv("HZ_WHILE_IT_WORKS_FILES", str(shared_folder(settings) / FILES))
+        (tmp_path / "gates" / "files").symlink_to(shared_folder(settings) / FILES)
     with MountedServer(kernel, monkeypatch) as server:
         yield server
 
@@ -187,7 +186,7 @@ def served(make_kernel, tmp_path, monkeypatch, garden):
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_each_step_shows_while_it_is_done_and_stays_with_the_answer(served, engine):
     command = [sys.executable, str(ROOT / "scripts/web_build.py"), "exec", "node", "e2e/while-it-works.mjs"]
-    guarded = GuardedCommand([*command, served.url, engine], cwd=ROOT, env=os.environ.copy())
+    guarded = GuardedCommand([*command, served.url, engine, KEY], cwd=ROOT, env=os.environ.copy())
     try:
         returncode = require_browser(wait_browser(guarded, 420))
     finally:

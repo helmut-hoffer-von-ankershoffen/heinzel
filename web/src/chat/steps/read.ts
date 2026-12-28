@@ -4,7 +4,8 @@ import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaAnswerDid, SchemaDoneCall, SchemaSessionSnapshot } from "@/api/schema";
-import { fetchTurnState, turnStateKey } from "@/chat/UncertainTurnRecovery";
+import { authorityEpoch } from "@/api/token";
+import { fetchTurnState } from "@/chat/UncertainTurnRecovery";
 import type { Work } from "@/chat/WorkingLine";
 import type { Language } from "@/i18n";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
@@ -27,7 +28,7 @@ export type SoFar = {
 export function useSoFar(sessionId: string, work: Work): SoFar {
   const watches = work.did !== undefined;
   const read = useQuery({
-    queryKey: [...turnStateKey(sessionId, work.requestId), "so far"],
+    queryKey: keys.heinzel.chatTurnSoFar(sessionId, work.requestId, authorityEpoch()),
     queryFn: async ({ signal }) => {
       const asked = Date.now();
       const { did } = await fetchTurnState(sessionId, work.requestId, undefined, signal);
@@ -53,7 +54,8 @@ export function useLooksAtOnce(sessionId: string, work: Work, writes: boolean) {
     if (!told || (last.current.told === told && last.current.writes === writes)) return;
     last.current = { told, writes };
     const timer = window.setTimeout(
-      () => void client.invalidateQueries({ queryKey: [...turnStateKey(sessionId, requestId), "so far"] }),
+      () =>
+        void client.invalidateQueries({ queryKey: keys.heinzel.chatTurnSoFar(sessionId, requestId, authorityEpoch()) }),
       SOON_MS,
     );
     return () => window.clearTimeout(timer);

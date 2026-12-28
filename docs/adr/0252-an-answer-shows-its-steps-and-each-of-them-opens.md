@@ -87,5 +87,5 @@ Chosen option: **an answer is a row of pieces, words and groups of steps, made f
 `tests/unit/modules/heinzel_steps_test.py` holds the order of words and steps, the counts, what still runs or failed, that
 an agent gets none of it, that a job keeps no words, and that a made-up key is nowhere in it.
 `heinzel_steps_opened_test.py` opens steps: running, after a web search, with a stranger's words, uncut.
-`web/src/chat/steps/*.test.tsx` holds the groups, the language and the line of now, and the walk `web/e2e/while-it-works.mjs`
+`web/src/chat/steps/Steps.test.tsx` holds the groups, the language and the line of now, and the walk `web/e2e/while-it-works.mjs`
 goes through a running answer, its end, a reload and a second window at phone and desktop width.

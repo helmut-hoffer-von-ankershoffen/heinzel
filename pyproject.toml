@@ -403,6 +403,7 @@ extend-glob = [
   "heinzel_plain_order_test.py",
   "heinzel_search_words_test.py",
   "heinzel_skill_tools_test.py",
+  "heinzel_steps_test.py",
   "heinzel_tool_search_test.py",
   "heinzel_web_fetch_test.py",
   "heinzel_web_fetch_turns_test.py",
@@ -459,6 +460,7 @@ unser = "unser"
 unter = "unter"
 vor = "vor"
 wege = "wege"
+worte = "worte"
 
 [tool.importlinter]
 root_packages = ["heinzel"]

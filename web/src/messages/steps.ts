@@ -150,7 +150,7 @@ export const stepsInGerman: Record<StepsKey, string> = {
   "steps.cut": "Das ist der Anfang; der Rest steht noch nicht hier.",
   "steps.cutForGood": "Das ist der Anfang; der Rest ist zu lang, um ihn hier zu zeigen.",
   "steps.all": "Alles zeigen",
-  "steps.hidden": "hz verdeckt, was wie ein Schlüssel oder ein Passwort aussieht.",
+  "steps.hidden": "Was wie ein Schlüssel oder ein Passwort aussieht, verdeckt hz.",
   "steps.outside": "Darin können Worte von Fremden stehen.",
   "steps.unread": "Das ließ sich nicht lesen.",
   "steps.again": "Noch einmal versuchen",
@@ -159,7 +159,7 @@ export const stepsInGerman: Record<StepsKey, string> = {
     "Vom Lauf eines Auftrags behält hz keine Worte, nur welche Werkzeuge er benutzt hat und wie das ausging.",
   "steps.noCopy.search":
     "Von einer Antwort, für die im Web gesucht wurde, behält hz keine Worte, weil Suchergebnisse nicht aufbewahrt werden dürfen.",
-  "steps.noCopy.no": "hz hat keine Kopie von dem, was hineinging und zurückkam.",
+  "steps.noCopy.no": "Von dem, was hineinging und zurückkam, hat hz keine Kopie.",
   "steps.searched": "Mit {who} nach „{words}“ gesucht.",
   "steps.searchedFound": "Mit {who} nach „{words}“ gesucht; {count} Treffer.",
   "steps.searchedOne": "Mit {who} nach „{words}“ gesucht; 1 Treffer.",
