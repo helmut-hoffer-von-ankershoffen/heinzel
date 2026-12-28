@@ -141,8 +141,11 @@ describe("the notice stream", () => {
     const second = parseEvents(`${first.rest}ged\ndata: {"latest": "x"}\n\nevent: notice\ndata: {broken\n\n`);
     expect(second.events).toEqual([{ event: "changed", latest: "x" }]);
     expect(second.rest).toBe("");
-    const third = parseEvents(`event: heinzels\ndata: {"mark": "1798472662295503001"}\n\n`);
-    expect(third.events).toEqual([{ event: "heinzels", mark: "1798472662295503001" }]);
+    const news = { number: 1798472662295, all: false, heinzels: [], shared: ["notes"] };
+    const third = parseEvents(
+      `event: heinzels\ndata: ${JSON.stringify(news)}\n\nevent: heinzels\ndata: {"mark": "1"}\n\n`,
+    );
+    expect(third.events).toEqual([{ event: "heinzels", news, since: 0 }]); // and not the mark of an hz from before
   });
 
   it("reads the stream with the Bearer header, never with the token in the URL", async () => {

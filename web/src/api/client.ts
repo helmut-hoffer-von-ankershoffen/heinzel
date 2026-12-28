@@ -3,6 +3,7 @@ import createClient, { type Middleware } from "openapi-fetch";
 import { afresh } from "./afresh";
 import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
+import { numbered } from "./numbers";
 import type { paths } from "./schema";
 import { screen } from "./screen";
 import { authorityEpoch, deviceToken, sessionToken, token } from "./token";
@@ -115,7 +116,7 @@ export function problem(status: number, body: unknown): ApiError {
 /** The data of a call, or an ApiError. A 503 with a body is a result whose exit code is non-zero (doctor DOWN). */
 export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
-  if (data !== undefined) return data;
+  if (data !== undefined) return numbered(data, response);
   if (response.status === 503 && error && typeof error === "object" && !("error" in error)) return error as T;
   const failure = problem(response.status, error);
   if (readResponses.has(response)) readFailures.add(failure);

@@ -7,7 +7,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router";
-import { keys } from "@/api/keys";
 import { useHeinzelSessions } from "@/api/queries";
 import { useConversationBusy } from "@/chat/conversationBusy";
 import { InsideTabs } from "@/chat/inside/InsideTabs";
@@ -15,7 +14,6 @@ import { PARAM } from "@/chat/inside/parts";
 import { MessageBox } from "@/chat/MessageBox";
 import { sessionOptions } from "@/chat/sessionQuery";
 import { WrongAiLine } from "@/chat/WrongAiLine";
-import { turnMark, useReadAfterTurns } from "@/heinzel/afterTurns";
 import { examplesFor } from "@/heinzel/examples";
 import { HeldUntilTomorrow } from "@/heinzel/jobs/DayLimit";
 import { NoService } from "@/heinzel/jobs/NoService";
@@ -66,12 +64,6 @@ export function HeinzelPage() {
   const wrong = useWrongAi(id);
   const chatBusy = useConversationBusy(id);
   const summary = sessions.data?.sessions?.find((item) => item.session_id === id);
-  useReadAfterTurns(summary && turnMark(summary), [
-    { queryKey: keys.heinzel.session(id) },
-    { queryKey: keys.heinzel.ownSchedule(id) },
-    { queryKey: keys.heinzel.jobs(id) },
-    { queryKey: keys.heinzel.level(id) },
-  ]);
   const data = snapshot.data?.session_id === id ? snapshot.data : undefined;
   const loaded = data !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new Heinzel's address moves focus too, even when cached
