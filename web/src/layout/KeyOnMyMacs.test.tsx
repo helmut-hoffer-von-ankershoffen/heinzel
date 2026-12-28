@@ -1,7 +1,7 @@
 // One AI key on all of the person's Macs, in the key's dialog (ADR 0212). The Mac app is a stand-in with made-up Macs.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SchemaAccessList, SchemaAccessOption } from "@/api/client";
 import { config, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -354,6 +354,15 @@ describe("one key on all my Macs", () => {
     mac({ kept: true, app: false });
     const { here } = await dialogOf();
     expect(await here.findByText(/open Settings, AI in the Heinzelmännchen app on this Mac/)).toBeInTheDocument();
+    expect(here.queryByRole("switch", { name: SWITCH })).not.toBeInTheDocument();
+  });
+
+  it("says in a Mac app without iCloud Keychain that this app can't, not to open the app it is in", async () => {
+    mac({ kept: true, app: false });
+    vi.stubGlobal("heinzelDesktop", { clientFlavor: "native", clientOS: "macOS" });
+    const { here } = await dialogOf();
+    expect(await here.findByText(/This Mac app can't use iCloud Keychain/)).toBeInTheDocument();
+    expect(here.queryByText(/open Settings, AI in the Heinzelmännchen app/)).not.toBeInTheDocument();
     expect(here.queryByRole("switch", { name: SWITCH })).not.toBeInTheDocument();
   });
 

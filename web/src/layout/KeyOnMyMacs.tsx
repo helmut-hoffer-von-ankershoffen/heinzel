@@ -8,6 +8,7 @@ import { keys } from "@/api/keys";
 import { useConfig, useInfo } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Switch } from "@/components/ui/switch";
+import { localMacClient } from "@/features/runtime/updates/desktopCountdown";
 import { t } from "@/i18n";
 import { timeOfDay } from "@/lib/dayTime";
 import { dollars, type Limits, limitsIn } from "./aiLimits";
@@ -137,7 +138,9 @@ export function KeyOnMyMacs({
   const kept = option.key === "kept";
   if (!sharesKeys())
     return kept && /^macOS/i.test(String(info.data?.platform ?? "")) ? (
-      <p className="text-ui-sm text-muted-foreground">{t("sharedKey.needsApp")}</p>
+      <p className="text-ui-sm text-muted-foreground">
+        {t(localMacClient() ? "sharedKey.no.build" : "sharedKey.needsApp")}
+      </p>
     ) : null;
   // An AI whose key hz can't name has nothing to share.
   if (shared.error instanceof SharedKeyError && shared.error.problem === "hz") return null;
