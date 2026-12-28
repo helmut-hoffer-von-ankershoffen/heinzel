@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._artifact_pages",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._said_changes",
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import JsonValue
 
+from heinzel.modules.heinzel._artifact_pages import Word
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from heinzel.modules.heinzel._data_journal import note_stranger
 from heinzel.modules.heinzel._note_models import NoteBy
@@ -96,8 +98,16 @@ def _note(crud: "SessionCrud", session: str, turn: str | None, rights: "TurnData
         note_stranger(crud.repository, session, turn, _MARK)
 
 
+_UNDO_HERE: Final = (
+    "But your person wrote this at another computer, where they can't press it: say that Undo is where you live."
+)
+
+
 class SkillTools(CrewTools):
     """The tools of a chat, with the three for skills."""
+
+    _elsewhere = False
+    """Whether its person wrote at another computer: what would stay waits for their press here (ADR 0243)."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - what `CrewTools` takes
         """No skill is open yet."""
@@ -106,6 +116,12 @@ class SkillTools(CrewTools):
         """The skills this answer opened that somebody else wrote, by their id."""
         self._was_clean = False
         """Whether nobody else's words were in the turn before the first of them."""
+
+    @override
+    def written_elsewhere(self) -> None:
+        """No commands, and nothing that stays counts at once: it is a card, whose yes is pressed here."""
+        super().written_elsewhere()
+        self._elsewhere = True
 
     @cached_property
     def _skills(self) -> SkillKit | None:
@@ -132,7 +148,7 @@ class SkillTools(CrewTools):
 
     def _counts_now(self, known: "Known | None") -> bool:
         """Whether the person asked for this here, with nobody else's words in the turn but those of this very skill."""
-        if not self._message.strip():
+        if self._elsewhere or not self._message.strip():
             return False
         if not self._from_elsewhere:
             return not super()._heard_a_stranger()
@@ -147,11 +163,36 @@ class SkillTools(CrewTools):
 
     @override
     def _heard_a_stranger(self) -> bool:
-        return super()._heard_a_stranger() or bool(getattr(self, "_from_elsewhere", None))
+        return super()._heard_a_stranger() or self._elsewhere
+
+    @override
+    def _heard_others(self) -> bool:
+        return super()._heard_others() or bool(getattr(self, "_from_elsewhere", None))
 
     @override
     def _may_ask(self) -> bool:
-        return super()._may_ask() and not getattr(self, "_from_elsewhere", None)
+        return not self._steered() and not self._elsewhere
+
+    @override
+    def _steered(self) -> bool:
+        return not super()._may_ask() or bool(getattr(self, "_from_elsewhere", None))
+
+    @override
+    def _word(self) -> Word:
+        return super()._word() if not self._elsewhere else Word()
+
+    @override
+    def _own_word(self) -> bool:
+        return super()._own_word() and not self._elsewhere
+
+    @override
+    def _read(self) -> str:
+        return super()._read() if self._heard_others() else "what your person wrote at another computer"
+
+    @override
+    def _offer_undo(self, words: str) -> str:
+        said = super()._offer_undo(words)
+        return said if not self._elsewhere else f"{said} {_UNDO_HERE}"
 
     def _asks(self, wanted: "SkillAsk", why: str) -> str:
         """Put it on a card, and say so to the model."""

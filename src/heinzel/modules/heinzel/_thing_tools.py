@@ -609,6 +609,12 @@ class ThingTools(MoodTools, WebTools):
             heard=self.hears_a_stranger,
         )
 
+    @override
+    def written_elsewhere(self) -> None:
+        """No commands, and so no copy of a file to use them on."""
+        super().written_elsewhere()
+        self._work = WorkTool(self._journal.crud, self._session, self._things, None)
+
     def _knows(self, folder: str) -> "SpaceRecord | None":
         """What hz noted of the files in a folder of its owner."""
         if self._kernel is None or not Commands.its_owners(self._kernel, self._journal.crud):

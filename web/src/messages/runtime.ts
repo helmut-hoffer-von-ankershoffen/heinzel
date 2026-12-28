@@ -251,7 +251,7 @@ export const runtime = {
   "autoUpdate.how": "It restarts; this window reconnects and stays signed in.",
   "autoUpdate.postpone": "Postpone 1 hour",
   "autoUpdate.applying": "Updating Heinzelmännchen\u2026",
-  "autoUpdate.reloadLater": "Reload to finish the update. It reloads once all is done.",
+  "autoUpdate.reloadLater": "Reload to finish the update. It reloads after all is done.",
   "autoUpdate.reconnect": "This window reconnects by itself when the server is back.",
   "autoUpdate.ok": "OK",
   "autoUpdate.setting": "Automatic updates",

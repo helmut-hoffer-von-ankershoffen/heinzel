@@ -423,7 +423,7 @@ class InteractiveTurn(TurnRecords):
             if passed_on(accepted):
                 heard_from("")
             if job is None and isinstance(job_tools, SkillTools) and came_through(accepted):
-                job_tools.without_commands()
+                job_tools.written_elsewhere()
 
             deps = TurnDeps(
                 session_id,

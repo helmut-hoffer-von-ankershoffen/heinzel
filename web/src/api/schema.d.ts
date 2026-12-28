@@ -19115,7 +19115,7 @@ export interface components {
              * Heard
              * @description With `after_reading`: where the words came from that were read before this was written. Null when hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.
              */
-            heard?: ("work-items" | "mail" | "calendar" | "documents" | "messages" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
+            heard?: ("work-items" | "mail" | "calendar" | "documents" | "messages" | "files" | "web" | "heinzel" | "server" | "plugin" | "elsewhere")[] | null;
             /** @description Whether an outside agent may hear what the Heinzel read of your data (ADR 0247). */
             hears?: components["schemas"]["HearsAsk"] | null;
             /** @description Another Heinzel. */

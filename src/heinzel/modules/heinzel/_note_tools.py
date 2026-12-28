@@ -159,7 +159,7 @@ class NoteTools(ThingTools):
             language=lambda: language_of(self._name()),
             says_how=self._how_to_say_it,
             those=self._those,
-            steered=lambda: not self._may_ask(),
+            steered=self._steered,
             watched=self._typed,
             asks_alert=self._asks_alert,
             stranger=self._maybe_not_theirs,
@@ -168,6 +168,10 @@ class NoteTools(ThingTools):
         if kit is not None:
             or_none(lambda: Profiles(kernel).refresh(self._session))  # what hz knows of this Heinzel, on its page
         return kit
+
+    def _steered(self) -> bool:
+        """Whether this turn has read something that could ask for what its person did not."""
+        return not self._may_ask()
 
     def _typed(self) -> bool:
         """Whether the person wrote in the app what this turn answers; a script or a linked page may send any words."""

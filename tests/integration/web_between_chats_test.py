@@ -14,10 +14,12 @@ from heinzel.modules.heinzel._job_day import DayAsk
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_limit import ask_day
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayRead, NewHeinzel
+from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from heinzel.modules.heinzel._skill_ask import ask_for_skill
 from heinzel.modules.heinzel._skill_models import SkillAsk
+from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.testing import scaled
 from tests.integration._two_workspaces import HERE, AcmeTracker, Two, until, workspaces_apart
 
@@ -131,6 +133,39 @@ def test_what_would_stay_is_not_allowed_from_here(two):
         said = two.post("heinzel/answer-ask", ask_id=ask["ask_id"], digest=ask["digest"], yes=False)
         assert said.status_code == 200, said.text
     assert two.get("heinzel/jobs").json()["asks"] == [], "a no gives nothing away"
+
+
+def test_a_wish_written_here_makes_nothing_there_without_a_press(two):
+    job = {"title": "Look at the sky", "task": "Say how it looks.", "every_minutes": 120}
+    two.script.does = [
+        ("heinzel_make", {"heinzels": [{"name": "Pia", "role": "Watches the sky.", **job}]}),
+        ("skill_write", {"name": "water-the-plants", "description": "Water the plants.", "text": "Look first."}),
+        ("wake_me", {"do": "add", "what": "say good morning", "prompt": "Say good morning.", "at": ["07:00"]}),
+    ]
+    before = two.birch.get("sessions")["sessions"]
+    two.say("one", "Make a Heinzel for the sky, a skill of the plants, and wake every day")
+    assert "event: result" in two.answered("one")
+    assert two.script.does == []
+    asks = two.get("heinzel/jobs").json()["asks"]
+    assert [[kind for kind in ("heinzel", "skill", "wake") if ask[kind]] for ask in asks] == [
+        ["heinzel"],
+        ["wake"],
+        ["skill"],
+    ]
+    for ask in asks:
+        assert ask["heard"] == ["elsewhere"]
+        pressed = two.post("heinzel/answer-ask", ask_id=ask["ask_id"], digest=ask["digest"], yes=True)
+        assert pressed.json()["code"] == "only-there"
+    assert len(two.birch.get("sessions")["sessions"]) == len(before) == 1, "nobody new is there, so no run begins"
+    with two.home.resolve(CurrentUser).local("web-session"):
+        assert SkillShelf(two.home).all() == []
+        crud = two.home.resolve(SessionCrud)
+        assert [each for each in own_times(crud, two.heinzel).entries if each.prompt] == []
+    [made] = [ask for ask in asks if ask["heinzel"]]
+    answer = {"session_id": two.heinzel, "ask_id": made["ask_id"], "digest": made["digest"], "yes": True}
+    done = two.birch.http.post("/api/heinzel/answer-ask", headers=HERE, json=answer)
+    assert done.status_code == 200, done.text
+    assert len(two.birch.get("sessions")["sessions"]) == 2, "the same card counts where the Heinzel lives"
 
 
 def test_a_command_waits_for_a_press_there(two):

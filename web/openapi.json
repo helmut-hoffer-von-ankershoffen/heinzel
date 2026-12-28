@@ -17176,7 +17176,8 @@
                     "web",
                     "heinzel",
                     "server",
-                    "plugin"
+                    "plugin",
+                    "elsewhere"
                   ],
                   "type": "string"
                 },

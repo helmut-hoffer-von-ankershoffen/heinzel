@@ -50,6 +50,7 @@ export const jobs = {
   "jobs.ask.heard.documents": "your documents",
   "jobs.ask.heard.messages": "your chat messages",
   "jobs.ask.heard.files": "a file you gave it",
+  "jobs.ask.heard.elsewhere": "a message from another computer of yours",
   "jobs.ask.heard.web": "pages on the web",
   "jobs.ask.heard.heinzel": "what another Heinzel wrote",
   "jobs.ask.heard.server": "what a server you connected said",

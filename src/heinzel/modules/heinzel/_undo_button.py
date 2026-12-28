@@ -49,14 +49,14 @@ _SENT_AWAY: Final = f"lifecycle-{_BY_BUTTON}"
 _NO_SIGN: Final = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
 _STANDS: Final = (
     "That change still counts, for nothing was taken back now, and hz puts no Undo button for it here. Tell your "
-    "person both, and that they can take it back on the Heinzel's page in the app: every change stands there"
+    "person both, and that they can take it back in the app, inside the Heinzel, under Done: every change stands there"
 )
 _NOTHING: Final = "Nothing was changed here that can be taken back. Say so"
 _ALREADY: Final = "What was done here last was an Undo, and it worked: that change is undone already. "
 """What the model hears first when nothing was done here since; without it, it says that the change still counts."""
 _NO_MORE: Final = (
     "Nothing more was taken back now. Say in one short sentence that it is undone already and how it is again. What "
-    "was done before that they can take back on the Heinzel's page in the app"
+    "was done before that they can take back in the app, inside the Heinzel, under Done"
 )
 _BEFORE_IT: Final = "Say that first; what follows is about the change before it. "
 _ABOUT_YOU: Final = "This is about you, so say “I” and “my”, never your own name."

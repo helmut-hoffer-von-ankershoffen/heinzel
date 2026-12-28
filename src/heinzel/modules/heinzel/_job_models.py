@@ -224,7 +224,17 @@ class NewHeinzel(_Fixed):
 
 
 Heard = Literal[
-    "work-items", "mail", "calendar", "documents", "messages", "files", "web", "heinzel", "server", "plugin"
+    "work-items",
+    "mail",
+    "calendar",
+    "documents",
+    "messages",
+    "files",
+    "web",
+    "heinzel",
+    "server",
+    "plugin",
+    "elsewhere",
 ]
 """Where words came from that a Heinzel read before it asked something: a word of hz's own, never a name."""
 

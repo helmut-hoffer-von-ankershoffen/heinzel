@@ -5,6 +5,7 @@
 // asks for a new answer.
 import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useThere } from "@/api/there";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { type HeinzelChanges, useUndoOffered } from "./changes";
@@ -23,6 +24,7 @@ export function UndoOffered({
   newest: boolean;
 }) {
   const undo = useUndoOffered(chat);
+  const elsewhere = useThere(chat)?.workspace;
   const says = useId();
   const [stands, setStands] = useState("");
   const place = useRef<HTMLDivElement>(null);
@@ -52,27 +54,30 @@ export function UndoOffered({
       <p id={says} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
         {seen(offer.label)}. {seen(offer.will_be)}
       </p>
-      <div data-row-actions="" className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          data-pane-action
-          disabled={undo.isPending || stands !== offer.digest}
-          aria-label={t("changes.undoLabel", { line: seen(offer.label) })}
-          aria-describedby={says}
-          onClick={() => {
-            setWas({ high: place.current?.offsetHeight ?? 0, says: offer.done ?? "" });
-            undo.mutate(offer, { onSuccess: () => requestAnimationFrame(() => done.current?.focus()) });
-          }}
-        >
-          <Undo2 aria-hidden />
-          {t(undo.isPending ? "changes.undoing" : "changes.undo")}
-        </Button>
-        {undo.isError && (
-          <p role="alert" className="text-sm">
-            {t("changes.failed", { reason: reasonOf(undo.error) })}
-          </p>
-        )}
-      </div>
+      {elsewhere && <p className="text-xs text-muted-foreground">{t("there.undo", { place: elsewhere })}</p>}
+      {!elsewhere && (
+        <div data-row-actions="" className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            data-pane-action
+            disabled={undo.isPending || stands !== offer.digest}
+            aria-label={t("changes.undoLabel", { line: seen(offer.label) })}
+            aria-describedby={says}
+            onClick={() => {
+              setWas({ high: place.current?.offsetHeight ?? 0, says: offer.done ?? "" });
+              undo.mutate(offer, { onSuccess: () => requestAnimationFrame(() => done.current?.focus()) });
+            }}
+          >
+            <Undo2 aria-hidden />
+            {t(undo.isPending ? "changes.undoing" : "changes.undo")}
+          </Button>
+          {undo.isError && (
+            <p role="alert" className="text-sm">
+              {t("changes.failed", { reason: reasonOf(undo.error) })}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

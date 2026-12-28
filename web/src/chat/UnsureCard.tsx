@@ -41,6 +41,7 @@ export function UnsureCard({
   reads,
   pressed,
   look = {},
+  place,
 }: {
   action: SchemaChatAction;
   busy: boolean;
@@ -51,6 +52,8 @@ export function UnsureCard({
   /** Whether it was pressed just now, here: then the person is told at once. */
   pressed: boolean;
   look?: HeinzelLook;
+  /** The computer where it alone can be done again; nothing when that goes from here. */
+  place?: string;
 }) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -104,6 +107,7 @@ export function UnsureCard({
           <p className="[overflow-wrap:anywhere]">{action.does}</p>
         )}
         <Values values={(letter ? letter.more : action.values) ?? []} />
+        {place && <p>{t("there.againThere", { place })}</p>}
         <ReviewDecision reads={reads}>
           <div className="flex flex-wrap items-center gap-2">
             {action.can_look && (
@@ -111,9 +115,11 @@ export function UnsureCard({
                 {t("unsure.look")}
               </Button>
             )}
-            <Button type="button" variant="outline" data-pane-action disabled={busy} onClick={onFirstClick(onAgain)}>
-              {letter ? t("unsure.sendAgain") : t("unsure.doAgain")}
-            </Button>
+            {!place && (
+              <Button type="button" variant="outline" data-pane-action disabled={busy} onClick={onFirstClick(onAgain)}>
+                {letter ? t("unsure.sendAgain") : t("unsure.doAgain")}
+              </Button>
+            )}
             <Button type="button" variant="outline" data-pane-action disabled={busy} onClick={onFirstClick(onLeave)}>
               {t("unsure.leave")}
             </Button>

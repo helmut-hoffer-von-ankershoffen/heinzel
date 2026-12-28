@@ -46,7 +46,7 @@ export const workspaces = {
   "workspaces.chats": "Chats",
   "workspaces.chatsLet": "Open my chats from {name}",
   "workspaces.chatsLetHint":
-    "Whoever uses {name} can then read and write your chats here, press the cards in them, and ask your Heinzels here for everything they may read. Commands, settings, jobs, new Heinzels and rights that last wait for a press here. Off, it ends at once.",
+    "Whoever uses {name} can then read and write your chats here, press the cards in them, and ask your Heinzels here for everything they may read. Commands, settings, jobs, wake times, skills, new Heinzels and rights that last wait for a press here. Off, it ends at once.",
   "workspaces.chatsUsed": "Last used from there: {when}",
   "workspaces.chatsShow": "Open the chats of {name} here",
   "workspaces.chatsShowHint":
@@ -67,6 +67,7 @@ export const workspaces = {
   "there.toMine": "To my Heinzels here",
   "there.onceMeans": "“This time” holds for the next answer. What holds for longer you say on {place}.",
   "there.pressedThere": "A yes to this is pressed on {place}. Here you can only say no.",
+  "there.againThere": "To do it again, press on {place}.",
   "there.undo": "Undo is on {place}.",
   "workspaces.handHeinzels": "Heinzels that {name} may write to",
   "workspaces.another": "Connect another workspace",

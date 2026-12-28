@@ -100,8 +100,8 @@ class HandTools(TalkTools):
         elif kernel is not None and Commands.possible(kernel, crud):
             self.says = _OFF
 
-    def without_commands(self) -> None:
-        """This turn has no commands: its message was written at another computer (ADR 0243)."""
+    def written_elsewhere(self) -> None:
+        """The message of this turn was written at another computer (ADR 0243): it has no commands."""
         self._hands = None
 
     @property
@@ -175,7 +175,7 @@ class HandTools(TalkTools):
 
     def _as_it_stands(self) -> Turn:
         watched = not self._run and self._rights is not None and self._rights.attended
-        heard = 0 if not self._heard_a_stranger() else GIVEN if self._only_what_was_given() else STRANGER
+        heard = 0 if not self._heard_others() else GIVEN if self._only_what_was_given() else STRANGER
         return Turn(self._turn or "", watched=watched, heard=heard, read=self._read_data())
 
     def _only_what_was_given(self) -> bool:
