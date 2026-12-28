@@ -5,7 +5,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -252,3 +252,12 @@ def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, Me
         )
         runs[event.key] = runs[interactive_turn_id(event.key)] = run
     return runs
+
+
+_AT_NIGHT: Final = frozenset(("own.began", "dream.ended", "dream.undone", "job.used", "ai.asked", "ai.billed"))
+"""What hz notes down for itself, above all at night; whatever a run or an answer does has records of its own."""
+
+
+def last_happened(events: Sequence[SessionEvent]) -> datetime:
+    """When something last happened to a Heinzel; a list in this order is in the morning as its person left it."""
+    return next((event.ts for event in reversed(events) if event.kind not in _AT_NIGHT), events[-1].ts)

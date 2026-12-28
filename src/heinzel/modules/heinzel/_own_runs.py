@@ -114,12 +114,13 @@ class OwnRuns(JobRuns):
         self, session: str, found: list[Due], events: "list[SessionEvent]", now: datetime
     ) -> "JsonValue | JobInactive | heinzel.NothingDue":
         """Begin the first of these that may."""
-        facts, waits = own_facts(events), ""
+        facts, waits, stands = own_facts(events), "", False
         for its in found:
             entry_id = its.kept.entry.entry_id
             if standing_entry(entry_id) is not None:
                 if begin_standing(self._journal, session, its):
                     return self._after(session, {"entry": entry_id, "said": self._stand(session, its)})
+                stands = True
             elif why := used_up(its.kept, facts, now):
                 if its.kept.entry.when.it_is is not None:  # it is no news any more by tomorrow
                     self._looks(session).woke(its.kept, now)
@@ -132,6 +133,10 @@ class OwnRuns(JobRuns):
             free = [e for e in entries if standing_entry(e.entry.entry_id) is not None or not used_up(e, facts, now)]
             comes = next_of(free, now)  # another one may still come today
             return self._rest(waits, tomorrow if comes is None else min(tomorrow, comes))
+        if stands:  # nobody waits for it, so hz does not ask again each minute of the day
+            comes = next_of(entries_of(self._crud, session, events, now), now)
+            later = now + _QUIET
+            return self._rest("what hz set waits for a better moment", later if comes is None else min(later, comes))
         return JobInactive(reason="the run before it still goes on")
 
     def _looks(self, session: str) -> Looks:

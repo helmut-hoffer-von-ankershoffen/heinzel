@@ -200,7 +200,8 @@ class TurnAccess:
         if intelligence is not None:
             marked = declared_levels(offers)
             wanted, run = on_this_way(getattr(job, "runs_on", None), wanted, access, offers, marked)
-            exact = named(offers, wanted.model).id if wanted.model else intelligence.model
+            own = None if getattr(job, "small", False) and marked else intelligence.model
+            exact = named(offers, wanted.model).id if wanted.model else own
             picked = resolve(access, intelligence.level, marked, offers, exact=exact)
             picked = with_effort(picked, wanted, {offer.id: offer for offer in offers}, run=run)
             level = picked.record
@@ -334,11 +335,12 @@ class TurnAccess:
         if provider != CLAUDE_CODE:  # not Claude Code: its levels don't apply, and `selected` refuses the turn
             return None
         chosen = getattr(job, "runs_on", None)
+        own = None if getattr(job, "small", False) else intelligence.model
         offers = claude_offers(self.names_kept) if wanted is not None or chosen is not None else []
         asked = wanted.on(provider) if wanted is not None else Wanted()
         asked, run = on_this_way(chosen, asked, CLAUDE_CODE, offers, LEVEL_MODELS)
         if wanted is None and asked == Wanted():
-            return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=intelligence.model)
+            return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=own)
         wanted = asked
         exact = named(offers, wanted.model).id if wanted.model else intelligence.model
         picked = resolve(provider, intelligence.level, LEVEL_MODELS, offers, exact=exact)

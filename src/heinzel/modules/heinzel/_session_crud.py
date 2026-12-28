@@ -40,7 +40,7 @@ from heinzel.kernel._approval import (
 )
 from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, sent_by
-from heinzel.modules.heinzel._job_records import open_asks
+from heinzel.modules.heinzel._job_records import last_happened, open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._message_page import (
@@ -1761,7 +1761,7 @@ class SessionCrud(ApprovalIssuer):
                     appearance=profile.appearance,
                     state=state,
                     last_seq=events[-1].seq,
-                    updated_at=events[-1].ts,
+                    updated_at=last_happened(events),
                     contract_version=approved,
                     waiting_count=waiting,
                     runs_last_hour=runs.runs_last_hour,

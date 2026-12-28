@@ -40,8 +40,8 @@ ROOM: Final = 36_000
 LONGEST_MESSAGE: Final = 1_500
 DREAMED: Final = "dream.ended"
 """A night is over: `until` is the last place it looked at, unless it broke off (`failed`)."""
-LATE: Final = timedelta(hours=12)
-"""A Mac that slept dreams when it wakes."""
+LATE: Final = timedelta(hours=20)
+"""A Mac that slept or ran on its battery makes up for the last night, once, when it has power and nobody works."""
 _KEY: Final = re.compile(
     r"-----BEGIN[^-]*-----.*?(?:-----END[^-]*-----|\Z)"
     r"|(?<=://)[^/@\s]+@"

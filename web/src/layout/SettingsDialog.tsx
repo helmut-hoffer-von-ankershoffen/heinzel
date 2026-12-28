@@ -44,6 +44,7 @@ import {
   type Heading,
   inWords,
   loadedPlugins,
+  NIGHT_SETTINGS,
   type Page,
   PLUGINS,
   plainSummary,
@@ -441,6 +442,9 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   );
 }
 
+/** The heading of `NIGHT_SETTINGS`. */
+const NIGHT = "heinzel.night";
+
 /** The module whose contributions a page can show in the app (`hz system ui show|hide`). */
 const TOGGLES: Record<string, string> = { you: "org", daemon: "system" };
 
@@ -459,8 +463,13 @@ function Sections({
   /** What an empty list says: a page without settings is not a search without matches. */
   empty?: string;
 }) {
+  // The settings of the core for a Heinzel's nights stand with the Heinzels, not under the heading of the contracts.
   const part = ({ section, key }: SchemaSettingInfo) =>
-    WEB_SEARCH_SETTINGS.includes(`${section}.${key}`) ? WEB_SEARCH : section;
+    WEB_SEARCH_SETTINGS.includes(`${section}.${key}`)
+      ? WEB_SEARCH
+      : NIGHT_SETTINGS.includes(`${section}.${key}`)
+        ? NIGHT
+        : section;
   const sections = [...new Set(settings.map(part))];
   return (
     <>
@@ -471,7 +480,9 @@ function Sections({
         const sectionTitle =
           section === WEB_SEARCH
             ? t("settings.found.webSearch")
-            : settings.find((setting) => setting.section === section)?.section_title;
+            : section === NIGHT
+              ? t("settings.found.night")
+              : settings.find((setting) => setting.section === section)?.section_title;
         // Some modules use their TOML section path (for example `[system.runner]`) as a placeholder title.
         // It is configuration syntax, not useful UI copy; derive a human-readable heading instead.
         const isRawMarker = sectionTitle === `[${section}]`;
