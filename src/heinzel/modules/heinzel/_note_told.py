@@ -70,7 +70,7 @@ def told(book: "NoteBook", message: str, session: str = "") -> tuple[dict[str, J
         line: dict[str, JsonValue] = {"role": "notes", "kept": look.written, "how": _HOW if fitting else _NONE}
         if about:
             line["about_your_person"] = about
-        if tags := list(look.tags())[:_TAGS]:
+        if tags := list(look.tag_counts())[:_TAGS]:
             line["tags"] = list[JsonValue](tags)
         shown, seen, marked = list[JsonValue](), dict[str, str](), 0
         for note in _with_neighbours(look, [hit.note for hit in fitting]):

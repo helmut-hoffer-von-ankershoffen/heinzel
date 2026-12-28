@@ -70,6 +70,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz heinzel skill-draft",
   "hz heinzel skill-drafts",
   "hz heinzel skills",
+  "hz heinzel task-wait",
   "hz heinzel todo",
   "hz heinzel tool-activity",
   "hz heinzel tool-places",
