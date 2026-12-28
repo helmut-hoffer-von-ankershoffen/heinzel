@@ -114,12 +114,36 @@ private final class GuestBlank: NSObject, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(false) }
 }
 
+/// The agent a tab belongs to, as hz names it on the bridge: a Heinzel in a chat, or an outside agent.
+struct BrowserAgent: Equatable, Sendable {
+    let id: String
+    let name: String
+    let kind: String
+}
+
+/// Why an agent's browser call was not done: a code of the bridge and a sentence for the agent.
+struct BrowserAgentError: Error, Equatable {
+    let code: String
+    let message: String
+}
+
 #if os(macOS)
 /// Paint and hit-test the same region so the workspace controls receive clicks through the guest.
 @MainActor
 final class BrowserGuestView: WKWebView {
     private var cutout: CGRect?
     private var maskedBounds: CGRect?
+    /// A press or a key of the person in this page. Agents send none of either, so every one of them is the person's.
+    var personActs: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) { personActs?(); super.mouseDown(with: event) }
+    override func rightMouseDown(with event: NSEvent) { personActs?(); super.rightMouseDown(with: event) }
+    override func otherMouseDown(with event: NSEvent) { personActs?(); super.otherMouseDown(with: event) }
+    override func keyDown(with event: NSEvent) { personActs?(); super.keyDown(with: event) }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self { personActs?() }
+        return super.performKeyEquivalent(with: event)
+    }
 
     func excludePlayer(_ rect: CGRect?) {
         guard rect != cutout || maskedBounds != bounds else { return }
@@ -153,8 +177,15 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         let url: URL
         let revision: Int
     }
-    private final class Tab {
-        let id = UUID().uuidString
+    fileprivate final class Tab {
+        let id: String
+        /// Set on a tab an agent opened (ADR 0162). It drives this one and never the person's.
+        var agent: BrowserAgent?
+        /// The person took the agent's tab over: its calls are refused until Hand back.
+        var paused = false
+        var idle: Task<Void, Never>?
+        /// Counts the page's documents, so that what an agent read of one never names a part of the next.
+        var documents = 0
         var view: WKWebView?
         var urlObservation: NSKeyValueObservation?
         var loadingObservation: NSKeyValueObservation?
@@ -167,12 +198,19 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         var failedURL: URL?
         /// The page's own icon as a small PNG `data:` address, read once the page loaded.
         var favicon: String?
+
+        init(agent: BrowserAgent? = nil) {
+            self.agent = agent
+            id = agent == nil ? UUID().uuidString : String(format: "t-%08x", UInt32.random(in: .min ... .max))
+        }
     }
 
+    /// The person's own tabs; those of agents have their own limits (`openForAgent`) and never take the person's room.
     private static let maxTabs = 8
     /// Names the guest's persistent website data store inside this app's container. It is one store for every
     /// window and workspace; only "Clear browsing data" ends its sign-ins. Tests replace it with a random one.
-    static var storeID = UUID(uuidString: "6F0C3B52-9D0A-4C7E-9A57-2B8E4D1F7A10")!
+    /// With none the store is kept in memory only.
+    static var storeID: UUID! = UUID(uuidString: "6F0C3B52-9D0A-4C7E-9A57-2B8E4D1F7A10")!
     /// The open panes share that store, so a wipe covers all of them and its proxy must stay a live one.
     private static let panes = NSHashTable<IntegratedBrowser>.weakObjects()
     private static let guestClear = GuestDataClear<([WKWebView], WKWebsiteDataStore)>()
@@ -182,11 +220,14 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// write is seen by the open tabs (bead qb6uo). A new `storeID` (tests) makes a new one.
     static func guestStore() -> WKWebsiteDataStore {
         if let store = sharedStore, store.identifier == storeID { return store }
-        let store = WKWebsiteDataStore(forIdentifier: storeID)
+        let store = storeID.map { WKWebsiteDataStore(forIdentifier: $0) } ?? .nonPersistent()
         sharedStore = store
         return store
     }
     private var tabs: [Tab] = []
+    private var personTabs: Int { tabs.count { $0.agent == nil } }
+    /// Agents the person stopped: their calls are refused until hz says the person allowed them again.
+    fileprivate static var stoppedAgents = Set<String>()
     private var selected: Tab?
     private var surface: WKWebView? { selected?.view }
     private var configuration: WKWebViewConfiguration?
@@ -195,6 +236,8 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var network: BrowserNetwork?
     private var proxy: ProxyConfiguration?
     private var opening = false
+    /// The proxy and the rules of this pane being made, for whichever of its tabs asked first.
+    private var preparing: Task<WKWebViewConfiguration, Error>?
     private var generation = 0
     private var pageRevision = 0
     private var endpoint: Endpoint?
@@ -212,7 +255,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         self.workspace = workspace
         switch request["action"] as? String {
         case "new-tab":
-            guard !Self.guestClear.clearing, !Self.clearFailed, tabs.count < Self.maxTabs else { break }
+            guard !Self.guestClear.clearing, !Self.clearFailed, personTabs < Self.maxTabs else { break }
             addTab()
             // A link or bookmark opens a tab on its page (the web app sends the address with the command, as the
             // desktop app's browser takes it); the new tab is the selected one, so this is a navigation of it.
@@ -224,43 +267,33 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             select(tab)
         case "close-tab":
             guard let id = request["tab"] as? String, let index = tabs.firstIndex(where: { $0.id == id }) else { break }
-            let tab = tabs.remove(at: index)
-            detach(tab)
-            if selected === tab {
-                select(tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)])
+            remove(tabs[index])
+        case "take-over", "hand-back":
+            guard let tab = tabs.first(where: { $0.id == request["tab"] as? String }), tab.agent != nil else { break }
+            tab.paused = request["action"] as? String == "take-over"
+            pageRevision &+= 1
+        case "stop-agent":
+            guard let agent = tabs.first(where: { $0.id == request["tab"] as? String })?.agent else { break }
+            Self.stoppedAgents.insert(agent.id)
+            for pane in Self.panes.allObjects {
+                for tab in pane.tabs where tab.agent?.id == agent.id { pane.remove(tab) }
             }
+        #if os(macOS)
+        case "agents":
+            if endpoint.isThisMac, let on = request["on"] as? Bool { Self.letAgents(on) }
+        #endif
         case "navigate":
             guard !opening, !Self.guestClear.clearing, !Self.clearFailed else { break }
+            takeOver(selected)
             guard let value = request["url"] as? String, value.utf8.count <= 4096,
                   let url = URL(string: value), permits(url) else {
                 surface?.stopLoading()
                 markUnavailable()
                 return state
             }
-            let tab = selected ?? addTab()
-            pageRevision &+= 1
-            tab.status = "loading"
-            tab.historyAttempt = nil
-            let attempt = tab.navigationIdentity.begin(target: url)
             let revision = generation
             opening = true
-            do {
-                let view = try await browser(in: workspace, endpoint: endpoint, revision: revision, tab: tab)
-                if revision == generation, tabs.contains(where: { $0 === tab }) {
-                    let navigation = view.load(URLRequest(url: url))
-                    tab.navigationIdentity.attach(navigation, to: attempt)
-                    if navigation == nil {
-                        tab.navigationIdentity.cancel(attempt)
-                        markUnavailable(tab, at: url)
-                    }
-                }
-            } catch {
-                if revision == generation {
-                    tab.navigationIdentity.cancel(attempt)
-                    markUnavailable(tab, at: url)
-                    updateVisibility()
-                }
-            }
+            await load(url, in: selected ?? addTab(), of: workspace, endpoint: endpoint)
             if revision == generation { opening = false }
         case "layout":
             guard let bounds = request["bounds"] as? [String: CGFloat],
@@ -288,7 +321,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             let workspaceStore = workspace.configuration.websiteDataStore
             let cleared = await Self.guestClear.run {
                 // Stop every guest and revoke its proxy before touching the store.
-                let used = Self.panes.allObjects.filter { $0 !== self && ($0.configuration != nil || $0.opening) }
+                let used = Self.panes.allObjects.filter { $0 !== self && ($0.configuration != nil || $0.opening || $0.preparing != nil) }
                 let guests = ([self] + used).flatMap { $0.tabs.compactMap(\.view) }
                 for pane in [self] + used { pane.reset() }
                 // A retry finishes the wipe that failed. Otherwise the store is wiped even when no page was opened
@@ -298,44 +331,90 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
                 await Self.eraseGuests(pair, excluding: workspaceStore)
             }
             Self.clearFailed = !cleared
-        case "back":
-            guard let tab = selected, let surface, surface.canGoBack else { break }
-            pageRevision &+= 1
-            let attempt = tab.navigationIdentity.begin(target: surface.backForwardList.backItem?.url)
-            tab.historyAttempt = attempt
-            tab.status = "loading"
-            let navigation = surface.goBack()
-            tab.navigationIdentity.attach(navigation, to: attempt)
-        case "forward":
-            guard let tab = selected, let surface, surface.canGoForward else { break }
-            pageRevision &+= 1
-            let attempt = tab.navigationIdentity.begin(target: surface.backForwardList.forwardItem?.url)
-            tab.historyAttempt = attempt
-            tab.status = "loading"
-            let navigation = surface.goForward()
-            tab.navigationIdentity.attach(navigation, to: attempt)
+        case "back", "forward":
+            guard let tab = selected else { break }
+            takeOver(tab)
+            move(tab, back: request["action"] as? String == "back")
         case "reload":
+            takeOver(selected)
             // A failed page shows its own address, so Reload tries that address, not the page before it.
             if let tab = selected, tab.status == "unavailable", let url = tab.failedURL {
                 return await handle(["action": "navigate", "url": url.absoluteString], in: workspace, excluding: endpoint)
             }
             pageRevision &+= 1
-            guard let tab = selected, let surface else { break }
-            tab.status = "loading"
-            tab.historyAttempt = nil
-            let attempt = tab.navigationIdentity.begin(target: surface.url)
-            // `reload()` can return before WKWebView calls didStart; expose progress in this IPC reply.
-            // Keep the returned navigation identity so a delayed callback from the replaced page cannot win.
-            guard let navigation = surface.reload() else {
-                tab.navigationIdentity.cancel(attempt)
-                markUnavailable(tab, at: surface.url)
-                break
-            }
-            tab.navigationIdentity.attach(navigation, to: attempt)
+            if let selected { reload(selected) }
         default: break
         }
 
         return state
+    }
+
+    /// Load `url` in a tab, which gets its view here if it has none. False: it has none, and says so in its state.
+    @discardableResult
+    private func load(_ url: URL, in tab: Tab, of workspace: WKWebView, endpoint: Endpoint) async -> Bool {
+        pageRevision &+= 1
+        tab.status = "loading"
+        tab.historyAttempt = nil
+        let attempt = tab.navigationIdentity.begin(target: url)
+        let revision = generation
+        do {
+            let view = try await browser(in: workspace, endpoint: endpoint, revision: revision, tab: tab)
+            guard revision == generation, tabs.contains(where: { $0 === tab }) else { return false }
+            let navigation = view.load(URLRequest(url: url))
+            tab.navigationIdentity.attach(navigation, to: attempt)
+            if navigation == nil {
+                tab.navigationIdentity.cancel(attempt)
+                markUnavailable(tab, at: url)
+            }
+            return true
+        } catch {
+            if revision == generation {
+                tab.navigationIdentity.cancel(attempt)
+                markUnavailable(tab, at: url)
+                updateVisibility()
+            }
+            return false
+        }
+    }
+
+    private func move(_ tab: Tab, back: Bool) {
+        guard let view = tab.view, back ? view.canGoBack : view.canGoForward else { return }
+        pageRevision &+= 1
+        let list = view.backForwardList
+        let attempt = tab.navigationIdentity.begin(target: (back ? list.backItem : list.forwardItem)?.url)
+        tab.historyAttempt = attempt
+        tab.status = "loading"
+        tab.navigationIdentity.attach(back ? view.goBack() : view.goForward(), to: attempt)
+    }
+
+    private func reload(_ tab: Tab) {
+        guard let view = tab.view else { return }
+        tab.status = "loading"
+        tab.historyAttempt = nil
+        let attempt = tab.navigationIdentity.begin(target: view.url)
+        // `reload()` can return before WKWebView calls didStart; expose progress in this IPC reply.
+        // Keep the returned navigation identity so a delayed callback from the replaced page cannot win.
+        guard let navigation = view.reload() else {
+            tab.navigationIdentity.cancel(attempt)
+            return markUnavailable(tab, at: view.url)
+        }
+        tab.navigationIdentity.attach(navigation, to: attempt)
+    }
+
+    /// The person steers an agent's tab or uses its page: it is theirs until they hand it back.
+    private func takeOver(_ tab: Tab?) {
+        guard let tab, tab.agent != nil, !tab.paused else { return }
+        tab.paused = true
+        pageRevision &+= 1
+    }
+
+    private func remove(_ tab: Tab) {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        tabs.remove(at: index)
+        tab.idle?.cancel()
+        detach(tab)
+        pageRevision &+= 1
+        if selected === tab { select(tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)]) }
     }
 
     static func surfaceFrame(_ css: CGRect, in workspace: WKWebView) -> CGRect {
@@ -373,17 +452,24 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         ]
         result["tabs"] = tabs.map { tab in
             var entry = [
-                "id": tab.id, "owner": "person", "selected": tab === selected, "status": tab.status,
+                "id": tab.id, "owner": tab.agent.map { "agent:\($0.id)" } ?? "person", "selected": tab === selected, "status": tab.status,
                 "url": address(of: tab)?.absoluteString ?? "",
                 "title": tab.status == "unavailable" ? "" : String((tab.view?.title ?? "").prefix(200)),
             ] as [String: Any]
             if tab.status != "unavailable", let favicon = tab.favicon { entry["favicon"] = favicon }
+            if let agent = tab.agent {
+                entry["agent"] = ["name": agent.name, "kind": agent.kind]
+                entry["paused"] = tab.paused
+            }
             return entry
         }
         if let selected { result["selected"] = selected.id }
         if let selected, let url = address(of: selected) { result["url"] = url.absoluteString }
         if let browser = DefaultBrowser.current() { result["externalBrowser"] = browser }
         if Self.clearFailed { result["notice"] = "clear-failed" }
+        #if os(macOS)
+        if endpoint?.isThisMac == true { result["agents"] = !Self.agentsOff }
+        #endif
         return result
     }
 
@@ -391,7 +477,8 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         generation += 1
         pageRevision &+= 1
         opening = false
-        for tab in tabs { detach(tab) }
+        preparing = nil
+        for tab in tabs { tab.idle?.cancel(); detach(tab) }
         tabs.removeAll()
         selected = nil
         frame = nil
@@ -562,28 +649,23 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func browser(in workspace: WKWebView, endpoint: Endpoint, revision: Int, tab: Tab) async throws -> WKWebView {
         if let view = tab.view { return view }
         if configuration == nil {
-            guard try await Self.authenticated(in: workspace, for: endpoint) else {
-                throw URLError(.userAuthenticationRequired)
-            }
+            let making = preparing ?? Task { try await prepare(in: workspace, endpoint: endpoint, revision: revision) }
+            preparing = making
+            defer { if preparing == making { preparing = nil } }
+            let made = try await making.value
             guard revision == generation else { throw URLError(.cancelled) }
-            let host = endpoint.origin.host()?.lowercased()
-            let rules = try await Self.requestRules(excluding: host)
-            guard revision == generation else { throw URLError(.cancelled) }
-            let broker = try BrowserNetwork(deniedHost: host)
-            network = broker
-            do {
-                let proxy = try await broker.start()
-                guard revision == generation else { throw URLError(.cancelled) }
-                self.proxy = proxy
-                configuration = Self.guestConfiguration(proxy: proxy, rules: rules)
-            } catch {
-                broker.close()
-                if revision == generation { network = nil }
-                throw error
-            }
+            configuration = made
         }
         guard let configuration, tabs.contains(where: { $0 === tab }) else { throw URLError(.cancelled) }
-        let view = BrowserGuestView(frame: .zero, configuration: configuration)
+        if let view = tab.view { return view }
+        let view = BrowserGuestView(frame: .zero, configuration: tab.agent == nil ? configuration : Self.awake(configuration))
+        #if os(macOS)
+        if tab.agent != nil {
+            // Nobody looks at it yet, and a page without a size has no layout to read.
+            view.frame = CGRect(origin: .zero, size: frame?.size ?? Self.agentSize)
+            view.personActs = { [weak self, weak tab] in self?.takeOver(tab) }
+        }
+        #endif
         view.customUserAgent = BrowserIdentity.guestUserAgent
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -611,6 +693,39 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tab.view = view
         updateVisibility()
         return view
+    }
+
+    private func prepare(in workspace: WKWebView, endpoint: Endpoint, revision: Int) async throws -> WKWebViewConfiguration {
+        guard try await Self.authenticated(in: workspace, for: endpoint) else {
+            throw URLError(.userAuthenticationRequired)
+        }
+        guard revision == generation else { throw URLError(.cancelled) }
+        let host = endpoint.origin.host()?.lowercased()
+        let rules = try await Self.requestRules(excluding: host)
+        guard revision == generation else { throw URLError(.cancelled) }
+        let broker = try BrowserNetwork(deniedHost: host)
+        network = broker
+        do {
+            let proxy = try await broker.start()
+            guard revision == generation else { throw URLError(.cancelled) }
+            self.proxy = proxy
+            return Self.guestConfiguration(proxy: proxy, rules: rules)
+        } catch {
+            broker.close()
+            if revision == generation { network = nil }
+            throw error
+        }
+    }
+
+    /// The same store, proxy, rules and lockdown for an agent's tab, but its page goes on while nobody looks at it:
+    /// WebKit suspends a hidden page, and an agent would then read one that never finished.
+    private static func awake(_ shared: WKWebViewConfiguration) -> WKWebViewConfiguration {
+        guard let own = shared.copy() as? WKWebViewConfiguration else { return shared }
+        let preferences = WKPreferences()
+        preferences.isElementFullscreenEnabled = shared.preferences.isElementFullscreenEnabled
+        preferences.inactiveSchedulingPolicy = .none
+        own.preferences = preferences
+        return own
     }
 
     private static func authenticated(in workspace: WKWebView, for endpoint: Endpoint) async throws -> Bool {
@@ -698,6 +813,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let tab = tab(for: webView) else { return .cancel }
+        if action.targetFrame == nil, tab.agent != nil { return .cancel }  // a page of an agent opens nothing (ADR 0162)
         // A link with target=_blank or rel=noopener has no target frame: it asks for a new window. The pane has none,
         // so `createWebViewWith` loads it in this tab; refuse here only what the pane would refuse anyway.
         guard let frame = action.targetFrame else {
@@ -741,10 +857,10 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         _ webView: WKWebView, createWebViewWith _: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures _: WKWindowFeatures
     ) -> WKWebView? {
-        guard let tab = tab(for: webView),
+        guard let tab = tab(for: webView), tab.agent == nil,
               let url = Self.newWindowDestination(action.request.url, excluding: endpoint),
               let endpoint else { return nil }  // window.open() with no address yet has nothing to load
-        if Self.opensNewTab(tabCount: tabs.count), let workspace {
+        if Self.opensNewTab(tabCount: personTabs), let workspace {
             Task { @MainActor [weak self, weak workspace] in
                 guard let self, let workspace else { return }
                 _ = await self.handle(["action": "new-tab", "url": url.absoluteString], in: workspace, excluding: endpoint)
@@ -783,6 +899,8 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tab.status = "loading"
         tab.favicon = nil
     }
+
+    func webView(_ webView: WKWebView, didCommit _: WKNavigation!) { tab(for: webView)?.documents += 1 }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let tab = tab(for: webView),
@@ -860,3 +978,125 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
     ) async -> WKPermissionDecision { .deny }
 }
+
+#if os(macOS)
+/// What the commands of agents may do (`BrowserAgentTaker`, ADR 0162): open tabs of their own in this Mac's workspace,
+/// and reach those. The person's tabs and another agent's are never handed out.
+extension IntegratedBrowser {
+    /// 4 tabs for one agent, and 8 for all of them beside the person's 8.
+    static let agentTabs = 4, allAgentTabs = 8
+    /// An agent's tab closes after this long without a call from its agent.
+    static var agentIdle: Duration = .seconds(30 * 60)
+    fileprivate static let agentSize = CGSize(width: 1280, height: 800)
+
+    /// One tab of one agent; it does nothing any more once the tab is gone.
+    @MainActor
+    struct AgentTab {
+        private let pane: IntegratedBrowser
+        private let tab: Tab
+
+        fileprivate init(pane: IntegratedBrowser, tab: Tab) { (self.pane, self.tab) = (pane, tab) }
+
+        var id: String { tab.id }
+        var isOpen: Bool { pane.tabs.contains { $0 === tab } }
+        var paused: Bool { tab.paused }
+        var status: String { tab.status }
+        var documents: Int { tab.documents }
+        /// The page, or nil before the first address.
+        var view: WKWebView? { tab.view }
+        var url: String { pane.address(of: tab)?.absoluteString ?? "" }
+        var title: String { tab.status == "unavailable" ? "" : String((tab.view?.title ?? "").prefix(200)) }
+        var facts: [String: Any] {
+            ["id": id, "url": url, "title": title, "status": status, "paused": paused]
+        }
+
+        /// A call of its agent, under the name hz gives it now.
+        func touch(_ agent: BrowserAgent) {
+            if tab.agent != agent { tab.agent = agent; pane.pageRevision &+= 1 }
+            tab.idle?.cancel()
+            tab.idle = Task { [weak pane, weak tab] in
+                do { try await Task.sleep(for: IntegratedBrowser.agentIdle) } catch { return }
+                if let tab { pane?.remove(tab) }
+            }
+        }
+
+        /// False: the browser could not make a page for it.
+        func load(_ url: URL) async -> Bool {
+            guard isOpen, let workspace = pane.workspace, let endpoint = pane.endpoint else { return false }
+            return await pane.load(url, in: tab, of: workspace, endpoint: endpoint)
+        }
+
+        /// Back, forward or reload; one that leads nowhere changes nothing.
+        func go(_ way: String) async {
+            guard isOpen else { return }
+            switch way {
+            case "reload":
+                if tab.status == "unavailable", let url = tab.failedURL { _ = await load(url) } else { pane.reload(tab) }
+            default: pane.move(tab, back: way == "back")
+            }
+        }
+
+        /// Until the page is loaded, `limit` at most; its state then says what became of it.
+        func settle(_ limit: Duration) async {
+            let end = ContinuousClock.now + limit
+            while isOpen, tab.status == "loading", ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+
+        func close() { pane.remove(tab) }
+    }
+
+    /// The pane agents open tabs in: the one of this Mac's own workspace, a window's before one that shows none now.
+    private static var paneForAgents: IntegratedBrowser? {
+        let ours = panes.allObjects.filter { $0.workspace != nil && $0.endpoint?.isThisMac == true }
+        return ours.first { $0.workspace?.window != nil } ?? ours.first
+    }
+
+    static func tabs(of agent: String) -> [AgentTab] {
+        panes.allObjects.flatMap { pane in
+            pane.tabs.filter { $0.agent?.id == agent }.map { AgentTab(pane: pane, tab: $0) }
+        }
+    }
+
+    /// Settings > Browser: whether agents may use this browser at all. On until the person switches it off.
+    private static let agentsOffKey = "browserAgentsOff"
+    private static var agentsOff = UserDefaults.standard.bool(forKey: agentsOffKey)
+    static var keepAgentsOff: (Bool) -> Void = { UserDefaults.standard.set($0, forKey: agentsOffKey) }
+
+    private static func letAgents(_ on: Bool) {
+        agentsOff = !on
+        keepAgentsOff(!on)
+        guard !on else { return }
+        for pane in panes.allObjects {
+            for tab in pane.tabs where tab.agent != nil { pane.remove(tab) }
+        }
+    }
+
+    static func isStopped(_ agent: String) -> Bool { agentsOff || stoppedAgents.contains(agent) }
+    static func allow(_ agent: String) { stoppedAgents.remove(agent) }
+
+    /// Whether agents may open this address: the rule of every address the person types.
+    static func permitsAgent(_ url: URL) -> Bool {
+        guard let endpoint = paneForAgents?.endpoint else { return false }
+        return permits(url, excluding: endpoint)
+    }
+
+    /// A new tab beside the person's. It never takes their view: they select it to watch.
+    static func openForAgent(_ agent: BrowserAgent) throws(BrowserAgentError) -> AgentTab {
+        guard let pane = paneForAgents else {
+            throw BrowserAgentError(code: "failed", message: "The built-in browser needs an open app window.")
+        }
+        guard !guestClear.clearing, !clearFailed else {
+            throw BrowserAgentError(code: "failed", message: "The browser could not open a tab.")
+        }
+        guard tabs(of: agent.id).count < agentTabs, pane.tabs.count - pane.personTabs < allAgentTabs else {
+            throw BrowserAgentError(code: "limit", message: "Too many tabs: close one first.")
+        }
+        let tab = Tab(agent: agent)
+        pane.tabs.append(tab)
+        pane.pageRevision &+= 1
+        let opened = AgentTab(pane: pane, tab: tab)
+        opened.touch(agent)
+        return opened
+    }
+}
+#endif

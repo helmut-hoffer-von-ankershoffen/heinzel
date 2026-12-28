@@ -270,7 +270,7 @@ yet it says so; run `hz system update` or try again later. A stalled network is 
 (retried twice), and a second install waits at most two minutes for the first. `hz app uninstall` removes the app and keeps your profile.
 
 The desktop app has a built-in browser, and a Heinzel or an outside agent can use its own tabs there with your website
-sign-ins. Some websites forbid automated use of an account: whether an agent may use a site with yours is your choice.
+sign-ins. In the Mac app it can open and read pages for now, and clicking and typing stay with you. Some websites forbid automated use of an account: whether an agent may use a site with yours is your choice.
 
 For the install and uninstall commands the tests run, see the [repository README](../../README.md#install).
 

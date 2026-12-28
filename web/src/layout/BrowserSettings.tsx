@@ -5,6 +5,36 @@ import { t } from "@/i18n";
 import { ChromeCookies } from "./ChromeCookies";
 import { linkModeAvailable, readLinkMode, writeLinkMode } from "./linkMode";
 
+type AgentSwitch = { browserAgents?: (on?: boolean) => Promise<boolean> };
+
+/** Whether agents may use the Mac app's browser. The app keeps the choice; an app without the switch shows none. */
+function AgentsInBrowser() {
+  const id = useId();
+  const agents = (window as Window & { heinzelDesktop?: AgentSwitch }).heinzelDesktop?.browserAgents;
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    void agents?.().then(setOn, () => {});
+  }, [agents]);
+  if (!agents) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="flex items-center gap-2 text-sm">
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          aria-checked={on === true}
+          checked={on === true}
+          disabled={on === null}
+          onChange={(event) => void agents(event.target.checked).then(setOn, () => {})}
+        />
+        {t("settings.browserAgents")}
+      </label>
+      <p className="text-xs text-muted-foreground">{t("settings.browserAgentsHelp")}</p>
+    </div>
+  );
+}
+
 export function BrowserSettings() {
   const id = useId();
   const available = linkModeAvailable();
@@ -52,6 +82,7 @@ export function BrowserSettings() {
           <p className="text-xs text-muted-foreground">{t("settings.linksInBrowserHelp")}</p>
         </div>
       ) : null}
+      <AgentsInBrowser />
       {!available && !browser && <p className="text-sm text-muted-foreground">{t("settings.browserWebOnly")}</p>}
       {browser && (
         <div className="flex flex-col items-start gap-2 text-sm">

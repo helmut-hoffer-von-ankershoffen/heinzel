@@ -46,11 +46,13 @@ There is no command that would hand a value over, and no code in hz that asks fo
 (a test keeps it so), and none that opens Chrome's folder at all. Without the Mac app connected a list or an import is
 refused before any dialog and says so.
 
-**The Mac app has a place of its own on the bridge, for these commands alone.** It hands `hz ui attach` a bridge token
+**The Mac app has a place of its own on the bridge for the import, for these commands alone.** It hands `hz ui attach` a bridge token
 on stdin with the option `--cookie-bridge-token-stdin`; the service keeps it in a slot beside the desktop app's
 (`BridgeSlots`), and the kernel has a `CookieBridge` beside the `BrowserBridge`. So the desktop app keeps the browser
 agents open tabs in while the Mac app is open, and neither can take the other's place. A service that restarts itself
-hands both tokens on, and the app opens its socket again.
+hands both tokens on, and the app opens its socket again. Since 2026-12-28 the Mac app also offers itself for the
+agents' tabs, with a second socket, token and option; it gets that place only when no desktop app has it
+([ADR 0162](0162-agents-control-the-built-in-browser.md), section 5, statement 8).
 
 The token goes over the owner-only control socket and never over hz's port, since another program may listen there while
 hz is down. hz shows first that it knows the token, by a keyed hash (HMAC-SHA256) over a random value of each side and
@@ -69,7 +71,8 @@ new token, once for each (three times if that fails). So an app that attached be
 whose service crashed, has its place back without being quit. The desktop app does the same (ADR 0162).
 
 Connected, the app answers `cookies_probe`, `cookies_profiles`, `cookies_sites`, `cookies_consent`, `cookies_import`,
-`cookies_ack`, `cookies_remove` and `cookies_end` for the agent `person:cookie-import`, and refuses every tab command and `cookies_set`.
+`cookies_ack`, `cookies_remove` and `cookies_end` for the agent `person:cookie-import`, and refuses every tab command and `cookies_set`
+on this socket. The socket for agents knows the tab commands alone and refuses every `cookies_*` one.
 
 **Listing.** macOS 27 keeps every program out of Chrome's folder, also out of its `Local State`,
 until the person allows that program in System Settings, Privacy & Security, Files & Folders. Apple's release notes say
@@ -203,8 +206,8 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
   script that interpreter runs can still ask macOS itself, with or without hz's code. **The person must remove
   Python from the item**: Keychain Access, login, "Chrome Safe Storage", Access Control. The app's dialog, the terminal,
   Settings > Browser and the release notes say so.
-- Bad, because an import now needs the Mac app, and its sign-ins are in that app's browser, which agents do not drive
-  yet (ADR 0162's engine in Swift is a later step); the desktop app's browser gets no new ones.
+- Bad, because an import now needs the Mac app, and its sign-ins are in that app's browser. Agents read pages there
+  with them (since 2026-12-28), but do not click or type yet (ADR 0162); the desktop app's browser gets no new ones.
 - Bad, because a program of the same user can still take the bridge and show nothing: it then makes its own consent
   and gets the names of the sites the person ticks. It can also read Chrome's cookie file where macOS lets it (up to macOS 26), and ask macOS
   for the key on its own behalf, behind macOS's prompt naming that program.
@@ -245,8 +248,8 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
   list for the desktop app and none without the press.
   `web/src/layout/ChromeCookies.test.tsx` and `tests/e2e/chrome_cookie_import_test.py`: opening Settings asks the probe
   alone, the reason stands on the page, and "Try again" reads again.
-- `tests/unit/heads/web_browser_bridge_test.py`: the two apps side by side, whoever comes first; an agent's tab never at
-  the Mac app; both tokens over a restart. `desktop/test/cookie-import.test.js`: the desktop app refuses an import and
+- `tests/unit/heads/web_browser_bridge_test.py`: the two apps side by side, whoever comes first; an agent's command never
+  on the import's socket; the agents' place at the Mac app only when no desktop app has it; the tokens over a restart. `desktop/test/cookie-import.test.js`: the desktop app refuses an import and
   every value. `tests/integration/ui_attach_test.py` and `apple_local_service_test.py`: each app's option and slot, and an
   hz that does not know the option.
 - Each release: `apple/scripts/verify-macos-developer-id.py` checks the signature, the team, the hardened runtime and that

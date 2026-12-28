@@ -10,6 +10,10 @@ struct LocalServiceProbe {
             try await bridgeAfterUpdate(service, attaches: mode == "bridge-update-service" ? 2 : 4)
             return
         }
+        if let mode = CommandLine.arguments.last, mode.hasPrefix("agents-") {
+            try await agentsBridge(service, mode: mode)
+            return
+        }
         if let mode = CommandLine.arguments.last, mode.hasPrefix("bridge-") {
             // The app offers its browser bridge with an option of its own. An hz that does not know the option
             // refuses it as a usage error: the app attaches plainly then and never serves the bridge there.
@@ -448,6 +452,32 @@ struct LocalServiceProbe {
         try await Task.sleep(for: .milliseconds(300))
         guard served == [endpoint.origin], commands() == attaches + 1, service.localSession == endpoint
             else { throw ProbeFailure.unexpectedStartup }
+    }
+
+    /// The second bridge, for agents: each token goes to its own socket, an hz that doesn't know the option gets the first
+    /// one alone, and a place another app keeps is asked for again until that app is gone.
+    @MainActor static func agentsBridge(_ service: LocalService, mode: String) async throws {
+        var imports: [URL] = [], agents: [URL] = []
+        service.browserBridge = ({ String(repeating: "t", count: 43) }, { imports.append($0) }, { !imports.isEmpty })
+        service.agentsBridge = ({ String(repeating: "a", count: 43) }, { agents.append($0) }, { !agents.isEmpty })
+        service.bridgeInterval = mode == "agents-kept" ? .milliseconds(20) : .seconds(60)
+        service.keptLooks = .max
+        let endpoint = try await service.start(monitoring: false)
+        guard imports == [endpoint.origin], agents == (mode == "agents-new" ? [endpoint.origin] : []) else {
+            throw ProbeFailure.unexpectedStartup
+        }
+        guard mode == "agents-kept" else { return }
+        func commands() -> Int {
+            ((try? String(contentsOfFile: "argv", encoding: .utf8)) ?? "").split(separator: "\n").count
+        }
+        for _ in 0..<200 where commands() < 2 { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(500))
+        guard commands() == 2, agents.isEmpty else { throw ProbeFailure.unexpectedStartup }
+        try Data().write(to: URL(fileURLWithPath: "quit"))
+        service.keptLooks = 3
+        for _ in 0..<200 where agents.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(300))
+        guard agents == [endpoint.origin], commands() == 3 else { throw ProbeFailure.unexpectedStartup }
     }
 
     /// The service crashes (the probe kills the fixture's service); the app notices and attaches again.

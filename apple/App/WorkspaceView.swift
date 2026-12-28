@@ -227,7 +227,7 @@ struct WorkspaceView: WebRepresentable {
                 };
                 // `addFiles`: this app opens its file panel for the page.
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, \(agentsMember) notices, \(pushMember) album, albums: \(Self.albumIDs), share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,
@@ -250,6 +250,19 @@ struct WorkspaceView: WebRepresentable {
         #endif
         view.load(URLRequest(url: endpoint.start(chat: startChat)))
         return view
+    }
+
+    /// `browserAgents`: the switch of Settings > Browser, on this Mac's own workspace alone, whose agents it is about.
+    private var agentsMember: String {
+        #if os(macOS)
+        guard endpoint.isThisMac else { return "" }
+        return """
+        browserAgents: on => browser({ action: "agents", ...(typeof on === "boolean" ? { on } : {}) })
+            .then(state => state.agents !== false),
+        """
+        #else
+        return ""
+        #endif
     }
 
     private var offersSystemAudio: Bool {
