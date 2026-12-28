@@ -8,7 +8,9 @@ export type StreamEvent =
   | { event: "notice"; notice: SchemaNotice }
   | { event: "changed"; latest: string | null }
   /** What the windows show of updates changed; also the first thing every stream says, so what was missed is asked. */
-  | { event: "update" };
+  | { event: "update" }
+  /** Something about a Heinzel changed, wherever; `mark` is another one each time, and comes at the start as well. */
+  | { event: "heinzels"; mark: string };
 
 /** The events in a chunk of `text/event-stream`, and the unfinished rest to prepend to the next chunk. */
 export function parseEvents(buffer: string): { events: StreamEvent[]; rest: string } {
@@ -28,6 +30,7 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
       if (name === "notice") events.push({ event: "notice", notice: value as SchemaNotice });
       else if (name === "changed") events.push({ event: "changed", latest: (value?.latest as string | null) ?? null });
       else if (name === "update") events.push({ event: "update" });
+      else if (name === "heinzels") events.push({ event: "heinzels", mark: String(value?.mark) });
     } catch {
       // A damaged event is skipped; the next `changed` brings the list up to date anyway.
     }

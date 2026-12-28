@@ -27,7 +27,7 @@ function Page({ first, jobs }: { first: typeof snapshot; jobs: HeinzelJobs }) {
 }
 
 /** `refused`: somebody else changed it meanwhile. */
-function shown({ role = "My day.", jobs = [view()], state = "awake", refused = false } = {}) {
+function shown({ role = "My day.", jobs = [view()], state = "awake", refused = false, tags = [] as string[] } = {}) {
   const profiles: Sent[] = [];
   const roles: { role: string }[] = [];
   let revision = 1;
@@ -35,6 +35,7 @@ function shown({ role = "My day.", jobs = [view()], state = "awake", refused = f
   mockApi({
     "/api/heinzel/session": { ...snapshot, state },
     "/api/heinzel/jobs": now,
+    "/api/heinzel/note": { row: { mark: { strangers: false }, tags }, sections: [], links_to: [] },
     "/api/heinzel/latest-profile-proposal": null,
     "/api/heinzel/profile": async (request: Request) => {
       const body = (await request.clone().json()) as Sent;
@@ -54,6 +55,20 @@ function shown({ role = "My day.", jobs = [view()], state = "awake", refused = f
 }
 
 describe("the top of a Heinzel's page", () => {
+  it("shows its tags, each of which opens what has it, and no empty list without one", async () => {
+    const { container, unmount } = shown({ tags: ["garden", "early riser"] });
+    const list = await screen.findByRole("list", { name: `The tags of ${snapshot.name}` });
+    const links = within(list).getAllByRole("link");
+    expect(links.map((each) => [each.textContent, each.getAttribute("href")])).toEqual([
+      ["#garden", "/heinzel/notes?tag=garden"],
+      ["#early riser", "/heinzel/notes?tag=early%20riser"],
+    ]);
+    await expectAccessible(container);
+    unmount();
+    shown();
+    expect(screen.queryByRole("list", { name: /tags/ })).toBeNull();
+  });
+
   it("changes a colour at the picture at once, and takes it back", async () => {
     const user = userEvent.setup();
     const { profiles, container } = shown();

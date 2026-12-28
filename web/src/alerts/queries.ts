@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
@@ -72,6 +73,7 @@ export function useEndAlertRight(sessionId: string) {
       )) as AlertRights,
     onSuccess: (now) => {
       client.setQueryData(keys.heinzel.alertRights(sessionId), now);
+      tellOtherWindows([sessionId]);
       void client.invalidateQueries({ queryKey: keys.heinzel.alerts });
     },
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.alertRights(sessionId) }),

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaFolderGiven } from "@/api/schema";
+import { tellOtherWindows } from "@/heinzel/changed";
 
 const NONE: readonly SchemaFolderGiven[] = [];
 
@@ -35,7 +36,10 @@ export function useChangeFolders(sessionId: string) {
       does === "give-folder"
         ? unwrap(api.POST("/heinzel/give-folder", { body: { session_id: sessionId, change: false, ...body } }))
         : unwrap(api.POST("/heinzel/take-folder", { body: { session_id: sessionId, ...body } })),
-    onSuccess: (list) => client.setQueryData(keys.heinzel.givenFolders(sessionId), list),
+    onSuccess: (list) => {
+      client.setQueryData(keys.heinzel.givenFolders(sessionId), list);
+      tellOtherWindows([sessionId]);
+    },
   });
 }
 

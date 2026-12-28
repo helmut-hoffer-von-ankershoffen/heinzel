@@ -28,6 +28,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
 from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.services.core import _jobs_changed
 from heinzel.spec._model import BaseModel
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
@@ -110,6 +111,7 @@ def register_level_operations(module: Module) -> None:
     def set_level(  # noqa: PLR0913, PLR0917 - flat private body binds request identity and profile revision
         chat: UserChatService,
         service: SessionCrud,
+        kernel: Kernel,
         session_id: Identity,
         request_id: Request,
         expected_revision: Annotated[
@@ -132,4 +134,5 @@ def register_level_operations(module: Module) -> None:
         """Set this Heinzel's level, provider or exact model against the exact profile revision you saw."""
         change = LevelChange(level=level, provider=provider, model=model)
         service.profile(session_id, request_id, expected_revision, level=change)
+        _jobs_changed.tell(kernel.settings.state_dir)
         return level_view(chat, service, session_id)

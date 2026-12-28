@@ -3,8 +3,9 @@
 // its chat), so a press that reads only one of them leaves the other as it was. Every press and every answer that can
 // change a Heinzel calls `heinzelChanged`; the other windows of this browser hear of it.
 //
-// What changed it elsewhere (another device, another Heinzel, the CLI, an MCP client) comes with the list, which is read
-// every half minute and when the person comes back: `followHeinzels` compares the two, by their place in its record.
+// What changed it elsewhere (another device, another Heinzel, the CLI, an MCP client) hz says on its notice stream within
+// a second or two. What was missed comes with the list, which is read every half minute and when the person comes back:
+// `followHeinzels` compares the two, by their place in its record.
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { hashKey } from "@tanstack/react-query";
 import type { SchemaSessionSnapshot } from "@/api/client";
@@ -30,6 +31,15 @@ const ABOUT = kindsOf([
   keys.heinzel.profileProposal(""),
   keys.heinzel.life(""),
   keys.heinzel.notes.all, // its page among the notes has its tags
+  keys.heinzel.mind(""),
+  keys.heinzel.todo(""),
+  keys.heinzel.topics.all, // which ones it follows
+  keys.heinzel.dataRights.all(""),
+  keys.heinzel.givenFolders(""),
+  keys.heinzel.alertRights(""),
+  keys.heinzel.skills.all, // which ones are off for it
+  keys.heinzel.toolPlaces.all,
+  keys.heinzel.coming(0), // the week, with the times of its jobs
 ]);
 /** What names or draws any Heinzel, beside what it is about: read anew when one has another name, look or state. */
 const NAMES = kindsOf([
@@ -169,6 +179,13 @@ export function followHeinzels(client: QueryClient): () => void {
     intoList(client, shown);
     behind(shown.session_id, false);
   });
+  /** What hz said last. The first word of the first stream is no change: all was read a moment ago. */
+  let mark: string | null = null;
+  const said = ({ detail }: CustomEvent<string>) => {
+    if (mark !== null && mark !== detail) void readAnew(client);
+    mark = detail;
+  };
+  window.addEventListener("hz:heinzels", said as EventListener);
   const hear = ({ data }: MessageEvent<Told>) => void readAnew(client, data.ids ?? undefined);
   const channel = otherWindows();
   channel?.addEventListener("message", hear);
@@ -179,6 +196,7 @@ export function followHeinzels(client: QueryClient): () => void {
   return () => {
     stop();
     channel?.removeEventListener("message", hear);
+    window.removeEventListener("hz:heinzels", said as EventListener);
     window.removeEventListener("focus", back);
   };
 }

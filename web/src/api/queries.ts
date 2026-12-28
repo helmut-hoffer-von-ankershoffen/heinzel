@@ -1,7 +1,7 @@
 // One query per operation the screens read; TanStack Query caches them, so screens share what they fetched.
 
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { heinzelChanged } from "@/heinzel/changed";
+import { heinzelChanged, tellOtherWindows } from "@/heinzel/changed";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
 import { splash, unreachableError } from "@/splash/store";
@@ -92,7 +92,10 @@ export const useAnswerDataQuestion = (sessionId: string) => {
   return useMutation({
     mutationFn: ({ question, answer }: { question: string; answer: DataAnswer }) =>
       unwrap(api.POST("/heinzel/answer-data-question", { body: { session_id: sessionId, question, answer } })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) }),
+    onSettled: () => {
+      tellOtherWindows([sessionId]);
+      return client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) });
+    },
   });
 };
 /** `hz heinzel web-searches`: what its answers searched the web for, and the search that waits for you (ADR 0213). */
@@ -146,7 +149,10 @@ export const useTakeBackData = (sessionId: string) => {
   return useMutation({
     mutationFn: (kind: components["schemas"]["DataRight"]["kind"]) =>
       unwrap(api.POST("/heinzel/take-back-data", { body: { session_id: sessionId, kind } })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) }),
+    onSettled: () => {
+      tellOtherWindows([sessionId]);
+      return client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) });
+    },
   });
 };
 /** Whether the Heinzelmännchen play along: `hz system config set playful false` (Settings → General) turns them off. */

@@ -14,6 +14,7 @@ from heinzel.kernel import PRIVATE_WRITE
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId, SessionSnapshot
+from heinzel.services.core import _jobs_changed
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
@@ -48,14 +49,17 @@ def register_lifecycle_operations(module: Module) -> None:
         """Retire this Heinzel: hidden from your list, never woken, history kept; `restore` undoes it."""
         retired = service.retire(session_id, request_id, origin=_lifecycle_origin(current))
         Commands(kernel, service, session_id).end_all("retired")
+        _jobs_changed.tell(kernel.settings.state_dir)
         return retired
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
     def restore(
-        service: SessionCrud, current: CurrentUser, session_id: Identity, request_id: Request
+        service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity, request_id: Request
     ) -> SessionSnapshot:
         """Bring a retired Heinzel back with its history; its schedules wait, paused, for a new approval."""
-        return service.retire(session_id, request_id, retired=False, origin=_lifecycle_origin(current))
+        restored = service.retire(session_id, request_id, retired=False, origin=_lifecycle_origin(current))
+        _jobs_changed.tell(kernel.settings.state_dir)
+        return restored
 
 
 __all__ = ["register_lifecycle_operations"]

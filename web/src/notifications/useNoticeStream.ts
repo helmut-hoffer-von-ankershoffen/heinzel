@@ -1,6 +1,7 @@
 // While the app is open: follow the notice stream, tell the app's notification center, and pop up due notices when
 // allowed (ADR 0043). Every notice that arrives is dispatched as a window event `hz:notice` (its JSON as `detail`), and
-// a change of the list as `hz:notices`, so any screen can refresh without its own stream.
+// a change of the list as `hz:notices`, so any screen can refresh without its own stream; a change of a Heinzel comes as
+// `hz:heinzels` (`followHeinzels`).
 // The Apple shell posts a system notification. The browser uses its service worker or Notification API. Clicking
 // opens the associated route, and acknowledging a notice that was posted prevents duplicate daemon delivery.
 import { useEffect, useSyncExternalStore } from "react";
@@ -121,6 +122,10 @@ export function useNoticeStream() {
       (event) => {
         if (event.event === "update") {
           updateLine.told();
+          return;
+        }
+        if (event.event === "heinzels") {
+          window.dispatchEvent(new CustomEvent("hz:heinzels", { detail: event.mark }));
           return;
         }
         void dingForStreamEvent(event);

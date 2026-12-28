@@ -21,6 +21,8 @@ function changing() {
   const { now, answers } = made;
   now.look = { age: "grown", build: "regular", beard: "medium", hat: "teal", shirt: "ochre", accessories: [] };
   let [seq, tags, asks, before] = [10, ["choir"], [], null];
+  /** What hz says on its notice stream: another one after every change, wherever it was made. */
+  let mark = 1;
   /** What the next answer of its chat does. */
   let told = {};
   const rows = [];
@@ -34,6 +36,7 @@ function changing() {
     Object.assign(now, what, { revision: now.revision + 1 });
     tags = others ?? tags;
     seq += 1;
+    mark += 1;
   };
   says("user", "Good morning!");
   says("assistant", "Good morning, Ada.", { turn_id: "t1" });
@@ -107,13 +110,19 @@ function changing() {
             ...{ version: `v${seq}`, text: "My day.", head: {}, links_to: [], linked_from: [], versions: [] },
             ...{ sections: [], can_undo: false, shown: null },
           }
-        : { row: { mark: { private: [], strangers: false } }, sections: [], links_to: [] },
+        : { row: { mark: { private: [], strangers: false }, tags }, sections: [], links_to: [] },
   });
   const serve = (page) =>
     page.route(
       (url) => url.pathname.startsWith("/api/"),
       async (route) => {
         const [request, url] = [route.request(), new URL(route.request().url())];
+        // hz ends its stream now and then, here after each word, and the window opens the next one a second later.
+        if (url.pathname === "/api/system/notify/stream")
+          return route.fulfill({
+            contentType: "text/event-stream",
+            body: `event: heinzels\ndata: {"mark": "${mark}"}\n\n`,
+          });
         const path = url.pathname.replace("/api/stream/", "/api/");
         const answer = answers[path]?.(request.method() === "POST" ? request.postDataJSON() : null, url.searchParams);
         await new Promise((done) => setTimeout(done, 40));
@@ -273,13 +282,16 @@ async function desk() {
 
   const note = await beside(`/heinzel/note/${NOTE}`, 1, ["#choir", "{name}"]);
   await say("Your tag is garden, too", { tags: ["choir", "garden"] });
-  took.tags = await everywhere(hz, "tags", [own, { ...note, words: ["#garden"] }]);
+  took.tags = await everywhere(hz, "tags", [
+    { ...own, words: ["#choir", "#garden"] },
+    { ...note, words: ["#garden"] },
+  ]);
+  assert.equal(await main.getByRole("list", { name: "The tags of Fritz" }).getByRole("link").count(), 2);
   await picture("5-tags");
 
-  // The CLI, a phone, another Heinzel: nothing was pressed here. The person turns to the window, or its clock comes.
+  // The CLI, a phone, another Heinzel: nothing was pressed here and nobody touches the window. hz says so on its stream.
   const page = await beside(`/heinzel/${helmi}`, 3, ["{name}"]);
   hz.change({ name: "Pip", look: { ...hz.now.look, hat: "green", shirt: "slate", beard: "short" } });
-  for (const each of [mine, other]) await each.evaluate(() => window.dispatchEvent(new Event("focus")));
   took.elsewhere = await everywhere(hz, "elsewhere", [own, page]);
   await picture("6-elsewhere");
   await context.close();

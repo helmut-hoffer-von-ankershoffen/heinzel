@@ -16,6 +16,7 @@ import { usePaneFocus } from "@/lib/paneFocus";
 import { HelpsWith } from "./HelpsWith";
 import { BornAndHome } from "./LifeSoFar";
 import { SuggestedLook } from "./SuggestedLook";
+import { Tags } from "./Tags";
 import { type ProfileSaving, useProfile } from "./useProfile";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
@@ -159,7 +160,7 @@ export function Head({
           )}
           <BornAndHome sessionId={sessionId} />
           {!retired && <MoodLine mood={mood} />}
-          {/* The place for its tags. */}
+          <Tags sessionId={sessionId} name={name} />
         </div>
       </div>
       {part && !retired && (

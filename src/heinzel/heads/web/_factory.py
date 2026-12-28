@@ -6,6 +6,7 @@ Concrete dependencies live here; public policy callbacks are supplied by the fac
 import secrets
 import sys
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -31,6 +32,7 @@ from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.heads.web._sign_ins import KEY_LENGTH, SignIns
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
+from heinzel.services.core import _jobs_changed
 from heinzel.spec._updater_looks import UpdaterLooks
 
 if TYPE_CHECKING:
@@ -361,7 +363,11 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     kernel.bind(UpdaterLooks, UpdaterLooks(app.state.auto_update.plugin_looks))  # this server's own, asked directly
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
     web.add_stream(
-        endpoints, kernel, stopping, facts=app.state.auto_update.facts
+        endpoints,
+        kernel,
+        stopping,
+        facts=app.state.auto_update.facts,
+        heinzels=partial(_jobs_changed.told, Path(kernel.settings.state_dir) / "daemon"),
     )  # behind the same middleware: Host, Origin and the token
     mcp = web.McpEndpoint(kernel, agents, stopping)
     web.add_routes(

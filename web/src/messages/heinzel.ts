@@ -12,6 +12,7 @@ export const heinzel = {
   "page.name.change": "Change the name",
   "page.helps": "Helps with",
   "page.who": "Your Heinzel: a little helper that works for you.",
+  "page.tags": "The tags of {name}",
   "page.who.paused": "Paused: {name} does nothing by itself until you resume it, below.",
   "page.who.retired": "Your Heinzel, retired: {name} does nothing any more.",
   "page.helped": "Helped with",

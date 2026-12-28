@@ -121,6 +121,7 @@ from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserToolActivity
 from heinzel.modules.heinzel._waiting_cards import register_session_list
+from heinzel.services.core import _jobs_changed
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
@@ -815,6 +816,12 @@ def _register_history_search(module: Module) -> None:
         return indexed_search(service, request)
 
 
+def _told(kernel: Kernel, now: SessionSnapshot) -> SessionSnapshot:
+    """How it is now, once every open window was told to look."""
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return now
+
+
 def register_session_operations(module: Module) -> None:  # noqa: C901 - operation declarations define one shared head surface
     """Register once on the owning module; constructing the service performs no private I/O."""
     module.service(SessionCrud, _crud)
@@ -832,6 +839,7 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
     @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
     def new_chat(
         service: SessionCrud,
+        kernel: Kernel,
         request_id: Request,
         name: Annotated[
             str, Field(description="Your personal display name for this Heinzel.", min_length=1, max_length=100)
@@ -839,7 +847,7 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
         appearance: Appearance = None,
     ) -> SessionSnapshot:
         """Create a durable personal Heinzel with an idempotent request, name and look."""
-        return service.new_chat(request_id, name, appearance)
+        return _told(kernel, service.new_chat(request_id, name, appearance))
 
     register_session_list(module)
 
@@ -858,6 +866,7 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
     @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
     def profile(  # noqa: PLR0913 - flat private HTTP body binds request identity and optimistic profile revision
         service: SessionCrud,
+        kernel: Kernel,
         session_id: Identity,
         request_id: Request,
         expected_revision: Annotated[
@@ -871,7 +880,9 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
         appearance: Appearance = None,
     ) -> SessionSnapshot:
         """Save this Heinzel's name or look against the exact profile revision you saw."""
-        return service.profile(session_id, request_id, expected_revision, name=name, appearance=appearance)
+        return _told(
+            kernel, service.profile(session_id, request_id, expected_revision, name=name, appearance=appearance)
+        )
 
     @module.operation(
         private=True,

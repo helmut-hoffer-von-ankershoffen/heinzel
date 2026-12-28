@@ -3,6 +3,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
 
 type Schemas = components["schemas"];
@@ -37,6 +38,7 @@ export const useSkill = (name: string, number: number | null) =>
 function keep(client: QueryClient, skill: Skill) {
   client.setQueryData(keys.heinzel.skills.one(skill.name, null), skill);
   void client.invalidateQueries({ queryKey: keys.heinzel.skills.lists });
+  tellOtherWindows();
 }
 
 export type Written = Schemas["heinzel_skill_save_Input"];
@@ -88,7 +90,10 @@ export function useDropSkill() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (name: string) => unwrap(api.POST("/heinzel/skill-drop", { body: { name } })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.skills.all }),
+    onSettled: () => {
+      tellOtherWindows();
+      return client.invalidateQueries({ queryKey: keys.heinzel.skills.all });
+    },
   });
 }
 

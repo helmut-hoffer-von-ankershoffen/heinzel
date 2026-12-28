@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from datetime import UTC, datetime
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.heads.web import _auto_update, _stream
 from heinzel.heads.web._shutdown import Stopping
+from heinzel.services.core import _jobs_changed
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
@@ -204,7 +206,7 @@ def test_notices_are_not_for_the_unauthenticated_rest_head(kernel):
 # The update facts -----------------------------------------------------------------------------------------------------
 
 
-async def heard(kernel, facts, seconds: float) -> list[tuple[str, float]]:
+async def heard(kernel, facts, seconds: float, heinzels=None) -> list[tuple[str, float]]:
     """The events of one stream and when they came, for `seconds`."""
 
     async def connected() -> bool:
@@ -220,6 +222,7 @@ async def heard(kernel, facts, seconds: float) -> list[tuple[str, float]]:
         clock=loop.time,
         stopping=stopping,
         facts=facts,
+        heinzels=heinzels,
     )
     loop.call_later(seconds, stopping.stop)
     async for text in stream:
@@ -241,6 +244,47 @@ def test_a_stream_says_at_its_start_and_within_a_second_that_the_update_facts_ch
     assert updates[0] < scaled(0.3)
     assert scaled(0.5) <= updates[1] < scaled(0.9)
     assert _stream.LIFETIME_SECONDS >= 300
+
+
+def test_a_stream_says_within_a_second_that_a_heinzel_changed_and_which_word_that_was(kernel, monkeypatch, tmp_path):
+    monkeypatch.setattr(_stream, "FACTS_SECONDS", 0.05)
+    monkeypatch.setattr(_stream, "POLL_SECONDS", 0.1)
+
+    async def run():
+        asyncio.get_running_loop().call_later(scaled(0.5), _jobs_changed.tell, tmp_path)
+        return await heard(kernel, None, scaled(1.0), partial(_jobs_changed.told, tmp_path / "daemon"))
+
+    said = [at for name, at in asyncio.run(run()) if name == "heinzels"]
+    assert len(said) == 2  # once at the start, so a window knows whether it missed one; and once for the change
+    assert said[0] < scaled(0.3)
+    assert scaled(0.5) <= said[1] < scaled(0.9)
+
+
+def test_the_word_of_a_change_is_text_for_a_page_holds_no_number_that_long():
+    told: dict[str, object] = {}
+    [first] = _stream._signs(None, lambda: 1798472662295503001, told)
+    assert first == 'event: heinzels\ndata: {"mark": "1798472662295503001"}\n\n'
+    assert _stream._signs(None, lambda: 1798472662295503001, told) == []
+
+
+def test_a_new_name_a_new_heinzel_and_a_retired_one_reach_every_window(kernel):
+    """What a phone, a terminal or another browser changed is seen at once, and not with the next look at the list."""
+    service = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
+    marks = [_jobs_changed.told(kernel.settings.state_dir / "daemon")]
+
+    def press(path: str, **body) -> dict:
+        answer = service.post(f"/api/heinzel/{path}", json=body, headers=AUTH)
+        assert answer.status_code == 200, answer.text
+        marks.append(_jobs_changed.told(kernel.settings.state_dir / "daemon"))
+        assert marks[-1] != marks[-2], path
+        return answer.json()
+
+    one = press("new-chat", request_id="request-1", name="Pip")
+    who = {"session_id": one["session_id"]}
+    now = press("profile", **who, request_id="request-2", expected_revision=one["profile_revision"], name="Emma")
+    press("set-level", **who, request_id="request-3", expected_revision=now["profile_revision"], level="high")
+    press("retire", **who, request_id="request-4")
+    press("restore", **who, request_id="request-5")
 
 
 def test_a_countdown_reaches_a_window_within_two_seconds():

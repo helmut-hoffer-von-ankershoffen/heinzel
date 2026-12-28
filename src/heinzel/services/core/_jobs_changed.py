@@ -1,7 +1,9 @@
-"""One word to the running background service: the list of jobs is another one now (ADR 0194).
+"""One word to the running background service and to every open window: something about a Heinzel changed (ADR 0194).
 
 The service reads the jobs that are made from data, such as the ones a person approved for a Heinzel, when it starts.
 Whoever changes such data touches one file; the service looks at it in every loop, at the latest after half a minute.
+The web server looks at it every second and tells its windows (`heads/web/_stream.py`): so a new hat, name or job is
+seen at once also where nobody pressed anything.
 """
 
 import contextlib

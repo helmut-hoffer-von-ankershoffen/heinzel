@@ -4,11 +4,13 @@ import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useEndAlertRight } from "@/alerts/queries";
 import { keys } from "@/api/keys";
-import { useHeinzelSessions, useSetHeinzelLevel } from "@/api/queries";
+import { useAnswerDataQuestion, useHeinzelSessions, useSetHeinzelLevel, useTakeBackData } from "@/api/queries";
 import { queryClient } from "@/app/providers";
 import { useChatModel } from "@/chat/model/useChatModel";
 import { sessionOptions } from "@/chat/sessionQuery";
+import { useChangeFolders, useGivenFolders } from "@/heinzel/folders/folders";
 import { type HeinzelChange, type HeinzelChanges, useUndoChange, useUndoOffered } from "@/heinzel/jobs/changes";
 import {
   useAnswerAsk,
@@ -20,8 +22,11 @@ import {
   useSetRole,
   useTakeBack,
 } from "@/heinzel/jobs/queries";
+import { useSavePart } from "@/heinzel/mind";
 import { useUndoNight } from "@/heinzel/night/queries";
 import { useChangeOwn } from "@/heinzel/own/queries";
+import { usePressSkill } from "@/heinzel/skills/queries";
+import { useTodo } from "@/heinzel/todo/useTodo";
 import { useSaveNote } from "@/notes/queries";
 import { BLUE, changingHeinzel, RED } from "@/test/changingHeinzel";
 import { sessionId } from "@/test/heinzelPage";
@@ -173,6 +178,10 @@ function Pressed({ use }: Pick<Press, "use">) {
     </button>
   );
 }
+/** The folders it was given, by name. */
+function Folders() {
+  return <p>{useGivenFolders(sessionId).map(({ name }) => name)}</p>;
+}
 const show = (client: QueryClient, ui = <Shown />) =>
   render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 
@@ -200,15 +209,15 @@ describe("every press on a Heinzel", () => {
   });
 });
 
-describe("the other windows of this browser", () => {
-  /** What another window hears. */
-  function listening() {
-    const heard: unknown[] = [];
-    const window_ = new BroadcastChannel("hz.heinzel");
-    window_.onmessage = ({ data }) => void heard.push(data);
-    return { heard, close: () => window_.close() };
-  }
+/** What another window hears. */
+function listening() {
+  const heard: unknown[] = [];
+  const window_ = new BroadcastChannel("hz.heinzel");
+  window_.onmessage = ({ data }) => void heard.push(data);
+  return { heard, close: () => window_.close() };
+}
 
+describe("the other windows of this browser", () => {
   it("hear which Heinzel changed, and nothing about it", async () => {
     mockApi(changingHeinzel().answers);
     const { heard, close } = listening();
@@ -232,6 +241,105 @@ describe("the other windows of this browser", () => {
     await userEvent.click(screen.getByRole("button", { name: "Press" }));
     await waitFor(() => expect(heard).toEqual([{ ids: null }]));
     close();
+  });
+});
+
+describe("what is pressed about a Heinzel beside its look, words and jobs", () => {
+  const PRESSED: Record<string, Omit<Press, "answer"> & { ids: string[] | null; answer?: object }> = {
+    "a folder given": {
+      path: "give-folder",
+      ids: [sessionId],
+      use: (id) => {
+        const { mutate } = useChangeFolders(id);
+        return () => mutate({ does: "give-folder", path: "/home/a/Garden", change: true });
+      },
+    },
+    "a yes to its data": {
+      path: "answer-data-question",
+      ids: [sessionId],
+      use: (id) => {
+        const { mutate } = useAnswerDataQuestion(id);
+        return () => mutate({ question: "q", answer: "always" });
+      },
+    },
+    "data taken back": {
+      path: "take-back-data",
+      ids: [sessionId],
+      use: (id) => {
+        const { mutate } = useTakeBackData(id);
+        return () => mutate("mail");
+      },
+    },
+    "an alert ended": {
+      path: "end-alert-right",
+      ids: [sessionId],
+      use: (id) => {
+        const { mutate } = useEndAlertRight(id);
+        return () => mutate("r-1");
+      },
+    },
+    "a tick on its list": {
+      path: "todo-change",
+      ids: [sessionId],
+      use: (id) => {
+        const { change: ticked } = useTodo(id);
+        return () => ticked.mutate({ do: "tick", what: "Water the plants" });
+      },
+    },
+    "what it remembers": {
+      path: "note-section-save",
+      ids: [sessionId],
+      use: (id) => {
+        const { mutate } = useSavePart(id);
+        return () => mutate({ heading: "What I learned", text: "Tea.", before: "" });
+      },
+    },
+    "a skill switched off": {
+      path: "skill-switch",
+      ids: null,
+      answer: { name: "letters" },
+      use: (id) => {
+        const { mutate } = usePressSkill();
+        return () => mutate({ name: "letters", press: { do: "switch", heinzel: id, on: false } });
+      },
+    },
+  };
+
+  it.each(Object.entries(PRESSED))(
+    "is told to the other windows after %s",
+    async (_name, { path, ids, answer, use }) => {
+      mockApi({
+        ...changingHeinzel().answers,
+        "/api/heinzel/todo": { session_id: sessionId, items: [] },
+        [`/api/heinzel/${path}`]: answer ?? { session_id: sessionId },
+      });
+      const { heard, close } = listening();
+      show(queryClient(), <Pressed use={use} />);
+      await userEvent.click(screen.getByRole("button", { name: "Press" }));
+      await waitFor(() => expect(heard).toEqual([{ ids }]));
+      close();
+    },
+  );
+
+  it("is read anew in a window that hears of it", async () => {
+    let folders = ["Garden"];
+    mockApi({
+      ...changingHeinzel().answers,
+      "/api/heinzel/given-folders": () => ({
+        machine: "this Mac",
+        folders: folders.map((name) => ({ name, path: `/home/a/${name}`, change: false, why: "" })),
+      }),
+    });
+    const client = queryClient();
+    const stop = followHeinzels(client);
+    show(client, <Folders />);
+    expect(await screen.findByText("Garden")).toBeInTheDocument();
+    folders = ["Letters"];
+    const other = new BroadcastChannel("hz.heinzel");
+    other.postMessage({ ids: [sessionId] });
+    expect(await screen.findByText("Letters")).toBeInTheDocument();
+    other.close();
+    stop();
   });
 });
 
@@ -324,6 +432,25 @@ describe("the net below every press", () => {
     await waitFor(() => expect(hz.counted.session).toBe(session + 1));
     await act(() => new Promise((done) => setTimeout(done, 100)));
     expect(hz.counted.session).toBe(session + 1);
+    stop();
+  });
+
+  it("reads anew as soon as hz says that one changed elsewhere, and not at its first word", async () => {
+    const hz = held();
+    const client = queryClient();
+    const stop = followHeinzels(client);
+    show(client);
+    await shows(HELMI);
+    const says = (mark: string) =>
+      act(() => void window.dispatchEvent(new CustomEvent("hz:heinzels", { detail: mark })));
+    const { session } = hz.counted;
+    hz.change({ name: "Fritz", appearance: BLUE }); // the CLI, the phone, another browser
+    says("1");
+    says("1"); // the same stream, opened anew
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(hz.counted.session).toBe(session);
+    says("2");
+    await shows(FRITZ);
     stop();
   });
 
