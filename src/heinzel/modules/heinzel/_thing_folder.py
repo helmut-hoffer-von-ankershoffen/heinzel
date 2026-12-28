@@ -335,6 +335,10 @@ class GivenFolder:
         """Where it is; whoever goes there by this name may be led elsewhere by a link made since."""
         return self._top.joinpath(*self._given)
 
+    def below(self, parts: tuple[str, ...]) -> contextlib.AbstractContextManager[int]:
+        """The folder `parts` in it, opened part by part and never through a link."""
+        return _opened(self._top, (*self._given, *parts))
+
     def every(self, seconds: float = 5.0) -> list[File]:
         """Its plain files, for a search: many more than `files` names.
 

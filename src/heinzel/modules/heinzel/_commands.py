@@ -189,9 +189,18 @@ class Commands:
 
     def record(self, folder: Path | None = None, *, copies: bool = True) -> SpaceRecord:
         """What hz knows of the files in `Files`, or in a folder a person gave; `copies`: not where it only reads."""
-        name = "files" if folder is None else hashlib.sha256(os.fsencode(folder)).hexdigest()[:24]
         place = folder or self.files()
-        return SpaceRecord(place, self._state / RECORDS / name, lambda: self._write_in(place), copies=copies)
+        return SpaceRecord(place, self._kept_of(folder), lambda: self._write_in(place), copies=copies)
+
+    def _kept_of(self, folder: Path | None) -> Path:
+        name = "files" if folder is None else hashlib.sha256(os.fsencode(folder)).hexdigest()[:24]
+        return self._state / RECORDS / name
+
+    def changed_last(self, file: Path) -> Change | None:
+        """The change by a Heinzel that made this file what it is now, whichever folder around it was given for that."""
+        known = [above for above in file.parents if (self._kept_of(above) / "space.sqlite").is_file()]
+        found = (self.record(above).last(str(file.relative_to(above))) for above in known)
+        return next((each for each in found if each is not None), None)
 
     def _write_in(self, folder: Path) -> list[Runs]:
         """The commands of all Heinzels that may have written in there since hz looked last."""

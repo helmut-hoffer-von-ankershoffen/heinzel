@@ -454,6 +454,25 @@ class SpaceRecord:
             ).fetchall()
         return [change_of(row) for row in rows]
 
+    def last(self, path: str) -> Change | None:
+        """The change by a Heinzel that made this file what it is now; None if hz knows of none.
+
+        So it is None as well where its person or another program changed it since. While a command may write in here,
+        whatever no look has seen yet counts as its work.
+        """
+        try:
+            now = (self.folder / path).stat(follow_symlinks=False)  # it is only compared, never opened
+        except OSError:
+            return None
+        with self._list() as db:
+            seen = db.execute("SELECT ino, size, mtime FROM files WHERE path = ?", (path,)).fetchone()
+        if seen == (now.st_ino, now.st_size, now.st_mtime_ns):
+            newest = next(iter(self.page(Page(1, path=path))), None)
+            return newest if newest is not None and newest.whose else None
+        if not (whose := tuple(each.whose for each in self._runs())):
+            return None
+        return Change(0, now.st_mtime, "changed", path, now.st_size, before=False, outside=GIVEN, whose=whose)
+
     def files(self, wanted: Page) -> list[Newest]:
         """The files something was done to, each once: by its newest change, the newest first."""
         with self._list() as db:
