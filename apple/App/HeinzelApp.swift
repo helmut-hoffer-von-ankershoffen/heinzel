@@ -4494,7 +4494,8 @@ struct ConnectionView: View {
             NotificationCenter.default.post(name: .heinzelPlaceChanged, object: nil)
             Task { await place.say() }
         }
-        place.tell = { await service.tellPlace($0) }
+        mine.onSwitch = { Task { await place.say() } }
+        place.tell = { await service.tellPlace($0, device: mine.headers(for: Endpoint.thisMac, touched: false)) }
         place.start()
     }
 

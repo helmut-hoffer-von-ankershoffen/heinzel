@@ -28,6 +28,12 @@ logger = logging.getLogger(__name__)
 _WHAT: Final = "The switches of your places"
 _PLACE_LASTS: Final = timedelta(days=7)
 _DEVICE_LASTS: Final = timedelta(days=30)
+WORKSPACE: Final = "workspace"
+"""What stands for the workspace where the others are devices."""
+_NOT_SAVED: Final = "The switch could not be saved, so nothing was changed"
+_STILL_THERE: Final = (
+    "hz could not take the place out of its file, so it may still lie there. It is not used any more; forget it again"
+)
 
 
 class Device(BaseModel):
@@ -56,6 +62,8 @@ class Known(BaseModel):
 
     devices: dict[str, Device] = Field(default_factory=dict[str, Device])
     workspace: Fix | None = None
+    workspace_from: str = ""
+    """The device whose app says where the workspace is: that person's switch counts for this place too."""
 
 
 class Switches(BaseModel):
@@ -65,6 +73,8 @@ class Switches(BaseModel):
 
     know: dict[str, bool] = Field(default_factory=dict[str, bool])
     jobs: dict[str, bool] = Field(default_factory=dict[str, bool])
+    forgotten: dict[str, bool] = Field(default_factory=dict[str, bool])
+    """What the person had forgotten: it stays away until they press “Use where I am” again."""
     tell_others: bool = True
     lost: bool = False
     """The file was there and could not be read: nobody knows what was off, so all counts as off until it is set."""
@@ -72,6 +82,18 @@ class Switches(BaseModel):
     def knows(self, key: str) -> bool:
         """Whether hz may know where this device is."""
         return self.know.get(key, not self.lost)
+
+    def waits(self, key: str) -> bool:
+        """Whether it was forgotten, and nobody has pressed “Use where I am” since."""
+        return self.forgotten.get(key, self.lost and key == WORKSPACE)
+
+    def wants(self, key: str) -> bool:
+        """Whether hz takes and tells the place of this device."""
+        return self.knows(key) and not self.waits(key)
+
+    def wants_workspace(self, said_by: str) -> bool:
+        """Whether hz takes and tells where the workspace is, as the app on the device `said_by` says it."""
+        return self.wants(said_by) and not self.waits(WORKSPACE)
 
     def works(self, key: str, *, at_first: bool) -> bool:
         """Whether jobs and alerts use this device."""
@@ -117,19 +139,26 @@ class PlaceFiles:
             return _all_off()
 
     @contextlib.contextmanager
-    def change(self, now: datetime) -> Generator[Known]:
+    def change(self, now: datetime, *, forgets: bool = False) -> Generator[Known]:
         """Change the places while nobody else does.
+
+        `forgets`: the person had something forgotten, so they must hear when it is not.
 
         Yields:
             The places; what they are at the end is kept.
+
+        Raises:
+            HeinzelError: If a place that `forgets` should take away may still be in the file.
         """
-        with _alone(self._places):
+        with _alone(self._places, _STILL_THERE if forgets else ""):
             known = self.known(now)
             yield known
             try:
                 _write(self._places, known)
             except OSError as exc:  # a full or closed disk loses the place and no more
                 log_event(logger, "place.keep", level=logging.WARNING, outcome="error", error=broke(exc))
+                if forgets:
+                    raise HeinzelError(_STILL_THERE) from exc
 
     @contextlib.contextmanager
     def switch(self) -> Generator[Switches]:
@@ -141,27 +170,30 @@ class PlaceFiles:
         Raises:
             HeinzelError: If they can't be read or saved: a switch that only seems off would tell a place.
         """
-        with _alone(self._switches, must=True):
+        with _alone(self._switches, _NOT_SAVED):
             switches = self._read_switches()
             yield switches
             try:
                 _write(self._switches, switches)
             except OSError as exc:
-                msg = "The switch could not be saved, so nothing was changed"
-                raise HeinzelError(msg) from exc
+                raise HeinzelError(_NOT_SAVED) from exc
 
 
 @contextlib.contextmanager
-def _alone(file: Path, *, must: bool = False) -> Generator[None]:
+def _alone(file: Path, needed: str = "") -> Generator[None]:
+    """Hold the file's lock. `needed`: what the person hears when there is none; empty where it goes on without.
+
+    Raises:
+        HeinzelError: With the words `needed`, if there is no lock.
+    """
     descriptor = None
     try:
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor = os.open(file.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         fcntl.flock(descriptor, fcntl.LOCK_EX)  # held for one small write
     except OSError as exc:
-        if must:  # a switch written without the lock could take another one back
-            msg = "The switch could not be saved, so nothing was changed"
-            raise HeinzelError(msg) from exc
+        if needed:  # a switch written without the lock could take another one back
+            raise HeinzelError(needed) from exc
         log_event(logger, "place.lock", level=logging.WARNING, outcome="error", error=broke(exc))
     try:
         yield

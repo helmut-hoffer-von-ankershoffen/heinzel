@@ -32,6 +32,8 @@ import Foundation
     var asked: [String] = []
     var front = true
     var news = 0
+    /// What this Mac's hz says to the app that asks whether it may measure; nil when it is not reached.
+    var wanted: Bool? = true
 
     init(offered: Bool = true) {
         let suite = "where-i-am-\(UUID().uuidString)"
@@ -50,10 +52,10 @@ import Foundation
         PlaceFix(latitude: latitude, longitude: longitude, accuracy: 3_000, at: now)
     }
     func own(ask: Bool) async -> [String: Any]? {
-        await mine.answer(ask: ask, workspace: "http://127.0.0.1:1", name: "Desk", isOwn: true)
+        await mine.answer(ask: ask, workspace: "http://127.0.0.1:1", name: "Desk", isOwn: true, isHere: true)
     }
     func other(ask: Bool) async -> [String: Any]? {
-        await mine.answer(ask: ask, workspace: "https://other.example", name: "Other", isOwn: false)
+        await mine.answer(ask: ask, workspace: "https://other.example", name: "Other", isOwn: false, isHere: false)
     }
 }
 
@@ -73,6 +75,7 @@ import Foundation
         await onlyTheInstalledApp()
         theNamesDiffer()
         await thisMacsOwnHz()
+        await hzDoesNotWantIt()
     }
 
     @MainActor static func nothingWithoutAPress() async {
@@ -160,7 +163,7 @@ import Foundation
         let desk = Desk()
         let own = WorkspacePlace(desk.mine)
         var told: [Data] = []
-        own.tell = { told.append($0); return true }
+        own.tell = { if $0 != WorkspacePlace.question { told.append($0) }; return true }
         await own.say()
         check(told.isEmpty, "without a yes hz hears nothing")
         _ = await desk.own(ask: true)
@@ -174,5 +177,34 @@ import Foundation
         check(desk.news == 0, "the same one again is none")
         own.network("en0|b")
         check(desk.news == 1, "another router may be another town")
+    }
+
+    /// “Know where I am” is off at this Mac's hz, or the workspace's place was forgotten there.
+    @MainActor static func hzDoesNotWantIt() async {
+        let desk = Desk()
+        let own = WorkspacePlace(desk.mine)
+        var told: [Data] = []
+        own.tell = { told.append($0); return desk.wanted }
+        _ = await desk.own(ask: true)
+        await own.say()
+        check(told.count == 2 && told[0] == WorkspacePlace.question && desk.source.watching, "asked first, then told")
+        desk.wanted = false
+        desk.now += WhereIAm.fresh
+        let measured = desk.source.fixes
+        await own.say()
+        await own.say()
+        check(told.count == 4 && told.suffix(2).allSatisfy { $0 == WorkspacePlace.question }, "off: hz hears no place")
+        check(desk.source.fixes == measured, "and nothing is measured")
+        check(!desk.source.watching, "nor does the system look for moves")
+        desk.wanted = nil
+        await own.say()
+        check(told.count == 5 && desk.source.fixes == measured, "an hz that is not reached gets no place either")
+        desk.wanted = true
+        await own.say()
+        check(told.count == 7 && desk.source.fixes == measured + 1 && desk.source.watching, "on again, it is told again")
+        _ = await desk.other(ask: true)
+        desk.wanted = false
+        await own.say()
+        check(desk.source.watching, "another workspace with a yes still hears of a move")
     }
 }

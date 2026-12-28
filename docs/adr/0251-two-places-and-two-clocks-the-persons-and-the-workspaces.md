@@ -56,7 +56,9 @@ Chosen option: **both places, each from its own device, the person's bound to th
 
 7. The newest place per device, two decimals, in one private file in the cache folder, which no backup, sync or report
    takes along: seven days at most, and gone at once on “Forget”, on a no, when the switch goes off and when the pairing
-   ends. The switches lie in the state folder, so that a cleaned cache switches nothing on.
+   ends. The switches lie in the state folder, so that a cleaned cache switches nothing on. What was forgotten is not
+   taken again until the person presses “Use where I am” there, and who had it forgotten hears it if the file could not
+   be written.
 8. A message keeps the device's random name and the minutes of its clock from UTC, and no place. What the AI hears of
    both places goes out with one question and stays in no talk (`_two_places`).
 
@@ -64,17 +66,22 @@ Chosen option: **both places, each from its own device, the person's bound to th
 
 9. `POST /api/_web/place/mine` takes the person's place in the body. `POST /api/_web/place` takes the workspace's, only
    with a proof made from the secret the Mac app gave its last `hz ui attach`, on a loopback address and through no
-   proxy. A browser on that Mac and an SSH tunnel have no such proof.
+   proxy. A browser on that Mac and an SSH tunnel have no such proof. The app names itself there as its page does, so
+   “Know where I am” off, “Forget” and the press in that app count for both places. It asks hz each time before it
+   measures, for hz alone keeps the switch: a no there stops the measuring too.
 10. An outside agent hears the workspace's town through `system.place.town`, and only when it was set by hand or
     that Mac has no battery: a MacBook is where its person is. The person's place stands in the private `show` alone. No
-    agent can set or switch anything.
+    agent can set or switch anything. A Heinzel that answers a message of such an agent hears no more than the agent
+    would, nor do its tools: the answer is for the agent (`Asker.outside`).
 
 **Times**
 
 11. hz converts, never the AI. A time the person says for one moment is on their clock, and that moment never moves.
-    Where the clocks differ at that time a card names both: “07:00 your time, 08:00 at mine”.
+    Where the clocks differ at that time a card names both: “07:00 your time, 08:00 at mine”. What a job writes into
+    the chat and a notice has the clock of the person's own device used last.
 12. Repeating times go by the workspace's clock. Where it differs, the Heinzel, its cards and its list of jobs say so and
-    by how much. That they follow the person is decided in an ADR of its own.
+    by how much. That they follow the person is decided in an ADR of its own. A terminal, the days and dates on a
+    widget, the times of a page's numbers and the list of what a Heinzel has to do are on the workspace's clock, too.
 
 ### Consequences
 

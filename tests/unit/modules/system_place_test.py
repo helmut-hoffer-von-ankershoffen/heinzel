@@ -10,11 +10,11 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from heinzel import HeinzelError, Settings
-from heinzel.modules.system.place import PlaceService, PlaceSettings, render, render_town
+from heinzel.modules.system.place import PlaceService, PlaceSettings, _kept, render, render_town
 from heinzel.modules.system.place._towns import Towns
 from heinzel.services.ai._callers import calling
 from heinzel.spec._agent_write_policy import Caller
-from heinzel.spec._place import Asker, Fix, Places, asking, device_key, kilometres
+from heinzel.spec._place import Asker, Fix, Places, asker_of, asking, device_key, kilometres
 
 pytestmark = pytest.mark.unit
 
@@ -271,6 +271,116 @@ def test_forget_unpairing_and_a_device_hz_does_not_know(make) -> None:
             make().forget("phone")
 
 
+def nowhere(make) -> bool:
+    """Whether no point stands in the file, and nobody hears of one."""
+    both = make(battery=True).both()
+    return "38.7" not in make.file.read_text() and (both.person, both.last, both.workspace) == (None, None, None)
+
+
+def test_off_on_the_workspaces_own_mac_takes_both_places_and_the_app_is_not_wanted_any_more(make) -> None:
+    with asking(MAC):  # the app and its page have one name at their own hz
+        assert make().tell(MAC, "session", "given", fix(LISBON))
+        assert make().tell_workspace(fix(LISBON))
+        assert make().both().together
+        view = make().switch(know=False, jobs=None)
+        assert nowhere(make)
+        assert "“Know where I am” is off in the Heinzel app on that Mac" in view.workspace.note
+        assert make().wants_workspace() is False
+        assert make().tell_workspace(fix(LISBON)) is False  # what the app sends next, had it measured already
+        assert nowhere(make)
+        make.file.unlink()  # a cleaned cache switches nothing on
+        assert make().wants_workspace() is False
+        make().switch(know=True, jobs=None)
+        assert make().wants_workspace() is True
+        assert make().tell_workspace(fix(LISBON)) is True
+        assert make().workspace().town == "Lisbon"
+
+
+def test_the_switch_of_another_device_leaves_the_workspace_where_it_is(make) -> None:
+    with asking(MAC):
+        make().tell_workspace(fix(MADRID))
+    make().tell(PHONE, "device:1", "given", fix(LISBON))
+    with asking(PHONE):
+        make().switch(know=False, jobs=None)
+        assert make().both().workspace.town == "Madrid"
+
+
+def test_what_is_forgotten_stays_away_until_use_where_i_am_is_pressed(make) -> None:
+    with asking(MAC):
+        make().tell(MAC, "session", "given", fix(LISBON))
+        make().tell_workspace(fix(LISBON))
+        view = make().forget("workspace")
+        assert "“Use where I am” in the Heinzel app on that Mac" in view.workspace.note
+        assert make().tell_workspace(fix(LISBON)) is False
+        assert make().workspace() is None
+        assert make().tell(MAC, "session", "given", fix(LISBON)) is True  # the window came to the front: no press
+        assert make().tell_workspace(fix(LISBON)) is False
+        assert make().tell(MAC, "session", "given", fix(LISBON), pressed=True) is True
+        assert make().tell_workspace(fix(LISBON)) is True
+        view = make().forget()  # one's own, and the Mac it was measured on is the workspace's
+        assert nowhere(make)
+        assert view.you.note == "Not known: it was forgotten; “Use where I am” tells it again."
+        assert make().tell(MAC, "session", "given", fix(LISBON)) is False
+        assert make().tell_workspace(fix(LISBON)) is False
+        assert nowhere(make)
+        make().tell(MAC, "session", "given", fix(LISBON), pressed=True)
+        assert make().tell_workspace(fix(LISBON)) is True
+        assert make().both().together
+
+
+def test_a_press_on_another_device_does_not_bring_the_workspace_back(make) -> None:
+    with asking(MAC):
+        make().tell_workspace(fix(MADRID))
+        make().forget("workspace")
+    make().tell(PHONE, "device:1", "given", fix(LISBON), pressed=True)
+    with asking(MAC):
+        assert make().wants_workspace() is False
+
+
+def test_a_switch_that_goes_off_while_a_place_comes_in_wins(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    make().tell(PHONE, "device:1", "given", fix(PORTO))
+    late = make()
+    real = late._files.change
+
+    def change(*said, **more):
+        with asking(PHONE):
+            make().switch(know=False, jobs=None)
+        return real(*said, **more)
+
+    monkeypatch.setattr(late._files, "change", change)
+    assert late.tell(PHONE, "device:1", "given", fix(LISBON)) is False
+    assert "38.7" not in make.file.read_text()
+
+
+def test_a_place_that_cannot_be_taken_out_of_its_file_is_an_error_and_is_not_used(make, monkeypatch) -> None:
+    real = _kept._write
+
+    def full(file, said) -> None:
+        if file.name == "now.json":
+            raise OSError
+        real(file, said)
+
+    with asking(PHONE):
+        for undo in (lambda: make().forget(), lambda: make().switch(know=False, jobs=None)):
+            make().tell(PHONE, "device:1", "given", fix(LISBON), pressed=True)
+            assert make().both().person is not None
+            with monkeypatch.context() as disk:
+                disk.setattr(_kept, "_write", full)
+                with pytest.raises(HeinzelError, match="may still lie there"):
+                    undo()
+            assert make().both().person is None
+
+
+def test_a_message_of_an_outside_agent_gives_nobody_the_place_of_the_person(make) -> None:
+    make().tell(PHONE, "device:1", "given", fix(LISBON))
+    make().heard(PHONE, "device:1", touched=True)
+    with asking(asker_of({"sent_by": "local-agent"}, NOW)), calling(Caller("heinzel", "s1", session="s1")):
+        assert (make().both().person, make().both().last) == (None, None)
+        assert make().both().why == "not told to other programs"
+    with asking(asker_of({"sent_by": "heinzel"}, NOW)), calling(Caller("heinzel", "s1", session="s1")):
+        assert make().both().person.town == "Lisbon"
+
+
 def test_the_workspace_measured_beats_by_hand_while_it_is_new(make) -> None:
     make().tell_workspace(fix(MADRID))
     assert make(by_hand="Porto").workspace().town == "Madrid"
@@ -360,6 +470,7 @@ def test_the_type_alone_knows_nothing() -> None:
         lambda: nobody.heard(PHONE, "", touched=True),
         lambda: nobody.tell(PHONE, "", "denied", None),
         lambda: nobody.tell_workspace(None),
+        nobody.wants_workspace,
         lambda: nobody.unpaired(""),
     ):
         with pytest.raises(NotImplementedError):

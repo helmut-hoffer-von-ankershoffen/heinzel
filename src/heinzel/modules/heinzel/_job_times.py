@@ -19,7 +19,7 @@ from typing import Any, Final
 from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
 from heinzel.modules.heinzel._one_day import apart, but_words, own_moments, with_days
-from heinzel.modules.heinzel._two_places import person_zone
+from heinzel.modules.heinzel._two_places import clock_of, person_zone, theirs
 from heinzel.spec._timezones import is_timezone
 
 _WEEK: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -181,8 +181,8 @@ def next_in_words(when: JobWhen, now: datetime) -> str:
     """When the job is due next, as it stands behind “the rest comes”."""
     if (due := next_time(when, now)) is None:
         return "when it runs again"
-    due, today = due.astimezone(), now.astimezone().date()
-    return f"at {due:%H:%M}" if due.date() == today else f"on {due:%A} at {due:%H:%M}"
+    there = theirs(due)
+    return f"at {clock_of(due)}" if there.date() == theirs(now).date() else f"on {there:%A} at {clock_of(due)}"
 
 
 def over_at(when: JobWhen, now: datetime) -> datetime:

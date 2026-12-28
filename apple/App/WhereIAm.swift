@@ -83,10 +83,14 @@ enum PlaceConsent: String { case mine, guest, never }
     var inFront: () -> Bool = { true }
     /// The place may be another one now: whoever told it asks again.
     var onNew: () -> Void = {}
+    /// The page of this Mac's own hz changed a switch, or the person pressed there.
+    var onSwitch: () -> Void = {}
     var clock: () -> Date = { .now }
 
     private var last: PlaceFix?
     private var waiting: [CheckedContinuation<Void, Never>] = []
+    /// Another workspace than this Mac's own hears of moves, whatever is switched off here.
+    private var toldElsewhere = false
 
     init(source: any PlaceSource, kept: UserDefaults) {
         (self.source, self.kept) = (source, kept)
@@ -98,7 +102,8 @@ enum PlaceConsent: String { case mine, guest, never }
     }
 
     /// What a page of `workspace` hears; nil while nothing was asked yet. `ask`: the person has just pressed for it.
-    func answer(ask: Bool, workspace: String, name: String, isOwn: Bool) async -> [String: Any]? {
+    /// `isHere`: it is the page of this Mac's own hz.
+    func answer(ask: Bool, workspace: String, name: String, isOwn: Bool, isHere: Bool) async -> [String: Any]? {
         guard isOffered else { return ask ? ["word": "unknown"] : nil }
         guard let consent = await consent(ask: ask, workspace: workspace, name: name, isOwn: isOwn) else { return nil }
         guard consent != .never else { return ["word": "off"] }
@@ -106,6 +111,7 @@ enum PlaceConsent: String { case mine, guest, never }
             guard ask, inFront() else { return nil }
             await askTheSystem()
         }
+        if !isHere { toldElsewhere = true }
         guard var said = await here() else { return nil }
         if consent == .guest { said["guest"] = true }
         return said
@@ -113,7 +119,7 @@ enum PlaceConsent: String { case mine, guest, never }
 
     /// Where this device is now, once a workspace has the person's yes; nil before.
     func here() async -> [String: Any]? {
-        guard isOffered, hasSomeYes else { return nil }
+        guard mayMeasure else { return nil }
         switch source.permission {
         case .notAsked: return nil
         case .denied:
@@ -128,6 +134,16 @@ enum PlaceConsent: String { case mine, guest, never }
             }
             return last.map { ["word": "given", "place": $0.said] }
         }
+    }
+
+    /// Whether anybody may ask the system at all: the person said yes to some workspace.
+    var mayMeasure: Bool { isOffered && hasSomeYes }
+
+    /// This Mac's own hz doesn't want it any more: the last place goes, and the system stops looking for moves.
+    func rest() {
+        guard !toldElsewhere else { return }
+        last = nil
+        source.watch(false)
     }
 
     /// The device woke, the network is another one, or it moved: the last place may be wrong now.
@@ -178,10 +194,11 @@ enum PlaceConsent: String { case mine, guest, never }
         return SHA256.hash(data: Data("\(own)\n\(workspace)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// What goes along with what the app itself sends (`web/src/place/device.ts`); the person has just pressed there.
-    func headers(for workspace: String) -> [String: String] {
+    /// What goes along with what the app itself sends (`web/src/place/device.ts`). `touched`: the person has just
+    /// pressed there.
+    func headers(for workspace: String, touched: Bool = true) -> [String: String] {
         ["X-Heinzel-Device": id(for: workspace), "X-Heinzel-Clock": TimeZone.current.identifier,
-         "X-Heinzel-Screen": Self.screen, "X-Heinzel-Touched": "1"]
+         "X-Heinzel-Screen": Self.screen].merging(touched ? ["X-Heinzel-Touched": "1"] : [:]) { $1 }
     }
 
     /// As the page names it (`web/src/api/screen.ts`).
@@ -263,8 +280,10 @@ enum PlaceConsent: String { case mine, guest, never }
 #if os(macOS)
 /// Tells this Mac's own hz where the Mac is, whichever workspace is in the window: that is where the workspace runs.
 @MainActor final class WorkspacePlace {
-    /// Hands hz the place; whether it got it.
-    var tell: @MainActor (Data) async -> Bool = { _ in false }
+    /// Hands hz a word or the place; whether hz wants to know it, nil when it was not reached.
+    var tell: @MainActor (Data) async -> Bool? = { _ in nil }
+    /// How the app asks hz whether it may measure (`_web/_place.py`).
+    static let question = Data(#"{"word":"unknown"}"#.utf8)
     private let where_: WhereIAm
     private let path = NWPathMonitor()
     private var way: String?
@@ -272,7 +291,10 @@ enum PlaceConsent: String { case mine, guest, never }
 
     init(_ whereIAm: WhereIAm) { where_ = whereIAm }
 
+    /// hz keeps the switch, so it is asked each time first: off or forgotten there, nothing is measured or told.
     func say() async {
+        guard where_.mayMeasure, let wanted = await tell(Self.question) else { return }
+        guard wanted else { return where_.rest() }
         guard let said = await where_.here(), let body = try? JSONSerialization.data(withJSONObject: said) else { return }
         _ = await tell(body)
     }

@@ -2,7 +2,7 @@
 // guards the yes; only a real browser is asked itself, so there are never two questions. The system's own question
 // comes after a press alone; everything else takes what is allowed already, or nothing.
 import { token } from "@/api/token";
-import { appPlace, deviceHeaders, gaveOne, inAnApp, switchedOff } from "./device";
+import { appPlace, deviceHeaders, gaveOne, inAnApp, switchedOff, tellTheApp } from "./device";
 
 export const FRESH_MS = 30 * 60_000;
 /** An answer waits no longer for the place: what comes later counts from the next question on. */
@@ -90,8 +90,9 @@ export function startAgain(): void {
   nobodyListens = false;
 }
 
-async function tell(ask: boolean): Promise<Word | null> {
-  const where = await measure(ask);
+async function tell(ask: boolean, after?: Promise<unknown>): Promise<Word | null> {
+  const where = await measure(ask); // at once: a system and the app take only a press of just now
+  await after;
   if (where === null || !token()) return null;
   // Where nobody was asked, hz hears nothing at all; a no is news only to one that has a place.
   if (where.word !== "given" && !ask && !gaveOne.get()) return where.word;
@@ -99,23 +100,34 @@ async function tell(ask: boolean): Promise<Word | null> {
     new Request(`${window.location.origin}${MINE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}`, ...deviceHeaders() },
-      body: JSON.stringify(where),
+      body: JSON.stringify(ask ? { ...where, pressed: true } : where),
       signal: AbortSignal.timeout(10_000),
     }),
   );
   if (answer.status === 404) nobodyListens = true;
   if (!answer.ok) return null;
-  if (where.word === "given") toldAt = Date.now();
-  if (where.word !== "unknown") gaveOne.set(where.word === "given"); // hz then still has the place before
+  const { know } = (await answer.json().catch(() => ({}))) as { know?: boolean };
+  const kept = where.word === "given" && know !== false;
+  if (know === false) switchedOff.set(true); // off or forgotten, here or from another device: a press brings it back
+  if (kept) toldAt = Date.now();
+  if (where.word !== "unknown") gaveOne.set(kept); // hz then still has the place before
+  if (ask) tellTheApp(); // the press counts for the workspace's place too, where this app says that one
   window.dispatchEvent(new Event("hz:place-told"));
   return where.word;
 }
 
-/** Tell hz where this device is. `ask`: the person pressed for it, so the system may put its question. */
-export function tellWhere({ ask = false }: { ask?: boolean } = {}): Promise<Word | null> {
+/** Tell hz where this device is. `ask`: the person pressed for it, so the system may put its question, and what was
+ *  forgotten comes back. `after`: hz hears it only then. */
+export function tellWhere({
+  ask = false,
+  after,
+}: {
+  ask?: boolean;
+  after?: Promise<unknown>;
+} = {}): Promise<Word | null> {
   if (nobodyListens || (switchedOff.get() && !ask)) return Promise.resolve(null);
   if (telling && !ask) return telling;
-  const now = tell(ask).catch(() => null);
+  const now = tell(ask, after).catch(() => null);
   telling = now;
   void now.finally(() => {
     if (telling === now) telling = null;

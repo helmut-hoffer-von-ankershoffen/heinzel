@@ -32,8 +32,8 @@ SECRET = "made-by-the-app"
 
 
 class Kept(Places):
-    def __init__(self, *, fails: bool = False) -> None:
-        self.said, self.fails = [], fails
+    def __init__(self, *, fails: bool = False, wanted: bool = True) -> None:
+        self.said, self.fails, self.wanted = [], fails, wanted
 
     def _keep(self, *said: object) -> None:
         if self.fails:
@@ -43,12 +43,16 @@ class Kept(Places):
     def heard(self, asker, credential, *, touched) -> None:
         self._keep("heard", asker, credential, touched)
 
-    def tell(self, asker, credential, word, fix, *, guest=False) -> bool:
-        self._keep("mine", asker, credential, word, fix, *(["guest"] if guest else []))
-        return True
+    def tell(self, asker, credential, word, fix, **more: bool) -> bool:
+        self._keep("mine", asker, credential, word, fix, *(name for name, said in more.items() if said))
+        return self.wanted
 
-    def tell_workspace(self, fix) -> None:
-        self._keep("workspace", fix)
+    def wants_workspace(self) -> bool:
+        return self.wanted
+
+    def tell_workspace(self, fix) -> bool:
+        self._keep("workspace", fix, who_asks().device)
+        return self.wanted
 
     def unpaired(self, credential) -> None:
         self._keep("unpaired", credential)
@@ -148,6 +152,16 @@ def test_the_app_on_this_mac_says_where_the_workspace_is_and_takes_it_back() -> 
     assert app_says(kept, {"word": "off"}).status_code == 200
     assert app_says(kept, {"word": "unknown"}).status_code == 200  # it couldn't measure: what was known stays
     assert [each[1] and each[1].latitude for each in kept.said] == [38.72, None]
+
+
+def test_the_app_names_itself_as_its_page_does_and_hears_that_its_place_is_not_wanted() -> None:
+    kept = Kept(wanted=False)
+    assert app_says(kept, {"word": "unknown"}, **PHONE).json() == {"know": False}
+    assert app_says(kept, GIVEN, **PHONE).json() == {"know": False}
+    client(kept).post(MINE, json={**GIVEN, "pressed": True}, headers=PHONE)
+    [(_, _, app), mine] = kept.said
+    assert app == mine[1].device == device_key("session", OWN)
+    assert mine[-1] == "pressed"
 
 
 @pytest.mark.parametrize(

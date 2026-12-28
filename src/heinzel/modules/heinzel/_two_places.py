@@ -95,6 +95,18 @@ def clock_of(moment: datetime) -> str:
     return f"{yours:%H:%M} your time, {mine:%H:%M} at mine{day}"
 
 
+def day_and_clock(moment: datetime) -> str:
+    """“31 December 2026, 18:00”, with both times where the clocks differ at that moment."""
+    there = theirs(moment)
+    return f"{there.day} {there:%B %Y}, {clock_of(moment)}"
+
+
+def outside_a_question(kernel: "Kernel | None", moment: datetime) -> datetime:
+    """The moment on the person's clock for what the background service tells them: that of their device used last."""
+    with answering(kernel, {}, moment):
+        return theirs(moment)
+
+
 def whose_clock(moment: datetime) -> str:
     """Behind a repeating time, which goes by the workspace's clock; empty while both clocks agree."""
     if (zone := differ_at(moment)) is None:

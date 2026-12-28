@@ -1,5 +1,7 @@
 """The exact words about two places and two clocks, and whose clock a time is on (ADR 0251)."""
 
+import time
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -8,8 +10,15 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _two_places
+from heinzel.modules.heinzel._artifact_models import Countdown
+from heinzel.modules.heinzel._artifact_tools import shows_in_words
 from heinzel.modules.heinzel._crew_words import past, until_when
-from heinzel.modules.heinzel._job_times import here_and_now
+from heinzel.modules.heinzel._data_hour import clock_words
+from heinzel.modules.heinzel._job_first import sample_line
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
+from heinzel.modules.heinzel._job_times import here_and_now, next_in_words
+from heinzel.modules.heinzel._job_turn import line_of as line_of_run
+from heinzel.modules.heinzel._make_file import FileAsk, make
 from heinzel.modules.heinzel._own_models import OwnPause, OwnWhen
 from heinzel.modules.heinzel._own_times import moment_of, pause_of, when_of
 from heinzel.modules.heinzel._own_tools import moment
@@ -21,6 +30,7 @@ from heinzel.modules.heinzel._two_places import (
     by_whose_clock,
     clock_of,
     line_of,
+    outside_a_question,
     places_line,
     said_at,
     with_line,
@@ -253,3 +263,54 @@ def test_what_was_is_asked_and_told_on_the_persons_clock() -> None:
         assert moment_said(evening) == "Mon 2026-12-28 23:30"
         assert _moment("today", evening, end=False) == datetime(2026, 12, 28, tzinfo=LISBON)
         assert _moment("2026-12-28 18:00", evening, end=False) == datetime(2026, 12, 28, 18, tzinfo=LISBON)
+
+
+@pytest.fixture
+def on_madrid_time(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The Mac of the workspace is in Madrid, one hour ahead of its person in Lisbon."""
+    monkeypatch.setenv("TZ", "Europe/Madrid")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+def test_a_calendar_file_holds_the_moment_the_person_means() -> None:
+    events = [{"title": "Dinner", "start": "2026-12-31T19:30"}]
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        made = make("ics", "dinner", FileAsk.model_validate({"events": events}), None)
+    assert b"DTSTART:20261231T193000Z" in made.raw
+    assert made.said["dates"] == ["Dinner: Thursday 2026-12-31 19:30 to 20:30 (WET)"]
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+def test_the_end_of_an_hour_is_told_on_the_persons_clock() -> None:
+    ends = datetime(2026, 12, 28, 16, 52, tzinfo=UTC)
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        assert clock_words(ends) == "16:52"
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+def test_a_countdown_and_the_next_run_say_whose_time_it_is() -> None:
+    six = Countdown(until=datetime(2026, 12, 31, 18, tzinfo=LISBON))
+    evening = JobWhen(times=["18:00"])
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        said = "the time left until 31 December 2026, 18:00 your time, 19:00 at mine"
+        assert shows_in_words(six) == said
+        assert next_in_words(evening, NOW) == "at 17:00 your time, 18:00 at mine"
+        assert next_in_words(evening, datetime(2026, 12, 28, 20, tzinfo=UTC)).startswith("on Tuesday at 17:00 your")
+    with answering(desk(Known(MADRID, MADRID)), {}, NOW):
+        assert shows_in_words(six) == "the time left until 31 December 2026, 19:00"
+        assert next_in_words(evening, NOW) == "at 18:00"
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+def test_what_a_run_writes_in_the_chat_is_on_the_persons_clock() -> None:
+    eight = datetime(2026, 12, 28, 7, tzinfo=UTC)
+    job = HeinzelJob(job_id="j1", title="Morning mail", task="Read it.", when=JobWhen(times=["08:00"]))
+    run = JobRun(run_id="r1", job_id="j1", started_at=eight, meant_for=eight, outcome="running")
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        assert line_of_run(job, run) == "Morning mail, 07:00"
+        assert sample_line(job, eight + timedelta(hours=2)) == "A sample from 9:00. The real one comes at 7:00:"
+        assert outside_a_question(desk(Known(LISBON, MADRID)), eight).hour == 7

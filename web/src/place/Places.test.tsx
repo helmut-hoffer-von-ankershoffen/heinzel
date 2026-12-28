@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SchemaPlacesView } from "@/api/client";
+import { switchedOff } from "./device";
 import { PlacesPane } from "./Places";
 
 const { change, tell, view } = vi.hoisted(() => ({
@@ -79,6 +80,22 @@ it("switches, forgets one device and tells no other program", async () => {
   expect(change).toHaveBeenLastCalledWith({ what: "forget", device: "phone" });
   await userEvent.click(screen.getByRole("switch", { name: "Know where I am" }));
   expect(change).toHaveBeenLastCalledWith({ what: "switch", know: false });
+});
+
+it("forgets one's own place until the press, which also switches it on", async () => {
+  const { unmount } = render(<PlacesPane />);
+  await userEvent.click(screen.getAllByRole("button", { name: "Forget" })[0] as HTMLElement);
+  expect(change).toHaveBeenLastCalledWith({ what: "forget" });
+  expect(switchedOff.get()).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Use where I am" }));
+  expect(switchedOff.get()).toBe(false);
+  expect(tell).toHaveBeenLastCalledWith({ ask: true });
+  unmount();
+  view.data = places({ devices: [{ id: "own", name: "this browser", this: true, know: false, jobs: false }] });
+  render(<PlacesPane />);
+  await userEvent.click(screen.getByRole("button", { name: "Use where I am" }));
+  expect(change).toHaveBeenLastCalledWith({ what: "switch", know: true });
+  expect(tell).toHaveBeenLastCalledWith({ ask: true, after: expect.any(Promise) });
 });
 
 it("says one place once, and nothing at an hz without places", () => {

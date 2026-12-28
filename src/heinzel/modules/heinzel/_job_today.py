@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -37,6 +38,7 @@ from heinzel.modules.heinzel._job_models import JobReport, JobReports, JobRun
 from heinzel.modules.heinzel._job_times import next_time
 from heinzel.modules.heinzel._job_unread import HEAD
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import theirs
 
 MOST: Final = 6
 """How many reports one card holds: the views a card may have."""
@@ -140,7 +142,8 @@ def _line(text: str) -> str:
 
 
 def _clock(moment: datetime) -> str:
-    return f"{moment.astimezone():%a, %H:%M}"
+    """On the clock of whoever looks at the card."""
+    return f"{theirs(moment):%a, %H:%M}"
 
 
 def _was_missed(each: JobReport) -> bool:

@@ -40,6 +40,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._unanswered",
 ]
 
@@ -114,6 +115,7 @@ from heinzel.modules.heinzel._turn_progress import (
 )
 from heinzel.modules.heinzel._turn_stop import ask_to_stop, read_for_attempt
 from heinzel.modules.heinzel._turn_use import TurnMeter, meter_of
+from heinzel.modules.heinzel._two_places import remember
 from heinzel.modules.heinzel._unanswered import NEVER_ANSWERED, left_unstarted
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
@@ -179,6 +181,7 @@ class UserChatService(TurnAccess):
         self._connected = connected
         self._notifications = notifications
         self._playbook_kernel = playbook_kernel
+        remember(playbook_kernel)  # a press may come before the first turn, and its card names a time
         self._tools_kernel = tools_kernel
         """Gives a turn hz's tools, the browser and found MCP servers in-process (ADR 0162); None gives none."""
         self._ends = ends

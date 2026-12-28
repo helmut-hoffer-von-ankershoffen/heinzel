@@ -47,7 +47,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         // What the page says of the device with every request of its own (`web/src/place/device.ts`).
         let arguments: [String: Any] = [
             "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text,
-            "device": WhereIAm.shared.headers(for: endpoint.origin.absoluteString),
+            "device": WhereIAm.shared.headers(for: endpoint.placeName),
         ]
         let current = { [self] in
             revision == documentRevision && isWidgetWorkspaceCurrent() && widgetContextCurrent &&
@@ -707,9 +707,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return
             }
         }
+        // Where this device is: a question of the app or of the system, and its settings, need the person's own press.
+        let pressed = message.name == "heinzelPlace" && ["ask", "settings"].contains(message.body as? String)
+            && externalLinks.consumeActivation()
         let revision = documentRevision
         Task {
-            let (value, error) = await handle(message, at: revision)
+            let (value, error) = await handle(message, at: revision, pressed: pressed)
             replyHandler(value, error)
         }
     }
@@ -804,7 +807,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return workspace
     }
 
-    private func handle(_ message: WKScriptMessage, at revision: Int) async -> (Any?, String?) {
+    private func handle(_ message: WKScriptMessage, at revision: Int, pressed: Bool) async -> (Any?, String?) {
         guard let workspace = verifiedWorkspace(for: message) else { return (nil, "Workspace command unavailable") }
         if message.name == "heinzelAlbum" {
             guard revision == documentRevision, case .idle = provisionalLoad,
@@ -900,7 +903,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard revision == documentRevision, case .idle = provisionalLoad, let action = message.body as? String else {
                 return (nil, "Workspace command unavailable")
             }
-            return (await handlePlace(action), nil)
+            return (await handlePlace(action, pressed: pressed), nil)
         }
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
@@ -1176,8 +1179,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         #endif
     }
 
-    /// Where this device is, for the page of this workspace alone. The page cannot say whose workspace it is.
-    private func handlePlace(_ action: String) async -> Any? {
+    /// Where this device is, for the page of this workspace alone. The page cannot say whose workspace it is, nor that
+    /// the person `pressed`: without that no question comes up and no settings open.
+    private func handlePlace(_ action: String, pressed: Bool) async -> Any? {
         let where_ = WhereIAm.shared
         where_.question = { [weak self] in await self?.askWhose($0) }
         #if os(iOS)
@@ -1187,10 +1191,15 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         switch action {
         case "now", "ask":
             return await where_.answer(
-                ask: action == "ask", workspace: endpoint.origin.absoluteString,
-                name: selectedWorkspaceName() ?? endpoint.origin.host() ?? "this", isOwn: endpoint.isThisMac || isOwnWorkspace()
+                ask: action == "ask" && pressed, workspace: endpoint.placeName,
+                name: selectedWorkspaceName() ?? endpoint.origin.host() ?? "this",
+                isOwn: endpoint.isThisMac || isOwnWorkspace(), isHere: endpoint.isThisMac
             )
+        case "changed":
+            if endpoint.isThisMac { where_.onSwitch() }
+            return true
         case "settings":
+            guard pressed else { return false }
             #if os(macOS)
             let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")
             return pane.map { NSWorkspace.shared.open($0) } ?? false

@@ -53,16 +53,18 @@ function You({ view }: { view: SchemaPlacesView }) {
   const know = own?.know ?? !switchedOff.get();
   const use = async () => {
     setAsking(true);
-    if (switchedOff.get() || !know) {
-      switchedOff.set(false);
-      if (own) await change.mutateAsync({ what: "switch", know: true }).catch(() => undefined);
-    }
-    setSaid(await tellWhere({ ask: true }));
+    switchedOff.set(false);
+    const on = own && !know ? change.mutateAsync({ what: "switch", know: true }).catch(() => undefined) : undefined;
+    setSaid(await tellWhere(on ? { ask: true, after: on } : { ask: true }));
     setAsking(false);
   };
   const toggle = () => {
     switchedOff.set(know);
     change.mutate({ what: "switch", know: !know });
+  };
+  const forget = () => {
+    switchedOff.set(true); // else it would be measured and told again as soon as this window comes to the front
+    change.mutate({ what: "forget" });
   };
   const busy = change.isPending || asking;
   const no = refusal(said);
@@ -101,7 +103,7 @@ function You({ view }: { view: SchemaPlacesView }) {
           </PaneAction>
         )}
         {view.you.place && (
-          <PaneAction icon={X} type="button" disabled={busy} onClick={() => change.mutate({ what: "forget" })}>
+          <PaneAction icon={X} type="button" disabled={busy} onClick={forget}>
             {t("places.forget")}
           </PaneAction>
         )}
@@ -149,6 +151,11 @@ function Workspace({ view }: { view: SchemaPlacesView }) {
         {view.together ? t("places.together") : view.workspace.note}
       </p>
       <p className="text-sm text-muted-foreground">{t("places.everybody")}</p>
+      {change.error && (
+        <p role="alert" className="text-xs text-bad">
+          {change.error.message}
+        </p>
+      )}
       <Toggle
         label={t("places.tellOthers")}
         why={t("places.tellOthersWhy")}

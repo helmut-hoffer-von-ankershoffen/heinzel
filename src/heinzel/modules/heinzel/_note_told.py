@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_text",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import json
@@ -23,6 +24,7 @@ from heinzel.modules.heinzel._note_kit import WHOLE, passage
 from heinzel.modules.heinzel._note_models import PAGE
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, section_of
 from heinzel.modules.heinzel._note_text import words_of
+from heinzel.modules.heinzel._two_places import theirs
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -119,7 +121,7 @@ def _entry(book: "NoteBook", note: "Indexed", words: "Sequence[str]") -> tuple[d
         "note": note.note,
         "title": note.title,
         "link": f"{PAGE}{note.note}",
-        "written": f"{note.at.astimezone():%Y-%m-%d %H:%M} by {note.by.name or 'your person'}",
+        "written": f"{theirs(note.at):%Y-%m-%d %H:%M} by {note.by.name or 'your person'}",
         "text" if whole else "from_it": text,
     }
     return entry, opened.version if whole else ""

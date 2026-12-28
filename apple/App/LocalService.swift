@@ -291,10 +291,10 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     var knowsPlace: Bool { installation != nil }
 
     /// Hands this Mac's hz where the Mac is, with a proof that it is the app that says so: a browser here has the same
-    /// kind of session. Whether hz took it.
-    func tellPlace(_ body: Data) async -> Bool {
-        guard knowsPlace, let bridgeToken else { return false }
-        return (try? await asking { try await $0.tellPlace(body, secret: bridgeToken) }) != nil
+    /// kind of session. Whether hz wants to know it; nil when it was not reached.
+    func tellPlace(_ body: Data, device: [String: String]) async -> Bool? {
+        guard knowsPlace, let bridgeToken else { return nil }
+        return try? await asking { try await $0.tellPlace(body, secret: bridgeToken, device: device) }
     }
 
     /// Asks the service with the session of the last attach. It is never started for this: only one that has just

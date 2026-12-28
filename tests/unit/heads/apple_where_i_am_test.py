@@ -42,6 +42,11 @@ def test_the_page_can_ask_only_through_the_app_and_with_a_press() -> None:
     page = (APP / "WorkspaceView.swift").read_text(encoding="utf-8")
     assert "ask === true && navigator.userActivation?.isActive" in page
     assert 'name: "heinzelPlace"' in page
+    # A page may say anything: the app itself holds against it that the person has just pressed (`ExternalLinkHandoff`).
+    app = " ".join((APP / "Navigation.swift").read_text(encoding="utf-8").split())
+    assert '["ask", "settings"].contains(message.body as? String) && externalLinks.consumeActivation()' in app
+    assert 'ask: action == "ask" && pressed' in app
+    assert "guard pressed else { return false }" in app
     place = (APP / "WhereIAm.swift").read_text(encoding="utf-8")
     assert "CLGeocoder" not in place, "Apple is not asked for the name of a town"
     assert "MKReverseGeocodingRequest" not in place

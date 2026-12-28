@@ -11,7 +11,10 @@ comment in what an AI wrote would hide everything behind it.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._two_places",
+]
 
 import re
 from collections import Counter
@@ -22,6 +25,7 @@ from typing import Final
 
 from heinzel import clean_text
 from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._private_data import DATA_KINDS, DataKind
 from heinzel.spec._text import redact_emails
 
@@ -103,7 +107,7 @@ class Unread:
         for kind, known in self.back_to.items():
             begins = [a.since for a in self._answers.values() if a.got and kind in a.kinds and a.since is not None]
             if begins and (first := min(begins)) > known + _SECONDS_LATER:
-                said.append(f"Your {called(kind)}: only what came since {first.astimezone():%A, %H:%M} was read.")
+                said.append(f"Your {called(kind)}: only what came since {theirs(first):%A, %H:%M} was read.")
         return said
 
     def note_place(self, name: str, why: str | None) -> None:
