@@ -633,12 +633,7 @@ class SessionSnapshot(BaseModel):
     earlier_cursor: str | None = Field(
         description="Opaque cursor for the page before this one; absent at the start.", default=None, max_length=1024
     )
-    place: int | None = Field(
-        default=None,
-        ge=1,
-        description="The number of the message this page was opened around, when it was asked for one.",
-        exclude_if=lambda value: value is None,
-    )
+    place: int | None = Field(default=None, ge=1, description="The message asked for.", exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def one_identity(self) -> "SessionSnapshot":

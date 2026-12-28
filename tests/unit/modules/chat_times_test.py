@@ -42,7 +42,7 @@ class Said:
 
     @property
     def sections(self) -> list[list[int]]:
-        return [[line.place for line in part] for part in cut(self.lines, BERLIN)]
+        return [[line.event.seq for line in part] for part in cut(self.lines, BERLIN)]
 
 
 @pytest.fixture
@@ -98,7 +98,7 @@ def test_a_cut_stays_where_it_is_when_more_is_said(said):
         said(after=1 + number % 7)("heinzel")
     whole = said.sections
     for length in range(2, len(said.lines), 7):
-        begins = [part[0].place for part in cut(said.lines[:length], BERLIN)]
+        begins = [part[0].event.seq for part in cut(said.lines[:length], BERLIN)]
         # The burst that still grows may be cut for the first time; a cut there was never goes.
         assert begins == [part[0] for part in whole][: len(begins)]
     assert SOONEST < LONG

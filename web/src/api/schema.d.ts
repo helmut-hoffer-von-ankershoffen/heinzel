@@ -27200,7 +27200,7 @@ export interface components {
             pending_actions?: components["schemas"]["ActionProposal"][];
             /**
              * Place
-             * @description The number of the message this page was opened around, when it was asked for one.
+             * @description The message asked for.
              */
             place?: number | null;
             /**
