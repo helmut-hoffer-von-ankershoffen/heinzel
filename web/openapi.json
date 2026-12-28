@@ -5092,6 +5092,63 @@
         "title": "Chain",
         "type": "object"
       },
+      "Change": {
+        "description": "One change of a version, as it was merged.",
+        "properties": {
+          "kind": {
+            "description": "What it is, by the changelog's heading, such as Features or Bug fixes.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of its pull request; none if it had none.",
+            "title": "Number"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The part of hz it is about; none if it names none.",
+            "title": "Place"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page of that pull request, on github.com.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
       "ChangePart": {
         "description": "One thing that is different.",
         "properties": {
@@ -25759,8 +25816,16 @@
         "type": "object"
       },
       "PlainNotes": {
-        "description": "What one version brings, in sentences a person understands.",
+        "description": "What one version brings: sentences a person understands, then its changes.",
         "properties": {
+          "changes": {
+            "description": "Every change it brought, of any kind, in the changelog's order; empty when it brought none, or when its changelog doesn't say which.",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "day": {
             "anyOf": [
               {
@@ -25775,7 +25840,7 @@
             "title": "Day"
           },
           "sentences": {
-            "description": "What a person can do now and what works again, at most eight plain sentences; empty when its notes say nothing a person would notice.",
+            "description": "What a person can do now and what works again, at most eight plain sentences; empty when nobody wrote one, or when they are the titles of its changes.",
             "items": {
               "type": "string"
             },
@@ -60677,7 +60742,7 @@
     },
     "/system/changelog/news": {
       "get": {
-        "description": "Show what is new in your version and the ones before it, in at most eight plain sentences each.\n\nThey are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.\nWhat only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.",
+        "description": "Show what is new in your version and the ones before it, in at most eight plain sentences each.\n\nThe changes of each follow below them. Sentences and titles are those the pull requests were merged with, not a\nsummary: nothing is asked and nothing is made up. A test version has all of its own number before it.\n`hz system changelog` is the file itself, with every commit.",
         "operationId": "system_changelog_news",
         "parameters": [
           {

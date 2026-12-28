@@ -3195,7 +3195,7 @@ Module `system.changelog`. Read-only. Result: `string \| list[ReleaseNotes]`.
 
 Show what is new in your version and the ones before it, in at most eight plain sentences each.
 
-Module `system.changelog`. Read-only. Result: `list[PlainNotes] {version: string, day: string \| null, sentences: list[string]}`.
+Module `system.changelog`. Read-only. Result: `list[PlainNotes] {version: string, day: string \| null, sentences: list[string], changes: list[Change]}`.
 
 ```json
 {
