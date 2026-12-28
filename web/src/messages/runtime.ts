@@ -232,6 +232,7 @@ export const runtime = {
   "updates.keepFailed": "Couldn't save the choice. Try again.",
   "updates.keptPlugin": "{name} stays at its installed version by your choice",
   "updates.bySource": "{name} {where}: you update it yourself",
+  "updates.unread": "{name} from git: couldn't look for a newer release",
   "updates.atCommit": "{name} from git stays at the commit you installed",
   "updates.refresh": "Update {name}",
   "updates.refreshChecking": "Checking whether {name} can be updated…",

@@ -182,6 +182,14 @@ def test_what_a_page_says_as_it_opens_is_no_work_and_a_change_of_the_same_thing_
     assert routes.counts_as_work(method, f"{path}/other")
 
 
+def test_the_look_at_one_plugin_is_no_work_and_updating_it_is():
+    path = "/api/system/plugin/refresh"
+    assert not routes.counts_as_work("POST", path, "distribution=heinzel-acme&preview=true")
+    for query in ("distribution=heinzel-acme&preview=false", "distribution=heinzel-acme", "preview=true", ""):
+        assert routes.counts_as_work("POST", path, query), query
+    assert routes.counts_as_work("POST", "/api/stream/system/plugin/refresh", "distribution=a&preview=true")
+
+
 def test_only_requests_that_change_state_count_as_work():
     assert routes.counts_as_work("POST", "/api/heinzel/answer-chat")
     assert routes.counts_as_work("POST", "/mcp")  # an outside agent's write holds off an update like the app's own
@@ -1051,7 +1059,7 @@ def test_holds_name_pinned_and_source_plugins_but_not_those_that_follow_updates(
     ]
 
 
-def test_a_plugin_at_one_commit_of_a_repository_that_tags_no_release_is_nothing_to_update(make_kernel, tmp_path):
+def test_only_a_repository_that_was_read_says_a_commit_has_nothing_to_update(make_kernel, tmp_path):
     made, clock, _calls, kernel = updater(make_kernel, tmp_path)
     repository = "https://github.com/org/plugins"
     receipt = Receipt(CorePin("release", "heinzel", ref="v0.1.0", git="https://github.com/org/heinzel"), tmp_path)
@@ -1067,14 +1075,31 @@ def test_a_plugin_at_one_commit_of_a_repository_that_tags_no_release_is_nothing_
         CorePin("commit", "heinzel-here", ref="b" * 40, name="heinzel-here", git="file:///work/here"),
     ]
     kernel.bind(Installation, receipt)
+
+    class Read(Plugins):
+        def __init__(self):
+            super().__init__()
+            self.unread: dict[str, str] = {}
+
+        def announceable(self, timeout, old_enough):
+            return PluginNews({}, bare=[] if self.unread else ["heinzel-anthropic"], unread=self.unread)
+
+    found = Read()
+    kernel.bind(PluginReleases, found)
     assert [(hold.name, hold.how) for hold in made.status().holds] == [
-        ("heinzel-anthropic", "commit"),
+        ("heinzel-anthropic", "git"),
         ("heinzel-here", "git"),
     ]
     assert made.status().by_hand == ["heinzel-anthropic", "heinzel-here"]  # before any look
     advance(made, clock, 5 * 60)
-    assert made.status().plugins_checked is True
+    assert made.status().holds[0].how == "commit"
     assert made.status().by_hand == ["heinzel-here"]
+    found.unread = {"heinzel-anthropic": "Its repository can't be read."}
+    clock.now += timedelta(minutes=31)
+    made.check(clock.now)
+    hold = made.status().holds[0]
+    assert (hold.how, hold.reason) == ("unread", "Its repository can't be read.")
+    assert made.status().by_hand == ["heinzel-anthropic", "heinzel-here"]
 
 
 def test_the_status_says_whether_hz_and_the_plugins_each_answered_at_the_last_look(make_kernel, tmp_path):

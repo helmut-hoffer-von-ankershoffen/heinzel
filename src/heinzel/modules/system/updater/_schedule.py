@@ -218,6 +218,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
         self._skips: dict[str, str | None] = {}
         """The last skip line logged per decision (why off, check failed, hz held back): each kept once per change."""
         self._looked: tuple[datetime, bool, bool] | None = None
+        self._repositories: tuple[list[str], dict[str, str]] = ([], {})
         """When hz and the plugins were last asked for news, and whether each answered; this process only."""
         self._error: str | None = None
         """Why the last look for news, or the last automatic update, failed; this process only."""
@@ -452,6 +453,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
             core.record(plan, plugins, now)
             if news is not None:
                 _schedule_release.record_plugins(plan, news)
+                self._repositories = (news.bare, news.unread)
             self._settle_calm(plan, now, settings, news, core)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")

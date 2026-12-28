@@ -140,6 +140,7 @@ function holdText(hold: PluginHold): string {
   if (hold.why === "kept") return t("updates.keptPlugin", { name: hold.name });
   if (hold.why === "pinned") return t("updates.pinned", { name: hold.name, version: hold.version ?? "" });
   // One commit of a repository on the network: nothing to look for, so nothing for the person to do.
+  if (hold.how === "unread") return t("updates.unread", { name: hold.name });
   if (hold.how === "commit") return t("updates.atCommit", { name: hold.name });
   return t("updates.bySource", { name: hold.name, where: wherePhrase(hold) });
 }
@@ -428,7 +429,8 @@ export function describe(input: Inputs): View {
       text: holdText(hold),
       keep: hold.why === "kept" ? hold.name : undefined,
       unpin: hold.why === "pinned" ? hold.name : undefined,
-      refresh: hold.why === "source" && hold.how !== "commit" ? hold.name : undefined,
+      detail: hold.how === "unread" ? (hold.reason ?? undefined) : undefined,
+      refresh: hold.why === "source" && hold.how !== "commit" && hold.how !== "unread" ? hold.name : undefined,
     });
   // The headline of a failed check already says it for hz and the plugins: no second "couldn't check" line.
   const toldUnknown = kind === "unknown";

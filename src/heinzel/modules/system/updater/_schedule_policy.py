@@ -110,27 +110,39 @@ def canonical_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name.split("[", 1)[0]).lower()
 
 
-def stays_at_commit(pin: CorePin) -> bool:
-    """Whether `pin` is one commit of a repository on the network: there is no checkout or branch to move it along."""
-    return pin.kind == "commit" and not (pin.git or "").startswith("file:")
-
-
-def source_plugins(pins: list[CorePin], followed: set[str], *, looked: bool = False) -> list[str]:
+def source_plugins(pins: list[CorePin], followed: set[str], bare: Collection[str] = ()) -> list[str]:
     """Installed plugins automatic updates skip that a person can update.
 
-    One pinned to a commit is left out when it is `followed` (it updates by itself), and once a check has `looked`
-    for releases also when nothing tags any: then there is nothing to update.
+    One pinned to a commit is left out when it is `followed` (it updates by itself), and when its repository was
+    read and tags nothing (`bare`): then there is nothing to update.
     """
     return sorted(
         pin.name
         for pin in pins
-        if pin.kind != "index"
-        and not (pin.kind == "commit" and canonical_name(pin.name) in followed)
-        and not (looked and stays_at_commit(pin))
+        if pin.kind != "index" and not (pin.kind == "commit" and canonical_name(pin.name) in {*followed, *bare})
     )
 
 
-def plugin_holds(pins: list[CorePin], followed: set[str], kept: Collection[str] = ()) -> list[PluginHold]:
+def _source_hold(pin: CorePin, bare: Collection[str], unread: Mapping[str, str]) -> PluginHold:
+    """The line about a plugin from git, a folder or a URL; only a repository that was read says it has nothing."""
+    name, key = pin.name, canonical_name(pin.name)
+    if pin.kind == "commit" and key in bare:
+        return PluginHold(name=name, why="source", how="commit")
+    if pin.kind == "commit" and key in unread:
+        return PluginHold(name=name, why="source", how="unread", reason=unread[key])
+    how: Literal["git", "folder", "link"] = (
+        "git" if pin.git is not None else "folder" if pin.kind == "local" else "link"
+    )
+    return PluginHold(name=name, why="source", how=how)
+
+
+def plugin_holds(
+    pins: list[CorePin],
+    followed: set[str],
+    kept: Collection[str] = (),
+    bare: Collection[str] = (),
+    unread: Mapping[str, str] | None = None,
+) -> list[PluginHold]:
     """Describe installed plugins automatic updates leave alone."""
     # A commit pin whose repository tags its releases updates by itself (ADR 0137), as in `by_hand`.
     holds: list[PluginHold] = []
@@ -146,16 +158,7 @@ def plugin_holds(pins: list[CorePin], followed: set[str], kept: Collection[str] 
             if exact.startswith("==") and "," not in exact and "*" not in exact:
                 holds.append(PluginHold(name=name, why="pinned", version=exact[2:].strip()))
         else:
-            how: Literal["commit", "git", "folder", "link"] = (
-                "commit"
-                if stays_at_commit(pin)
-                else "git"
-                if pin.git is not None
-                else "folder"
-                if pin.kind == "local"
-                else "link"
-            )
-            holds.append(PluginHold(name=name, why="source", how=how))
+            holds.append(_source_hold(pin, bare, unread or {}))
     return sorted(holds, key=lambda hold: hold.name)
 
 

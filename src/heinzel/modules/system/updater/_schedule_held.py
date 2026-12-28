@@ -33,7 +33,8 @@ class SchedulePluginNews:
     _version: str
     _applying: IO[str] | None
     plan: Plan
-    _looked: tuple[datetime, bool, bool] | None
+    _repositories: tuple[list[str], dict[str, str]]
+    """What the last look of this server read: repositories that tag nothing, and those it couldn't read."""
 
     def waiting_for(self) -> list[str]:
         """What holds off the countdown now."""
@@ -97,7 +98,7 @@ class SchedulePluginNews:
             pins = self._kernel.resolve(Installation).plugin_pins()
             engine = self._plugins()
             original = engine.original_pins(pins) if engine else pins
-            return source_plugins(original, followed, looked=bool(self._looked and self._looked[2]))
+            return source_plugins(original, followed, self._repositories[0])
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return ["the plugins (the uv receipt can't be read)"]
 
@@ -110,7 +111,7 @@ class SchedulePluginNews:
             kept = engine.kept_names(pins) if engine else frozenset[str]()
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return []
-        return plugin_holds(original, set(self.plan.followed), kept)
+        return plugin_holds(original, set(self.plan.followed), kept, *self._repositories)
 
     def _left_to_apply(self) -> bool:
         """Whether news is left once what stays as installed is dropped; if none is, nothing installs or restarts."""

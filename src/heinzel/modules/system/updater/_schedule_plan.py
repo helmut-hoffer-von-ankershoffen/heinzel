@@ -598,11 +598,12 @@ class PluginHold(BaseModel):
         "kept: you keep it as installed (`hz system keep`)."
     )
     version: str | None = Field(default=None, description="The version a pinned plugin is held to.")
-    how: Literal["commit", "git", "folder", "link"] | None = Field(
+    how: Literal["commit", "unread", "git", "folder", "link"] | None = Field(
         default=None,
-        description="Where a source plugin comes from: one commit of a repository on the network, another git "
-        "source, a folder or a URL.",
+        description="Where a source plugin comes from: git, a folder or a URL; commit: one commit of a repository "
+        "that was read and tags no release; unread: one commit of a repository that couldn't be read.",
     )
+    reason: str | None = Field(default=None, description="Why an unread repository couldn't be read.")
 
 
 class UpdateFailure(BaseModel):
