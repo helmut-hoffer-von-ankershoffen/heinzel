@@ -112,6 +112,11 @@ class Known:
         return self.stopped is None and (self.waits or self.running is not None)
 
     @property
+    def unfinished(self) -> bool:
+        """Whether it is not over: something of it goes on, or it asks the agent something."""
+        return self.goes_on or self.state == "asks-you"
+
+    @property
     def kinds(self) -> list[str]:
         """What private things its answers may repeat, all its runs together: a later one has heard the earlier."""
         return self._all("kinds")
@@ -326,7 +331,7 @@ class OutsideJournal:
         """
         with self._writer() as writer:
             known = self.one(agent, task)
-            if known.goes_on:
+            if known.unfinished:
                 writer.append(STOPPED, data={"task": task})
             return known
 
@@ -334,7 +339,7 @@ class OutsideJournal:
         """Whether its Heinzel was deleted for good, which has no record any more (ADR 0148); an open task then ends."""
         if self.crud.repository.deletion_state(known.heinzel) == "live":
             return False
-        if known.goes_on:
+        if known.unfinished:
             self.stop(known.by, known.key)
         return True
 

@@ -274,7 +274,7 @@ class OutsideDesk:
             waits_for=waits,
             result=Result(text=report, at=ended.ts) if shows and not held and ended is not None else None,
             held_back=_held(held, report, never=never, asks=asks) if held and shows else None,
-            why=_GONE if gone and known.state == "stopped" else _why(known) or self._behind(known) or _after(new),
+            why=_GONE if gone else _why(known) or self._behind(known) or _after(new),
             talk=[
                 Said(
                     by=known.agent_name if line.theirs else known.name, text=str(said.get("text", "")), at=line.event.ts

@@ -60,6 +60,28 @@ def test_an_agent_that_looks_first_hears_it_too(outside, delete, monkeypatch):  
     assert outside("crew_find")["you"]["open"] == 0
 
 
+def test_a_task_that_asks_the_agent_something_ends_too(outside, delete):  # noqa: F811
+    outside.crew.minds["Birch"] = lambda _: "There are two.\n\nQuestion: Which one?"
+    key = outside.done(task="How old is the tree?", to="Birch")["task"]
+    delete("Birch")
+    outside.left()
+    with outside.crew.user.local("daemon"):
+        assert outside.tasks.journal.all()[key].state == "stopped", "nobody has to look first"
+    [task] = outside("task_look")["tasks"]
+    assert (task["state"], task["why"]) == ("stopped", GONE)
+    assert "question" not in task
+    assert "result" not in task
+    assert outside("crew_find")["you"]["open"] == 0
+
+
+def test_a_finished_task_says_why_it_has_no_result(outside, delete):  # noqa: F811
+    assert "result" in outside.done(task="How old is the tree?", to="Birch")
+    delete("Birch")
+    [task] = outside("task_look")["tasks"]
+    assert (task["state"], task["why"]) == ("done", GONE)
+    assert "result" not in task
+
+
 def test_a_task_that_comes_to_its_turn_after_that_is_not_begun(outside, delete, monkeypatch):  # noqa: F811
     with monkeypatch.context() as closed:
         closed.setattr(outside.tasks, "look", lambda _: [])

@@ -427,7 +427,7 @@ class OutsideTasks(JobRuns):
         """Pick up what waits and what was cut off; the background service asks every minute, and this waits for it."""
         journal, now = self.journal, datetime.now(UTC)
         known, folder = journal.all(), folder_of(self._kernel.settings.state_dir)
-        for gone in [key for key, each in known.items() if each.goes_on and journal.stop_if_gone(each)]:
+        for gone in [key for key, each in known.items() if each.unfinished and journal.stop_if_gone(each)]:
             del known[gone]  # else it would hold up the tasks of all the others
         for task in known.values():
             run = task.running
