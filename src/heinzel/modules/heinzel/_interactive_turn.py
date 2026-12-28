@@ -36,6 +36,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_summary",
     "heinzel.modules.heinzel._turn_talk",
     "heinzel.modules.heinzel._turn_words",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._web_tools",
     "heinzel.modules.heinzel._who_it_is",
 ]
@@ -111,9 +112,10 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_records import TurnRecords
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
-from heinzel.modules.heinzel._turn_talk import HOW, Prompt, in_front, moment_said
+from heinzel.modules.heinzel._turn_talk import HOW, Prompt, in_front
 from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import steps_of
+from heinzel.modules.heinzel._two_places import answering, places_line, said_at, with_line
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import rules_of
 
@@ -314,6 +316,8 @@ class InteractiveTurn(TurnRecords):
                 raise HeinzelError(msg)
             if prior := reply_in(events, turn):
                 return self._crud.read_message(session_id, prior)
+            # From here on "at 7" and "here" are those of the device it was written on (ADR 0251).
+            hold.enter_context(answering(playbook_kernel, accepted.data if job is None else {}, accepted.ts))
             again = begins(events, turn)
             earlier = said_before(self._crud, session_id, events, accepted) if job is None else []
             read = turns_that_read(events)
@@ -331,7 +335,7 @@ class InteractiveTurn(TurnRecords):
                 raise HeinzelError(msg)
             files = (pace or TurnPace()).files_bytes
             things = ThingsAndNotes(self._crud, session_id, message, events, model, rights, files)
-            current_item: dict[str, JsonValue] = {"role": message.role, "at": moment_said(message.at)}
+            current_item: dict[str, JsonValue] = {"role": message.role, "at": said_at(message.at, accepted.data)}
             current_item |= {"text": message.text} | things.pointed_now(playbook_kernel)
             if pace is None:  # a person's own is accepted already: refused here, it would hold up their whole chat
                 refuse_too_long(current_item)
@@ -348,6 +352,9 @@ class InteractiveTurn(TurnRecords):
                 *before_it_answers(toolbox),
                 *(pages_here(self._crud, session_id, hears_all=hears_all) if wakes else []),
             ]
+            if where := places_line(playbook_kernel) if wakes or job is not None else "":
+                # Sent once and kept nowhere. The language again behind it: names of zones made an AI answer in German.
+                notes += [{"role": "system", "text": text} for text in (where, things.language()) if text]
             room -= len(json.dumps([*front, *notes], ensure_ascii=True))
             told = newest_that_fit(self._crud, session_id, events, earlier, room, summary, untold)
             history = (told.turns if pace is None else answered(earlier)) - untold
@@ -357,7 +364,7 @@ class InteractiveTurn(TurnRecords):
 
             def prompt_with(told: Told) -> Prompt:
                 asked = model, front, told.entries, current_item, message.at, notes
-                return things.prompt(*asked) if job is None else job.said
+                return things.prompt(*asked) if job is None else with_line(where, job.said)
 
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.
@@ -541,7 +548,7 @@ class InteractiveTurn(TurnRecords):
                     ended = await run_long_turn(
                         model,
                         deps,
-                        prompt_with(summed.told) if taken_up is None else GOES_ON,
+                        prompt_with(summed.told) if taken_up is None else with_line(where, GOES_ON),
                         instructions=instructions,
                         pace=pace,
                         work=work,

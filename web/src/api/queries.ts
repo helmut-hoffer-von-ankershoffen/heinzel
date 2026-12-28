@@ -384,6 +384,37 @@ export const useFetchModel = () =>
 /** `hz ai remove-model`: stop its download, or give its space back. */
 export const useRemoveModel = () => useChangeModel<void>(() => unwrap(api.POST("/ai/remove-model")));
 
+/** hz has another place than before, or none (ADR 0251): the weather on screen is of the old one. */
+export const askAgainForThePlace = (client: QueryClient) => {
+  for (const queryKey of [keys.system.place, keys.ui.status, keys.ui.widgets, keys["view-data"].all])
+    void client.invalidateQueries({ queryKey });
+};
+/** `hz system place show`: where this device is and where the workspace runs, with both clocks. */
+export const usePlaces = () =>
+  useQuery({ queryKey: keys.system.place, queryFn: () => unwrap(api.GET("/system/place/show")), staleTime: 0 });
+type PlaceChange =
+  | { what: "switch"; know?: boolean; jobs?: boolean; device?: string }
+  | { what: "forget"; device?: string }
+  | { what: "tell-others"; tell: boolean };
+/** Change a switch, or forget a place, at once. */
+export const useChangePlaces = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: PlaceChange) => {
+      if (change.what === "forget")
+        return unwrap(api.POST("/system/place/forget", { body: { device: change.device ?? null } }));
+      if (change.what === "tell-others")
+        return unwrap(api.POST("/system/place/tell-others", { body: { tell: change.tell } }));
+      const { know = null, jobs = null, device = null } = change;
+      return unwrap(api.POST("/system/place/switch", { body: { know, jobs, device } }));
+    },
+    onSuccess: (now) => {
+      client.setQueryData(keys.system.place, now);
+      askAgainForThePlace(client);
+    },
+  });
+};
+
 /** `hz ai access use <name>`: the one choice, like the theme; it binds the runner the option names too. */
 export const useSetAiAccess = () => {
   const client = useQueryClient();

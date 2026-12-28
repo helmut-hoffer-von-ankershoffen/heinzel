@@ -32,7 +32,7 @@ class HeinzelHome(BaseModel):
 
     computer: str = Field(description="The name of its Mac.")
     kind: str = Field(description="What kind of Mac that is, never which one: no serial number.")
-    town: str | None = Field(description="The town whose weather hz knows, never an address.")
+    town: str | None = Field(description="The town of that Mac, never an address and never where you are.")
     since: datetime | None = Field(description="Since when it lives there.")
 
 

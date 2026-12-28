@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_months",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import re
@@ -25,6 +26,7 @@ from heinzel.modules.heinzel._own_models import LOOKS_EVERY, TURNS_A_DAY, OwnEnt
 from heinzel.modules.heinzel._own_months import month_words
 from heinzel.modules.heinzel._own_records import OwnFacts, Standing
 from heinzel.modules.heinzel._senses_so import IN_WORDS, Condition
+from heinzel.modules.heinzel._two_places import clock_of, person_zone, whose_clock
 
 CAUGHT_UP: Final = timedelta(days=7)
 """How long after its one moment an entry still comes; after that nobody waits for it any more."""
@@ -253,7 +255,8 @@ def comes_less(each: Kept, then: OwnWhen, now: datetime) -> bool:
 
 def day_words(moment: datetime, now: datetime) -> str:
     """“today”, “tomorrow”, “4 January”, with its year when it is far away."""
-    local, today = moment.astimezone(), now.astimezone().date()
+    zone = person_zone()
+    local, today = moment.astimezone(zone), now.astimezone(zone).date()
     near = {today: "today", today + timedelta(days=1): "tomorrow"}.get(local.date())
     year = f" {local.year}" if local.year != today.year and local.date() - today > timedelta(days=300) else ""
     return near or f"{local.day} {local:%B}{year}"
@@ -262,7 +265,7 @@ def day_words(moment: datetime, now: datetime) -> str:
 def moment_of(moment: datetime, now: datetime) -> str:
     """“today at 18:00”, “on 4 January at 09:00”."""
     day = day_words(moment, now)
-    return f"{day if day in {'today', 'tomorrow'} else f'on {day}'} at {moment.astimezone():%H:%M}"
+    return f"{day if day in {'today', 'tomorrow'} else f'on {day}'} at {clock_of(moment)}"
 
 
 def _end(until: datetime, now: datetime) -> str:
@@ -304,7 +307,7 @@ def when_of(when: OwnWhen, now: datetime | None = None) -> str:
         again += ", once" if when.count == 1 else f", {when.count} times"
     end = f" until {_end(when.until, now)}" if when.until is not None else ""
     off = [day for day in when.not_on if day >= today]
-    return again + end + (f", not on {_named(off, now)}" if off else "") + but_words(when, now)
+    return again + whose_clock(now) + end + (f", not on {_named(off, now)}" if off else "") + but_words(when, now)
 
 
 def _when_it_is(when: OwnWhen, it_is: Condition) -> str:

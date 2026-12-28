@@ -17,6 +17,7 @@ The weak ETag identifies the authorized projection for one credential, independe
 import hmac
 import json
 from datetime import UTC, datetime
+from functools import partial
 from socket import gethostname
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from heinzel.heads.web._pairing import add_pairing, device_access
+from heinzel.heads.web._place import forget_unpaired
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.heads.web._widget_fence_routes import add_widget_fence, paired_token
 from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, NoticeKind, Notifications, OperationLet
@@ -153,7 +155,8 @@ def add_widget(  # noqa: PLR0913, PLR0917 - both apps, the kernel and the three 
     tokens: McpTokens,
 ) -> None:
     """Install device-only issuance and a separately authenticated snapshot route."""
-    add_pairing(endpoints, device_access(devices, tokens), sessions, lambda last: _end_pushes(kernel, last=last))
+    ends, forgets = partial(_end_pushes, kernel), partial(forget_unpaired, kernel)
+    add_pairing(endpoints, device_access(devices, tokens), sessions, lambda last: ends(last=last), forgets)
     user = kernel.resolve(CurrentUser)
     add_widget_fence(endpoints, devices, user)
 

@@ -919,7 +919,7 @@ def test_what_it_may_use_is_a_question_too(house):
     assert house.journal.access(house.session) == Access()
 
 
-def test_a_chat_knows_the_time_where_its_person_is(house, monkeypatch):
+def test_a_chat_knows_whose_clock_a_time_is_on(house, monkeypatch):
     monkeypatch.setenv("TZ", "Asia/Tokyo")
     time.tzset()
     try:
@@ -927,8 +927,9 @@ def test_a_chat_knows_the_time_where_its_person_is(house, monkeypatch):
     finally:
         monkeypatch.undo()
         time.tzset()
-    assert f'"at": "{datetime.now(ZoneInfo("Asia/Tokyo")):%a %Y-%m-%d }' in house.prompts[0]
-    assert "(Asia/Tokyo)" in house.prompts[0]
+    # This message names no device: its time is that of the workspace's clock, and a mark says so (ADR 0251).
+    assert re.search(rf'"at": "{datetime.now(ZoneInfo("Asia/Tokyo")):%a %Y-%m-%d} \d\d:\d\d\*"', house.prompts[0])
+    assert "with a * it is the workspace's" in house.prompts[0]
 
 
 def test_the_list_says_what_the_heinzel_has(house):

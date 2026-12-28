@@ -26,6 +26,7 @@ from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._from_elsewhere import checked_headers, goes_on, opens_a_heinzel
 from heinzel.heads.web._packed import PackedFiles
 from heinzel.heads.web._pictures import Pictures
+from heinzel.heads.web._place import add_place
 from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
@@ -346,6 +347,9 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     )
     app.state.lifecycle = endpoints.state.lifecycle
     web.add_recent_clients(endpoints)
+    given = bridge_token.cookies if isinstance(bridge_token, _browser_bridge.BridgeSlots) else None
+    # The secret the Mac app gave its attach also shows that it is the app that says where this Mac is (ADR 0251).
+    add_place(endpoints, kernel, given.current if given is not None else lambda: None)
     endpoints.state.chatgpt_sign_in.add_callback(app)
     agents = mcp_tokens or web.tokens_for_user()
     web.add_widget(app, endpoints, paired, kernel, sessions, agents)

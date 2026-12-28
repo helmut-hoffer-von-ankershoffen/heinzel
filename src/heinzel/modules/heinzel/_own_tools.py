@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._said_changes",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import json
@@ -59,6 +60,7 @@ from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import on_the_clock, person_zone
 from heinzel.services.core import _jobs_changed
 from heinzel.spec._model import BaseModel
 
@@ -232,15 +234,16 @@ def _nothing() -> Any:  # noqa: ANN401 - a JobWhen without times
 def moment(said: str, now: datetime, *, end: bool = False) -> datetime:
     """A moment somebody names: a day and a time, a time alone (the next one), or with `end` a whole day.
 
-    Without a zone it is on the clock of the workspace.
+    Without a zone it is on the person's clock (`_two_places`).
 
     Raises:
         HeinzelError: If it is none, or has passed.
     """
-    said, here = said.strip().removeprefix("until ").strip(), now.astimezone()
+    zone = person_zone()
+    said, here = said.strip().removeprefix("until ").strip(), now.astimezone(zone)
     if (clock := _CLOCK.fullmatch(said)) is not None and int(clock[1]) < 24 and int(clock[2]) < 60:  # noqa: PLR2004
-        named = datetime.combine(here.date(), time(int(clock[1]), int(clock[2]))).astimezone()
-        return named if named > here else (named.replace(tzinfo=None) + timedelta(days=1)).astimezone()
+        named = on_the_clock(datetime.combine(here.date(), time(int(clock[1]), int(clock[2]))), zone)
+        return named if named > here else on_the_clock(named.replace(tzinfo=None) + timedelta(days=1), zone)
     try:
         named = datetime.fromisoformat(said)
     except ValueError:
@@ -248,7 +251,7 @@ def moment(said: str, now: datetime, *, end: bool = False) -> datetime:
         raise HeinzelError(msg) from None
     if len(said) == _DAY_ONLY:
         named = named.replace(hour=23, minute=59) if end else named
-    named = named.astimezone().replace(second=0, microsecond=0)
+    named = (named.astimezone(zone) if named.tzinfo else on_the_clock(named, zone)).replace(second=0, microsecond=0)
     if named <= here:
         msg = f"{named:%Y-%m-%dT%H:%M} has passed; it is {here:%Y-%m-%dT%H:%M} now"
         raise HeinzelError(msg)

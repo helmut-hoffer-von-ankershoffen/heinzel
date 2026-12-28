@@ -1,0 +1,185 @@
+"""What hz keeps of places: the newest one per device, in one private file, and the switches in another (ADR 0251).
+
+The places lie in the cache folder, which no backup, sync or report of hz takes along. The switches lie in the state
+folder: a cleaned cache must never switch on what was off. Both are always written over, so no earlier place is left.
+"""
+
+import contextlib
+import fcntl
+import logging
+import os
+import secrets
+from collections.abc import Generator
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Final
+
+from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
+
+from heinzel import HeinzelError
+from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, read_text, refused_once
+from heinzel.services.core._error_kind import broke
+from heinzel.services.core._logging import log_event
+from heinzel.spec._model import BaseModel
+from heinzel.spec._place import Fix
+
+logger = logging.getLogger(__name__)
+
+_WHAT: Final = "The switches of your places"
+_PLACE_LASTS: Final = timedelta(days=7)
+_DEVICE_LASTS: Final = timedelta(days=30)
+
+
+class Device(BaseModel):
+    """What is known of one device."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    screen: str = ""
+    zone: str = ""
+    credential: str = ""
+    """A mark of the pairing it came with, to forget it when that ends; never the credential."""
+    seen: AwareDatetime
+    used: AwareDatetime | None = None
+    """When the person last touched it or wrote on it; a Mac left open at home also measures."""
+    guest: bool = False
+    """Its person said that this workspace is another one's: jobs and alerts don't use it unless they switch it on."""
+    word: str = ""
+    """Why it gives no place, as it said itself."""
+    fix: Fix | None = None
+
+
+class Known(BaseModel):
+    """The file with the places."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    devices: dict[str, Device] = Field(default_factory=dict[str, Device])
+    workspace: Fix | None = None
+
+
+class Switches(BaseModel):
+    """The file with the switches; what isn't in it is as it was at first."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    know: dict[str, bool] = Field(default_factory=dict[str, bool])
+    jobs: dict[str, bool] = Field(default_factory=dict[str, bool])
+    tell_others: bool = True
+    lost: bool = False
+    """The file was there and could not be read: nobody knows what was off, so all counts as off until it is set."""
+
+    def knows(self, key: str) -> bool:
+        """Whether hz may know where this device is."""
+        return self.know.get(key, not self.lost)
+
+    def works(self, key: str, *, at_first: bool) -> bool:
+        """Whether jobs and alerts use this device."""
+        return self.jobs.get(key, at_first and not self.lost)
+
+
+class PlaceFiles:
+    """Both files. Places that can't be read or written are lost and end no answer; a switch is never lost quietly."""
+
+    def __init__(self, cache: Path, state: Path) -> None:
+        """Keep the places under `cache` and the switches under `state`."""
+        self._places, self._switches = cache / "place" / "now.json", state / "place" / "switches.json"
+
+    def known(self, now: datetime) -> Known:
+        """The places, without what is too old to keep."""
+        try:
+            known = Known.model_validate_json(self._places.read_bytes())
+        except (OSError, ValidationError):
+            return Known()  # none yet, or damaged: each device says it again
+        for key, device in list(known.devices.items()):
+            if now - max(device.seen, device.used or device.seen) >= _DEVICE_LASTS:
+                del known.devices[key]
+            elif device.fix is not None and now - device.fix.at >= _PLACE_LASTS:
+                device.fix = None
+        return known
+
+    def switches(self) -> Switches:
+        """The switches as they are now; all of them off while their file can't be read."""
+        try:
+            return self._read_switches()
+        except StateUnreadableError as exc:
+            refused_once(exc, self._switches)
+            return _all_off()
+
+    def _read_switches(self) -> Switches:
+        text = read_text(self._switches, _WHAT)
+        if text is None:
+            return Switches()
+        try:
+            return Switches.model_validate_json(text)
+        except ValidationError:
+            keep_damaged(self._switches, _WHAT)
+            return _all_off()
+
+    @contextlib.contextmanager
+    def change(self, now: datetime) -> Generator[Known]:
+        """Change the places while nobody else does.
+
+        Yields:
+            The places; what they are at the end is kept.
+        """
+        with _alone(self._places):
+            known = self.known(now)
+            yield known
+            try:
+                _write(self._places, known)
+            except OSError as exc:  # a full or closed disk loses the place and no more
+                log_event(logger, "place.keep", level=logging.WARNING, outcome="error", error=broke(exc))
+
+    @contextlib.contextmanager
+    def switch(self) -> Generator[Switches]:
+        """Change the switches while nobody else does.
+
+        Yields:
+            The switches; what they are at the end is kept.
+
+        Raises:
+            HeinzelError: If they can't be read or saved: a switch that only seems off would tell a place.
+        """
+        with _alone(self._switches, must=True):
+            switches = self._read_switches()
+            yield switches
+            try:
+                _write(self._switches, switches)
+            except OSError as exc:
+                msg = "The switch could not be saved, so nothing was changed"
+                raise HeinzelError(msg) from exc
+
+
+@contextlib.contextmanager
+def _alone(file: Path, *, must: bool = False) -> Generator[None]:
+    descriptor = None
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor = os.open(file.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)  # held for one small write
+    except OSError as exc:
+        if must:  # a switch written without the lock could take another one back
+            msg = "The switch could not be saved, so nothing was changed"
+            raise HeinzelError(msg) from exc
+        log_event(logger, "place.lock", level=logging.WARNING, outcome="error", error=broke(exc))
+    try:
+        yield
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
+def _all_off() -> Switches:
+    return Switches(tell_others=False, lost=True)
+
+
+def _write(file: Path, said: BaseModel) -> None:
+    temporary = file.with_name(f".{file.name}-{secrets.token_hex(4)}.tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as target:
+            target.write(said.model_dump_json(exclude_defaults=True))
+        temporary.replace(file)
+    finally:
+        temporary.unlink(missing_ok=True)

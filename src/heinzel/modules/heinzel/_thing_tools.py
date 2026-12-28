@@ -270,6 +270,10 @@ class Things:
         before = (part for each in said[:-1] for part in each)
         return talk_for(model, [*front, *before], [*said[-1], *beside], at, notes)
 
+    def language(self) -> str:
+        """In which language to answer this message, when that needs a word."""
+        return answer_in(self._crud, self._journal.session, self._events, self._message, self._text) or ""
+
     def _beside(self, entries: Sequence[dict[str, Any]]) -> list[str]:
         """What hz says with this message, kept for later turns: how the Heinzel is, what it senses, a press."""
         session = self._journal.session

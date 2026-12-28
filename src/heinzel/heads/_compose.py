@@ -28,6 +28,7 @@ from heinzel.kernel import (
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._service_log import service_log
 from heinzel.services.install._bytecode import keep_out_of_tool
+from heinzel.spec._place import Places
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -460,6 +461,8 @@ def _unpair_now(
     removed = access.remove(which)
     for device in removed.devices:
         typer.echo(f"Unpaired {device.id} ({device.name}); it needs a new link from `hz ui open` to open the app.")
+        if kernel.provides(Places):  # where it was is forgotten with it (ADR 0251)
+            kernel.resolve(Places).unpaired(f"device:{device.id}")
     if which == "all":
         typer.echo(LINKS_ENDED)
     if not ask:

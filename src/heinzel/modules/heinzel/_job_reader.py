@@ -20,6 +20,7 @@ from heinzel.modules.heinzel._made_files import with_made
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.services.ai._callers import caller_or_none
 from heinzel.services.core._writes_from import writes_from
+from heinzel.spec._place import with_the_message
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -37,10 +38,10 @@ def is_the_person(authentication: str) -> bool:
     return authentication in READERS and (caller is None or caller.kind == "person")
 
 
-def sent_by() -> dict[str, str]:
+def sent_by() -> dict[str, str | int]:
     """What the record of a message says of an agent that sent it in its person's place; for the person, the screen."""
     caller = caller_or_none()
-    return {"sent_by": caller.kind} if caller is not None and caller.agent else writes_from()
+    return {"sent_by": caller.kind} if caller is not None and caller.agent else {**writes_from(), **with_the_message()}
 
 
 def is_the_owner(current: "CurrentUser") -> bool:

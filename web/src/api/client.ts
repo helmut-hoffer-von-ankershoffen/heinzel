@@ -1,5 +1,7 @@
 // The typed client: paths and models come from web/openapi.json, which `make fix` regenerates from the operations.
 import createClient, { type Middleware } from "openapi-fetch";
+import { deviceHeaders } from "@/place/device";
+import { freshPlace } from "@/place/where";
 import { afresh } from "./afresh";
 import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
@@ -20,8 +22,13 @@ export class ApiError extends Error {
   }
 }
 
+/** What a person writes: the place of the question is that of the device now, not of half an hour ago (ADR 0251). */
+const WRITES = /\/heinzel\/(?:chat|new-chat)$/;
+
 const bearer: Middleware = {
-  onRequest({ request }) {
+  async onRequest({ request }) {
+    if (request.method === "POST" && WRITES.test(new URL(request.url).pathname)) await freshPlace();
+    for (const [name, word] of Object.entries(deviceHeaders())) request.headers.set(name, word);
     const value = token();
     if (value) request.headers.set("Authorization", `Bearer ${value}`);
     if (request.method === "POST") request.headers.set("X-Heinzel-Screen", screen());

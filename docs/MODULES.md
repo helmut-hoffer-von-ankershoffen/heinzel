@@ -35,6 +35,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`system.expert`](#systemexpert) | Expert mode: list every command, or just the everyday ones. |
 | [`system.layer`](#systemlayer) | Show the layer plugins installed and the stack you are in, general to specific. |
 | [`system.notify`](#systemnotify) | Pop up what deserves your attention: in the web app while it is open, else natively. |
+| [`system.place`](#systemplace) | Where you are and where this workspace runs, for the weather, the time and your Heinzels. |
 | [`system.plugin`](#systemplugin) | Find, add, remove, enable, disable, list and scaffold plugins. |
 | [`system.plugin.docs`](#systemplugindocs) | Document installed plugins: what each brings, as a model and as Markdown pages. |
 | [`system.prerequisite`](#systemprerequisite) | Inspect and prepare the external tools modules need. |
@@ -636,6 +637,20 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 Settings: [`[system.notify]`](CONFIGURATION.md#systemnotify).
 
 Health checks: reported by `hz system doctor`.
+
+## `system.place`
+
+Where you are and where this workspace runs, for the weather, the time and your Heinzels.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Show where you are and where this workspace runs, with the clock of each. | `hz system place show` | — | — | `GET /api/system/place/show` |  |  |
+| Tell the town and the time zone this workspace runs in; never where its person is. | `hz system place town` | `system_place_town` | `GET /system/place/town` | `GET /api/system/place/town` |  | expert |
+| Change whether hz knows where a device is, and whether your jobs and alerts use it. | `hz system place switch` | — | — | `POST /api/system/place/switch` | yes |  |
+| Forget the place of a device, or of the workspace, at once. | `hz system place forget` | — | — | `POST /api/system/place/forget` | yes |  |
+| Change whether other programs, such as an agent over MCP, may hear the workspace's town. | `hz system place tell-others` | — | — | `POST /api/system/place/tell-others` | yes |  |
+
+Settings: [`[system.place]`](CONFIGURATION.md#systemplace).
 
 ## `system.plugin`
 

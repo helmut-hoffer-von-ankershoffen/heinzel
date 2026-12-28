@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import re
@@ -25,6 +26,7 @@ from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon
 from heinzel.modules.heinzel._said_language import Called, language_of, times
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
+from heinzel.modules.heinzel._two_places import on_the_clock, person_zone
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -263,12 +265,13 @@ def with_a_doubt(said: str, state: str | None) -> str:
 def until_when(words: str, now: datetime | None = None) -> datetime:
     """When a pause ends: “Monday”, “tomorrow”, “Monday 14:00”, “14:00”, “2026-12-28” or “2026-12-28 14:00”.
 
-    A day alone is its begin, where the person is.
+    A day alone is its begin, on the person's clock.
 
     Raises:
         HeinzelError: If that is no time, or none that is still to come; the text is for the model.
     """
-    here = (now or datetime.now(UTC)).astimezone()
+    zone = person_zone()
+    here = (now or datetime.now(UTC)).astimezone(zone)
     said = " ".join(words.casefold().replace(" at ", " ").split())
     day, _, clock = said.partition(" ")
     if ":" in day and "-" not in day:
@@ -279,9 +282,10 @@ def until_when(words: str, now: datetime | None = None) -> datetime:
     try:
         if day in ahead:
             date, at = here.date() + timedelta(days=ahead[day]), time.fromisoformat(clock or "00:00")
-            until = datetime.combine(date, at).astimezone()
+            until = on_the_clock(datetime.combine(date, at), zone)
         else:
-            until = datetime.fromisoformat(said.upper()).astimezone()
+            until = datetime.fromisoformat(said.upper())
+            until = until.astimezone(zone) if until.tzinfo else on_the_clock(until, zone)
     except ValueError:
         until = here
     if not here < until < here + timedelta(days=_LONGEST_PAUSE):
