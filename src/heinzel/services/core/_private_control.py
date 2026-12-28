@@ -23,6 +23,8 @@ from heinzel.spec._errors import HeinzelError
 _log = logging.getLogger("heinzel.kernel._private_control")
 
 LIMIT = 16 * 1024
+OPENINGS = 8
+"""How often a reader opens a file anew that was replaced before it could look at it."""
 
 _HOLDERS = {
     "daemon/tick.lock": "A job of the background service is running.",
@@ -169,19 +171,25 @@ def _private_bytes(path: Path) -> bytes:
         HeinzelError: If the file or its directory is unsafe.
     """
     private_directory(path.parent, create=False)
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(descriptor, "rb") as handle:
-        info = os.fstat(handle.fileno())
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-            or info.st_nlink != 1
-            or info.st_size > LIMIT
-        ):
-            msg = "The local service file is not an owned private regular file."
-            raise HeinzelError(msg)
-        encoded = handle.read(LIMIT + 1)
+    opening = 0
+    while True:
+        opening += 1
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not info.st_nlink and opening < OPENINGS:
+                continue  # `private_write` put a new file in its place since the open: that one is read
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid()
+                or info.st_mode & 0o077
+                or info.st_nlink != 1
+                or info.st_size > LIMIT
+            ):
+                msg = "The local service file is not an owned private regular file."
+                raise HeinzelError(msg)
+            encoded = handle.read(LIMIT + 1)
+            break
     if len(encoded) > LIMIT:
         msg = "The local service file exceeds its size limit."
         raise HeinzelError(msg)

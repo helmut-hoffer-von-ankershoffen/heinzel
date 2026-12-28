@@ -191,3 +191,43 @@ def test_a_folder_another_thread_makes_in_the_same_moment_is_taken_and_checked(r
     monkeypatch.setattr(Path, "mkdir", second)
     with pytest.raises(HeinzelError) if refused else nullcontext():
         control.private_directory(root / "runs")
+
+
+@pytest.fixture
+def replaced(tmp_path, monkeypatch):
+    """A private file that is replaced between a reader's open and its look, `left` times."""
+    path, real, left = tmp_path / "own" / "notes.json", os.fstat, [0]
+    control.private_write(path, "before")
+
+    def looks(descriptor):
+        if left[0] and os.path.samestat(real(descriptor), path.lstat()):
+            left[0] -= 1
+            other = path.with_name("next")
+            other.touch(mode=0o600)
+            other.write_text("after")
+            other.replace(path)
+        return real(descriptor)
+
+    monkeypatch.setattr(control.os, "fstat", looks)
+    return path, left
+
+
+def test_a_file_replaced_under_the_reader_is_opened_again(replaced):
+    path, left = replaced
+    left[0] = 1
+    assert control.private_read(path) == "after"
+    assert not left[0], "it was replaced under the reader"
+
+
+def test_a_file_that_never_stays_is_refused_in_the_end(replaced):
+    path, left = replaced
+    left[0] = 1000
+    with pytest.raises(HeinzelError, match="not an owned private regular file"):
+        control.private_read(path)
+
+
+def test_a_file_with_a_second_name_is_refused_at_once(replaced):
+    path, _ = replaced
+    path.with_name("other").hardlink_to(path)
+    with pytest.raises(HeinzelError, match="not an owned private regular file"):
+        control.private_read(path)
