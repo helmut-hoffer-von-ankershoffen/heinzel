@@ -26,7 +26,7 @@ from heinzel.modules.system.runner.chat import ChatService, _waiting
 from heinzel.services.session._outside_crew import checked, here
 from heinzel.spec._run_changes import RunYes
 from heinzel.testing import scaled
-from tests.unit.modules.heinzel_job_places_test import LIBRARY, Life, change, library
+from tests.unit.modules.heinzel_job_places_test import CHANGE, LIBRARY, Life, change, library
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -78,7 +78,11 @@ class Asked:
 
     def wants(self, *titles, agent=LARCH, task=None):
         """An agent asks for these books, in a new task or in the one it gave; its id."""
-        self.pip.steps = [change(title) for title in titles]
+        return self.asks(*map(change, titles), agent=agent, task=task)
+
+    def asks(self, *steps, agent=LARCH, task=None):
+        """An agent asks for something that makes Pip take these steps; the id of the task."""
+        self.pip.steps = list(steps)
         if task is None:
             task = checked(self.crew, agent, "task_give", {"task": "Keep my books", "to": "Pip"})["task"]
         else:
@@ -112,7 +116,21 @@ class Asked:
 def asked(make_kernel, tmp_path, monkeypatch):
     monkeypatch.setattr(_job_runs, "WAIT", 0.02)
     done = Shelf()
-    kernel = make_kernel(builtins=True, library=library(done))
+    module = library(done)
+
+    @module.operation(audience="everyday", read_only=False, agents="direct")
+    def send_note(to: str, text: str) -> str:
+        """Send a note to a reader."""
+        done.append(f"to {to}: {text}")
+        return "sent"
+
+    @module.operation(audience="everyday", read_only=False, agents="direct")
+    def post_note(channel: str, text: str) -> str:
+        """Post a note in a channel."""
+        done.append(f"to {channel}: {text}")
+        return "posted"
+
+    kernel = make_kernel(builtins=True, library=module)
     with kernel.resolve(CurrentUser).local("cli"):
         yield Asked(kernel, tmp_path, done)
 
@@ -179,6 +197,33 @@ def test_the_very_same_change_again_is_one_card(asked):
     assert asked.waiting() == [("Dune", "declined"), ("Dune", "pending")]
     told = asked.look(task)
     assert (told["state"], len(told["waits_for"]), "why" in told) == ("needs-the-person", 1, False)
+
+
+def note(text, **to):
+    name = "library_send_note" if "to" in to else "library_post_note"
+    return CHANGE, {"place": LIBRARY, "name": name, "arguments": to | {"text": text}}
+
+
+@pytest.mark.parametrize("agent", [BIRCH, LARCH], ids=["two agents", "two tasks of one agent"])
+@pytest.mark.parametrize("to", [{"to": "Ida"}, {"channel": "readers"}], ids=["a person", "a channel"])
+def test_two_texts_to_the_same_reader_wait_side_by_side(asked, to, agent):
+    """Two tasks want two things said: neither pushes the other away, and each can be pressed."""
+    first = asked.asks(note("Dune is ready.", **to))
+    second = asked.asks(note("The reading is at eight.", **to), agent=agent)
+    assert [(card.status, card.result) for card in asked.cards] == [("pending", "")] * 2
+    assert not any(_waiting.REPLACES in card.more for card in asked.cards)
+    assert [asked.stands(first), asked.stands(second, agent)] == [("needs-the-person", 1, None)] * 2
+    asked.press("a1")
+    assert [asked.look(first)["state"], asked.look(second, agent)["state"]] == ["done", "needs-the-person"]
+    asked.press("a2")
+    [reader] = to.values()
+    assert asked.done == [f"to {reader}: Dune is ready.", f"to {reader}: The reading is at eight."]
+
+
+def test_the_very_same_text_again_is_one_card(asked):
+    asked.asks(note("Dune is ready.", to="Ida"))
+    asked.asks(note("Dune is ready.", to="Ida"), agent=BIRCH)
+    assert [(card.status, card.result) for card in asked.cards] == [("declined", _waiting.REPLACED), ("pending", "")]
 
 
 def test_a_card_of_a_run_that_was_cut_off_is_known_as_well(asked, monkeypatch):
