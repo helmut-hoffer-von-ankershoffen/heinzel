@@ -85,7 +85,8 @@ know what `search_public_and_private` is.
 7. **Waiting cards don't pile up.** Those of a newer run take the place of the older ones of the same job and the same
    tool, and one that is older than a week is gone. Both follow from the time and the order when the card is read, so
    nothing has to be running for it, and a press on one that is gone is refused. When the person takes back what the
-   Heinzel may change at a place, or retires it, all that waited there is gone, also after a new yes.
+   Heinzel may change at a place, or retires it, all that waited there is gone, also after a new yes. It went at the
+   moment the journal has for that, whenever somebody looks.
 8. **What a place answers is a stranger's text.** It reaches the model marked as such, and the turn is noted as one that
    heard a stranger. What the Heinzel then asks for or wants to change about itself waits on a card without its reason,
    as after private data (ADR 0193). A web page and a server's answer in a chat now count the same. Words may travel

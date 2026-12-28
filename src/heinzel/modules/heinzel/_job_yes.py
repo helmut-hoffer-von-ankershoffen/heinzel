@@ -13,9 +13,11 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_places",
+    "heinzel.modules.heinzel._job_yes_ended",
 ]
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, Final, override
 
 from heinzel import HeinzelError, Kernel
@@ -25,6 +27,7 @@ from heinzel.modules.heinzel._job_look_again import look_again
 from heinzel.modules.heinzel._job_models import Access
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_places import stamp_of
+from heinzel.modules.heinzel._job_yes_ended import yes_ended
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._run_changes import RunYes
 from heinzel.spec._text import display_name
@@ -73,6 +76,11 @@ class JobYes(RunYes):
     def standing(self, session: str) -> Mapping[tuple[str, str], int]:
         """Where the Heinzel may prepare changes now, and the number of the yes."""
         return self._journal.yes_to_changes(session)
+
+    @override
+    def ended(self, session: str, place: str, stamp: str, yes: int) -> datetime | None:
+        """When that yes stopped to hold: the moment of the record that ended it."""
+        return yes_ended(self._journal.crud, session, (place, stamp), yes)
 
 
 __all__ = ["JobYes"]
