@@ -2,7 +2,7 @@
 // Heinzels and New Heinzel, "Look inside" for the side panel, and Close. Under the name stands what it does right now,
 // and nothing at all while nothing is going on. Search, what it did, the check-in and its page are in the side panel.
 // The list keeps the keyboard path of the session switcher: Escape closes it and the focus returns; Tab out closes too.
-import { Brain, ChevronDown, type LucideIcon, Plus, X } from "lucide-react";
+import { Brain, ChevronDown, type LucideIcon, Plus, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
@@ -17,6 +17,7 @@ import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { ActivityFace } from "@/heinzel/ActivityFace";
 import { activityPose, sessionWord } from "@/heinzel/activity";
+import { DeleteForGood } from "@/heinzel/DeleteForGood";
 import { moodHere, moodWord, tellsMood } from "@/heinzel/mood";
 import { NeighbourRows } from "@/heinzel/NeighbourRow";
 import { t } from "@/i18n";
@@ -158,6 +159,7 @@ export function HeinzelHeader({
 }: Readonly<Props>) {
   const { back } = useContext(ChatPlaceContext);
   const [switchOpen, setSwitchOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const switchTrigger = useRef<HTMLButtonElement>(null);
   // The state word follows the backend while the chat stays open: asked again every 20 s and when a turn ends.
   const sessions = useHeinzelSessions(true, ACTIVITY_POLL_MS);
@@ -306,7 +308,34 @@ export function HeinzelHeader({
         >
           {t("oneChat.new")}
         </MenuRow>
+        <MenuRow
+          icon={Trash2}
+          onClick={() => {
+            setSwitchOpen(false);
+            setDeleting(true);
+          }}
+        >
+          {t("gone.open", { name })}
+        </MenuRow>
       </Menu>
+      {deleting && (
+        <DeleteForGood
+          sessionId={sessionId}
+          name={name}
+          retired={listed?.state === "retired"}
+          opener={switchTrigger}
+          onClose={() => setDeleting(false)}
+          onGone={() => {
+            setDeleting(false);
+            onClose();
+            setParams((current) => {
+              const next = new URLSearchParams(current);
+              clearChatLink(next);
+              return next;
+            });
+          }}
+        />
+      )}
       <span className="flex-1" />
       <Button
         ref={inside.button}

@@ -230,6 +230,8 @@ class OutsideTasks(JobRuns):
         if OutsideAgents(self.journal).of(work.task.by).away:  # it was given in the moment its agent was sent away
             self.journal.stop(work.task.by, work.task.key)
             return True
+        if self.journal.stop_if_gone(work.task):
+            return True
         if why := self._why_not(work.session, work.task.by):
             return self._holds(work, why)
         _mine.add(work.run_id)
@@ -425,6 +427,8 @@ class OutsideTasks(JobRuns):
         """Pick up what waits and what was cut off; the background service asks every minute, and this waits for it."""
         journal, now = self.journal, datetime.now(UTC)
         known, folder = journal.all(), folder_of(self._kernel.settings.state_dir)
+        for gone in [key for key, each in known.items() if each.goes_on and journal.stop_if_gone(each)]:
+            del known[gone]  # else it would hold up the tasks of all the others
         for task in known.values():
             run = task.running
             if run is None or now - run.at < LEFT or (folder / f"{run.run_id}.json").exists():

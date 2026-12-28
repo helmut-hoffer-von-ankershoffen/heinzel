@@ -215,6 +215,10 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/notify/_macos.py", "bundle_version"): RUNTIME,
     ("modules/system/notify/_push.py", "Pusher._can_seal"): RUNTIME,
     ("modules/system/notify/_push.py", "Pusher.install_key"): "a damaged key is made and enrolled again, by design",
+    ("modules/system/notify/_removal.py", "_receipt"): READ_PARSE,
+    ("modules/system/notify/_removal.py", "forget_in_archives"): (
+        "an archive that was read completely and makes no sense goes whole when a Heinzel is deleted (ADR 0148)"
+    ),
     ("modules/system/notify/_store.py", "Store.looked_at"): CACHE,
     ("modules/system/notify/_store.py", "Store.native_problem"): CACHE,
     ("modules/system/notify/_store.py", "Store.native_refused_at"): CACHE,
@@ -226,6 +230,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/plugin/_setup.py", "SetupService._state"): PURE_READ,
     ("modules/system/plugin/_stall_guard.py", "StallGuard._record"): CACHE,
     ("modules/system/runner/chat/_answered.py", "_ended"): "a list that can't be read is left as it is, and logged",
+    ("modules/system/runner/chat/_removal.py", "_whose"): (
+        "nothing is written back: a chat that can't be read stays, and its person is asked about it"
+    ),
     ("modules/system/runner/chat/_words.py", "_write_over"): "a line that can't be read is left as it is",
     ("modules/system/runner/chat/_second_look.py", "look_again"): "read only to look once more; the change is done",
     ("modules/system/runner/chat/_store.py", "ChatStore.take_mcp_approval"): RUNTIME,

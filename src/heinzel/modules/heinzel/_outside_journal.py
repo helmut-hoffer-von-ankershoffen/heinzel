@@ -330,6 +330,14 @@ class OutsideJournal:
                 writer.append(STOPPED, data={"task": task})
             return known
 
+    def stop_if_gone(self, known: Known) -> bool:
+        """Whether its Heinzel was deleted for good, which has no record any more (ADR 0148); an open task then ends."""
+        if self.crud.repository.deletion_state(known.heinzel) == "live":
+            return False
+        if known.goes_on:
+            self.stop(known.by, known.key)
+        return True
+
 
 def task_id(agent: Agent, request: str | None, chance: str) -> str:
     """The id of a new task: the same for the same `request` of the same agent."""

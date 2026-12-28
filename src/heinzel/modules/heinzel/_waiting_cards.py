@@ -4,8 +4,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._heinzel_delete",
     "heinzel.modules.heinzel._senses",
-    "heinzel.modules.heinzel._session_crud",
 ]
 
 import logging
@@ -14,8 +14,8 @@ from typing import Final
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.kernel import McpChatSessions
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._senses import look_around
-from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionList
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.spec._chat_tool_contracts import AUTHENTICATION
@@ -63,9 +63,9 @@ def register_session_list(module: Module) -> None:
     """Declare the list of a person's Heinzels."""
 
     @module.operation(private=True, audience="everyday")
-    def sessions(service: SessionCrud, kernel: Kernel) -> SessionList:
+    def sessions(service: HeinzelDeletion, kernel: Kernel) -> SessionList:
         """List your durable personal Heinzels, including new conversations without an approved contract."""
-        look_around(kernel, service)  # how they are depends on it a little, and the next look has it
+        look_around(kernel, service.crud)  # how they are depends on it a little, and the next look has it
         return with_cards(service.listing(), kernel)
 
 

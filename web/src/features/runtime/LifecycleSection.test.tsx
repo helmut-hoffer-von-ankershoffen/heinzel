@@ -205,6 +205,13 @@ describe("pause and retire", () => {
     await waitFor(() => expect(posted(calls, "/heinzel/restore")).toHaveLength(1));
   });
 
+  it("asks the same question as the chat's menu before it deletes for good, retired or not", async () => {
+    mockApi({ "/api/heinzel/deletion-preview": { session_id: sessionId, name: snapshot.name, jobs: [], files: 0 } });
+    renderPage(<LifecycleSection snapshot={snapshot} />);
+    await userEvent.click(screen.getByRole("button", { name: `Delete ${snapshot.name} for good…` }));
+    expect(screen.getByRole("alertdialog", { name: `Delete ${snapshot.name} for good?` })).toBeVisible();
+  });
+
   it("says when a pause did not work, and leaves the Heinzel as it was", async () => {
     mockApi({ "/api/heinzel/schedule-control": { status: 409, body: { error: "stale" } } });
     renderPage(<LifecycleSection snapshot={snapshot} />);

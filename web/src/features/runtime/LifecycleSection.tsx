@@ -2,13 +2,16 @@
 // FEASIBILITY 3). Pause narrows what the Heinzel does: it happens at once and offers Undo. Resume (and so Undo of a
 // pause) widens it again: it opens the whole item first, and its one confirming press is the approval that hz checks
 // with its own proof (`propose-schedule-control`, then the runner chat's confirm), never a call behind the person's
-// back. Retire and Restore open a full confirmation too and are never bulk. Nothing here deletes a Heinzel.
+// back. Retire and Restore open a full confirmation too and are never bulk. Deleting for good (ADR 0148) asks
+// one question of its own, the same as in the chat's menu.
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, Pause, Play, Undo2 } from "lucide-react";
+import { Archive, ArchiveRestore, Pause, Play, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { api, problem } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Button } from "@/components/ui/button";
+import { DeleteForGood } from "@/heinzel/DeleteForGood";
 import { t } from "@/i18n";
 import { ConfirmDialog } from "../../heinzel/page/ConfirmDialog";
 import { when } from "../../heinzel/page/when";
@@ -16,7 +19,7 @@ import { when } from "../../heinzel/page/when";
 type Snapshot = components["schemas"]["SessionSnapshot"];
 type Schedule = components["schemas"]["WakeScheduleView"];
 type ChatSession = components["schemas"]["ChatSession"];
-type Dialog = "resume" | "retire" | "restore" | null;
+type Dialog = "resume" | "retire" | "restore" | "delete" | null;
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -157,6 +160,7 @@ function ResumeDialog({
 
 export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
   const client = useQueryClient();
+  const navigate = useNavigate();
   const heading = useId();
   const { session_id: sessionId, name, schedule } = snapshot;
   const retired = snapshot.state === "retired";
@@ -263,11 +267,25 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
             {t("page.retire", { name })}
           </Button>
         )}
+        <Button type="button" variant="outline" className="min-h-11 text-bad" disabled={busy} onClick={open("delete")}>
+          <Trash2 aria-hidden />
+          {t("gone.open", { name })}
+        </Button>
       </div>
       {failed && !dialog && (
         <p role="alert" className="text-sm">
           {t("page.lifecycleError")}
         </p>
+      )}
+      {dialog === "delete" && (
+        <DeleteForGood
+          name={name}
+          sessionId={sessionId}
+          retired={retired}
+          opener={opener}
+          onClose={() => setDialog(null)}
+          onGone={() => navigate("/heinzel", { replace: true })}
+        />
       )}
       {dialog === "resume" && schedule && (
         <ResumeDialog

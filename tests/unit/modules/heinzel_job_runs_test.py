@@ -6,10 +6,12 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -18,9 +20,10 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from heinzel import CallIdentity, Config, CurrentUser, HeinzelError, JobInactive, Notifications
 from heinzel.kernel import CapabilityView, Progress
-from heinzel.modules.heinzel import _job_runs
+from heinzel.modules.heinzel import _heinzel_delete, _job_runs
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._job_first import sample_line
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_language import language_line
@@ -36,6 +39,8 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.services.core._notifications import HeinzelNoticeRemoval
+from heinzel.services.session._chat_services import PersonalChatRemoval
 from heinzel.spec._ai_model_types import PluginModelError
 from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings, service
@@ -377,6 +382,29 @@ def test_run_now_answers_at_once_in_the_app_and_waits_at_the_terminal(house):
     assert "has just asked for this run" in house.prompts[-1]
     with house.user.local("cli"):
         assert house.runs.now(house.session, "blog", wait=True).outcome == "done"
+
+
+def test_a_run_that_goes_on_is_stopped_when_its_heinzel_is_deleted_for_good(house, monkeypatch):
+    """It is an answer like any other: it hears the wish to stop, long before its own time is up."""
+    at_work = threading.Event()
+
+    async def thinks(_messages, _info):
+        at_work.set()
+        await asyncio.sleep(scaled(60))
+        pytest.fail("nobody stopped it")
+
+    monkeypatch.setattr(house, "model", thinks)
+    house.job()
+    chats, notices = Mock(spec=PersonalChatRemoval), Mock(spec=HeinzelNoticeRemoval)
+    chats.damaged.return_value = []
+    monkeypatch.setattr(_heinzel_delete._chat_parts, "PARTS", ())  # this is about what comes before them
+    with house.user.local("web-session"):
+        house.runs.now(house.session, "blog", wait=False)
+        assert at_work.wait(scaled(20))
+        assert HeinzelDeletion(house.crud, chats, notices).delete(house.session).deleted_at
+    for each in threading.enumerate():
+        if each.name == "hz-job-now":
+            each.join(scaled(20))  # it ends without a fault of its own
 
 
 def test_the_first_run_of_a_new_heinzel_begins_once(house):

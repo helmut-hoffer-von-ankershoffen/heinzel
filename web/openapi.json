@@ -11005,6 +11005,43 @@
         "title": "DefaultView",
         "type": "object"
       },
+      "DeletionPreview": {
+        "description": "What goes when this Heinzel is deleted for good, for the question before it.",
+        "properties": {
+          "files": {
+            "description": "How many files, photos and folders are in its chat; a folder itself stays.",
+            "title": "Files",
+            "type": "integer"
+          },
+          "jobs": {
+            "description": "The names of its jobs, which end.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "jobs",
+          "files"
+        ],
+        "title": "DeletionPreview",
+        "type": "object"
+      },
       "Delivered": {
         "description": "What `ack` marked as shown.",
         "properties": {
@@ -16608,6 +16645,72 @@
           "session_id"
         ],
         "title": "HeinzelChanges",
+        "type": "object"
+      },
+      "HeinzelDeleted": {
+        "description": "What stays after a Heinzel was deleted for good.",
+        "properties": {
+          "copies_unknown": {
+            "default": false,
+            "description": "Whether hz can't tell now which other computers still have a copy.",
+            "title": "Copies Unknown",
+            "type": "boolean"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the deletion finished; none while something is still there.",
+            "title": "Deleted At"
+          },
+          "session_id": {
+            "description": "The identity of the deleted Heinzel; nothing else about it is kept.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stays_on": {
+            "description": "Computers that are not connected any more and may keep a copy of its page.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stays On",
+            "type": "array"
+          },
+          "unclear_chats": {
+            "description": "Damaged chats that may be with it or with another Heinzel: they stay until you say otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/UnclearChat"
+            },
+            "title": "Unclear Chats",
+            "type": "array"
+          },
+          "unfinished": {
+            "default": "",
+            "description": "Why something of it is still there. It is gone from the app, and hz goes on by itself.",
+            "title": "Unfinished",
+            "type": "string"
+          },
+          "waits_for": {
+            "description": "Your other computers that still have a copy of its page; it goes there as well.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Waits For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_id",
+          "deleted_at"
+        ],
+        "title": "HeinzelDeleted",
         "type": "object"
       },
       "HeinzelHeard": {
@@ -39879,6 +39982,28 @@
         "title": "TurnUse",
         "type": "object"
       },
+      "UnclearChat": {
+        "description": "A damaged chat that can't be read, so nobody can tell which Heinzel it is with.",
+        "properties": {
+          "changed": {
+            "description": "When it was last written to.",
+            "format": "date-time",
+            "title": "Changed",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name on the disk.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "changed"
+        ],
+        "title": "UnclearChat",
+        "type": "object"
+      },
       "UndoHere": {
         "description": "One Undo button under an answer, after somebody else's words were in this chat (ADR 0220).",
         "properties": {
@@ -44345,6 +44470,58 @@
           "session_id"
         ],
         "title": "heinzel_command_stop_Input",
+        "type": "object"
+      },
+      "heinzel_delete_for_good_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "cannot_be_undone": {
+            "description": "That you know there is no way back.",
+            "title": "Cannot Be Undone",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "cannot_be_undone"
+        ],
+        "title": "heinzel_delete_for_good_Input",
+        "type": "object"
+      },
+      "heinzel_delete_unclear_chat_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "description": "Which, as the deletion named it.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Chat",
+            "type": "string"
+          },
+          "may_be_of_another": {
+            "description": "That you know it may be another Heinzel's, and can't come back.",
+            "title": "May Be Of Another",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "chat",
+          "may_be_of_another"
+        ],
+        "title": "heinzel_delete_unclear_chat_Input",
         "type": "object"
       },
       "heinzel_dream_now_Input": {
@@ -51856,6 +52033,137 @@
           }
         },
         "summary": "Show what this Heinzel may read of your data, and what it asks you now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/delete-for-good": {
+      "post": {
+        "description": "Delete a Heinzel for good with its chat, its jobs and its files; there is no way back.\n\nRaises:\n    HeinzelError: If it isn't you, you did not say that you know, or it can't be deleted now.",
+        "operationId": "heinzel_delete_for_good",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_delete_for_good_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete a Heinzel for good with its chat, its jobs and its files; there is no way back.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/delete-unclear-chat": {
+      "post": {
+        "description": "Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.\n\nRaises:\n    HeinzelError: If it isn't you, you did not say that you know, or it is gone, busy or can be read by now.",
+        "operationId": "heinzel_delete_unclear_chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_delete_unclear_chat_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnclearChat"
+                  },
+                  "title": "Response Heinzel Delete Unclear Chat",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/deletion-preview": {
+      "get": {
+        "description": "Say what would go with a Heinzel, for the question before it is deleted for good.",
+        "operationId": "heinzel_deletion_preview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say what would go with a Heinzel, for the question before it is deleted for good.",
         "tags": [
           "heinzel"
         ]

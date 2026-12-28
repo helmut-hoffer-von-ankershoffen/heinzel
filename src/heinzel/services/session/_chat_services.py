@@ -3,7 +3,8 @@
 import sys
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 if TYPE_CHECKING:
     from heinzel.spec._run_changes import Card, Seal, WaitingText
@@ -247,3 +248,30 @@ class FoundMcpServers:
             HeinzelError: If the server is off, not usable, another one, fails, times out or the tool reports an error.
         """
         raise NotImplementedError
+
+
+class DamagedChat(NamedTuple):
+    """A chat that can't be read and doesn't say which Heinzel it is with."""
+
+    name: str
+    changed: datetime
+    folder: str
+
+
+class PersonalChatRemoval:
+    """Removes the runner chats bound to a personal Heinzel that is being deleted for good (ADR 0148)."""
+
+    def remove_personal(self, session_id: str) -> int:
+        """Remove every chat of the current owner bound to `session_id`, with its proposals; return how many."""
+        raise NotImplementedError
+
+    def damaged(self) -> list[DamagedChat]:
+        """The chats that can't be read and don't say whose they are; each may be with a deleted Heinzel."""
+        raise NotImplementedError
+
+    def remove_damaged(self, name: str) -> None:
+        """Remove this one of `damaged`, which the person named, though it may be another Heinzel's."""
+        raise NotImplementedError
+
+    def sweep(self) -> None:
+        """Delete what an earlier removal had begun with and could not end; nothing where nothing can be left."""
