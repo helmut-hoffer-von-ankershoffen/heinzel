@@ -196,7 +196,7 @@ class _Work:
             return  # it is told with the next turn (`news`)
         wakes = caller.kernel.resolve(import_module(_WAKES).MessageWakes)
         found = shown(done.answer, self.asked.id)
-        text = f"Your helper “{name_of(self.asked.task)}” has ended. {done.words} {found}".strip()
+        text = f"Your sub-Heinzel “{name_of(self.asked.task)}” has ended. {done.words} {found}".strip()
         try:
             wakes.ended(caller.session, text, outside=done.outside, private=done.private, mark=self.asked.id, wait=True)
         except (HeinzelError, TypeError) as exc:  # an older way of waking has no `wait`
@@ -300,7 +300,7 @@ def stop(kernel: Kernel, session: str, helper: str) -> str:
     state = kernel.settings.state_dir
     known = {each.id: each for each in record.known(crud.repository, state, session)}
     if helper not in known:
-        msg = "There is no such helper"
+        msg = "There is no such sub-Heinzel"
         raise HeinzelError(msg)
     if known[helper].ended is not None:
         return known[helper].words

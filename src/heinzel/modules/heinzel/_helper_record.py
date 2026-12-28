@@ -128,10 +128,10 @@ def place(state_dir: Path, session: str, helper: str) -> Generator[None]:
         fcntl.flock(gate, fcntl.LOCK_EX)  # counting and taking a place are one step
         busy = [other for other in folder.glob("*.lock") if _taken(other)]
         if len(busy) >= ALL:
-            msg = f"This Mac has {ALL} helpers at work, which is all it takes. Try again when one has ended."
+            msg = f"This Mac has {ALL} sub-Heinzels at work, which is all it takes. Try again when one has ended."
             raise HeinzelError(msg)
         if sum(1 for other in busy if other.name.startswith(f"{session}.")) >= EACH:
-            msg = f"You have {EACH} helpers at work, which is all one Heinzel takes. Wait for one to end."
+            msg = f"You have {EACH} sub-Heinzels at work, which is all one Heinzel takes. Wait for one to end."
             raise HeinzelError(msg)
         held = _locked(path)
     finally:
