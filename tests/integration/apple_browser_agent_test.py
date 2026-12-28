@@ -6,6 +6,7 @@ store kept in memory and a website of this test; what the person does in the pan
 
 import base64
 import contextlib
+import itertools
 import json
 import platform
 import socket
@@ -45,7 +46,7 @@ SESSION = "s" * 43
 MAIL, FORM, CARD, LONG, AWAY = (f"https://{host}.fixture.example/" for host in ("mail", "form", "card", "long", "away"))
 SECRETS = (
     "hunter2-secret", "shown-as-text", "482913", "5550", "-wren", "dots-only", "4111 1111 1111 1111", "4000 0000",
-    "770042", "661177", "884422",
+    "770042", "661177", "884422", "314159",
 )  # fmt: skip
 FIELDS = """<!doctype html><title>Form</title><body><h1>Your account</h1>
 <form><label>Name <input name=name value="Wren Example"></label>
@@ -60,6 +61,7 @@ FIELDS = """<!doctype html><title>Form</title><body><h1>Your account</h1>
 <div><div><input name=y style="-webkit-text-security: disc" value="dots-only"></div></div>
 <textarea aria-label=Note>a note to read</textarea>
 <select aria-label=Colour><option>Red<option selected>Blue</select>
+<select aria-label=PIN><option>314159</select>
 <a href="/next">Next page</a><button hidden>Unseen</button>
 <script>
 for (const [mode, code] of [["open", "661177"], ["closed", "884422"]])
@@ -86,6 +88,61 @@ BOX = "<div id=box style='height:100px;overflow:auto'><p>In the box</p><div styl
 INK = "background:#0a64c8;color:#0a64c8;border:0"
 CODE = _page("Code", f"<input autocomplete=one-time-code value=482913 style='{INK};width:200px;height:100px'>")
 PATCH = f"<div style='{INK};width:40px;height:40px'></div>"
+# Fields whose value stands outside their own box, or that have none; those of `small` keep theirs inside.
+WIDE = "color:#0a64c8;font:bold 32px monospace;margin-bottom:200px"
+NUMBER = "4111 1111 1111 1111"
+SPILLS = {
+    "wraps": f"<div contenteditable aria-label='Card number' style='{WIDE};width:100px;height:22px'>{NUMBER}</div>",
+    "no-box": f"<div contenteditable aria-label='Card number' style='{WIDE};display:contents'>{NUMBER}</div>",
+    "part-away": f"<div contenteditable aria-label='Card number' style='{WIDE};width:100px;height:22px'>"
+    f"<p><b style='position:relative;left:300px;top:90px'>{NUMBER}</b></p></div>",
+    "drawn": f"<div contenteditable aria-label='Card number' style='width:9px;height:9px'><b style='{WIDE}'>"
+    f"<i style='{INK};display:block;width:300px;height:90px'></i></b></div>",
+    "shadow": f"<div id=host role=textbox aria-label='Card number' style='{WIDE};width:100px;height:22px'></div>"
+    f"<script>host.attachShadow({{mode: 'open'}}).innerHTML = '<span><b>{NUMBER}</b></span>'</script>",
+    "button": f"<button contenteditable aria-label='Card number' style='{WIDE}'>{NUMBER}</button>",
+    "small": f"<input name=cardnumber value='{NUMBER}' style='{WIDE};width:60px;height:9px'>"
+    f"<textarea style='{WIDE};width:60px;height:9px;overflow:visible'>{NUMBER}</textarea>"
+    f"<select style='{WIDE};width:60px;height:9px'><option>{NUMBER}</select>",
+}
+# Fields that nothing plainly calls secret, or that say it in a way of their own. Each holds KEPT, or the number.
+KEPT = "wren-4711"
+INTO = "<script>document.getElementById('{}').attachShadow({{mode: 'open'}}).innerHTML = `{}`</script>"
+DOUBTS = {
+    "nothing-names-it": f"<table><tr><td>Card number<td><input value={KEPT} style='{WIDE}'></table>",
+    "no-letters-in-its-name": f"<input placeholder='0000 0000' value={KEPT} style='{WIDE}'>",
+    "unnamed-editor": f"<div contenteditable style='{WIDE}'><p>{KEPT}</p></div>",
+    "group": f"<fieldset><legend>Card number</legend><input title=First value={KEPT} style='{WIDE}'></fieldset>",
+    "aria-group": f"<div role=group aria-label='API key'><textarea title=First style='{WIDE}'>{KEPT}</textarea></div>",
+    "label-of-another": f"<label>Password <button>?</button><input title=Entry value={KEPT} style='{WIDE}'></label>",
+    "hidden-label": f"<p id=l hidden>Password</p><input aria-labelledby=l title=Entry value={KEPT} style='{WIDE}'>",
+    "described": f"<p id=d>Your API key</p><input title=Entry aria-describedby=d value={KEPT} style='{WIDE}'>",
+    "pointed-by-script": f"<p id=l>API key</p><input id=f value={KEPT} style='{WIDE}'>"
+    "<script>f.ariaLabelledByElements = [l]</script>",
+    "component": "<x-field id=x label='Card number'></x-field>"
+    + INTO.format("x", f"<input title=Entry value={KEPT} style='{WIDE}'>"),
+    "slotted-label": "<x-field id=x><b slot=label>Card number</b></x-field>"
+    + INTO.format("x", f"<label><slot name=label></slot><input value={KEPT} style='{WIDE}'></label>"),
+    "slotted-field": f"<x-field id=x><input title=Entry value={KEPT} style='{WIDE}'></x-field>"
+    + INTO.format("x", "<label>Card number <slot></slot></label>"),
+    "slotted-value": f"<x-field id=x><b style='{WIDE}'>{KEPT}</b></x-field>"
+    + INTO.format("x", "<div role=textbox aria-label='Card number'><slot></slot></div>"),
+    "slotted-far": f"<x-field id=x><b style='{WIDE};position:relative;left:300px;top:90px'>{KEPT}</b></x-field>"
+    + INTO.format("x", "<div role=textbox aria-label='Card number' style='width:9px;height:9px'><slot></slot></div>"),
+    "in-an-editor": f"<div contenteditable aria-label=Letter>Dear "
+    f"<b aria-label='API key' style='{WIDE}'>{KEPT}</b></div>",
+    "role-in-capitals": f"<div role=TextBox aria-label='API key' style='{WIDE}'>{KEPT}</div>",
+    "drawn-as-dots": f"<textarea title=Entry style='{WIDE};-webkit-text-security:disc'>{KEPT}</textarea>",
+    "soft-hyphen": f"<input aria-label='Card&shy;num&#8203;ber' value={KEPT} style='{WIDE}'>",
+    "brackets": f"<input title=Entry name='payment[card][number]' value={KEPT} style='{WIDE}'>",
+    "camel-case": f"<input title=Entry id=userPin value={KEPT} style='{WIDE}'>",
+    "german": f"<input aria-label='Schlüssel' value={KEPT} style='{WIDE}'>",
+    "only-code": f"<input aria-label='Enter the code' value={KEPT} style='{WIDE}'>",
+    "repeated-in-its-name": f"<input name=pin title='{KEPT}' value={KEPT} style='{WIDE}'>",
+    "a-card-by-its-digits": f"<div contenteditable aria-label=Number style='{WIDE}'>{NUMBER}</div>",
+    "a-card-and-its-date": f"<input aria-label=Number value='Visa {NUMBER} 12/29' style='{WIDE}'>",
+    "a-card-to-choose": f"<select aria-label=Method style='{WIDE}'><option>Cash<option selected>{NUMBER}</select>",
+}
 UNSEEN = "<iframe src=/code style='position:fixed;inset:0;width:100%;height:100%;border:0;{}'></iframe>"
 SITE = {
     "/code": CODE,
@@ -95,6 +152,11 @@ SITE = {
         f"{PATCH}<iframe src=/code></iframe><iframe src=https://bank.fixture.example/code></iframe>"
         f"<object data=/code type=text/html></object>{UNSEEN.format('opacity:0')}{UNSEEN.format('visibility:hidden')}",
     ),
+    **{f"/spills-{name}": _page("Spills", PATCH + field) for name, field in SPILLS.items()},
+    **{
+        f"/doubt-{name}": _page("Doubt", f"<h1>Above it</h1>{field}<p>Below it, <i>wren</i> &amp; 47</p>")
+        for name, field in DOUBTS.items()
+    },
     "/more": _page("More", "<button>Archive</button>"),
     FORM: (200, {}, FIELDS),
     CARD: _page(
@@ -415,6 +477,89 @@ def test_a_picture_covers_a_code_field_of_the_page_and_every_frame_that_shows(ap
     ink = sum(count for (r, g, b), count in colours.items() if r < 60 and 70 < g < 130 and b > 170)
     assert 60 < ink <= 110, "the patch of 10 by 10 shows and no field does"
     assert colours[b"\xff\xff\xff"] > width * height / 2, "a frame nobody sees is not covered"
+
+
+@pytest.mark.parametrize("name", SPILLS)
+def test_a_picture_covers_what_a_field_shows_outside_its_own_box(app: App, name: str) -> None:
+    url = f"https://form.fixture.example/spills-{name}"
+    tab = app.agent("open", url=url)["id"]
+    taken = app.agent("screenshot", tab, scale=0.5)
+    width, height, colours = _colours(base64.b64decode(taken["data"]))
+    ink = sum(count for (r, g, b), count in colours.items() if b > r + 100)
+    assert 390 < ink <= 410, "the patch of 20 by 20 shows and nothing of the number does"
+    assert colours[b"\xff\xff\xff"] > width * height / 2, "the rest of the page still shows"
+    assert "1111" not in app.agent("text", tab)["content"] + app.agent("read", tab)["content"]
+
+
+# Every way a page can name a field: what stands before it, in its tag and after it.
+NAMINGS = {
+    "label": ("<label for=f>{}</label>", "id=f", ""),
+    "wrapping label": ("<label>{} ", "", "</label>"),
+    "aria-label": ("", "aria-label='{}'", ""),
+    "aria-labelledby": ("<p id=l>{}</p>", "aria-labelledby=l", ""),
+    "title": ("", "title='{}'", ""),
+    "placeholder": ("", "title=Entry placeholder='{}'", ""),
+    "name": ("", "title=Entry name='{}'", ""),
+    "autocomplete": ("", "title=Entry autocomplete='{}'", ""),
+}
+ELEMENTS = {
+    "input": "<input value='{value}' style='{style}' {more}>",
+    "textarea": "<textarea style='{style}' {more}>{value}</textarea>",
+    "contenteditable": "<div contenteditable style='{style}' {more}>{value}</div>",
+}
+# A name, what `autocomplete` calls it, and a value that is no secret by itself: only the name tells.
+KINDS = {
+    "password": ("Password", "current-password", "wren-of-1987"),
+    "card": ("Card number", "cc-number", "4111 1111 1111 1112"),
+    "code": ("Verification code", "one-time-code", "482913"),
+    "key": ("API key", "api-key", "the wren sings"),
+    "town": ("Town", "address-level2", "Lisbon-by-the-sea"),  # no secret: it must show, or the table proves nothing
+}
+PLACES = {
+    "page": "document.body.innerHTML = MARKUP",
+    "shadow tree": "document.body.innerHTML = '<div id=host></div>';"
+    "document.getElementById('host').attachShadow({mode: 'open'}).innerHTML = MARKUP",
+    "frame": "document.body.innerHTML = '<iframe style=\"width:600px;height:300px\"></iframe>';"
+    "document.querySelector('iframe').contentDocument.body.innerHTML = MARKUP",
+}
+
+
+def _shows(app: App, tab: str, value: str) -> set[str]:
+    """Which answers show the value of a field; in the picture it is all that is blue."""
+    _, _, colours = _colours(base64.b64decode(app.agent("screenshot", tab, scale=0.5)["data"]))
+    blue = sum(count for (r, _g, b), count in colours.items() if b > r + 100)
+    said = {command for command in ("read", "text") if value in app.agent(command, tab)["content"]}
+    return said | ({"picture"} if blue else set())
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("kind", KINDS)
+def test_no_way_to_name_a_field_shows_what_a_secret_one_holds(app: App, kind: str, place: str) -> None:
+    url = "https://form.fixture.example/more"
+    tab = app.agent("open", url=url)["id"]
+    name, token, value = KINDS[kind]
+    wrong = {}
+    for way, element in itertools.product(NAMINGS, ELEMENTS):
+        called = {"name": name.replace(" ", "_"), "autocomplete": token}.get(way, name)
+        before, more, after = (part.format(called) for part in NAMINGS[way])
+        html = before + ELEMENTS[element].format(value=value, more=more, style=WIDE) + after
+        assert app.script(url, f"{{ {PLACES[place].replace('MARKUP', json.dumps(html))}; 1 }}") == 1
+        shows = _shows(app, tab, value)
+        if kind == "town" and place != "frame":
+            shows ^= {"picture", "read"}  # both must show it, and `text` may
+            shows -= {"text"} if element == "contenteditable" else set()
+        if shows:
+            wrong[way, element] = shows
+    assert wrong == {}
+
+
+@pytest.mark.parametrize("name", DOUBTS)
+def test_in_doubt_what_a_field_holds_is_left_out_and_the_rest_of_the_page_is_not(app: App, name: str) -> None:
+    tab = app.agent("open", url=f"https://form.fixture.example/doubt-{name}")["id"]
+    assert _shows(app, tab, NUMBER if "a-card-" in name else KEPT) == set()
+    for command in ("read", "text"):
+        content = app.agent(command, tab)["content"]
+        assert [part for part in ("Above it", "Below it", "wren", "47") if part not in content] == [], command
 
 
 def test_scrolling_moves_the_page_or_the_box_and_a_ref_ends_with_its_page(app: App) -> None:
