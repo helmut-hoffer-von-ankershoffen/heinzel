@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_doing",
     "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_now",
     "heinzel.modules.heinzel._turn_stop",
@@ -27,6 +28,7 @@ from heinzel.kernel import Emit, Kernel, exposed
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
+from heinzel.modules.heinzel._turn_doing import THINKS, Doing, doing_of
 from heinzel.modules.heinzel._turn_done import UNNAMED
 from heinzel.modules.heinzel._turn_now import SAY
 from heinzel.modules.heinzel._turn_stop import stop_wanted
@@ -149,6 +151,12 @@ class Titles:
         """Without a kernel only the turn's own tools have words."""
         self._kernel = kernel
         self._operations: dict[str, str] | None = None
+        self._reads: frozenset[str] = frozenset()
+
+    def picture(self, name: str) -> Doing:
+        """Which picture stands for the activity name `name`."""
+        self._summaries()
+        return doing_of(name, only_reads=name in self._reads)
 
     def __call__(self, name: str) -> str:
         """The words for the activity name `name`: hz's own or an operation's title, never the name itself."""
@@ -162,10 +170,12 @@ class Titles:
             self._operations = {}
             if self._kernel is not None:
                 with contextlib.suppress(HeinzelError):  # words are never worth a failed turn
-                    self._operations = {
-                        activity_name(f"mcp__hz__{item.name}"): item.operation.summary.rstrip(". ")
+                    offered = {
+                        activity_name(f"mcp__hz__{item.name}"): item.operation
                         for item in exposed(self._kernel, "mcp-stdio")
                     }
+                    self._operations = {name: each.summary.rstrip(". ") for name, each in offered.items()}
+                    self._reads = frozenset(name for name, each in offered.items() if each.read_only)
         return self._operations
 
 
@@ -181,6 +191,9 @@ def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, 
 
     def tell(step: int, name: str, writes: bool) -> None:
         with contextlib.suppress(Exception):  # nobody looks any more: the turn goes on
+            emit("doing", {"turn": turn, "kind": titles.picture(name) if name else "think"})
+            if name == THINKS:
+                return  # it is no step, so the line keeps its number
             emit("step", {"turn": turn, "step": step, "title": titles(name) if name else "", "writes": writes})
 
     return tell
@@ -225,6 +238,21 @@ def seconds_since(events: Iterable[SessionEvent], turn: str, now: datetime | Non
     return max(0, int(((now or datetime.now(UTC)) - began).total_seconds())) if began is not None else None
 
 
+def _picture_now(events: Iterable[SessionEvent], turn: str, titles: Titles) -> Doing:
+    """The picture of the newest call that has no end yet; none runs while the model thinks."""
+    runs: dict[str, str] = {}
+    for event in events:
+        name = event.data.get("tool")
+        if event.kind != "interactive.tool" or event.turn != turn or event.key is None or not isinstance(name, str):
+            continue
+        call = event.key.rsplit("-", 1)[0]
+        if event.data.get("status") in {"completed", "failed", "denied"}:
+            runs.pop(call, None)
+        else:
+            runs[call] = name
+    return titles.picture(list(runs.values())[-1]) if runs else "think"
+
+
 def where_it_stands(events: list[SessionEvent], turn: str, titles: Titles) -> dict[str, Any]:
     """What a running turn's state says beside its status: how long, which step, and whether it is being stopped."""
     steps = turn_steps(events, turn, titles, running=True)
@@ -233,6 +261,7 @@ def where_it_stands(events: list[SessionEvent], turn: str, titles: Titles) -> di
         "seconds": seconds_since(events, turn),
         "step": len(steps),
         "doing": steps[-1].title if steps else "",
+        "doing_kind": _picture_now(events, turn, titles),
         "stopping": stop_wanted(events, turn) is True,
     }
 

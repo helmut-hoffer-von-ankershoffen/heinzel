@@ -25,6 +25,7 @@ function walk(event: KeyboardEvent<HTMLElement>) {
   // A key pressed in a control inside the message (a link, a button) stays that control's.
   if (event.target !== event.currentTarget) return;
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  if (event.altKey) return; // from section to section (useChatTime)
   const rows = [...(event.currentTarget.closest("[data-message-speaker]")?.parentElement?.querySelectorAll(ROW) ?? [])];
   const next = rows[rows.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1)];
   if (next instanceof HTMLElement) {
@@ -44,6 +45,7 @@ export function MessageTime({
   foot,
   under,
   open = false,
+  above,
   children,
 }: {
   at?: string | null;
@@ -57,6 +59,8 @@ export function MessageTime({
   under?: ReactNode;
   /** The row shows whatever the pointer does, as while it says something. */
   open?: boolean;
+  /** The line of a section that begins here (chat/time/SectionLine): it has the time already. */
+  above?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -79,8 +83,11 @@ export function MessageTime({
       aria-describedby={at ? id : undefined}
       data-message-time-row=""
       className={cn(
-        "relative min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        own ? cn("flex flex-col items-end gap-1", ROW_ROOM) : TIME_ROOM,
+        "relative min-h-11 rounded-lg [&:has(>[data-section-line])>[data-message-time]]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        own
+          ? // The line of a section stands in the space before the message: under it is the room of its row.
+            cn("flex flex-col items-end gap-1 [&>[data-section-line]]:-top-4", ROW_ROOM)
+          : TIME_ROOM,
       )}
       onPointerEnter={(event) => event.pointerType === "mouse" && setHover(true)}
       onPointerLeave={() => setHover(false)}
@@ -120,6 +127,7 @@ export function MessageTime({
           {fullMoment(at, zone)}
         </time>
       )}
+      {above}
       {shown && at && !own && (
         <span
           aria-hidden="true"

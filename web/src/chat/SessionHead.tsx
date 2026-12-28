@@ -24,7 +24,7 @@ export function SessionHead({ chat }: { chat: DurableChat }) {
     ownWaits,
     query,
     sessionId,
-    setSearchOpen,
+    openSearch,
     stopping,
     work,
   } = chat;
@@ -42,7 +42,7 @@ export function SessionHead({ chat }: { chat: DurableChat }) {
         schedule={query.data?.schedule?.status ?? "none"}
         inside={inside}
         nameButton={nameButton}
-        onSearch={() => setSearchOpen(true)}
+        onSearch={openSearch && (() => openSearch())}
         onClose={onClose}
       />
       <SmallInside of={inside} sessionId={sessionId} name={heinzelName} />

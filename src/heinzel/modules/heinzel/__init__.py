@@ -51,6 +51,7 @@ from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._between_operations import register_between_operations
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
 from heinzel.modules.heinzel._change_operations import register_change_operations
+from heinzel.modules.heinzel._chat_time_operations import register_chat_time_operations
 from heinzel.modules.heinzel._coming import register_coming_operations
 from heinzel.modules.heinzel._command_operations import register_command_operations
 from heinzel.modules.heinzel._crew_net_operations import register_crew_net_operations
@@ -234,6 +235,7 @@ register_takeover_operations(module)
 register_topic_operations(module)
 register_crew_net_operations(module)
 register_inside_operations(module)
+register_chat_time_operations(module)
 register_note_operations(module)
 register_note_changes(module)
 register_skill_operations(module)

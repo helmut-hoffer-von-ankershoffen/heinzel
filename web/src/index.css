@@ -407,6 +407,285 @@ body {
   }
 }
 
+/* The Heinzelmännchen at what it does while one waits for its answer (HeinzelAtWork.tsx). Each moving part is an element
+   of its own and moves by transform and opacity alone. Standing still it is a whole picture: so it is for whoever wants
+   no motion, and between two moves on long work. */
+.hz-at-work {
+  position: relative;
+  display: block;
+  width: 2.875rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+}
+.hz-at-work-self,
+.hz-at-work-self > svg {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 2.125rem;
+  height: 2.125rem;
+}
+.hz-at-work-self {
+  transform-origin: 50% 100%;
+}
+.hz-at-work-prop {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.hz-at-work-dot {
+  position: absolute;
+  border-radius: 9999px;
+  background: currentColor;
+}
+.hz-at-work-dot-1 {
+  right: 0.625rem;
+  bottom: 1rem;
+  width: 0.1875rem;
+  height: 0.1875rem;
+}
+.hz-at-work-dot-2 {
+  right: 0.375rem;
+  bottom: 1.3125rem;
+  width: 0.25rem;
+  height: 0.25rem;
+}
+.hz-at-work-dot-3 {
+  right: 0;
+  bottom: 1.6875rem;
+  width: 0.375rem;
+  height: 0.375rem;
+}
+.hz-at-work-helper {
+  position: absolute;
+  bottom: 0;
+  width: 1rem;
+  height: 1rem;
+}
+.hz-at-work-helper-1 {
+  right: 0.5rem;
+}
+.hz-at-work-helper-2 {
+  right: -0.25rem;
+}
+.hz-at-work-pencil {
+  right: -0.125rem;
+  bottom: 0.25rem;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.hz-at-work-written {
+  transform-origin: 30% 50%;
+}
+.hz-at-work-hammer {
+  transform-origin: 50% 95%;
+  transform: rotate(18deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hz-at-work[data-moves]
+    :is(.hz-at-work-self, .hz-at-work-eyes, .hz-at-work-prop, .hz-at-work-dot, .hz-at-work-helper) {
+    /* Drawn some twelve times a second, as a drawn film is: between two of them the page has nothing to do. */
+    animation: 1.6s steps(5) infinite;
+  }
+  .hz-at-work[data-moves][data-picture="goes"] .hz-at-work-self {
+    animation: hz-hops 0.45s ease-out 1;
+  }
+  .hz-at-work[data-moves] .hz-at-work-letter {
+    animation-name: hz-letter-goes;
+    animation-duration: 1.2s;
+  }
+  .hz-at-work[data-moves][data-picture="think"] .hz-at-work-self {
+    animation-name: hz-head-leans;
+    animation-timing-function: steps(12);
+    animation-duration: 3.2s;
+  }
+  .hz-at-work[data-moves] .hz-at-work-dot {
+    animation-name: hz-dot-rises;
+  }
+  .hz-at-work[data-moves] .hz-at-work-dot-2 {
+    animation-delay: 0.2s;
+  }
+  .hz-at-work[data-moves] .hz-at-work-dot-3 {
+    animation-delay: 0.4s;
+  }
+  .hz-at-work[data-moves]:is([data-picture="read"], [data-picture="write"]) .hz-at-work-eyes {
+    animation-name: hz-eyes-read;
+    animation-timing-function: steps(10);
+  }
+  .hz-at-work[data-moves] .hz-at-work-book {
+    animation-name: hz-book-nods;
+    animation-duration: 3.2s;
+  }
+  .hz-at-work[data-moves][data-picture="search"] .hz-at-work-eyes,
+  .hz-at-work[data-moves] .hz-at-work-glass {
+    animation-name: hz-looks-round;
+    animation-timing-function: steps(8);
+    animation-duration: 2.4s;
+  }
+  .hz-at-work[data-moves] .hz-at-work-pencil {
+    animation-name: hz-pencil-writes;
+    animation-timing-function: steps(2);
+  }
+  .hz-at-work[data-moves] .hz-at-work-written {
+    animation-name: hz-line-grows;
+    animation-timing-function: steps(12);
+  }
+  .hz-at-work[data-moves] .hz-at-work-hammer {
+    animation-name: hz-hammer-hits;
+  }
+  .hz-at-work[data-moves][data-picture="work"] .hz-at-work-self {
+    animation-name: hz-body-dips;
+  }
+  .hz-at-work[data-moves] .hz-at-work-hourglass {
+    animation-name: hz-glass-turns;
+    animation-duration: 3.2s;
+  }
+  .hz-at-work[data-moves] .hz-at-work-helper {
+    animation-name: hz-hops;
+  }
+  .hz-at-work[data-moves] .hz-at-work-helper-2 {
+    animation-delay: 0.8s;
+  }
+}
+@keyframes hz-hops {
+  0%,
+  40%,
+  100% {
+    transform: translateY(0);
+  }
+  20% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes hz-letter-goes {
+  0% {
+    transform: translate(-6px, 3px) scale(0.7);
+    opacity: 0;
+  }
+  35% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    transform: translate(6px, -8px);
+    opacity: 0;
+  }
+}
+@keyframes hz-head-leans {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  50% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes hz-dot-rises {
+  0%,
+  70%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes hz-eyes-read {
+  0%,
+  100% {
+    transform: translate(-0.75px, 0.5px);
+  }
+  75% {
+    transform: translate(1.25px, 0.5px);
+  }
+}
+@keyframes hz-book-nods {
+  0%,
+  80%,
+  100% {
+    transform: rotate(0);
+  }
+  90% {
+    transform: rotate(-7deg) translateY(-1px);
+  }
+}
+@keyframes hz-looks-round {
+  0%,
+  100% {
+    transform: translate(-1.5px, 0.5px);
+  }
+  30% {
+    transform: translate(1.25px, -1px);
+  }
+  60% {
+    transform: translate(1px, 1px);
+  }
+}
+@keyframes hz-pencil-writes {
+  0%,
+  100% {
+    transform: translate(-6px, 0);
+  }
+  12%,
+  36%,
+  60% {
+    transform: translate(-3px, -1px);
+  }
+  24%,
+  48%,
+  72% {
+    transform: translate(-1px, 0.5px);
+  }
+  80% {
+    transform: translate(1px, 0);
+  }
+}
+@keyframes hz-line-grows {
+  0% {
+    transform: scaleX(0.1);
+  }
+  80%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+@keyframes hz-hammer-hits {
+  0%,
+  60%,
+  100% {
+    transform: rotate(18deg);
+  }
+  20%,
+  50% {
+    transform: rotate(-28deg);
+  }
+}
+@keyframes hz-body-dips {
+  0%,
+  45%,
+  75%,
+  100% {
+    transform: translateY(0);
+  }
+  58% {
+    transform: translateY(1px);
+  }
+}
+@keyframes hz-glass-turns {
+  0%,
+  70% {
+    transform: rotate(0);
+  }
+  85%,
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
 /* A complete repeated strip, never a wrapping pair of zones. Pause the whole strip while reading or focusing it. */
 .hz-ticker {
   overflow: hidden;

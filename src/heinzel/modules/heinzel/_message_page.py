@@ -5,14 +5,19 @@ modules, and these names are in none of those (ADR 0180).
 """
 
 import base64
+import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
-from heinzel import HeinzelError, SessionEvent
+from heinzel import HeinzelError, SessionEvent, SessionRead
 from heinzel.spec._model import BaseModel
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._session_protocol import SessionRepository
 
 MAX_CURSOR = 1024
 INVALID_CURSOR = "This message cursor belongs to a different conversation or is invalid; reopen the session"
@@ -47,6 +52,15 @@ class EarlierCursor(BaseModel):
     v: Literal[3] = 3
     session_id: str
     before: int = Field(gt=0)
+
+
+@dataclass(frozen=True, slots=True)
+class Around:
+    """The page around a message: where a chat is opened to go back in time (ADR 0234). No client carries it."""
+
+    place: int
+    before: int
+    """How many messages stand above it, so that whoever comes there sees what it was about."""
 
 
 type Cursor = LaterCursor | SearchJumpCursor | EarlierCursor
@@ -93,7 +107,48 @@ class MessagePage:
     later: str | None
 
 
-def message_page(session_id: str, messages: Sequence[SessionEvent], cursor: Cursor | None, limit: int) -> MessagePage:
+def message_around(messages: Sequence[SessionEvent], around: int | datetime) -> int | None:
+    """The number of the message a number or a moment means: that one or the next, else the newest; None in no talk."""
+    if isinstance(around, datetime):
+        meant = (event.seq for event in messages if event.ts >= around)
+    else:
+        meant = (event.seq for event in messages if event.seq >= around)
+    return next(meant, messages[-1].seq if messages else None)
+
+
+def position(
+    session_id: str, cursor: str | None, repository: "SessionRepository", journal: SessionRead
+) -> Cursor | None:
+    """Where a page is read from, if the cursor is one of this conversation; None: at its end.
+
+    Raises:
+        HeinzelError: If the cursor is another conversation's, stands behind the end or no longer fits the journal.
+    """
+    if cursor is None:
+        return None
+    place, events, hashes = place_in(session_id, cursor), journal.events, journal.hashes
+    if isinstance(place, SearchJumpCursor):
+        storage = hashlib.sha256(repository.search_storage_id.encode()).hexdigest()
+        if (
+            place.owner != repository.principal_id
+            or place.storage != storage
+            or place.target > place.high
+            or place.high > len(events)
+            or len(hashes) != len(events)
+            or hashes[place.high - 1] != place.high_hash
+            or events[place.target - 1].seq != place.target
+            or events[place.target - 1].kind not in {"message.accepted", "message.replied"}
+        ):
+            raise HeinzelError(INVALID_CURSOR)
+    elif (place.before if isinstance(place, EarlierCursor) else place.after) > (events[-1].seq if events else 0):
+        msg = "This message cursor is ahead of the committed conversation; reopen the session"
+        raise HeinzelError(msg)
+    return place
+
+
+def message_page(
+    session_id: str, messages: Sequence[SessionEvent], cursor: Cursor | Around | None, limit: int
+) -> MessagePage:
     """The page `cursor` leads to; without one the newest messages, where a conversation is read and goes on.
 
     Raises:
@@ -112,6 +167,10 @@ def message_page(session_id: str, messages: Sequence[SessionEvent], cursor: Curs
         case SearchJumpCursor(target=target):
             first = sum(event.seq < target for event in messages)
             end = first + limit
+        case Around(place=place, before=before):
+            at = min(sum(event.seq < place for event in messages), max(0, len(messages) - 1))
+            end = min(len(messages), max(0, at - before) + limit)
+            first = max(0, end - limit)
     page = messages[first:end]
     if not page:
         return MessagePage(page, None, None)

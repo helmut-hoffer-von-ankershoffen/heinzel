@@ -29,7 +29,7 @@ from heinzel.modules.heinzel._rewind_models import AwayTime, RewoundTalk
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
-    from heinzel.modules.heinzel._message_page import Cursor, MessagePage
+    from heinzel.modules.heinzel._message_page import Around, Cursor, MessagePage
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 REWOUND: Final = "talk.rewound"
@@ -103,7 +103,7 @@ def said_still(events: Sequence[SessionEvent]) -> Sequence[SessionEvent]:
 
 
 def page_still_said(
-    session: str, events: Sequence[SessionEvent], kinds: Collection[str], place: "Cursor | None", limit: int
+    session: str, events: Sequence[SessionEvent], kinds: Collection[str], place: "Cursor | Around | None", limit: int
 ) -> "MessagePage":
     """The page of what counts, of these `kinds`, that `place` leads to; without one its end.
 

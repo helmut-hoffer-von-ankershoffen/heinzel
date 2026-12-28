@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.heinzel._autonomous_schedule",
     "heinzel.modules.heinzel._chat_sent",
+    "heinzel.modules.heinzel._chat_time_operations",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_operations",
     "heinzel.modules.heinzel._connected_read_set_reviews",
@@ -63,6 +64,7 @@ from heinzel.modules.heinzel._autonomous_schedule import (
     ScheduleReviewView,
 )
 from heinzel.modules.heinzel._chat_sent import register_chat
+from heinzel.modules.heinzel._chat_time_operations import register_session_page
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_operations import (
     register_connected_read_operations,
@@ -842,18 +844,7 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
         return service.new_chat(request_id, name, appearance)
 
     register_session_list(module)
-
-    @module.operation(private=True, audience="everyday")
-    def session(
-        service: SessionCrud,
-        session_id: Identity,
-        cursor: Annotated[
-            str | None, Field(description="A page's earlier_cursor or next_cursor; none: the newest.", max_length=1024)
-        ] = None,
-        limit: Annotated[int, Field(description="The most messages returned in this page.", ge=1, le=200)] = 50,
-    ) -> SessionSnapshot:
-        """Open one durable Heinzel at its newest messages, or at an older page, even during an active turn."""
-        return service.snapshot(session_id, cursor=cursor, limit=limit)
+    register_session_page(module)
 
     @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
     def profile(  # noqa: PLR0913 - flat private HTTP body binds request identity and optimistic profile revision

@@ -210,6 +210,48 @@ describe("the line of what it does", () => {
   });
 });
 
+describe("its picture", () => {
+  const work: Work = { requestId: "a", turn: null, step: 0, title: "", began: Date.now() };
+  const shows = () => document.querySelector("[data-picture]")?.getAttribute("data-picture");
+  const said = () => document.querySelector("[data-doing]")?.textContent;
+  const draw = (now: Work, stopping = false) => (
+    <WorkingLine sessionId={helmi} name="Helmi" work={now} stopping={stopping} />
+  );
+  const heard = (now: Work, event: string, data: Record<string, unknown>) => workAfter(now, { event, data }) ?? now;
+
+  it("belongs to the step that really runs, and never says something else than the words beside it", () => {
+    vi.useFakeTimers();
+    mockApi({ ...base });
+    const view = render(draw({ ...work, title: "Sending…" }));
+    expect(shows()).toBe("goes");
+    view.rerender(draw(work));
+    expect([shows(), said()]).toEqual(["think", "Thinking"]);
+    let now = heard(heard(work, "doing", { kind: "search" }), "step", { step: 1, title: "Search the web" });
+    view.rerender(draw(now));
+    expect([shows(), said()]).toEqual(["search", "Search the web"]);
+    // Back at once: the step is still seen for a moment, then the model thinks.
+    now = heard(now, "doing", { kind: "think" });
+    view.rerender(draw(now));
+    expect([shows(), said()]).toEqual(["search", "Search the web"]);
+    act(() => void vi.advanceTimersByTime(700));
+    expect([shows(), said()]).toEqual(["think", "Thinking"]);
+    now = heard(now, "text", { text: "It" });
+    view.rerender(draw(now));
+    expect([shows(), said()]).toEqual(["write", "Writing the answer"]);
+    view.rerender(draw(now, true));
+    expect([shows(), said()]).toEqual(["wait", "Stopping…"]);
+  });
+
+  it("works, when hz does not say what kind of step it is, or says one this page does not know", () => {
+    mockApi({ ...base });
+    const now = heard(work, "step", { step: 1, title: "Read a letter" });
+    const view = render(draw(now));
+    expect(shows()).toBe("work");
+    view.rerender(draw(heard(now, "doing", { kind: "sings" })));
+    expect(shows()).toBe("work");
+  });
+});
+
 describe("its clock and its words", () => {
   const work: Work = { requestId: "a", turn: null, step: 0, title: "", began: 1_000_000 };
 

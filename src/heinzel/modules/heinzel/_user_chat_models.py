@@ -53,6 +53,10 @@ class UserTurnState(BaseModel):
         default=0, ge=0, description="The number of the step a running turn is at; zero before its first."
     )
     doing: str = Field(default="", description="What that step does, in the operation's own words.")
+    doing_kind: str = Field(
+        default="",
+        description="Which picture stands for it: think, read, search, write, work, wait or helpers; empty at rest.",
+    )
     stopping: bool = Field(default=False, description="The person has stopped it and it is about to end.")
     waits_for: str | None = Field(
         default=None,

@@ -44,7 +44,8 @@ type Props = {
   inside: InsideControl;
   /** The button with the name, whose menu opens the search. */
   nameButton: RefObject<HTMLButtonElement | null>;
-  onSearch: () => void;
+  /** Absent where the chat can't be searched from here. */
+  onSearch?: () => void;
   onClose: () => void;
   /** Switching is held while a profile save is in flight, as the old "Back to chat" was. */
   locked?: boolean;
@@ -324,15 +325,17 @@ export function HeinzelHeader({
           <NeighbourRows />
         </ul>
         <hr className="my-1 border-border" />
-        <MenuRow
-          icon={Search}
-          onClick={() => {
-            setSwitchOpen(false);
-            onSearch();
-          }}
-        >
-          {t("head.search")}
-        </MenuRow>
+        {onSearch && (
+          <MenuRow
+            icon={Search}
+            onClick={() => {
+              setSwitchOpen(false);
+              onSearch();
+            }}
+          >
+            {t("head.search")}
+          </MenuRow>
+        )}
         <MenuRow
           icon={Plus}
           onClick={() => {

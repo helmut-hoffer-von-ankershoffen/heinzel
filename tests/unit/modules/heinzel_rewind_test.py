@@ -11,6 +11,8 @@ from heinzel.kernel import McpChatSessions
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _rewind
+from heinzel.modules.heinzel._chat_find import ChatQuestion, find
+from heinzel.modules.heinzel._chat_times import times_of
 from heinzel.modules.heinzel._data_journal import ASKED, note, press, questions
 from heinzel.modules.heinzel._history_fts import indexed_search
 from heinzel.modules.heinzel._history_search import HistorySearchRequest, search_history
@@ -95,6 +97,21 @@ def test_undo_brings_all_of_it_back_until_something_new_is_written(three):
     with pytest.raises(HeinzelError, match="written something new"):
         three.back.undo(again.rewind_id)
     assert shown(three) == ["turn-0", "turn-4"]
+
+
+def test_going_back_in_time_leads_only_to_what_still_counts(three):
+    """The page around a place, the days and the search of the person (ADR 0234) know nothing of what went."""
+    there = {each.id: each for each in three.crud.snapshot(three.session).messages if each.role == "user"}
+    three.back.to("turn-1", look=False)
+    last = three.crud.snapshot(three.session).messages[-1].seq
+    for around in (there["turn-2"].seq, there["turn-2"].at):
+        page = three.crud.snapshot(three.session, around=around)
+        assert [each.id for each in page.messages if each.role == "user"] == ["turn-0"]
+        assert page.place == last, "the newest that counts, for the one meant is gone"
+    times = times_of(three.crud, three.session, "UTC")
+    assert (times.last, sum(day.said for day in times.days)) == (last, 1)
+    assert find(three.crud, ChatQuestion(session_id=three.session, words="message 2")).total == 0
+    assert find(three.crud, ChatQuestion(session_id=three.session, words="message 0")).places == [there["turn-0"].seq]
 
 
 def test_the_same_press_twice_goes_back_once(three):

@@ -622,6 +622,7 @@ class SessionSnapshot(BaseModel):
         description="What of the talk its person went back from; absent while all of it counts.",
         exclude_if=lambda value: value is None,
     )
+    place: int | None = Field(default=None, ge=1, description="The message asked for.", exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def one_identity(self) -> "SessionSnapshot":

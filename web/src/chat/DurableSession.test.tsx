@@ -2470,38 +2470,44 @@ it("holds source review while the reply is unsettled", async () => {
   await waitFor(() => expect(prepare).toBeEnabled());
 });
 
-it("opens and highlights a search match beyond the loaded conversation page", async () => {
+const found = (session: string, place: number, text: string, places = [place]) => ({
+  hits: [{ session_id: session, place, at: "2026-05-04T12:00:00Z", who: "person", run: "", text, marks: [] }],
+  ...{ total: 1, places, looked: 9, gone: 0 },
+});
+const oldPlace = (request: Request) =>
+  new URL(request.url).searchParams.get("place") === "154"
+    ? { ...snapshot, place: 154, messages: [{ id: "old", seq: 154, role: "user", text: "Old matching message" }] }
+    : { ...snapshot, earlier_cursor: "earlier" };
+
+it("shows a search match beyond the loaded conversation page while one types", async () => {
   const { calls } = mockApi({
     ...shell,
     "/api/system/config/show": historySearchConfig(),
-    "/api/heinzel/session": (request: Request) =>
-      new URL(request.url).searchParams.get("cursor") === "anchored-jump"
-        ? { ...snapshot, messages: [{ id: "old", seq: 154, role: "user", text: "Old matching message" }] }
-        : { ...snapshot, earlier_cursor: "earlier" },
-    "/api/heinzel/indexed-conversation-search": () => ({
-      session_id: sessionId,
-      items: [{ id: "old", seq: 154, text: "Old matching message", at: "2026-05-04T12:00:00Z" }],
-      jump_cursors: ["anchored-jump"],
-      next_cursor: null,
-      mode: "trigram",
-      completeness: "unknown",
-    }),
+    "/api/heinzel/session": oldPlace,
+    "/api/heinzel/chat-find": () => found(sessionId, 154, "Old matching message"),
   });
   renderAt(`/heinzel?chat=${sessionId}`);
   const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
   await panel.findByText("Hello");
   await searchThisChat();
   const search = within(panel.getByRole("search", { name: "Search Heinzel chats" }));
-  fireEvent.change(search.getByLabelText("Search messages"), { target: { value: "matching" } });
-  fireEvent.click(search.getByRole("button", { name: "Search" }));
-  fireEvent.click(await search.findByRole("button", { name: /Old matching message/ }));
+  const field = search.getByLabelText("Search messages");
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: "matching" } });
   await waitFor(() => expect(panel.getByText("Search result")).toBeInTheDocument());
   expect(panel.getByText("Search result").parentElement).toHaveTextContent("Old matching message");
-  // The message has a stable anchor, is focused, and the search field is closed.
-  const anchor = panel.getByText("Old matching message").closest("#message-154");
-  expect(anchor).toHaveFocus();
+  expect(search.getByRole("status")).toHaveTextContent("1 of 1");
+  // The keyboard stays with the search, and goes to the message once it is closed.
+  expect(field).toHaveFocus();
+  fireEvent.keyDown(field, { key: "Escape" });
   expect(panel.queryByRole("search")).not.toBeInTheDocument();
-  expect(calls.some((request) => new URL(request.url).searchParams.get("cursor") === "anchored-jump")).toBe(true);
+  expect(panel.getByText("Old matching message").closest("#message-154")).toHaveFocus();
+  const asked = await calls
+    .find((request) => request.url.includes("chat-find"))
+    ?.clone()
+    .json();
+  expect(asked.question).toMatchObject({ session_id: sessionId, words: "matching", who: null, files: false });
+  expect(calls.some((request) => request.url.includes("matching"))).toBe(false);
   // It is an older place, and one press leads back to the end.
   expect(panel.getByText("You are reading older messages.")).toBeInTheDocument();
   expect(panel.queryByText("Hello")).not.toBeInTheDocument();
@@ -2510,23 +2516,13 @@ it("opens and highlights a search match beyond the loaded conversation page", as
   expect(panel.queryByText("You are reading older messages.")).not.toBeInTheDocument();
 });
 
-it("focuses a jumped-to message once per jump, returns focus to the name on Escape", async () => {
+it("gives the focus back after a search, and leaves it in the composer when the chat is read anew", async () => {
   const client = queryClient();
   mockApi({
     ...shell,
     "/api/system/config/show": historySearchConfig(),
-    "/api/heinzel/session": (request: Request) =>
-      new URL(request.url).searchParams.get("cursor") === "anchored-jump"
-        ? { ...snapshot, messages: [{ id: "old", seq: 154, role: "user", text: "Old matching message" }] }
-        : snapshot,
-    "/api/heinzel/indexed-conversation-search": () => ({
-      session_id: sessionId,
-      items: [{ id: "old", seq: 154, text: "Old matching message", at: "2026-05-04T12:00:00Z" }],
-      jump_cursors: ["anchored-jump"],
-      next_cursor: null,
-      mode: "trigram",
-      completeness: "unknown",
-    }),
+    "/api/heinzel/session": oldPlace,
+    "/api/heinzel/chat-find": () => found(sessionId, 154, "Old matching message"),
   });
   sessionStorage.setItem("hz.token", "test-token");
   const router = createMemoryRouter(routes, { initialEntries: [`/heinzel?chat=${sessionId}`] });
@@ -2541,14 +2537,9 @@ it("focuses a jumped-to message once per jump, returns focus to the name on Esca
   fireEvent.keyDown(panel.getByLabelText("Search messages"), { key: "Escape" });
   expect(panel.queryByRole("search")).not.toBeInTheDocument();
   expect(more).toHaveFocus();
-  const jump = async () => {
-    await searchThisChat();
-    fireEvent.change(panel.getByLabelText("Search messages"), { target: { value: "matching" } });
-    fireEvent.click(panel.getByRole("button", { name: "Search" }));
-    fireEvent.click(await panel.findByRole("button", { name: /Old matching message/ }));
-  };
-  await jump();
-  await waitFor(() => expect(document.getElementById("message-154")).toHaveFocus());
+  await searchThisChat();
+  fireEvent.change(panel.getByLabelText("Search messages"), { target: { value: "matching" } });
+  await waitFor(() => expect(document.getElementById("message-154")).toBeInTheDocument());
   // A refresh of the conversation does not take focus away from the composer.
   const composer = panel.getByLabelText(/^Message /);
   composer.focus();
@@ -2556,12 +2547,28 @@ it("focuses a jumped-to message once per jump, returns focus to the name on Esca
     await client.invalidateQueries({ queryKey: ["heinzel", "session"] });
   });
   expect(composer).toHaveFocus();
-  // Jumping to the same message again focuses it again.
-  await jump();
-  await waitFor(() => expect(document.getElementById("message-154")).toHaveFocus());
 });
 
-it("opens an owner-search match in its exact helper without confirming any action", async () => {
+it("opens the search with Cmd+F in the chat, and leaves it to the browser elsewhere and the second time", async () => {
+  mockApi({ ...shell, "/api/heinzel/session": () => snapshot });
+  renderAt(`/heinzel?chat=${sessionId}`);
+  const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
+  await panel.findByText("Hello");
+  const press = (node: Element) => !fireEvent.keyDown(node, { key: "f", metaKey: true });
+  (document.activeElement as HTMLElement | null)?.blur();
+  expect(press(document.body)).toBe(false);
+  expect(panel.queryByRole("search")).not.toBeInTheDocument();
+  const composer = panel.getByLabelText(/^Message /);
+  composer.focus();
+  expect(press(composer)).toBe(true);
+  const field = panel.getByLabelText("Search messages");
+  expect(field).toHaveFocus();
+  expect(press(field)).toBe(false);
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(composer).toHaveFocus();
+});
+
+it("opens a match in another Heinzel's chat without confirming any action", async () => {
   const target = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
   const { calls } = mockApi({
     ...shell,
@@ -2577,14 +2584,7 @@ it("opens an owner-search match in its exact helper without confirming any actio
           }
         : snapshot;
     },
-    "/api/heinzel/search-agent-conversations": () => ({
-      status: "results",
-      session_id: target,
-      items: [{ seq: 9, text: "Other private match", at: "2026-05-04T12:00:00Z" }],
-      jump_cursors: ["owner-match"],
-      next_cursor: null,
-      completeness: "unknown",
-    }),
+    "/api/heinzel/chat-find": () => found(target, 9, "Other private match", []),
   });
   sessionStorage.setItem("hz.token", "test-token");
   const router = createMemoryRouter(routes, {
@@ -2601,9 +2601,9 @@ it("opens an owner-search match in its exact helper without confirming any actio
   await panel.findByText("Hello");
   await searchThisChat();
   const search = within(panel.getByRole("search", { name: "Search Heinzel chats" }));
-  fireEvent.click(search.getByRole("radio", { name: "All Heinzels" }));
+  fireEvent.click(search.getByRole("button", { name: "Who, when and where" }));
+  fireEvent.click(search.getByRole("button", { name: "All Heinzels" }));
   fireEvent.change(search.getByLabelText("Search messages"), { target: { value: "match" } });
-  fireEvent.click(search.getByRole("button", { name: "Search" }));
   fireEvent.click(await search.findByRole("button", { name: /Other private match/ }));
   await waitFor(() => expect(panel.getByText("Search result").parentElement).toHaveTextContent("Other private match"));
   // The old review links landed inside the first Heinzel; the jump takes the large view along to the one whose chat it
@@ -2611,18 +2611,8 @@ it("opens an owner-search match in its exact helper without confirming any actio
   await waitFor(() => expect(router.state.location.pathname).toBe(`/heinzel/${target}`));
   expect([...new URLSearchParams(router.state.location.search)]).toEqual([["chat", target]]);
   await waitFor(() => expect(router.state.location.state).toBeNull());
-  expect(
-    calls.some((request) => {
-      const url = new URL(request.url);
-      return (
-        url.pathname === "/api/heinzel/session" &&
-        url.searchParams.get("session_id") === target &&
-        url.searchParams.get("cursor") === "owner-match"
-      );
-    }),
-  ).toBe(true);
   expect(calls.filter((request) => request.method === "POST").map((request) => new URL(request.url).pathname)).toEqual([
-    "/api/heinzel/search-agent-conversations",
+    "/api/heinzel/chat-find",
   ]);
 });
 
@@ -2637,7 +2627,7 @@ it("keeps search closed until the menu at the name asks for it and ignores curso
   expect(
     calls.some((request) => {
       const url = new URL(request.url);
-      return url.pathname.includes("conversation-search") || url.searchParams.get("cursor") === "unexpected-cursor";
+      return url.pathname.includes("chat-find") || url.searchParams.get("cursor") === "unexpected-cursor";
     }),
   ).toBe(false);
 });

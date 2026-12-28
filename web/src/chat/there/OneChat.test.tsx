@@ -144,6 +144,11 @@ describe("a chat with a Heinzel on another computer", () => {
     expect(document.querySelector("[data-inside-view]")).toBeNull();
     expect(document.querySelector("[data-rewound]")).toBeNull();
     expect(chat.queryByRole("button", { name: "Rewind to before this message" })).not.toBeInTheDocument();
+    // Its days and its search are asked for where it lives, too.
+    await user.click(chat.getByRole("button", { name: "Nele, On birch. Switch Heinzel" }));
+    expect(await screen.findByRole("button", { name: "New Heinzel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search this chat" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
     await user.click(chat.getByText("About this answer"));
     expect(chat.getByText("Answered by")).toBeInTheDocument();
     expect(chat.queryByRole("button", { name: "Look at it" })).not.toBeInTheDocument();

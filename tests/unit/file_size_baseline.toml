@@ -6,8 +6,8 @@
 "src/heinzel/kernel/_kernel.py" = 952
 "src/heinzel/modules/heinzel/_connected_grants.py" = 917
 "src/heinzel/modules/heinzel/_service.py" = 1524
-"src/heinzel/modules/heinzel/_session_crud.py" = 1777
-"src/heinzel/modules/heinzel/_session_operations.py" = 1037
+"src/heinzel/modules/heinzel/_session_crud.py" = 1754
+"src/heinzel/modules/heinzel/_session_operations.py" = 1028
 "src/heinzel/modules/system/daemon/_service.py" = 1584
 "src/heinzel/modules/system/lifecycle/_service.py" = 1106
 "src/heinzel/modules/system/notify/_service.py" = 826
