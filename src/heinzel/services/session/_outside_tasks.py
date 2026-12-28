@@ -109,7 +109,7 @@ class Say(_Asked):
 
 
 class Stop(_Asked):
-    """Stop a task. What is done already stays."""
+    """Stop a task. What is done already stays; a change at a place that still waits for the person is taken back."""
 
     task: TaskId
 

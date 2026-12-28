@@ -372,7 +372,8 @@ def register_code_operations(module: Module) -> None:
             HeinzelError: If something is not as the card says, or it can't be sent.
         """
         _person_only(current)
-        from heinzel.modules.heinzel._command_operations import _hands  # noqa: PLC0415 - only for a press
+        # Only for a press. By its old name: a running hz that is updated in place has that module loaded already.
+        from heinzel.modules.heinzel._command_operations import _hands  # noqa: PLC0415 # pyright: ignore[reportPrivateUsage]
 
         try:
             _hands(kernel, service, current, session_id, starts=True)  # switched off since the card was made: no
