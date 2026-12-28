@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { posted, renderPage } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
-import { OutsideAgents } from "./OutsideAgents";
+import { CREW_LINE, CREW_LINE_FAR, OutsideAgents } from "./OutsideAgents";
 
 const larch = {
   agent: "here:Claude on larch",
@@ -70,7 +70,8 @@ it("is on at first and is switched off here", async () => {
   const here = await screen.findByRole("switch", { name: "Programs on this Mac" });
   expect(here).toBeChecked();
   expect(screen.getByRole("switch", { name: /Also agents with a token/ })).not.toBeChecked();
-  expect(screen.getByText(/hz system serve mcp --crew/)).toBeVisible();
+  expect(screen.getByText(CREW_LINE)).toBeVisible();
+  expect(screen.getByText(CREW_LINE_FAR)).toBeVisible();
   await userEvent.click(here);
   await waitFor(() => expect(screen.getByRole("switch", { name: "Programs on this Mac" })).not.toBeChecked());
   const [sent] = posted(calls, "/system/config/set");

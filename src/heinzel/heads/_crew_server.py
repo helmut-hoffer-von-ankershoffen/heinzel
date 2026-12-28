@@ -55,10 +55,10 @@ def mount(server: MCPServer, call: Call) -> None:
             description=tool.description,
             annotations=ToolAnnotations(read_only_hint=tool.looks, destructive_hint=False, idempotent_hint=tool.looks),
         )
-        _refuse_unknown(server, tool.name)
+        _take_only_known(server, tool.name)
 
 
-def _refuse_unknown(server: MCPServer, name: str) -> None:
+def _take_only_known(server: MCPServer, name: str) -> None:
     """Have the tool refuse what it does not take: the SDK drops it, and a task went to another Heinzel than meant."""
     tool = server._tool_manager.get_tool(name)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage] - the SDK has no other way
     if tool is not None:

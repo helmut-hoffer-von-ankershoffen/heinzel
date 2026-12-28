@@ -20,6 +20,8 @@ export const outside = {
   "outside.here": "Programs on this Mac",
   "outside.overHttp": "Also agents with a token, from the next start of hz",
   "outside.connect": "To connect Claude Code, run this once in a terminal:",
+  "outside.connectFar":
+    "On another Mac of yours run this one. In place of MAC goes the name by which ssh reaches this Mac without a password:",
   "outside.none": "None yet.",
   "outside.unavailable": "Couldn't load the agents. Reload to try.",
   "outside.unknown": "AI company not known",
