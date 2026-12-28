@@ -44,15 +44,19 @@ in a file alike. Somebody else's entry is never changed. Nothing is deleted for 
 looks for files or into one always counts as a stranger's words, and what the same answer changes after it is a card;
 so does a look at the entries themselves. The search for a free time does not: its answer is a fixed list of times,
 numbers and hz's own sentences, without a word of an entry, the name of a calendar or a connector's reason. What takes
-a time is asked with another tool. The answer of a tool that changes something holds hz's own words and the values the
-Heinzel just sent, never what the calendar or the files gave back: the line with the title is hz's own, above the
+a time is asked with another tool.
+
+The answer of a tool that changes something holds hz's own words and the values the
+Heinzel sent with that call, never what the calendar or the files gave back: the line with the title is hz's own, above the
 answer. When it holds words that neither the person nor the Heinzel wrote, the turn counts for later ones as one that
 heard a stranger. When a connector refuses, its reason may quote anything, so that counts as a stranger's words, too.
 
 **One request, one card.** What waits in one answer joins one card, at most ten steps, files before entries, so that
 an entry links the file which the same press makes. The card says every value of every step. Whatever mails somebody,
 takes something away or can be opened by others stands at its top in words of its own. The operation behind it refuses
-when its steps are not what the card says, and looks before each step whether the entry or file is still as shown. When
+when its steps are not what the card says, and looks before each step whether the entry or file is still as shown.
+
+When
 one fails, the card says what was done, with an Undo for each, and what was not. Each step is noted before it begins and
 after it ended, so a second press goes on where the first one stopped and does nothing twice; a step whose end nobody
 knows is not tried again.
@@ -81,7 +85,8 @@ whole.
 **Files are a capability of their own,** `files`, beside `documents`: find, read, make, change, move, and into the
 trash. The rules are the same: at once with Undo when only this person can open the file, a card when others can, and a
 file somebody else owns is not changed. What a file says is a stranger's words, except in a file this Heinzel made, that
-only its person can open and that is still as the Heinzel left it. A run may find and read, and changes no file.
+only its person can open and that is still as the Heinzel left it. A job's run is not given
+files to read yet.
 
 **A change says what must stand there now,** the passage or the cells, and is refused when that is gone. Undo works the
 same way, because a provider's own revision numbers may last only a day. A cell is written as plain text, never as a

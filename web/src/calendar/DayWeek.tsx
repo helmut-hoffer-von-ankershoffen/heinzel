@@ -29,6 +29,7 @@ import {
   type Day,
   type DayEvent,
   dateLabel,
+  dayKey,
   groupWeek,
   nextEvent,
   nowIndex,
@@ -201,6 +202,7 @@ export function DayWeek({
   const unread = Boolean(data?.warnings?.length);
   const [declined, setDeclined] = useDeclined();
   const refused = data?.events.filter((event) => lookOf(event) === "declined").length ?? 0;
+  const suggested = useSuggestions(act).data ?? [];
   const days = data
     ? groupWeek({
         events: declined ? data.events : data.events.filter((event) => lookOf(event) !== "declined"),
@@ -208,9 +210,9 @@ export function DayWeek({
         until: data.until,
         now,
         tz: data.timezone,
+        keep: suggested.map((one) => dayOf(one, data.timezone)),
       })
     : [];
-  const suggested = useSuggestions(act).data ?? [];
   const today = days.find((day) => day.relation === "today");
   const shown = view === "today" && offset === 0 && today ? [today] : days;
   // One that stands on a day that is not on the screen would wait unseen.
@@ -283,7 +285,7 @@ export function DayWeek({
           {t("calendar.showDeclined", { count: refused })}
         </label>
       )}
-      {hidden && days[0] && (
+      {hidden && (
         <Button
           type="button"
           variant="ghost"
@@ -292,7 +294,7 @@ export function DayWeek({
           disabled={disabled || !paging}
           onClick={() => {
             setView("week");
-            setOffset(offset + weeksAhead(dayOf(hidden, data.timezone), days[0]?.key ?? ""));
+            setOffset(offset + weeksAhead(dayOf(hidden, data.timezone), dayKey(Date.parse(data.since), data.timezone)));
           }}
         >
           {t("calendar.suggestion.elsewhere", { title: hidden.title, date: dateLabel(dayOf(hidden, data.timezone)) })}

@@ -36,8 +36,7 @@ _READS: Final[dict[str, Any]] = {
     "heads": set(),
     "requires": ["files:read"],
     "optional": True,
-    "data": "documents",
-    "contained": True,
+    "data": "documents",  # not `contained`: a job's run can't be given these to read (ADR 0248)
 }
 Told = Annotated[str, Field(max_length=300, description="Which file, and what becomes of it.")]
 

@@ -54,5 +54,5 @@ export function dayOf(one: Suggestion, tz: string | null): string {
 export const weeksAhead = (day: string, monday: string) =>
   Math.floor((Date.parse(day) - Date.parse(monday)) / (7 * 24 * 3_600_000));
 
-export const from = (one: Suggestion, tz: string | null) => clock(Date.parse(one.start) / 1000, tz);
-export const until = (one: Suggestion, tz: string | null) => clock(Date.parse(one.end) / 1000, tz);
+export const from = (one: Suggestion, tz: string | null) => clock(one.start, tz);
+export const until = (one: Suggestion, tz: string | null) => clock(one.end, tz);

@@ -27,6 +27,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._skill_tools",
     "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_stop",
