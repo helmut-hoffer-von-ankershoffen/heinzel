@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_shown",
     "heinzel.modules.heinzel._record_index",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._thing_journal",
     "heinzel.modules.heinzel._tool_words",
     "heinzel.modules.heinzel._turn_history",
@@ -47,6 +48,7 @@ from heinzel.modules.heinzel._done_hidden import hidden, hidden_in
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_shown import shown
 from heinzel.modules.heinzel._record_index import RecordIndex
+from heinzel.modules.heinzel._rewind import still_told
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.modules.heinzel._tool_words import BRIEF, ToolWords
@@ -57,8 +59,37 @@ from heinzel.modules.heinzel._turn_talk import line
 """The place of the tool an answer is given with."""
 _GONE: Final = "This is not in what its AI had before it"
 _PRETTY: Final = 2
+_FILLED: Final = frozenset({"default", "const", "examples"})
+"""Where the schema of an argument holds a value for it."""
 _LONGEST: Final = 400_000
 """So many letters of one text are shown; hz's own files are no longer than that."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Raw:
+    """A text letter for letter as the AI got it, and the same without what looks like a key.
+
+    Keys are taken out of the values before these are written as JSON: in JSON a line break is a sign and a letter, and
+    a word behind it no longer begins where one looks for it. The name of a value counts too, as in `password`.
+    """
+
+    exact: str = ""
+    safe: str = ""
+
+
+def _written(*entries: dict[str, Any]) -> _Raw:
+    """Lines of the talk, as they go to the AI."""
+    return _Raw("\n".join(map(line, entries)), "\n".join(line(cast("Any", hidden_in(each))) for each in entries))
+
+
+def _tool_hidden(value: object, name: str = "") -> Any:  # noqa: ANN401 - a tool as it came, in any shape
+    """A tool without what looks like a key; an argument called `password` still says what it is for."""
+    if isinstance(value, dict):
+        given = cast("dict[str, Any]", value).items()
+        return {key: _tool_hidden(each, name if key in _FILLED else key) for key, each in given}
+    if isinstance(value, list):
+        return [_tool_hidden(each, name) for each in cast("Iterable[Any]", value)]
+    return cast("dict[str, Any]", hidden_in({name: cast("Any", value)}))[name]
 
 
 def _message_place(event: SessionEvent) -> tuple[str | None, int]:
@@ -97,6 +128,11 @@ class ContextReader:
             return self._events
         last = max((each.seq for each in self._events if each.kind == HAD and each.turn == self.turn), default=0)
         return [each for each in self._events if each.seq < last]
+
+    @cached_property
+    def _counted(self) -> list[SessionEvent]:
+        """What of that journal counted, for a person may go back in a talk: the AI had no word of the rest."""
+        return still_told(self.crud, self.session, self._then)
 
     @cached_property
     def _record(self) -> RecordIndex:
@@ -196,7 +232,9 @@ class ContextReader:
         return ThingJournal(self.crud, self.session).all()
 
     def _at(self, seq: int | None) -> SessionEvent | None:
-        return next((each for each in self._events if each.seq == seq), None)
+        """What stands there; for the next question nothing that its person went back from."""
+        events = self._counted if self.turn is None else self._events
+        return next((each for each in events if each.seq == seq), None)
 
     # One thing --------------------------------------------------------------------------------------------------------
 
@@ -243,12 +281,12 @@ class ContextReader:
         text: str,
         kept: Kept,
         *,
-        raw: str = "",
+        raw: _Raw = _Raw(),
         **more: Any,  # noqa: ANN401 - fields
     ) -> ContextText:
         """The text without what looks like a key, and how long it was for the AI."""
-        length = len(raw or text)
-        safe, plain = hidden(text), hidden(raw) if raw and raw != text else ""
+        length = len(raw.exact or text)
+        safe, plain = hidden(text), raw.safe if raw.exact != text else ""
         rate = self._had.rate if self._had is not None else None
         return ContextText(
             ref=ref,
@@ -258,7 +296,7 @@ class ContextReader:
             kept=kept,
             letters=length,
             tokens=round(length * rate) if rate is not None and length else None,
-            hidden=safe != text or bool(plain and plain != raw),
+            hidden=safe != text or raw.safe != raw.exact,
             whole=len(safe) <= _LONGEST and len(plain) <= _LONGEST,
             **more,
         )
@@ -327,17 +365,19 @@ class ContextReader:
             raise HeinzelError(_GONE)
         words = ToolWords(called, str(tool["description"]), tool["parameters"])
         as_lines = self._had is not None and self._had.as_lines
-        raw = (
-            (words.line if called.startswith(BRIEF) else words.whole)
-            if as_lines
-            else json.dumps(tool, ensure_ascii=False, indent=_PRETTY)
-        )
+
+        def as_got(tool: dict[str, Any]) -> str:
+            if not as_lines:
+                return json.dumps(tool, ensure_ascii=False, indent=_PRETTY)
+            words = ToolWords(called, str(tool["description"]), tool["parameters"])
+            return words.line if called.startswith(BRIEF) else words.whole
+
         return self._shown(
             f"tool:{name}",
             "tool",
             words.description,
             kept,
-            raw=raw,
+            raw=_Raw(as_got(tool), as_got(_tool_hidden(tool))),
             name=called.rsplit("__", 1)[-1],
             place=place,
             form="markdown",
@@ -357,14 +397,14 @@ class ContextReader:
         ref, (message, seq) = f"message:{at}", _message_place(event)
         if entry is None:
             return self._shown(ref, "its", "", "expired", id=message, seq=seq, at=event.ts)
-        raw = line({name: value for name, value in entry.items() if name != BESIDE})
-        exact = self.turn is None or sum_of(raw) in self._sums
+        raw = _written({name: value for name, value in entry.items() if name != BESIDE})
+        exact = self.turn is None or sum_of(raw.exact) in self._sums
         return self._shown(
             ref,
             _what_of(str(entry["role"])),
             str(entry["text"]),
             "exact" if exact else "words",
-            raw=raw if exact else "",
+            raw=raw if exact else _Raw(),
             form="markdown",
             id=message,
             seq=seq,
@@ -376,26 +416,24 @@ class ContextReader:
         kept = self._record.keyed(beside_key(event.key or "")) if event is not None else ()
         if event is None or not kept:
             raise HeinzelError(_GONE)
-        lines = [line(each) for each in as_said(lines_of(self.crud, self.session, kept[-1]))]
-        exact = self.turn is None or all(sum_of(each) in self._sums for each in lines)
-        text = "\n\n".join(str(json.loads(each)["text"]) for each in lines)
+        said = as_said(lines_of(self.crud, self.session, kept[-1]))
+        exact = self.turn is None or all(sum_of(line(each)) in self._sums for each in said)
+        text, raw = "\n\n".join(each["text"] for each in said), _written(*said) if exact else _Raw()
         more = {"seq": event.seq, "at": event.ts}
-        return self._shown(
-            f"beside:{at}", "around", text, "exact" if exact else "words", raw="\n".join(lines) if exact else "", **more
-        )
+        return self._shown(f"beside:{at}", "around", text, "exact" if exact else "words", raw=raw, **more)
 
     def _summary(self) -> ContextText:
-        kept = kept_summary(self.crud, self.session, self._then)
+        kept = kept_summary(self.crud, self.session, self._counted)
         if kept is None:
             return self._shown("summary", "summary", "", "no")
-        raw = line(kept.entry())
-        exact = self.turn is None or sum_of(raw) in self._sums
+        raw = _written(kept.entry())
+        exact = self.turn is None or sum_of(raw.exact) in self._sums
         return self._shown(
             "summary",
             "summary",
             kept.text,
             "exact" if exact else "words",
-            raw=raw if exact else "",
+            raw=raw if exact else _Raw(),
             form="markdown",
             can="see-notes" if self.turn is None else None,
         )
@@ -407,7 +445,7 @@ class ContextReader:
         text = ""
         if thing.kind in {"pdf", "text", "table"}:
             text = "\n\n".join(ThingJournal(self.crud, self.session).pages(thing)).strip()
-        about = {"name": thing.name, "id": file, "at": thing.came_at, "place": thing.kind}
+        about: dict[str, Any] = {"name": thing.name, "id": file, "at": thing.came_at, "place": thing.kind}
         can = "remove" if self.turn is None else None
         return self._shown(f"file:{file}", "file", text, "words" if text else "no", can=can, **about)
 
@@ -432,7 +470,7 @@ class ContextReader:
 
     def _data(self, ref: str, what: What, found: object, **more: Any) -> ContextText:  # noqa: ANN401 - fields of the text
         """What the AI gets as data: each thing in it on a line of its own, and the data itself."""
-        raw = json.dumps(found, ensure_ascii=False)
+        raw = _Raw(*(json.dumps(each, ensure_ascii=False) for each in (found, hidden_in(cast("Any", found)))))
         return self._shown(ref, what, "", "exact", raw=raw, fields=_fields_of(found), **more)
 
     def _job(self, at: str) -> ContextText:
@@ -440,7 +478,7 @@ class ContextReader:
         if not at.isdecimal() or int(at) >= len(jobs):
             raise HeinzelError(_GONE)
         job = jobs[int(at)]
-        return self._data(f"job:{at}", "job", job, name=str(job["title"]), can="open-job")
+        return self._data(f"job:{at}", "job", job, name=hidden(str(job["title"])), can="open-job")
 
     def _front(self) -> ContextText:
         return self._from_hz("front", [line({"role": "system", "text": text}) for text in self._in_front])
@@ -451,8 +489,10 @@ class ContextReader:
 
     def _from_hz(self, ref: str, lines: Sequence[str]) -> ContextText:
         """What hz says before the talk: its sentences, and under them what stands in them as data."""
-        words, fields = list[str](), list[ContextField]()
-        for text in (str(json.loads(each)["text"]) for each in lines):
+        words, fields, safe = list[str](), list[ContextField](), list[str]()
+        for each in lines:
+            entry = json.loads(each)
+            text = str(entry["text"])
             at = text.find("{")
             try:
                 data = json.loads(text[at:]) if at >= 0 else None
@@ -460,7 +500,10 @@ class ContextReader:
                 data = None
             words.append(text[:at].strip() if data is not None else text)
             fields += _fields_of(data) if data is not None else []
-        raw = "\n".join(lines)
+            if data is not None:  # data within the sentence is JSON twice over
+                entry["text"] = f"{hidden(text[:at])}{json.dumps(hidden_in(data), ensure_ascii=False)}"
+            safe.append(line(entry if data is not None else cast("Any", hidden_in(entry))))
+        raw = _Raw("\n".join(lines), "\n".join(safe))
         return self._shown(ref, "note", "\n\n".join(filter(None, words)), "exact", raw=raw, fields=fields)
 
     # Notes
@@ -486,7 +529,8 @@ class ContextReader:
             there = shown(NoteBook(self.kernel), note)
         except HeinzelError:
             return self._shown(f"note:{note}", "notes", "", "expired", id=note)
-        return self._shown(f"note:{note}", "notes", there.text, "today", form="markdown", name=there.row.title, id=note)
+        name = hidden(there.row.title)
+        return self._shown(f"note:{note}", "notes", there.text, "today", form="markdown", name=name, id=note)
 
     # What its tools gave back
 
@@ -512,11 +556,13 @@ class ContextReader:
         fields = [ContextField(name=each.name, text=each.value) for each in opened.went_in]
         more: dict[str, Any] = {"name": Titles(self.kernel)(call.name), "at": call.at, "fields": fields}
         kept: Kept = "exact" if opened.copy_kept == "yes" else "no"
-        return self._shown(f"call:{at}", "tool-answers", opened.came_back, kept, **more)
+        shown = self._shown(f"call:{at}", "tool-answers", opened.came_back, kept, **more)
+        return shown.model_copy(update={"hidden": shown.hidden or opened.hidden})  # taken out when it was kept
 
 
 def _fields_of(found: object) -> list[ContextField]:
     """What stands in data, each under its name in plain words; what lies deeper stays together."""
+    found = hidden_in(cast("Any", found))
     if isinstance(found, dict):
         return [_field(str(name), value) for name, value in cast("dict[str, Any]", found).items()]
     if isinstance(found, list):
@@ -525,7 +571,6 @@ def _fields_of(found: object) -> list[ContextField]:
 
 
 def _field(name: str, value: object) -> ContextField:
-    value = hidden_in(cast("Any", value))
     if isinstance(value, (dict, list)):
         text = "\n".join(_plain(cast("dict[str, Any] | list[Any]", value)))
     else:

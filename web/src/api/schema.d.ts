@@ -1402,8 +1402,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.
-         * @description Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.
+         * Show one thing of what an AI has before it, word for word: a rule, a tool, a message, a note.
+         * @description Show one thing of what an AI has before it, word for word: a rule, a tool, a message, a note.
          */
         get: operations["heinzel_context_text"];
         put?: never;
@@ -13905,7 +13905,7 @@ export interface components {
         ContextPart: {
             /**
              * Items
-             * @description What it consists of, largest first: the 20 largest, or all.
+             * @description The 20 largest, or all: the largest first, messages in their order.
              * @default []
              */
             items: components["schemas"]["ContextItem"][];
@@ -25990,7 +25990,7 @@ export interface components {
         Rewound: {
             /**
              * Done
-             * @description What the Heinzel did in that part, in plain words. It stays done, whatever goes.
+             * @description What the Heinzel did since, in plain words, also after a yes on a card. It stays done.
              */
             done?: string[];
             /**

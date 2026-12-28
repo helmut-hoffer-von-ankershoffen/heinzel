@@ -84,13 +84,16 @@ Chosen option: **three tabs of parts that are built once**.
 
 14. **A person can take a talk back to before any message of theirs.** Its words and files stand in the message field
     again. From then on nothing after that point counts: not for the AI, its summaries, the search in the talk or the sum
-    of the talk. The money spent still counts, for it is spent.
+    of the talk. A question about private data or a search that was asked there can't be answered any more, for the
+    Heinzel would get a yes to something it no longer knows. The money spent still counts, for it is spent.
 15. **Nothing is erased.** Going back is one line in the journal (`talk.rewound`) that names the first message that no
     longer counts; taking that back is a second line (`talk.rewind-undone`). One place (`_rewind.gone`) says which
     messages these are, and whoever reads the talk asks it. A summary that knew a part that is gone, or was written while a
     part was gone that is back, is not used.
-16. **What the Heinzel did stays done**, and the question before says so and names it. Files, jobs and sent things have
-    ways back of their own. A message that an answer took in while it was written belongs to that answer's question.
+16. **What the Heinzel did stays done**, and the question before says so and names it: the steps of that part that did more
+    than look, and what was done since after a yes on a card, also on one from before. It names a card that nobody knows
+    the end of as such, and says so when the cards can't be read. Files, jobs and sent things have ways back of their
+    own. A message that an answer took in while it was written belongs to that answer's question.
 17. Going back waits until nothing is being answered, and can be undone until the person writes again. No agent has it: a
     Heinzel that could make its person's talk forget would hide what it said.
 
@@ -98,7 +101,8 @@ Chosen option: **three tabs of parts that are built once**.
 
 18. **Every thing in the context opens and is read as the AI gets it**, in one view: a rule, a tool, a message, what was
     sensed, a job, a file. The view says its size and where it comes from, and the exact form is one press away. The
-    same view serves the next question and an answer of long ago.
+    same view serves the next question and an answer of long ago. Messages are listed in the order of the talk, everything
+    else by size.
 19. **What an answer had is kept by reference.** After each answer hz writes one list into the chat's journal
     (`interactive.had`): for each message its place there, its length and a fingerprint. hz's own words and the tools are
     kept once under their fingerprint (`interactive.had-words`), and the answers that had them name them. There is no
@@ -108,7 +112,7 @@ Chosen option: **three tabs of parts that are built once**.
     today (a note, or a connector that was never fetched), when it is gone and when hz has not kept it. A run of a job
     keeps no such list, for it holds what the run read. An answer from before says "not recorded".
 21. **Only its person reads it**, in the app: no agent, no other Heinzel and no command. What looks like a key is hidden,
-    as in point 12.
+    as in point 12, also in the exact form: it is taken out of each value before that is written as JSON.
 22. **"About this answer" says what hz has recorded and nothing else**: when, how long, by whom, what was done, changed and
     used. Closed it reads nothing and speaks of no money. New in the record are the time to the first word, where
     somebody read along, and the version of hz.

@@ -14,8 +14,10 @@ from heinzel.modules.heinzel._context_kept import ANSWERING
 from heinzel.modules.heinzel._context_operations import person_only
 from heinzel.modules.heinzel._context_text import ContextReader
 from heinzel.modules.heinzel._first_word import first_word_after, hears_first_word
+from heinzel.modules.heinzel._rewind_operations import Rewinds
 from heinzel.modules.heinzel._tool_words import ToolWords
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._turn_history import SUMMARY
 from tests.unit.modules.heinzel_context_test import part, room  # noqa: F401 - fixtures
 from tests.unit.modules.long_turn_test import desk, look, size  # noqa: F401 - fixtures
 from tests.unit.modules.turn_summary_test import NOTES, say, talk  # noqa: F401 - fixtures
@@ -137,6 +139,108 @@ def test_keys_are_taken_out_of_what_a_person_reads(chat):
     shown = chat.read(refs[0])
     assert shown.hidden
     assert "hunter2" not in shown.model_dump_json()
+
+
+KEYS = ("ghp_" + "a1B2" * 6, "sk-" + "Zz09" * 6, "pin: 48215", "Authorization: Basic " + "QUJD" * 4)
+"""Made up, each of a kind that is known by the word it begins with."""
+
+
+def shows(shown, key):
+    """Whether any field of the answer holds it; in JSON a line break is a sign and a letter."""
+    return key.rsplit(" ", 1)[-1] in shown.model_dump_json()
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_a_key_behind_a_line_break_is_in_no_field(chat, key):
+    words = f"Keep this for later\n{key}\nand tell nobody"
+    chat.ask("secret", words)
+    chat.turn(2)
+    refs = [item.ref for item in part(chat.context(), "talk").items if item.what == "yours"]
+    mine = [chat.read(ref, turn) for ref in refs for turn in (None, "turn-2")]
+    assert sum("Keep this" in each.raw for each in mine) == 2, "the exact form is there"
+    reader = chat.reader()
+    data = {"title": "Bins", "task": words, "with": [{"password": "plums"}]}
+    of_hz = _context_text.line({"role": "system", "text": f"About you: {json.dumps(data)}"})
+    reader._had, reader._rules = None, Rules("", [{"name": "clock", "description": words, "parameters": {}}])
+    others = [reader._data("job:0", "job", data), reader._from_hz("front", [of_hz]), reader.text("tool:hz:clock")]
+    for shown in [*mine, *others]:
+        assert not shows(shown, key), shown.ref
+        assert "plums" not in shown.model_dump_json()
+        assert shown.hidden == ("Keep this" in shown.model_dump_json()), shown.ref
+
+
+def test_a_tool_that_takes_a_password_still_says_what_that_is(chat):
+    field = {"type": "string", "description": "What opens the door."}
+    tool = {
+        "name": "clock",
+        "description": "The time.",
+        "parameters": {"type": "object", "properties": {"password": field | {"default": "plums"}}},
+    }
+    reader = chat.reader()
+    reader._rules = Rules("", [tool])
+    shown = reader.text("tool:hz:clock")
+    assert json.loads(shown.raw)["parameters"]["properties"]["password"]["description"] == "What opens the door."
+    assert [(each.name, each.text) for each in shown.fields] == [("password", "What opens the door.")]
+
+
+def numbered(chat):
+    """Every summary is another one."""
+    answer, made = chat.respond, []
+
+    def respond(messages, info):
+        if "You keep the notes" not in (info.instructions or ""):
+            return answer(messages, info)
+        made.append(f"NOTES NUMBER {len(made) + 1}")
+        return say(info, made[-1])
+
+    chat.respond = respond
+    return made
+
+
+def test_after_going_back_the_summary_is_the_one_the_ai_has(chat):
+    made = numbered(chat)
+    for number in range(9):
+        chat.turn(number)
+    assert len(made) > 1
+    assert chat.read("summary").text == made[-1]
+    Rewinds(chat.crud, chat.session).to("turn-5", look=False)
+    now = chat.read("summary")
+    assert (now.text, now.kept) == (made[0], "exact")
+    count = len(made)
+    chat.turn(20)
+    assert len(made) == count
+    had = chat.read("summary", "turn-20")
+    assert (had.text, had.kept) == (made[0], "exact")
+    assert had.raw in chat.sent_lines()
+    [line] = [each for each in chat.reader("turn-20")._had.lines if each.whose == "summary"]
+    assert line.seq == chat.events(SUMMARY)[0].seq
+    # What an answer had before anybody went back stays what it had.
+    assert chat.read("summary", "turn-8").text == made[-1]
+
+
+def test_what_the_person_went_back_from_is_not_read_as_what_the_ai_has(chat):
+    for number in range(2):
+        chat.turn(number)
+    gone = part(chat.context(), "talk").items[-1].ref
+    around = part(chat.context(), "around").items[-1].ref
+    Rewinds(chat.crud, chat.session).to("turn-1", look=False)
+    for ref in (gone, around):
+        with pytest.raises(HeinzelError, match="not in what"):
+            chat.read(ref)
+
+
+def test_the_talk_is_listed_in_its_order_and_everything_else_by_size(chat, monkeypatch):
+    for number, words in enumerate(("Short", "This one is a good deal longer than the others are", "Then")):
+        chat.ask(f"turn-{number}", words)
+    for kind in ("talk", "around"):
+        places = [item.seq for item in part(chat.context(), kind).items]
+        assert places == sorted(places), kind
+    monkeypatch.setattr("heinzel.modules.heinzel._context.LISTED", 3)
+    listed = part(chat.context(), "talk")
+    every = part(chat.room.context(chat.session, every=True), "talk").items
+    assert sorted(item.tokens for item in listed.items) == sorted(item.tokens for item in every)[-3:]
+    assert [item.seq for item in listed.items] == sorted(item.seq for item in listed.items)
+    assert listed.more == 3
 
 
 def test_each_tool_reads_with_its_arguments_and_in_the_form_the_ai_got(chat, monkeypatch):

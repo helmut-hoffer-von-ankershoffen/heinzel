@@ -1,20 +1,30 @@
 """A person takes a talk back to before one of their messages; nothing is erased, and it can be undone (ADR 0242)."""
 
+from dataclasses import replace
+from datetime import timedelta
+from types import SimpleNamespace
+
 import pytest
 
-from heinzel import CurrentUser, HeinzelError
+from heinzel import ActionGate, CurrentUser, HeinzelError, ProposedCall
+from heinzel.kernel import McpChatSessions
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _rewind
+from heinzel.modules.heinzel._data_journal import ASKED, note, press, questions
 from heinzel.modules.heinzel._history_fts import indexed_search
 from heinzel.modules.heinzel._history_search import HistorySearchRequest, search_history
 from heinzel.modules.heinzel._inside import ChatSums
 from heinzel.modules.heinzel._rewind import REWOUND, still_told
 from heinzel.modules.heinzel._rewind_operations import Rewinds
+from heinzel.modules.heinzel._search_journal import note_asked, waiting
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._transcript import Transcript
+from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_history import SUMMARY, kept_summary
+from heinzel.modules.system.runner.chat import ChatService
+from heinzel.spec._run_changes import Card
 from tests.unit.modules.heinzel_context_test import part, room  # noqa: F401 - a fixture
 from tests.unit.modules.heinzel_thing_operations_test import switched_on  # noqa: F401 - a fixture
 from tests.unit.modules.heinzel_thing_turn_test import COSTS, Chat, prompt
@@ -142,6 +152,98 @@ def test_what_the_heinzel_did_stays_done_and_the_look_says_so(three, changes):  
     three.ask("does", "Do it")
     assert three.back.to("turn-1", look=True).done == ["desk look"]
     three.respond = lambda _sent, info: say(info, "Nothing")
+
+
+@pytest.fixture
+def cards(three):
+    """Leaves a card in the talk, and presses it."""
+    kernel = three.chat._tools_kernel
+    chats, sessions = kernel.resolve(ChatService), kernel.resolve(McpChatSessions)
+    look = next(let for _record, let in kernel.lets(OperationLet) if let.name == "rewind-chat")
+
+    def left():
+        chat, asked = sessions.heinzel_actions(three.session), {"page": 1}
+        call = ProposedCall(
+            session=chat, module="desk", operation="look", tool="desk_look", arguments=asked, command=""
+        )
+        kernel.resolve(ActionGate).propose(call)
+        return chat, sessions.heinzel_actions_chats(three.session)[-1].actions[-1]
+
+    def says(message="turn-1"):
+        return kernel.invoke(look, session_id=three.session, message_id=message, dry_run=True).done
+
+    return SimpleNamespace(left=left, says=says, chats=chats, sessions=sessions)
+
+
+def test_what_was_done_after_a_yes_on_a_card_is_named_before_anybody_goes_back(cards):
+    chat, card = cards.left()
+    assert cards.says() == [], "it only waits"
+    assert card.does
+    cards.chats.confirm(chat, card.id, seen=card.shown)
+    assert cards.says() == [f"After your yes: {card.does}"]
+
+
+@pytest.mark.parametrize(
+    ("state", "named"),
+    [
+        ("done", ["After your yes: send a mail"]),
+        ("pressed", ["After your yes, being done now: send a mail"]),
+        ("unknown", ["Nobody knows whether this was done: send a mail"]),
+        *((state, []) for state in ("waits", "failed", "refused", "gone")),
+    ],
+)
+def test_how_a_card_stands_says_whether_it_is_named(cards, three, monkeypatch, state, named):
+    began = next(event.ts for event in events(three) if event.data.get("message_id") == "turn-1")
+
+    def card(what, state, proposed, decided):
+        return Card("c/a1", "", "", what, "send", state, "", began + proposed, decided and began + decided)
+
+    second = timedelta(seconds=1)
+    here = [
+        card("send a mail", state, second, 2 * second),
+        card("book a table", "done", -2 * second, -second),  # over before the part that goes
+    ]
+    monkeypatch.setattr(type(cards.sessions), "cards", lambda *_: here)
+    assert cards.says() == named
+
+
+def test_a_card_of_before_that_was_pressed_since_is_named_and_two_alike_are_counted(cards, three, monkeypatch):
+    began = next(event.ts for event in events(three) if event.data.get("message_id") == "turn-1")
+    second = timedelta(seconds=1)
+    one = Card("c/a1", "", "", "send a mail", "send", "done", "", began - second, began + second)
+    monkeypatch.setattr(type(cards.sessions), "cards", lambda *_: [one, replace(one, card="c/a2")])
+    assert cards.says() == ["After your yes: send a mail (2 times)"]
+
+
+def test_cards_that_can_not_be_read_are_not_passed_over_in_silence(cards, monkeypatch):
+    def refuses(*_):
+        msg = "damaged"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(type(cards.sessions), "cards", refuses)
+    assert cards.says() == ["What came of your cards can't be read now"]
+
+
+def test_a_question_about_private_data_goes_with_its_answer_and_comes_back_with_undo(three):
+    turn = interactive_turn_id("turn-2")
+    note(three.crud.repository, three.session, turn, "mail", ASKED)
+    note_asked(three.crud, three.session, turn, "plums", "example.com")
+    [question] = questions(events(three))
+    gone = three.back.to("turn-1", look=False)
+    assert questions(events(three)) == []
+    assert waiting(events(three)) is None
+    with pytest.raises(HeinzelError, match="is closed"):
+        press(three.crud, three.session, question.id, "always")
+    assert three.crud.snapshot(three.session).rewound.rewind_id == gone.rewind_id
+    three.back.undo(gone.rewind_id)
+    assert questions(events(three)) == [question]
+
+
+def test_a_search_asked_for_in_the_part_that_went_can_not_be_pressed(three):
+    note_asked(three.crud, three.session, interactive_turn_id("turn-2"), "plums", "example.com")
+    assert waiting(events(three)) is not None
+    three.back.to("turn-1", look=False)
+    assert waiting(events(three)) is None
 
 
 def test_an_answer_that_only_looked_did_nothing(three):

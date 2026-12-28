@@ -16,13 +16,17 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_words",
 ]
 
+import contextlib
 import secrets
-from collections.abc import Sequence
-from typing import Annotated, Final
+from collections import Counter
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from typing import TYPE_CHECKING, Annotated, Final
 
 from pydantic import Field
 
-from heinzel import CurrentUser, HeinzelError, Module, SessionEvent
+from heinzel import CurrentUser, HeinzelError, Kernel, Module, SessionEvent
+from heinzel.kernel import McpChatSessions
 from heinzel.modules.heinzel._job_operations import owner_only
 from heinzel.modules.heinzel._job_reader import for_its_reader
 from heinzel.modules.heinzel._left_turns import tools_called
@@ -36,11 +40,21 @@ from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_words import plain, steps_of
 from heinzel.spec._model import BaseModel
 
+if TYPE_CHECKING:
+    from heinzel.spec._run_changes import Card, CardState
+
 HEADS: Final = frozenset({"cli", "web", "api-private"})
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
 _ENDS: Final = frozenset({"message.replied", "interactive.abandoned"})
 _NAMED: Final = 6
-"""So many different things that were done are named."""
+"""So many different steps that did something are named; of what went out after a yes nothing is left out."""
+_AFTER_A_YES: Final["dict[CardState, str]"] = {
+    "done": "After your yes: {what}",
+    "pressed": "After your yes, being done now: {what}",
+    "unknown": "Nobody knows whether this was done: {what}",
+}
+"""The cards that stay done or may be, whatever goes; the others did nothing."""
+_NO_CARDS: Final = "What came of your cards can't be read now"
 _BUSY: Final = "A message here still waits for its answer. Stop it first, then go back"
 
 
@@ -53,7 +67,7 @@ class Rewound(BaseModel):
     exchanges: int = Field(ge=0, description="How many questions these were, each with its answer.")
     done: list[str] = Field(
         default_factory=list[str],
-        description="What the Heinzel did in that part, in plain words. It stays done, whatever goes.",
+        description="What the Heinzel did since, in plain words, also after a yes on a card. It stays done.",
     )
     text: str = Field(default="", description="The words of the message, to change and send again.")
     things: list[Added] = Field(default_factory=list[Added], description="The files that went along with it.")
@@ -63,8 +77,11 @@ class Rewound(BaseModel):
 class Rewinds:
     """Going back in the talk of one Heinzel."""
 
-    def __init__(self, crud: SessionCrud, session: str) -> None:
-        self._crud, self._session = crud, session
+    def __init__(self, crud: SessionCrud, session: str, cards: "Callable[[], Sequence[Card]] | None" = None) -> None:
+        """`cards`: reads what the Heinzel left for a press, and what became of it."""
+        self._crud, self._session, self._read_cards = crud, session, cards
+        self._cards: Sequence[Card] | None = ()
+        """As they stood before anything was locked; None: nobody can read them."""
 
     def _events(self) -> list[SessionEvent]:
         return self._crud.repository.control_read(self._session).events
@@ -76,6 +93,7 @@ class Rewinds:
             HeinzelError: If there is no such message of the person's, an answer is on its way, the Heinzel is retired,
                 or more would go than the `seen` number of messages.
         """
+        self._look_at_cards()
         if look:
             return self._goes(self._events(), message_id)[0]
         with self._crud.repository.control_writer(self._session) as writer:
@@ -105,6 +123,11 @@ class Rewinds:
                 msg = "You have written something new since, so this can't be taken back any more"
                 raise HeinzelError(msg)
             writer.append(BACK, key=f"{rewind_id}-undone", data={"rewind": rewind_id})
+
+    def _look_at_cards(self) -> None:
+        self._cards = None
+        with contextlib.suppress(HeinzelError, OSError):
+            self._cards = self._read_cards() if self._read_cards is not None else ()
 
     def _goes(self, events: list[SessionEvent], message_id: str) -> tuple[Rewound, int, list[str]]:
         told = answerable(self._crud, self._session, events)
@@ -162,11 +185,19 @@ class Rewinds:
             session_id=self._session,
             messages=len(after) + spoken,
             exchanges=len(after),
-            done=done_in(events, turns),
+            done=[*self._pressed_since(both[0].ts), *done_in(events, turns)],
             text="\n\n".join(message.text for message in found if message.status != "expired"),
             things=[thing for message in found for thing in message.things if thing.here],
             pointed=[each for message in found for each in message.pointed],
         )
+
+    def _pressed_since(self, start: datetime) -> list[str]:
+        """What a yes on a card has done since, also on a card from before, and what may have been done."""
+        if self._cards is None:  # said, for the person is about to go by it
+            return [_NO_CARDS]
+        since = (card for card in self._cards if (card.decided or card.proposed) >= start)
+        named = Counter(_AFTER_A_YES[card.state].format(what=card.what) for card in since if card.state in _AFTER_A_YES)
+        return [what if times == 1 else f"{what} ({times} times)" for what, times in named.items()]
 
     def _told(self, events: list[SessionEvent], key: str) -> Rewound:
         out = gone(events)
@@ -190,12 +221,17 @@ def done_in(events: Sequence[SessionEvent], turns: Sequence[str], most: int | No
     return list(dict.fromkeys(plain(name, done=True) for name in names))[:most]
 
 
+def _cards_of(kernel: Kernel, session: str) -> "Sequence[Card]":
+    return kernel.resolve(McpChatSessions).cards(session) if kernel.provides(McpChatSessions) else ()
+
+
 def register_rewind_operations(module: Module) -> None:
     """Declare going back, and taking that back; no agent has either."""
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
     def rewind_chat(  # noqa: PLR0913, PLR0917 - whose talk, to where, and what the person has seen
         service: SessionCrud,
+        kernel: Kernel,
         current: CurrentUser,
         session_id: Identity,
         message_id: Annotated[RequestId, Field(description="The message of yours before which the chat goes on.")],
@@ -210,7 +246,8 @@ def register_rewind_operations(module: Module) -> None:
         Nothing is erased, and what the Heinzel did stays done.
         """
         owner_only(current)
-        return Rewinds(service, session_id).to(message_id, look=dry_run, seen=seen)
+        back = Rewinds(service, session_id, lambda: _cards_of(kernel, session_id))
+        return back.to(message_id, look=dry_run, seen=seen)
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
     def undo_rewind(

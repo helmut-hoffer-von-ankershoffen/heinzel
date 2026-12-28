@@ -91,7 +91,7 @@ def register_context_operations(module: Module) -> None:
             Field(pattern=_TURN, description="As this answer had it; left out: as the next question has it."),
         ] = None,
     ) -> ContextText:
-        """Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed."""
+        """Show one thing of what an AI has before it, word for word: a rule, a tool, a message, a note."""
         person_only(current)
         return ContextReader(kernel, crud, current, room, session_id, turn_id).text(ref)
 

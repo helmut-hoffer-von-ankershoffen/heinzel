@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._summed_ahead",
     "heinzel.modules.heinzel._turn_talk",
@@ -30,6 +31,7 @@ from pydantic import Field, JsonValue, ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._beside import BESIDE, beside_key, lines_of
 from heinzel.modules.heinzel._context_kept import ANSWERING, Measured, Place
+from heinzel.modules.heinzel._rewind import still_told
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._summed_ahead import in_use
 from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, length_of
@@ -241,7 +243,7 @@ def keep_had(  # noqa: PLR0913, PLR0917 - one request, its measure and where it 
     key: str,
 ) -> None:
     """Write down what this answer had: a line for the answer, and each text that is not kept yet."""
-    events = crud.repository.control_read(session).events
+    events = still_told(crud, session, crud.repository.control_read(session).events)  # as the turn itself went by them
     lines = _Lines(crud, session, events, heard)
     talk = lines.of(taken.said)
     texts = {sum_of(taken.rules): taken.rules}

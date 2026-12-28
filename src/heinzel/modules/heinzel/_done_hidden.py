@@ -15,12 +15,18 @@ from typing import Final
 from pydantic import JsonValue
 
 HIDDEN: Final = "[hidden]"
+_BROKEN: Final = r"(?<=\\[nrt])"
+"""Behind a line break or a tab as JSON writes it: a sign and a letter, with which no word begins."""
+_WORD: Final = rf"(?:\b|{_BROKEN})"
+"""Where a word begins, in plain text and in JSON."""
+_FREE: Final = rf"(?:(?<!\S)|{_BROKEN})"
+"""Where an option of a command may begin."""
 _LONG: Final = (
     r"pass(?:word|wd|code|phrase)|passwort|kennwort|secret|token|credentials?|authorization"
     r"|(?:api|access|private|session|secret|encryption|auth)[ _-]?key"
 )
 """These count wherever they end a name, as in `accessToken`; `tokens` and `keyboard` are none."""
-_SHORT: Final = r"(?<![a-z])(?:pass|pwd|pin|puk|otp|cookie|sig|signature|auth[ _-]?header)"
+_SHORT: Final = rf"(?:(?<![a-z])|{_BROKEN})(?:pass|pwd|pin|puk|otp|cookie|sig|signature|auth[ _-]?header)"
 _NAME: Final = rf"(?:(?:{_LONG})|{_SHORT})(?![a-z])"
 _NAMED: Final = re.compile(rf"(?i:{_NAME})|^[A-Z0-9_]*_KEY$")
 """A field whose value is one."""
@@ -29,43 +35,50 @@ _TEXT: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     (re.compile(r"(?<=://)[^/@\s:]{0,200}:[^/@\s]{1,500}@"), f"{HIDDEN}@"),
     (
         re.compile(
-            r"(?i)\b((?:proxy-)?authorization|(?:set-)?cookie|x-[a-z-]{0,40}(?:key|token))(\s*[:=]\s*)[^\n\"']+"
+            rf"(?i){_WORD}((?:proxy-)?authorization|(?:set-)?cookie|x-[a-z-]{{0,40}}(?:key|token))"
+            r"(\s*[:=]\s*)[^\n\"']+"
         ),
         rf"\1\2{HIDDEN}",
     ),
-    (re.compile(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1\2{HIDDEN}"),
+    (re.compile(rf"(?i){_WORD}(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{{8,}}"), rf"\1\2{HIDDEN}"),
     (
         re.compile(
-            r"\b(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|[spr]k[-_]|AKIA|ASIA|AIza|ya29\.|npm_|pypi-|hf_|dckr_pat_)"
-            r"[-_.A-Za-z0-9]{12,}"
+            rf"{_WORD}(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|[spr]k[-_]|AKIA|ASIA|AIza|ya29\.|npm_|pypi-|hf_"
+            r"|dckr_pat_)[-_.A-Za-z0-9]{12,}"
         ),
         HIDDEN,
     ),
     (re.compile(r"(?i)(?<=hooks\.slack\.com/)(?:services|workflows|triggers)/[^\s\"'<>)]+"), HIDDEN),
     (re.compile(r"(?i)([?&](?:code|access|auth)=)[^\s&#\"'<>)]{6,}"), rf"\1{HIDDEN}"),
-    (re.compile(r"(\b(?:mysql|mysqldump|mariadb|sshpass)\b[^\n|;]{0,60}?\s-p)(?!\[hidden\])[^\s;|]+"), rf"\1{HIDDEN}"),
-    (re.compile(r"(?i)(\blogin\s+\S{1,200}\s+(?:password|passwd)\s+)\S+"), rf"\1{HIDDEN}"),
+    (
+        re.compile(rf"({_WORD}(?:mysql|mysqldump|mariadb|sshpass)\b[^\n|;]{{0,60}}?\s-p)(?!\[hidden\])[^\s;|]+"),
+        rf"\1{HIDDEN}",
+    ),
+    (re.compile(rf"(?i)({_WORD}login\s+\S{{1,200}}\s+(?:password|passwd)\s+)\S+"), rf"\1{HIDDEN}"),
     (
         re.compile(
-            rf"(?i)((?<![a-z])(?:{_LONG}|(?:wlan-)?schl[üu]ssel)\s{{1,4}}(?:f[üu]r|for|of|von|zu|to)\b"
+            rf"(?i)((?:(?<![a-z])|{_BROKEN})(?:{_LONG}|(?:wlan-)?schl[üu]ssel)"
+            r"\s{1,4}(?:f[üu]r|for|of|von|zu|to)\b"
             rf"(?:\s{{1,4}}[\w.-]{{1,40}}+){{1,4}}+:\s{{0,8}})(?!\[hidden\]){_VALUE}"
         ),
         rf"\1{HIDDEN}",
     ),
     (
         re.compile(
-            rf"(?i)(\b(?:wlan|wi-?fi|wifi|netzwerk|network)[ -]?(?:schl[üu]ssel|key)\s{{0,8}}[:=]\s{{0,8}}){_VALUE}"
+            rf"(?i)({_WORD}(?:wlan|wi-?fi|wifi|netzwerk|network)[ -]?(?:schl[üu]ssel|key)"
+            rf"\s{{0,8}}[:=]\s{{0,8}}){_VALUE}"
         ),
         rf"\1{HIDDEN}",
     ),
-    (re.compile(r"(?i)(\b(?:m?tan|sms-code)\b\s{0,8}[:=]?\s{0,8})\d[\d -]{2,10}\d"), rf"\1{HIDDEN}"),
+    (re.compile(rf"(?i)({_WORD}(?:m?tan|sms-code)\b\s{{0,8}}[:=]?\s{{0,8}})\d[\d -]{{2,10}}\d"), rf"\1{HIDDEN}"),
     (
         re.compile(
-            r"(?i)\b\d[\d -]{2,10}\d(?=\s{1,4}(?:is your|ist (?:dein|ihr|der))\b[^\n]{0,30}\b[a-z-]*(?:code|tan|pin)\b)"
+            rf"(?i){_WORD}\d[\d -]{{2,10}}\d"
+            r"(?=\s{1,4}(?:is your|ist (?:dein|ihr|der))\b[^\n]{0,30}\b[a-z-]*(?:code|tan|pin)\b)"
         ),
         HIDDEN,
     ),
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]{8,}"), HIDDEN),
+    (re.compile(rf"{_WORD}eyJ[A-Za-z0-9_-]{{8,}}\.[A-Za-z0-9_.-]{{8,}}"), HIDDEN),
     (
         re.compile(
             rf"((?:(?i:{_NAME}(?:[_-][a-z0-9]{{1,20}}){{0,3}})|[A-Z0-9]_KEY|[?&]key)\\{{0,3}}[\"']?"
@@ -73,8 +86,8 @@ _TEXT: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
         ),
         rf"\1{HIDDEN}",
     ),
-    (re.compile(rf"(?i)((?<!\S)--?[a-z0-9-]{{0,40}}{_NAME}[ =]{{1,4}})(?!-|\[hidden\]){_VALUE}"), rf"\1{HIDDEN}"),
-    (re.compile(r"((?<!\S)(?:-u|--user)[ =]+[^\s:]+:)\S+"), rf"\1{HIDDEN}"),
+    (re.compile(rf"(?i)({_FREE}--?[a-z0-9-]{{0,40}}{_NAME}[ =]{{1,4}})(?!-|\[hidden\]){_VALUE}"), rf"\1{HIDDEN}"),
+    (re.compile(rf"({_FREE}(?:-u|--user)[ =]+[^\s:]+:)\S+"), rf"\1{HIDDEN}"),
     (
         re.compile(
             r"(?i)((?:verification|sign-?in|log-?in|security|one-time|confirmation|2fa"

@@ -12,21 +12,24 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
-    "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._message_page",
+    "heinzel.modules.heinzel._rewind_models",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
 import contextlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._beside import beside_key
-from heinzel.modules.heinzel._session_models import AwayTime, RewoundTalk
+from heinzel.modules.heinzel._message_page import INVALID_CURSOR, SearchJumpCursor, message_page
+from heinzel.modules.heinzel._rewind_models import AwayTime, RewoundTalk
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._message_page import Cursor, MessagePage
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 REWOUND: Final = "talk.rewound"
@@ -99,6 +102,20 @@ def said_still(events: Sequence[SessionEvent]) -> Sequence[SessionEvent]:
     return [each for each in events if each.seq not in out and (not beside or each.key not in beside)]
 
 
+def page_still_said(
+    session: str, events: Sequence[SessionEvent], kinds: Collection[str], place: "Cursor | None", limit: int
+) -> "MessagePage":
+    """The page of what counts, of these `kinds`, that `place` leads to; without one its end.
+
+    Raises:
+        HeinzelError: If a search found the place before its person went back from it.
+    """
+    visible = [event for event in said_still(events) if event.kind in kinds]
+    if isinstance(place, SearchJumpCursor) and all(event.seq != place.target for event in visible):
+        raise HeinzelError(INVALID_CURSOR)
+    return message_page(session, visible, place, limit)
+
+
 def still_told(crud: "SessionCrud", session: str, events: list[SessionEvent]) -> list[SessionEvent]:
     """What of the journal counts for the next answer: `said_still`, and no summary that stands for another talk."""
     if not any(event.kind == REWOUND for event in events):
@@ -163,6 +180,7 @@ __all__ = [
     "gone",
     "known_by",
     "last_rewind",
+    "page_still_said",
     "rewinds",
     "rewound_talk",
     "said_still",
