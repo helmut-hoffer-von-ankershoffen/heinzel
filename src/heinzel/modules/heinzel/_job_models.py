@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from heinzel.modules.heinzel._card_models import CardDone
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
 from heinzel.modules.heinzel._job_place_models import MayTools
@@ -397,6 +398,10 @@ class HeinzelJobs(BaseModel):
     )
     sources: list[JobSource] = Field(
         default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
+    )
+    done: list[CardDone] = Field(
+        default_factory=list[CardDone],
+        description="What came of its latest cards and Undo buttons, the oldest first; only you see it.",
     )
 
 

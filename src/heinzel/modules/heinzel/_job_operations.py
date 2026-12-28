@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._card_done",
     "heinzel.modules.heinzel._heard_before",
     "heinzel.modules.heinzel._job_day",
     "heinzel.modules.heinzel._job_journal",
@@ -44,6 +45,7 @@ from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue, TextWidget, WidgetViews
 from heinzel.kernel import PRIVATE_WRITE
+from heinzel.modules.heinzel._card_done import cards_done
 from heinzel.modules.heinzel._heard_before import with_what_was_heard
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
@@ -192,6 +194,8 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     events = crud.repository.control_read(session).events
     now, new, limit = journal.standing(session), chat.access_problem(), limit_of(crud, session)
     agents = wanted_by(crud.repository.control_read(session).events)
+    # An agent may ask here, too, and must not hear words again that were taken back; and an older class has no place.
+    mine = "done" in HeinzelJobs.model_fields and is_the_owner(kernel.resolve(CurrentUser))
     return HeinzelJobs(
         session_id=session,
         role=now.role,
@@ -216,6 +220,7 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         service=_service_runs(kernel),
         readable=sorted(can := readable(kernel)),
         sources=sources(kernel, can | kinds_in(now.access)),
+        **({"done": cards_done(crud, session, events)} if mine else {}),
     )
 
 
