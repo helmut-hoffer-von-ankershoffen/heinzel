@@ -46,6 +46,8 @@ PART: Final = 128 * 1024
 _AT_THE_APP: Final = frozenset({"web-session", "web-device"})
 _MEDIA: Final = frozenset({"application/json", "text/event-stream"})
 """What an operation answers with; nothing else of this server goes over."""
+_OF_A_BROWSER: Final = ("origin", "cookie", "sec-fetch-site")
+"""What another hz never sends: the door is no way in for a page, whatever else the request carries."""
 
 type _Message = MutableMapping[str, Any]
 
@@ -192,7 +194,7 @@ def add_chat_door(app: FastAPI, api: FastAPI, kernel: "_head_view.HeadKernel", p
             chats = _chats(kernel)
             if chats is None or not await run_in_threadpool(chats.has):
                 return _no(HTTPStatus.NOT_FOUND, "Not found")
-            if not well_formed(request):
+            if not well_formed(request) or any(name in request.headers for name in _OF_A_BROWSER):
                 return _no(HTTPStatus.BAD_REQUEST, "Refused")
             if (body := await read_body(request)) is None:
                 return _no(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "The request is too large")

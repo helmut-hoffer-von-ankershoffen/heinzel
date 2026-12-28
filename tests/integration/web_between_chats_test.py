@@ -1,10 +1,12 @@
 """A person talks at one computer with a Heinzel that lives on another one of theirs (ADR 0243)."""
 
+import json
 import time
 from collections.abc import Iterator
 
 import pytest
 
+from heinzel.modules.heinzel._between_keys import Keys, new_key, sign_request
 from heinzel.testing import scaled
 from tests.integration._two_workspaces import HERE, AcmeTracker, Two, until, workspaces_apart
 
@@ -188,3 +190,29 @@ def test_without_the_persons_window_nobody_asks(two):
     said = two.larch.http.post(two.there("heinzel/chat"), headers=foreign, json=body)
     assert said.status_code in {401, 403}, said.text
     assert two.talk() == []
+
+
+def test_a_request_that_was_listened_to_does_nothing_a_second_time(two, tmp_path):
+    keys = Keys(tmp_path / "larch" / "state" / "heinzel" / "between", None, None)
+    said = {"session_id": two.heinzel, "request_id": "one", "message": "Only once"}
+    asks = {"heinzel": two.heinzel, "method": "POST", "path": "heinzel/chat", "query": {}, "body": json.dumps(said)}
+    body = json.dumps(asks).encode()
+
+    def knock(key, more: bytes = b"", **headers: str) -> int:
+        signed = sign_request(key, two.connection, "chat", body).headers | headers
+        took.append(signed)
+        return two.birch.http.post("/api/_web/between/chat", headers=signed, content=body + more).status_code
+
+    took = list[dict[str, str]]()
+    larch = keys.get(two.connection)
+    assert knock(new_key()) == 401
+    assert knock(larch, b" ") == 401
+    assert knock(larch, Cookie="hz=1") in {400, 401}, "it is no way in for a browser"
+    assert knock(larch, Origin="https://evil.example") in {400, 401, 403}
+    assert two.talk() == []
+    assert knock(larch) == 200
+    again = two.birch.http.post("/api/_web/between/chat", headers=took[-1], content=body)
+    assert again.status_code == 401
+    assert [text for _, text in two.talk()] == ["Only once"]
+    link = f"/api/there/{two.connection}/{two.heinzel}/heinzel/session?session_id={two.heinzel}"
+    assert two.birch.http.get(link, headers=took[-1]).status_code in {401, 403}, "nor a way into the rest"

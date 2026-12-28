@@ -1,0 +1,69 @@
+---
+status: proposed
+date: 2026-12-28
+implementation: built
+decision-makers: owner (only the person's own computers, one press, no new sign-in), architect (shape)
+related: 0046, 0180, 0193, 0219, 0224
+---
+
+# 0243: A chat with a Heinzel on another own computer is carried through the connection
+
+## Context and Problem Statement
+
+Heinzels of connected workspaces stand in the list with the name of their home
+([0219](0219-two-workspaces-of-one-person-are-connected-directly.md)). A press led to that home, where this browser is
+not signed in. The person wants the normal chat where they sit, with the work and the data staying where the Heinzel
+lives. A connection may hand over messages, ask who is there and fetch notes. Acting as the person is far more than
+that, so this is a decision of its own. It amends points 2 and 8 of 0219.
+
+## Considered Options
+
+- **The chat is carried through the connection and shown here** (chosen): the page stays the same, a phone that can't
+  reach the other computer has it too, and what was written while that one is away can wait here.
+- **The browser goes there with a key for chats only**, an earlier draft of this record: nothing to carry, but a second
+  page, no cards, nothing kept for a computer that is away, and a browser that can't reach it has no chat.
+- **A normal device key from the connection**: whoever controls one computer has all of the other.
+
+## Decision Outcome
+
+Larch is where the person sits, birch is where the Heinzel lives.
+
+1. **One press at birch**, for each connection that shares everything, off for old and new ones: "Open my chats from
+   larch". It counts only in the signed-in app of birch and only for what was shown. No Heinzel, tool, job, command line,
+   MCP client or chat that is open from elsewhere can press it. Larch has a switch of its own to not show them.
+2. **One door more, `chat`.** Each thing the person does is one request, signed as in 0219: connection, door, time, nonce
+   and body, once and for five minutes. The answer comes in parts. Each part is signed over the nonce of the request, its
+   number and whether it is the last, so a part that is forged, moved, repeated or played again is no answer, and one
+   that is cut off never counts as whole. There is no link, code or token that opens a chat, so none can be stolen. The
+   door refuses whatever carries `Origin`, `Cookie` or `Sec-Fetch-Site`.
+3. **A short list says what goes** (`_between_reach.py`), and larch and birch both check it: reading the chat and what is
+   shown in it, writing, stopping, and a press on a card of this chat for this once. Each entry names its parameters and
+   whose chat it is about, and only the Heinzel the request is for counts. A new operation is refused by itself.
+4. **At larch only the person's own window or paired device asks**, `/api/there/...`, behind the API's token. A command
+   of a Heinzel has no such token.
+5. **A card is answered here and done there**, once. A yes names what was shown (`seen`); birch compares it with the card
+   as it is now. "Always", "for an hour", rights a Heinzel keeps, settings, jobs, undo and files from larch stay at birch.
+6. **A message that came this way** says so in its record. Its answer has no commands of
+   [0224](0224-a-heinzel-runs-commands-behind-a-fence.md), and nothing given for an hour at birch
+   ([0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)). It does not join an answer that was begun
+   at birch.
+7. **When birch is away** what the person wrote waits at larch, in order, and can be taken back. It goes under the id it
+   had from the first press on. Birch knows every id, so it counts once, also when only the answer was lost. After 14
+   days it does not go, and larch says so. An answer goes on at birch without anybody who listens.
+8. **Off is off at once.** Birch looks at the switch twice a second while an answer goes over, larch at its own. Either
+   switch or a cut ends what is open and takes the conversation from the screen. Larch keeps no part of a conversation
+   but the messages that wait, and drops those when its own switch goes off or the connection is cut.
+
+### Consequences
+
+- Good: a chat has one place and one record, and its own computer works and answers.
+- Good: without the press at birch the door is a 404.
+- Bad: **whoever controls larch has the person's chats at birch, can press their cards, and reads all that Heinzels there
+  may read, while the switch is on.** No check at birch can tell the person from it. The switch says so.
+- Bad: files can't be added from larch yet, and undo, jobs and settings open at birch only.
+
+### Confirmation
+
+`tests/unit/modules/heinzel_between_chats_test.py` (forged answers, replay, who may press, the list against every
+operation), `tests/integration/web_between_chats_test.py` (two real servers and a wire that is cut) and
+`tests/e2e/web_between_chats_test.py` (the same in Chromium and WebKit).

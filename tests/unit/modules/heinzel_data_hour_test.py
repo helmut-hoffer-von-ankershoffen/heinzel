@@ -16,6 +16,7 @@ from heinzel.modules.heinzel._direct_tools import turn_toolbox
 from heinzel.modules.heinzel._helpers import _Work
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from tests.unit.modules.heinzel_between_support import elsewhere
 from tests.unit.modules.heinzel_data_rights_test import (  # noqa: F401 - the fixtures
     SECRET,
     Chat,
@@ -89,6 +90,14 @@ def test_it_covers_every_answer_of_the_hour_and_says_when_it_ends(chat):
     chat.now += timedelta(seconds=1)
     assert not chat.reads("after")
     assert chat.asks() == ["work-items"]
+
+
+def test_the_hour_is_for_the_screen_it_was_pressed_at(chat):
+    chat.hour()
+    with elsewhere(chat.user):
+        chat.say("from-another-computer")
+    assert not chat.reads("from-another-computer", say=False)
+    assert chat.reads("from-here"), "here it goes on"
 
 
 def test_it_ends_for_a_read_under_way(chat, during):  # noqa: F811

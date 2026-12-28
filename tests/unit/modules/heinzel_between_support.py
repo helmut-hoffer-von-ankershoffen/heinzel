@@ -21,6 +21,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._this_workspace import name_workspace
+from heinzel.spec._between_chats import AUDIENCE
 
 ALL = frozenset({"private:read", "private:write"})
 START = 1_766_743_200.0
@@ -232,6 +233,11 @@ def invoke(side: Side, name: str, /, way: str = "web-session", caller: str = "pe
         return side.kernel.invoke(let, **arguments)
 
 
+def elsewhere(user: CurrentUser):
+    """The person, in a chat that is open at another computer of theirs."""
+    return user.using(CallIdentity(user.owner(), "web-device", "ws-" + "1" * 32, AUDIENCE, ALL))
+
+
 def record(number: int = 1, **body) -> Record:
     return Record(id=f"message-{number:032x}", kind="message", made=START, body=body or {"text": "Hello"})
 
@@ -263,6 +269,7 @@ __all__ = [
     "Page",
     "Side",
     "Two",
+    "elsewhere",
     "invoke",
     "record",
     "two",

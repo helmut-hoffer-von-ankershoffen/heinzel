@@ -212,6 +212,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0239](0239-what-a-heinzel-says-it-did-is-held-against-what-it-did.md) What a Heinzel says it did is held against what it did | proposed · 26 Dec<br>built |  |
 | [0241](0241-a-heinzel-opens-any-public-address-and-after-something-private-only-a-chosen-one.md) A Heinzel opens any public address, and after something private only one the person chose | proposed · 26 Dec<br>built |  |
 | [0242](0242-everything-about-a-heinzel-can-be-seen-in-one-place.md) Everything about a Heinzel can be seen in one place | proposed · 26 Dec<br>partial |  |
+| [0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md) A chat with a Heinzel on another own computer is carried through the connection | proposed · 28 Dec<br>built |  |
 | [0244](0244-a-page-of-a-heinzel-is-built-from-parts-that-hz-draws.md) A page of a Heinzel is built from parts that hz draws | proposed · 26 Dec<br>partial |  |
 | [0245](0245-a-heinzel-brings-an-alert-up-only-at-its-persons-word.md) A Heinzel brings an alert up only at its person's word | proposed · 26 Dec<br>partial |  |
 | [0246](0246-files-and-skills-are-the-same-on-all-macs-of-a-person.md) Files and skills are the same on all Macs of a person, and words in them are found on each | proposed · 26 Dec<br>partial |  |
