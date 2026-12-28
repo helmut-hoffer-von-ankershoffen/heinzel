@@ -17,6 +17,7 @@ from typing import Final
 from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
 from heinzel import HeinzelError
+from heinzel.modules.system.place._answer import Answer
 from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, read_text, refused_once
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -36,6 +37,12 @@ _STILL_THERE: Final = (
 )
 
 
+class Measured(Fix):
+    """A place as a device measured it, with what the map online said of it. No device can say that part itself."""
+
+    answer: Answer | None = None
+
+
 class Device(BaseModel):
     """What is known of one device."""
 
@@ -52,7 +59,7 @@ class Device(BaseModel):
     """Its person said that this workspace is another one's: jobs and alerts don't use it unless they switch it on."""
     word: str = ""
     """Why it gives no place, as it said itself."""
-    fix: Fix | None = None
+    fix: Measured | None = None
 
 
 class Known(BaseModel):
@@ -61,9 +68,25 @@ class Known(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     devices: dict[str, Device] = Field(default_factory=dict[str, Device])
-    workspace: Fix | None = None
+    workspace: Measured | None = None
     workspace_from: str = ""
     """The device whose app says where the workspace is: that person's switch counts for this place too."""
+
+    def measured(self, fix: Fix) -> Measured:
+        """The place to keep, with an answer hz has for it already: the newest place of another device may lie there."""
+        places = [self.workspace, *(device.fix for device in self.devices.values())]
+        answers = (place.answer for place in places if place is not None and place.answer is not None)
+        answer = next((each for each in answers if each.holds_at(fix.point)), None)
+        return Measured.model_validate(fix.model_dump(exclude={"answer"}) | {"answer": answer})
+
+    def answered(self, answer: Answer) -> None:
+        """Keep an answer with each place it is about. It goes when they go; a place that has gone gets none."""
+        about = {"answer": answer}
+        if self.workspace is not None and answer.holds_at(self.workspace.point):
+            self.workspace = self.workspace.model_copy(update=about)
+        for device in self.devices.values():
+            if device.fix is not None and answer.holds_at(device.fix.point):
+                device.fix = device.fix.model_copy(update=about)
 
 
 class Switches(BaseModel):
@@ -150,11 +173,11 @@ class PlaceFiles:
         Raises:
             HeinzelError: If a place that `forgets` should take away may still be in the file.
         """
-        with _alone(self._places, _STILL_THERE if forgets else ""):
+        with alone(self._places, _STILL_THERE if forgets else ""):
             known = self.known(now)
             yield known
             try:
-                _write(self._places, known)
+                write(self._places, known)
             except OSError as exc:  # a full or closed disk loses the place and no more
                 log_event(logger, "place.keep", level=logging.WARNING, outcome="error", error=broke(exc))
                 if forgets:
@@ -170,17 +193,17 @@ class PlaceFiles:
         Raises:
             HeinzelError: If they can't be read or saved: a switch that only seems off would tell a place.
         """
-        with _alone(self._switches, _NOT_SAVED):
+        with alone(self._switches, _NOT_SAVED):
             switches = self._read_switches()
             yield switches
             try:
-                _write(self._switches, switches)
+                write(self._switches, switches)
             except OSError as exc:
                 raise HeinzelError(_NOT_SAVED) from exc
 
 
 @contextlib.contextmanager
-def _alone(file: Path, needed: str = "") -> Generator[None]:
+def alone(file: Path, needed: str = "") -> Generator[None]:
     """Hold the file's lock. `needed`: what the person hears when there is none; empty where it goes on without.
 
     Raises:
@@ -206,7 +229,7 @@ def _all_off() -> Switches:
     return Switches(tell_others=False, lost=True)
 
 
-def _write(file: Path, said: BaseModel) -> None:
+def write(file: Path, said: BaseModel) -> None:
     temporary = file.with_name(f".{file.name}-{secrets.token_hex(4)}.tmp")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:

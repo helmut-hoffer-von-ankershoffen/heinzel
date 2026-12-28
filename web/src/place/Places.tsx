@@ -1,6 +1,7 @@
 // "Where you are" and "Where the workspace is" in Settings (ADR 0251): both places in plain words, how old they are and
 // from which device, a switch for each thing they are used for, and a way to forget. Another device is named by its
-// kind and last use alone, never by where it is. The town of the workspace set by hand is the setting's own row below.
+// kind and last use alone, never by where it is. The town of the workspace set by hand is the setting's own row below,
+// and so is the switch for asking online. Whose names of towns these are stands at the end: their licences ask for it.
 import { ExternalLink, MapPin, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { SchemaPlacesView } from "@/api/client";
@@ -142,13 +143,22 @@ function Others({ view, busy, forget }: { view: SchemaPlacesView; busy: boolean;
   );
 }
 
-function Workspace({ view }: { view: SchemaPlacesView }) {
+/** Whose names these are: hz's own list is from GeoNames; a name with a credit is from the map online. */
+function Names({ view }: { view: SchemaPlacesView }) {
+  const credit = [view.you.place, view.workspace.place].map((place) => place?.credit).find(Boolean);
+  if (!view.towns) return null;
+  return (
+    <p className="text-xs text-muted-foreground">{credit ? t("places.namesOnline", { credit }) : t("places.names")}</p>
+  );
+}
+
+function Workspace({ view, looking }: { view: SchemaPlacesView; looking: boolean }) {
   const change = useChangePlaces();
   return (
     <section aria-label={t("places.workspace")} className="space-y-3">
       <p className="text-ui">{t("places.workspace")}</p>
       <p role="status" className="text-sm">
-        {view.together ? t("places.together") : view.workspace.note}
+        {looking ? t("places.looking") : view.together ? t("places.together") : view.workspace.note}
       </p>
       <p className="text-sm text-muted-foreground">{t("places.everybody")}</p>
       {change.error && (
@@ -182,7 +192,8 @@ function Workspace({ view }: { view: SchemaPlacesView }) {
 /** The section a link names, `?settings=system.place`: the button “Use where I am” of the weather leads here. */
 const LINK = "system.place";
 
-export function PlacesPane() {
+/** `looking`: the town just set by hand is being looked up. */
+export function PlacesPane({ looking = false }: { looking?: boolean }) {
   const places = usePlaces();
   const pane = useRef<HTMLDivElement>(null);
   const there = Boolean(places.data);
@@ -195,7 +206,8 @@ export function PlacesPane() {
   return (
     <div ref={pane} className="scroll-mt-14 space-y-8">
       <You view={places.data} />
-      <Workspace view={places.data} />
+      <Workspace view={places.data} looking={looking} />
+      <Names view={places.data} />
     </div>
   );
 }

@@ -4,7 +4,7 @@
 # ///
 """Generate ATTRIBUTIONS.md: every open-source package hz ships to its users, with its license text. Thank you!
 
-Two parts, each sorted by name:
+Two parts, each sorted by name, and one on the data hz ships or asks for:
 
 - Python packages: the runtime dependencies of the core and of every first-party plugin, as uv.lock pins them
   (`uv export --no-dev`), for the platforms hz runs on (macOS and Linux, every supported Python).
@@ -13,9 +13,11 @@ Two parts, each sorted by name:
   the file is the same whichever machine generates it.
 - Web app (JavaScript) packages: the production dependencies of web/ (`pnpm licenses list --prod`), which the wheel
   ships bundled into the web head's app.
+- Data: written below (`DATA`), for no lockfile names it.
 
 The output has no timestamps and a stable order, so a diff shows exactly which packages changed. `--check` compares
-the packages listed with what the lockfiles pin now, offline, and fails if they differ: `make fix` regenerates it.
+the packages listed with what the lockfiles pin now, offline, and the part on data with this file, and fails if they
+differ: `make fix` regenerates it.
 
 Usage: uv run --script scripts/attributions.py [--check]
 """
@@ -38,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "ATTRIBUTIONS.md"
 PYTHON_SECTION = "Python packages"
 WEB_SECTION = "Web app (JavaScript) packages"
+DATA_SECTION = "Data"
 PYTHONS = ("3.15",)
 """The Pythons hz supports (pyproject's classifiers); a dependency needed on any of them is listed."""
 PLATFORMS = {
@@ -72,6 +75,29 @@ This is every package `hz` ships to its users, with its license and the license 
 JavaScript packages bundled into its web app. Tools that only build or test `hz` are not distributed, so they are not
 listed, though we are just as grateful for them. Licenses are checked against
 [.license-allowlist](.license-allowlist) by `make audit`.
+"""
+
+DATA = f"""\
+## {DATA_SECTION}
+
+The names of towns, for the weather, the time and your Heinzels.
+
+### GeoNames
+
+- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Homepage: <https://www.geonames.org/>
+
+The list of towns inside `hz` (`heinzel/modules/system/place/towns.tsv.xz`) is made from GeoNames and shortened: towns
+from 5,000 people on, each with its region, country, middle and size, and larger ones with their names in other
+languages.
+
+### OpenStreetMap
+
+- License: [Open Database License](https://www.openstreetmap.org/copyright)
+- Homepage: <https://www.openstreetmap.org/>
+
+Not shipped. The name of a town that isn't in the list is asked online, from Photon by komoot with the map of
+OpenStreetMap, unless you switch that off. © OpenStreetMap contributors.
 """
 
 
@@ -359,7 +385,7 @@ def render(python: list[Package], web: list[Package]) -> str:
         web,
         seen,
     )
-    return "\n".join(lines) + "\n"
+    return "\n".join([*lines, "", DATA])
 
 
 def listed(text: str) -> dict[str, set[str]]:
@@ -382,7 +408,9 @@ def listed(text: str) -> dict[str, set[str]]:
 def differences(text: str, expected: dict[str, set[str]]) -> list[str]:
     """What an ATTRIBUTIONS.md lists that the lockfiles don't pin, and what it misses."""
     found = listed(text)
-    problems: list[str] = []
+    problems: list[str] = (
+        [] if text.endswith(f"\n\n{DATA}") else [f"{DATA_SECTION}: not as scripts/attributions.py has it"]
+    )
     for part, titles in expected.items():
         problems += [f"{part}: missing {title}" for title in sorted(titles - found[part])]
         problems += [f"{part}: no longer shipped {title}" for title in sorted(found[part] - titles)]

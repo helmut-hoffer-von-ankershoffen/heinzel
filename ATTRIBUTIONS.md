@@ -9195,3 +9195,24 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 </details>
+
+## Data
+
+The names of towns, for the weather, the time and your Heinzels.
+
+### GeoNames
+
+- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Homepage: <https://www.geonames.org/>
+
+The list of towns inside `hz` (`heinzel/modules/system/place/towns.tsv.xz`) is made from GeoNames and shortened: towns
+from 5,000 people on, each with its region, country, middle and size, and larger ones with their names in other
+languages.
+
+### OpenStreetMap
+
+- License: [Open Database License](https://www.openstreetmap.org/copyright)
+- Homepage: <https://www.openstreetmap.org/>
+
+Not shipped. The name of a town that isn't in the list is asked online, from Photon by komoot with the map of
+OpenStreetMap, unless you switch that off. © OpenStreetMap contributors.

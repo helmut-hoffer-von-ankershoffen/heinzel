@@ -10,10 +10,13 @@ import { controlFor, unwrap } from "./settingSchema";
 
 const mutate = vi.fn();
 const batch = vi.fn();
+const lookUp = vi.fn();
 const capabilities = vi.hoisted(() => ({ pending: false }));
 vi.mock("@/api/queries", () => ({
   useSetSetting: () => ({ mutate, mutateAsync: vi.fn(), isPending: false }),
   useSetSettings: () => ({ mutateAsync: batch, error: null }),
+  useLookUpTown: () => ({ mutate: lookUp, isPending: false }),
+  usePlaces: () => ({ data: undefined }),
   usePluginsPending: () => ({ data: undefined }),
   useCapabilities: () => ({
     data: capabilities.pending
@@ -253,6 +256,28 @@ describe("Schema setting metadata", () => {
     expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.getByRole("combobox", { name: "Calendar" })).toHaveValue("");
+  });
+
+  it("looks a town up once it is saved, and not while somebody types or when the save fails", async () => {
+    mutate.mockReset();
+    const place = {
+      ...setting("user"),
+      section: "system.place",
+      key: "workspace",
+      value: "",
+      default: "",
+      json_schema: { type: "string", "x-live": true },
+    };
+    render(<SettingRow setting={place} />);
+    await userEvent.type(screen.getByRole("textbox"), "Vilar Velho");
+    expect(mutate).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(mutate).toHaveBeenCalledOnce();
+    const [saved, then] = mutate.mock.calls[0] as [object, { onSuccess: () => void }];
+    expect(saved).toEqual({ key: "system.place.workspace", value: "Vilar Velho" });
+    expect(lookUp).not.toHaveBeenCalled(); // it isn't saved yet
+    then.onSuccess();
+    expect(lookUp).toHaveBeenCalledOnce();
   });
 
   it("drops a staged change and says so when the value changed elsewhere meanwhile", async () => {

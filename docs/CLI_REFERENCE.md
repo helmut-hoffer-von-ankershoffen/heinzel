@@ -6277,6 +6277,7 @@ $ hz system place [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `forget`: Forget the place of a device, or of the...
+* `look-up`: Find the town set by hand, online when...
 * `show`: Show where you are and where this...
 * `switch`: Change whether hz knows where a device is,...
 * `tell-others`: Change whether other programs, such as an...
@@ -6295,6 +6296,22 @@ $ hz system place forget [OPTIONS]
 **Options**:
 
 * `--device <str>`: Which device, or `workspace` for this Mac; this device when left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place look-up`
+
+Find the town set by hand, online when hz&#x27;s own list doesn&#x27;t have it; takes 5 seconds at most.
+
+**Usage**:
+
+```console
+$ hz system place look-up [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

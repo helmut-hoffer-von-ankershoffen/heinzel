@@ -1,15 +1,18 @@
-"""The name of the town at a point, from a list that lies beside this file; nobody is asked (ADR 0251).
+"""The name of the town at a point, from a list that lies beside this file (ADR 0251).
 
 The list is made from GeoNames (CC BY 4.0) by `scripts/build_towns.py`: one line for each town with its name, region,
-country, the middle and how many live there; a quarter names its city. A list that isn't there names nothing, and a
-place then stays without a name: the weather and both clocks go by the point.
+country, the middle and how many live there. A quarter names its city, and a larger town has its other names, already as
+`plain` makes them. A list that isn't there names nothing, and a place then stays without a name: the weather and both
+clocks go by the point.
 """
 
 import lzma
+import unicodedata
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from sys import intern
 from typing import Final
 
 from heinzel.spec._place import kilometres
@@ -19,8 +22,19 @@ EXACT: Final = 5_000
 """Metres up to which a measurement tells the town."""
 ROUGH: Final = 25_000
 """Metres up to which it tells near which town; a worse one, as from an address on the internet, tells nothing."""
-_REACH_KM: Final = 20.0
+REACH_KM: Final = 20.0
+"""How far a town may be from a point to give it its name."""
 _DEGREE_KM: Final = 111.0
+_MORE_KNOWN: Final = 5
+"""How many times the people a town needs to be meant by a name that is another one's own: “Cologne” is no village."""
+_KEPT: Final = 50
+"""How many asked names are remembered."""
+
+
+def plain(name: str) -> str:
+    """A name without accents and capitals, as people type it: “Zurich” for Zürich. The list was made with the same."""
+    parts = unicodedata.normalize("NFKD", name.casefold())
+    return "".join(sign for sign in parts if not unicodedata.combining(sign))
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +48,8 @@ class Town:
     longitude: float
     people: int
     city: str = ""
+    others: str = ""
+    """Its names in other languages, without accents and capitals, with | between them."""
 
     @property
     def said(self) -> str:
@@ -52,13 +68,14 @@ class Towns:
     def __init__(self, file: Path = LIST) -> None:
         """Read `file` when it is needed."""
         self._file = file
+        self._asked: dict[str, Town | None] = {}
 
     @cached_property
     def _all(self) -> list[Town]:
         try:
             lines = lzma.decompress(self._file.read_bytes()).decode().splitlines()
             rows = [line.split("\t") for line in lines if not line.startswith("#")]
-            towns = [Town(r[0], r[1], r[2], float(r[3]), float(r[4]), int(r[5]), r[6]) for r in rows]
+            towns = [Town(r[0], intern(r[1]), intern(r[2]), float(r[3]), float(r[4]), int(r[5]), *r[6:8]) for r in rows]
         except (OSError, lzma.LZMAError, ValueError, IndexError):
             return []
         return sorted(towns, key=lambda town: town.latitude)
@@ -72,11 +89,11 @@ class Towns:
         """The town at a point measured to so many metres, and whether it is only near it; None when hz can't tell."""
         if metres > ROUGH:
             return None
-        reach = _REACH_KM / _DEGREE_KM
+        reach = REACH_KM / _DEGREE_KM
         first = bisect_left(self._all, point[0] - reach, key=lambda town: town.latitude)
         last = bisect_right(self._all, point[0] + reach, key=lambda town: town.latitude)
         near = [(kilometres(point, town.point), town) for town in self._all[first:last]]
-        near = [(far, town) for far, town in near if far <= _REACH_KM]
+        near = [(far, town) for far, town in near if far <= REACH_KM]
         if not near:
             return None
         within = [town for far, town in near if far * 1000 <= metres]
@@ -84,12 +101,36 @@ class Towns:
         return town, metres > EXACT
 
     def named(self, words: str) -> Town | None:
-        """The largest town of this name; a region or country behind a comma tells which: “Lisbon, Portugal”."""
-        name, _, where = (part.strip().casefold() for part in words.partition(","))
-        found = [
+        """The largest town of this name; a region or country behind a comma tells which: “Lisbon, Portugal”.
+
+        Accents may be missing, and a larger town is found by its names in other languages, too: “Lissabon”. The last
+        names are remembered, for hz asks for the same one at each turn.
+        """
+        known = dict(self._asked)  # another thread may be here too
+        if words not in known:
+            known = known if len(known) < _KEPT else {}
+            known[words] = self._named(words)
+            self._asked = known
+        return known[words]
+
+    def lies_in(self, where: str) -> bool:
+        """Whether a town of the list lies in a region or country of this name."""
+        words = plain(where)
+        return bool(words) and any(words in {plain(town.region), plain(town.country)} for town in self._all)
+
+    def _named(self, words: str) -> Town | None:
+        name, _, where = (plain(part.strip()) for part in words.partition(","))
+        there = [
             town
             for town in self._all
-            if town.name.casefold() == name
-            and (not where or where in {each.casefold() for each in (town.city, town.region, town.country)})
+            if not where or where in {plain(each) for each in (town.city, town.region, town.country)}
         ]
-        return max(found, key=lambda each: each.people, default=None)
+        own = max((town for town in there if plain(town.name) == name), key=lambda town: town.people, default=None)
+        also = max(
+            (town for town in there if town.others and name in town.others.split("|")),
+            key=lambda town: town.people,
+            default=None,
+        )
+        if own is None or also is None:
+            return own or also
+        return also if also.people >= own.people * _MORE_KNOWN else own

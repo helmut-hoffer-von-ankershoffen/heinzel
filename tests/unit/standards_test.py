@@ -625,11 +625,14 @@ def test_finds_make_targets_in_markdown():
 
 
 def lock_policy_valid(configuration):
-    """A generated lock exception needs a required resolver check; ordinary file limits stay unchanged."""
+    """Two generated files may be large, each with a check of its own; ordinary file limits stay unchanged.
+
+    The lock needs its required resolver check. The list of towns is held to a limit in `system_place_test.py`.
+    """
     hooks = {hook["id"]: hook for repo in configuration["repos"] for hook in repo["hooks"]}
     large, lock = hooks["check-added-large-files"], hooks.get("uv-lock", {})
     return (
-        large.get("exclude") == r"^uv\.lock$"
+        large.get("exclude") == r"^(uv\.lock|src/heinzel/modules/system/place/towns\.tsv\.xz)$"
         and not large.get("args")
         and lock.get("entry") == "uv lock --check"
         and lock.get("files") == r"^(pyproject\.toml|uv\.lock)$"

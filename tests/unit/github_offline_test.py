@@ -41,7 +41,7 @@ def test_the_mac_apps_own_reader_is_refused_too(monkeypatch):
     assert "the suite stays offline" in str(refused.value.__cause__ or refused.value.__context__)
 
 
-@pytest.mark.parametrize("host", ["api.github.com", "updates.heinzel.team"])
+@pytest.mark.parametrize("host", ["api.github.com", "updates.heinzel.team", "photon.komoot.io"])
 def test_a_process_with_the_fixture_on_its_path_is_refused(host):
     asked = f"import urllib.request as u; u.urlopen('https://{host}/x', timeout=1)"
     env = os.environ | {"PYTHONPATH": str(REPO / "tests/fixtures/github_offline")}

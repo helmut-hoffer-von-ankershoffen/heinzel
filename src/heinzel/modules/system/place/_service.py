@@ -1,8 +1,9 @@
 """Service of the place module: which place and which clock count for whoever asks now (ADR 0251)."""
 
+__lazy_modules__ = ["heinzel.modules.system.place._asked", "heinzel.modules.system.place._unlisted"]
+
 import hashlib
 import os
-import re
 import sys
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
@@ -11,9 +12,12 @@ from typing import TYPE_CHECKING, Final
 from pydantic import ValidationError
 
 from heinzel import Config, HeinzelError, ModuleSettings, Settings
-from heinzel.modules.system.place._kept import WORKSPACE, Device, Known, PlaceFiles, Switches
+from heinzel.modules.system.place._answer import CREDIT, OnlineTown
+from heinzel.modules.system.place._asked import AskedFile
+from heinzel.modules.system.place._kept import WORKSPACE, Device, Known, Measured, PlaceFiles, Switches
 from heinzel.modules.system.place._models import PlaceDevice, PlaceSaid, PlaceSettings, PlacesView, WorkspaceTown
-from heinzel.modules.system.place._towns import ROUGH, Town, Towns
+from heinzel.modules.system.place._towns import EXACT, ROUGH, Town, Towns
+from heinzel.modules.system.place._unlisted import BY_HAND, Unlisted, point_of
 from heinzel.services.ai._callers import caller_or_none
 from heinzel.spec._place import (
     CURRENT,
@@ -53,7 +57,6 @@ _WHY: Final = {
 }
 _NOT_TOLD: Final = "not told to other programs"
 _FORGOTTEN: Final = "it was forgotten; “Use where I am” tells it again"
-_POINT: Final = re.compile(r"\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*")
 _LOCALTIME: Final = Path("/etc/localtime")
 _SEEN_AGAIN: Final = 60
 """Seconds within which a device that was heard is not written down again."""
@@ -76,6 +79,8 @@ class PlaceService(Places):
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.portable: Callable[[], bool] = _portable
         self.zone_name: Callable[[], str] = _zone_name
+        asked = AskedFile(hz.cache_dir)
+        self._online = Unlisted(self._files, asked, lambda: self.towns, self._as_set, self._now)
 
     # What the Heinzels, the weather and every page ask ----------------------------------------------------------------
 
@@ -96,6 +101,8 @@ class PlaceService(Places):
         person = self._place(device.fix, now, device, device.zone) if device and device.fix else None
         if person is None or not self._files.switches().wants(key):
             return BothPlaces(why=self._why(key, device, asker), workspace=self._workspace(known)[0])
+        if not person.town:
+            self._wonder(key)
         workspace, there = self._workspace(known)
         if person.age == "last":
             return BothPlaces(last=person, why="it has not been measured since", workspace=workspace)
@@ -157,7 +164,7 @@ class PlaceService(Places):
             device = self._device(known, asker, credential)
             device.word, device.guest = "" if word == "given" else word, guest
             if word != "unknown":  # it couldn't measure: the last place stays, with its time
-                device.fix = self._now_at_most(fix, device.zone) if word == "given" else None
+                device.fix = self._now_at_most(known, fix, device.zone) if word == "given" else None
         return wanted
 
     def wants_workspace(self) -> bool:
@@ -174,7 +181,7 @@ class PlaceService(Places):
         with self._files.change(self.clock()) as known:
             wanted = self._files.switches().wants_workspace(said_by)
             known.workspace_from = said_by
-            known.workspace = self._now_at_most(fix, self.zone_name()) if wanted else None
+            known.workspace = self._now_at_most(known, fix, self.zone_name()) if wanted else None
         return wanted
 
     def unpaired(self, credential: str) -> None:
@@ -241,6 +248,11 @@ class PlaceService(Places):
         self._forget_place(key)
         return self.view()
 
+    def look_up(self) -> PlacesView:
+        """Find the town that is set by hand, online where hz's list doesn't have it. It takes a few seconds at most."""
+        self._online.wait_for_the_hand()
+        return self.view()
+
     def tell_others(self, *, tell: bool) -> PlacesView:
         """Whether other programs may hear the workspace's town."""
         with self._files.switch() as switches:
@@ -254,6 +266,7 @@ class PlaceService(Places):
             known=place is not None,
             town=place.name if place else "",
             country=place.country if place else "",
+            credit=place.credit if place else "",
             clock=str(self.workspace_clock()),
         )
 
@@ -286,7 +299,7 @@ class PlaceService(Places):
             return f"{this} could only measure it very roughly"
         return _WHY[word].format(this=this) if word in _WHY else "this device has not said it"
 
-    def _place(self, fix: Fix, now: datetime, device: Device | None, zone: str) -> Place | None:
+    def _place(self, fix: Measured, now: datetime, device: Device | None, zone: str) -> Place | None:
         if fix.accuracy > ROUGH:
             return None
         old = now - fix.at
@@ -294,6 +307,8 @@ class PlaceService(Places):
         age: Age = "last" if moved or old > KNOWN else "now" if old <= CURRENT else "earlier"
         found = self.towns.at(fix.point, fix.accuracy)
         at = {"at": fix.at, "age": age, "on": _ON.get(device.screen, "") if device is not None else ""}
+        if found is None and fix.answer is not None and fix.answer.town is not None:
+            return _online(fix.answer.town, near=fix.accuracy > EXACT, **at)
         return _town(found[0], near=found[1], **at) if found else _nameless(fix.point, **at)
 
     def _workspace(self, known: Known | None = None) -> tuple[Place | None, tuple[float, float] | None]:
@@ -302,6 +317,8 @@ class PlaceService(Places):
         known = known or self._files.known(now)
         fix = known.workspace if switches.wants_workspace(known.workspace_from) else None
         measured = self._place(fix, now, None, self.zone_name()) if fix is not None else None
+        if measured is not None and not measured.town:
+            self._wonder(WORKSPACE)
         by_hand = self._by_hand() if measured is None or measured.age == "last" else None
         if by_hand is not None:
             return by_hand, (by_hand.latitude, by_hand.longitude)
@@ -314,14 +331,20 @@ class PlaceService(Places):
         said = self._settings(PlaceSettings, SECTION).workspace.strip()
         if not said:
             return None
-        if (point := _POINT.fullmatch(said)) is not None:
-            spot = float(point[1]), float(point[2])
-            if abs(spot[0]) > 90 or abs(spot[1]) > 180:  # noqa: PLR2004 - degrees
-                return None
-            found = self.towns.at(spot, 1000)
-            return _town(found[0], on="a Mac") if found else _nameless(spot, on="a Mac")
-        town = self.towns.named(said)
-        return _town(town, on="a Mac") if town is not None else None
+        point = point_of(said)
+        found = self.towns.at(point, 1000) if point is not None else None
+        town = self.towns.named(said) if point is None else found[0] if found is not None else None
+        if town is not None:
+            return _town(town, on="a Mac")
+        if (online := self._online.by_hand(said)) is not None:
+            return _online(online, on="a Mac")
+        self._wonder(BY_HAND)
+        return _nameless(point, on="a Mac") if point is not None else None
+
+    def _wonder(self, whose: str) -> None:
+        """Have the map online asked. Not by a command in a terminal: it ends before an answer comes."""
+        if not _in_a_terminal():
+            self._online.wonder(whose)
 
     def _why_no_workspace(self, known: Known, switches: Switches) -> str:
         said = self._settings(PlaceSettings, SECTION).workspace.strip()
@@ -331,7 +354,7 @@ class PlaceService(Places):
             if not switches.wants_workspace(known.workspace_from):
                 return "it was forgotten; “Use where I am” in the Heinzel app on that Mac tells it again"
             return "the Heinzel app on that Mac says it"
-        return f"hz doesn't find “{said}”. A point such as 38.72,-9.14 always works"
+        return self._online.why(said)
 
     def _is_open(self) -> bool:
         """A MacBook's place is its person's: others hear only one set by hand, or that of a Mac that stays."""
@@ -339,6 +362,16 @@ class PlaceService(Places):
 
     def _of_the_profile(self) -> tzinfo | None:
         return zone_of(self._settings(_Org, "org").timezone or "")
+
+    def _now(self) -> datetime:
+        return self.clock()
+
+    def _as_set(self) -> PlaceSettings | None:
+        """The settings of this module, or None while they can't be read: then nobody knows that asking is allowed."""
+        try:
+            return self._config.reread().settings(PlaceSettings, SECTION)
+        except (HeinzelError, ValidationError):
+            return None
 
     def _settings[S: ModuleSettings](self, kind: type[S], section: str) -> S:
         try:
@@ -355,10 +388,10 @@ class PlaceService(Places):
         device.screen, device.zone = asker.screen or device.screen, asker.zone or device.zone
         return device
 
-    def _now_at_most(self, fix: Fix | None, zone: str) -> Fix | None:
+    def _now_at_most(self, known: Known, fix: Fix | None, zone: str) -> Measured | None:
         if fix is None:
             return None
-        return fix.model_copy(update={"at": min(fix.at, self.clock()), "zone": zone})
+        return known.measured(fix.model_copy(update={"at": min(fix.at, self.clock()), "zone": zone}))
 
     def _named(self, device: str | None) -> str:
         asker = who_asks()
@@ -401,6 +434,12 @@ def _town(town: Town, *, near: bool = False, **more: object) -> Place:
     return Place.model_validate(said | {"latitude": town.latitude, "longitude": town.longitude} | more)
 
 
+def _online(town: OnlineTown, *, near: bool = False, **more: object) -> Place:
+    """A town the map online names. Its words are a stranger's, which the credit tells whoever passes them on."""
+    said = {"town": town.name, "near": near, "region": town.region, "country": town.country, "credit": CREDIT}
+    return Place.model_validate(said | {"latitude": town.latitude, "longitude": town.longitude} | more)
+
+
 def _nameless(point: tuple[float, float], **more: object) -> Place:
     """Only one decimal, some ten kilometres: nobody hears more of where the person is than a town would say."""
     return Place.model_validate({"latitude": round(point[0], 1), "longitude": round(point[1], 1)} | more)
@@ -417,10 +456,15 @@ def _from_outside() -> bool:
     return caller is not None and caller.agent and caller.kind != "heinzel"
 
 
+def _in_a_terminal() -> bool:
+    """Whether this is one command, whose process ends with its answer."""
+    caller = caller_or_none()
+    return caller is not None and (caller.kind, caller.id) == ("person", "cli")
+
+
 def _at_this_mac() -> bool:
     """Whether a person types `hz` in a terminal of this very computer. SSH says so; tmux and screen hide it."""
-    caller = caller_or_none()
-    if caller is None or (caller.kind, caller.id) != ("person", "cli") or not sys.stdin.isatty():
+    if not _in_a_terminal() or not sys.stdin.isatty():
         return False
     return not any(os.environ.get(name) for name in ("SSH_CONNECTION", "SSH_TTY", "TMUX", "STY"))
 
