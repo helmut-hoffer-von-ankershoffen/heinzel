@@ -236,8 +236,20 @@ struct BrowserAgentPage {
     // 13 to 19 digits whose last one checks the others, as on every payment card; more digits may stand beside them.
     const checks = (digits) => Array.from(digits).reverse().reduce((sum, digit, at) =>
         sum + (at % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][digit] : Number(digit)), 0) % 10 === 0;
-    const cardNumber = (text) => (text.slice(0, 200000).match(/\d+(?:[ .\u00a0-]\d+)*/g) || []).some((run) => {
-        const parts = run.split(/\D/);
+    // Digits of every script as 0 to 9. In each script the ten stand in a row, so the ones before a digit say which it is.
+    const DIGIT = /\p{Decimal_Number}/u;
+    const digit = (one) => {
+        let before = 0;
+        while (DIGIT.test(String.fromCodePoint(one.codePointAt(0) - before - 1))) before++;
+        return String(before % 10);
+    };
+    const figures = (text) => text.normalize("NFKD").replace(/(?![0-9])\p{Decimal_Number}/gu, digit)
+        .replace(/[\u3007\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d]/g, (one) => "\u3007\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d".indexOf(one));
+    // Whatever is no letter and no number may stand between the digits, line ends, too, and two letters that look like none.
+    const BETWEEN = "(?:[^\\p{L}\\p{N}]|[\\u30fc\\u1160])";
+    const RUN = new RegExp(`\\d+(?:${BETWEEN}+\\d+)*`, "gu");
+    const cardNumber = (text) => (figures(text.slice(0, 200000)).match(RUN) || []).some((run) => {
+        const parts = run.split(/\D+/);
         return parts.some((_, from) => {
             let digits = "";
             for (let at = from; at < parts.length && digits.length < 19; at++) {
@@ -247,7 +259,46 @@ struct BrowserAgentPage {
             return false;
         });
     });
-    const held = (el) => "value" in el ? String(el.value == null ? "" : el.value) : String(el.innerText || "");
+    // What stands in a field; `value` of a list item or a button that can be written in is another thing.
+    const held = (el) => ["input", "textarea", "select"].includes(el.localName) ? String(el.value == null ? "" : el.value) : String(el.innerText || "");
+    // The same with what a shadow tree or a slot in it shows, which `innerText` leaves out.
+    const drawnText = (el) => {
+        if (![el, ...every(el)].some((node) => node.shadowRoot || node.localName === "slot")) return "";
+        let said = "";
+        const add = (node) => {
+            if (said.length > 200000) return;
+            if (node.nodeType === 3) said += node.data;
+            else if (node.nodeType === 1 && !["script", "style", "template", "noscript"].includes(node.localName)) {
+                const { display } = getComputedStyle(node);
+                if (display === "none") return;
+                for (const child of flat(node)) add(child);
+                if (display !== "inline" && display !== "contents") said += " ";
+            }
+        };
+        add(el);
+        return said;
+    };
+    // The fields that hold one card number together, in boxes of the same size (the last of several may be shorter) or as 4, 6
+    // and the rest. A telephone number beside a zip code is none.
+    let pieces = null;
+    const inBoxes = (el) => {
+        if (pieces) return pieces.has(el);
+        pieces = new Set();
+        let row = [];
+        for (const box of every(document)) {
+            if (!editable(box) || !whole(box) || box.localName === "select") continue;
+            const text = figures((held(box) || drawnText(box)).slice(0, 200)).replace(new RegExp(BETWEEN, "gu"), "");
+            if (!text) continue;
+            row = /^\d{1,12}$/.test(text) ? [...row.slice(-18), { box, text }] : [];
+            for (let from = 0; from < row.length - 1; from++) {
+                const some = row.slice(from), sizes = some.map(({ text }) => text.length), last = sizes.pop();
+                const digits = some.map(({ text }) => text).join("");
+                const alike = (last === sizes[0] || (last < sizes[0] && sizes.length > 2)) && sizes.every((size) => size === sizes[0]);
+                if (digits.length >= 13 && digits.length <= 19 && (alike || String(sizes) === "4,6") && checks(digits)) some.forEach(({ box }) => pieces.add(box));
+            }
+        }
+        return pieces.has(el);
+    };
     const judged = new Map();
     const reasons = (el) => {
         if (!judged.has(el)) judged.set(el, editable(el) ? judge(el) : []);
@@ -276,11 +327,11 @@ struct BrowserAgentPage {
         const names = [...own, ...attributes, ...described, ...(whole(el) ? around(el) : [])];
         const all = plain(names);
         const tokens = cut(el.getAttribute("autocomplete")).toLowerCase().split(/\s+/);
-        const holds = () => el.localName === "select" ? Array.from(el.options).map((option) => `${option.label}\n${option.value}`).join("\n") : held(el);
+        const holds = () => el.localName === "select" ? Array.from(el.options).flatMap((option) => [option.label, option.value]) : [held(el), drawnText(el)];
         if (PASSWORD.test(all)) found.push("password");
         if (tokens.includes("one-time-code") || CODE.test(all)) found.push("one-time-code");
         if (tokens.some((token) => token.startsWith("cc-")) || CARD.test(all) || own.some((name) => /^ ?(?:card ?)+$/.test(plain([name]))) ||
-            (whole(el) && cardNumber(holds()))) found.push("payment-card");
+            (whole(el) && (holds().some(cardNumber) || inBoxes(el)))) found.push("payment-card");
         // Each name by itself: "Country" beside "code" is no country code.
         if (KEY.test(all) || ALONE.test(plain(own)) || names.some((name) => OPEN.test(plain([name]).replace(KNOWN, " ")))) found.push("key");
         if (!found.length && whole(el) && !/\p{L}/u.test(shown.find(Boolean) || "")) found.push("unnamed");
@@ -437,13 +488,14 @@ struct BrowserAgentPage {
         if (el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable)) return "textbox";
         return Object.hasOwn(FIXED, el.localName) ? FIXED[el.localName] : null;
     };
-    // What a page repeats of a secret value in the field's own name is no name.
-    const bare = (value) => String(value).replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+    // What a page repeats of a value left out in the field's own name is no name, nor is a card number.
+    const bare = (value) => figures(String(value)).replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
     const nameOf = (el, role) => {
         const pressed = el.localName === "input" && ["button", "submit", "reset"].includes(el.type) ? el.value : "";
         const { shown } = naming(el, editable(el) ? "" : pressed || (SAID.has(role) ? words(el) : ""));
-        const value = secret(el) ? bare(held(el)) : "";
-        return cut(shown.find((name) => name && !(value.length > 2 && bare(name).includes(value))));
+        const field = editable(el);
+        const value = field && (card || secret(el)) ? bare(held(el)) : "";
+        return cut(shown.find((name) => name && !(value.length > 2 && bare(name).includes(value)) && !(field && cardNumber(name))));
     };
     // A field may hold another one, and shows its words as its own.
     const hides = (el) => secret(el) || [el, el.shadowRoot].some((root) => root && Array.from(every(root)).some(secret));

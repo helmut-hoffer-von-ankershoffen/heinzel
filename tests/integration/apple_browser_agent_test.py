@@ -9,6 +9,7 @@ import contextlib
 import itertools
 import json
 import platform
+import re
 import socket
 import struct
 import subprocess
@@ -28,6 +29,7 @@ from heinzel.heads import mcp, web
 from heinzel.heads.web import _browser_bridge
 from heinzel.kernel._browser import BrowserBridge, BrowserCommand, BrowserError
 from heinzel.testing import process_hang, scaled
+from tests.fixtures.card_numbers import HARMLESS, WAYS
 from tests.fixtures.https_site import website
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -782,3 +784,19 @@ def test_a_command_outside_the_protocol_is_refused(app: App) -> None:
     ):  # fmt: skip
         assert app.refused(command, tab, **args) == invalid, (command, args)
     assert app.refused("tabs", kind="person") == ("invalid", "Invalid agent.")
+
+
+# An agent may call the browser 60 times a minute.
+@pytest.mark.parametrize("ways", [dict(some) for some in itertools.batched(WAYS.items(), 11, strict=False)])
+def test_no_way_to_write_a_card_number_shows_it_or_what_stands_beside_it(app: App, ways: dict[str, str]) -> None:
+    url, wrong = "https://form.fixture.example/more", {}
+    tab = app.agent("open", url=url)["id"]
+    for way, field in ways.items():
+        html = f"{field}<input aria-label=Holder value='Wren Example' style='{WIDE}'>"
+        assert app.script(url, f"document.body.setHTMLUnsafe({json.dumps(html)}); 1") == 1
+        shows = _shows(app, tab, "Wren Example")
+        said = "".join(app.agent(command, tab)["content"] for command in ("read", "text"))
+        digits = re.findall(r"[\d\u3007\u4e00\u56db]", re.sub(r"\[ref_\d+]", "", said))
+        if (shows, bool(digits)) != (({"read", "picture"}, True) if way in HARMLESS else (set(), False)):
+            wrong[way] = shows, digits
+    assert wrong == {}

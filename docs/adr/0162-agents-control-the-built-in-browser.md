@@ -345,19 +345,23 @@ window size, and any tool that drives the YouTube player.
      field is called, by every label, attribute, group and component around it: the reader shows no name from anywhere
      else, and the secrecy check judges all of it by the same rules, whichever way a name is given. In doubt the value
      is left out: of a field that nothing names, one with a name that says "code", "key" or "digits" and not which (a zip
-     or country code is known to be none), one whose label, `name` or `id` has the word "pass" or "card", one that holds a card number
-     whatever its name, and one that has a secret part. Every class of a field counts as a name of its own. Where a card
-     is typed in, in an input, a text area, an editable element or a text box a page draws itself, no filled field of
-     that page shows what it holds: it is such a page by the name of that field or by the number in it, whatever else is
-     secret about it. So `text` lacks what stands in an editor without a name, and
-     `read` gives no value for a field called "Promo code" or "Card title".
+     or country code is known to be none), one whose label, `name` or `id` has the word "pass" or "card", one that holds
+     a card number whatever its name, and one that has a secret part. A card number counts with any sign, space or line
+     end between its digits, in the digits of any script, over several elements of a field, and over fields beside each
+     other: in boxes of one size, or as 4, 6 and the rest. So a field with many numbers may be left out, too. Every
+     class of a field counts as a name of its own. Where a card is typed in, in an input, a text area, an editable
+     element or a text box a page draws itself, no filled field of that page shows what it holds: it is such a page by
+     the name of that field or by the number in it, whatever else is secret about it. A name of a field that repeats a
+     value left out, or holds a card number, is no name there. So `text` lacks what stands in an editor without a name,
+     and `read` gives no value for a field called "Promo code" or "Card title".
    - *Limits.* The words are English and German; a secret text field named in another language is known only by its
      type, `autocomplete` or a card number in it. A field whose own words do not say what it is shows its value: one that
      says "Type here", with "Verification code" beside it and not linked to it. No script finds a field or a frame in a
      closed shadow root: what it shows stands in a picture, not in `read` or `text`. What a stylesheet draws beside a
      field (a `text-shadow`, a pseudo-element with `attr()`) is not covered in a picture. What a page itself writes
-     outside a field, such as a copy of its digits, is text of the page. A page whose card stands in a frame is known
-     as one only by the name, title or address of the frame.
+     outside a field, such as a copy of its digits, is text of the page. A number with letters between its digits or
+     written in words, and one split in boxes of uneven size, is not known as a card's. A page whose card stands in a
+     frame is known as one only by the name, title or address of the frame.
    - *Tabs.* An agent's tab uses the same store, proxy, content rules and address check as the person's; its page opens
      no windows. It has 1280 by 800 until the panel shows it. It closes after 30 minutes without a call. A click, a key
      or a button of the panel on the tab takes it over, and a call that was running then ends as refused. While the
