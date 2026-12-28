@@ -216,7 +216,7 @@ def test_export_needs_names_or_all_and_all_leaves_personal_skills_out(service, t
     with pytest.raises(HeinzelError, match="only removes stale exports"):
         svc.export(["review-notes"], sync=True)
     exported = {item.name for item in svc.export([], everything=True).items}
-    assert exported == {"explain-heinzel", "make-a-page", "review-notes"}
+    assert exported == {"explain-heinzel", "make-a-native-widget", "make-a-page", "review-notes"}
     assert svc.export(["my-notes"]).items[0].action == "exported"
 
 
