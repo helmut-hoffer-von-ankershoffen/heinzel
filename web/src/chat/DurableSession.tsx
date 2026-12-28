@@ -64,7 +64,6 @@ import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
-import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
 import { cursorToEnd } from "@/lib/growingField";
@@ -364,8 +363,8 @@ function useDurableChat({
     searchTarget.current?.scrollIntoView?.({ block: "center" });
     searchTarget.current?.focus({ preventScroll: true });
   }, [jumped]);
-  // Days and times in the calendar's zone, so a conversation and the calendar agree on what "Today" is.
-  const zone = useCalendarZone();
+  // Days and times on this device's clock, as the Heinzel is told them (ADR 0251); not the calendar's zone.
+  const zone = ownZone();
   const days = pages.messages.map((message) => message.at);
   const dayStartAt = dayStarts(days, zone);
   // The one tab stop is the newest message that has a time row; a newest message without a time has none.
