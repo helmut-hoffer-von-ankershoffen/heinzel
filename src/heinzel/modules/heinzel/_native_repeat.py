@@ -155,17 +155,9 @@ def _asked(path: Path) -> datetime | None:
 
 
 def as_it_goes_on(state_dir: Path, session: str, artifact: Artifact) -> Artifact:
-    """The artifact with only those repeated readings that still count: a card's end with the card or the setting.
-
-    While widgets are off, a page that was made for a device and stands nowhere else rests, whoever asked for its
-    readings; one that was in the chat first goes on there.
-    """
-    if not isinstance(artifact.shows, Page):
-        return artifact
-    only_there = artifact.device_at == artifact.made_at and not {"today", "top"} & {*artifact.places}
-    if "device" in artifact.places and only_there and not users_feature_enabled(FEATURE):
-        return _resting(artifact)
-    if not any(each.read and each.read.there for each in artifact.shows.data):
+    """The artifact with only those repeated readings that still count: a card's end with the card or the setting."""
+    artifact = while_off(artifact)
+    if not isinstance(artifact.shows, Page) or not any(each.read and each.read.there for each in artifact.shows.data):
         return artifact
     if "device" in artifact.places and users_feature_enabled(FEATURE):
         asked = _asked(seen_file(state_dir, session, artifact.artifact_id))
@@ -175,9 +167,17 @@ def as_it_goes_on(state_dir: Path, session: str, artifact: Artifact) -> Artifact
     return stopped(artifact)
 
 
-def _resting(artifact: Artifact) -> Artifact:
-    """The artifact with only the readings a rule of its person watches."""
-    page = cast("Page", artifact.shows)
+def while_off(artifact: Artifact) -> Artifact:
+    """While widgets are switched off: a widget with only the readings a rule of its person watches; else as it is.
+
+    A widget is a page that ever came onto a device, by a word or a press and also when it was taken off again, or one
+    that hz draws for the devices alone. One that stands on Today, or on top, too, goes on there.
+    """
+    if not isinstance(page := artifact.shows, Page) or {"today", "top"} & {*artifact.places}:
+        return artifact
+    drawn_by_hz = not (page.html.strip() or page.script.strip())
+    if (artifact.device_at is None and not drawn_by_hz) or users_feature_enabled(FEATURE):
+        return artifact
     ruled = {rule.value for rule in page.rules if not rule.asks}
     data = [
         each.model_copy(update={"read": each.read.model_copy(update={"every": None})})
@@ -201,4 +201,4 @@ def stopped(artifact: Artifact) -> Artifact:
     return artifact.model_copy(update={"shows": page.model_copy(update={"data": data})})
 
 
-__all__ = ["MAX_THERE", "as_it_goes_on", "choices_in", "going_on", "note_asked", "stopped"]
+__all__ = ["MAX_THERE", "as_it_goes_on", "choices_in", "going_on", "note_asked", "stopped", "while_off"]
