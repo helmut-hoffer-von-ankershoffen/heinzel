@@ -26,7 +26,7 @@ const LOOKS = [
 const STATES = ["rest", "connector", "running"];
 const LINE = 22; // px: one line of the text in it
 const SENTENCE = "Schreib der Hausverwaltung bitte wegen der Heizung im Keller."; // 61 characters
-const MORE = ` ${SENTENCE} Sag dazu, dass sie seit Dienstag kalt ist und dass am Freitag niemand zu Hause sein wird.`;
+const MORE = ` ${SENTENCE} Seit Dienstag bleibt alles kalt, und am Freitag kommt niemand nach Hause: Bitte einen anderen Termin nennen.`;
 const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const at = new Date().toISOString();
 const said = (seq, role, text, more) => ({
