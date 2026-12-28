@@ -82,6 +82,21 @@ const OVER_HTTP = "heinzel.outside_agents_over_http";
 /** What a coding tool is told once, so that it finds the Heinzels of this Mac. */
 export const CREW_LINE = 'claude mcp add --scope user heinzels -- hz system serve mcp --crew --as "Claude Code"';
 
+/** The same from another Mac over ssh, where a command finds no `hz` by its name alone. */
+export const CREW_LINE_FAR = `claude mcp add --scope user heinzels-far -- ssh -o BatchMode=yes MAC '~/.local/bin/hz system serve mcp --crew --as "Claude on my other Mac"'`;
+
+function Command({ line, about }: { line: string; about: string }) {
+  return (
+    <>
+      <p className="text-muted-foreground">{about}</p>
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 break-all">{line}</code>
+        <CopyButton text={line} label={t("mcp.copyCommand")} />
+      </div>
+    </>
+  );
+}
+
 /** One of the two switches; the list is asked again, for the server says what holds. */
 function Let({ setting, on, label }: { setting: string; on: boolean; label: string }) {
   const client = useQueryClient();
@@ -127,11 +142,8 @@ export function OutsideAgents() {
               {on && (
                 <>
                   <Let setting={OVER_HTTP} on={tokens} label={t("outside.overHttp")} />
-                  <p className="text-muted-foreground">{t("outside.connect")}</p>
-                  <div className="flex items-center gap-2">
-                    <code className="min-w-0 flex-1 break-all">{CREW_LINE}</code>
-                    <CopyButton text={CREW_LINE} label={t("mcp.copyCommand")} />
-                  </div>
+                  <Command line={CREW_LINE} about={t("outside.connect")} />
+                  <Command line={CREW_LINE_FAR} about={t("outside.connectFar")} />
                 </>
               )}
               {agents.length === 0 ? (

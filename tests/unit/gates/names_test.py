@@ -50,6 +50,7 @@ from heinzel.modules.heinzel import (
     _never_answered,
     _one_day,
     _outside_agents,
+    _outside_operations,
     _outside_runs,
     _own_files,
     _render,
@@ -485,6 +486,10 @@ WHOLE = (
     Shown(
         _outside_agents.OutsideAgents.require_let_in,
         "unit/modules/heinzel_outside_ask_test.py::test_an_agent_that_was_sent_away_does_nothing_until_it_is_let_in_again",
+    ),
+    Shown(
+        _outside_operations.Crew._require_on,
+        "unit/modules/heinzel_outside_rights_test.py::test_once_switched_off_no_call_counts_and_nothing_begins",
     ),
     Shown(
         _outside_runs.OutsideTasks._require_still,
