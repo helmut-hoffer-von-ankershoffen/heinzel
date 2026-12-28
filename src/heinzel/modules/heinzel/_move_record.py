@@ -88,6 +88,7 @@ COMES: Final = frozenset(
         "data.read",
         "data.taken-back",
         "outside.heard",
+        "outside.wanted",
         "search.answered",
         "search.asked",
         "search.done",
@@ -120,8 +121,9 @@ STAYS: Final = {
         agent.proposed agent.schedule-declined agent.schedule-paused agent.schedule-proposed approval.issued
         check-in.declined connected.proposed connected.revoked connected-set.proposed connected-set.reviewed
         connected-set.revoked contract.proposed draft.* interactive.proposed model.grant-proposed notification.*
-        playbook.draft-requested playbook.previewed profile.proposed schedule.* schedule-suggestion.proposed
-        scheduled-notification.* skill.asked skill.sharing source-set-suggestion.proposed source-suggestion.proposed""",
+        outside.asked playbook.draft-requested playbook.previewed profile.proposed schedule.*
+        schedule-suggestion.proposed scheduled-notification.* skill.asked skill.sharing
+        source-set-suggestion.proposed source-suggestion.proposed""",
     "what was read for it with such a yes": """
         connected-set-input.observed connected-set-input.started input-item.observed input-snapshot.observed""",
     "about this computer: its AI and what that cost, its documents, its Heinzels, the place a chat was held in": """

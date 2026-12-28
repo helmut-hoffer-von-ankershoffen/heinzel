@@ -35,8 +35,9 @@ from tests.unit.modules.heinzel_moves_home_test import (  # noqa: F401
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 PACKAGE = Path(heinzel.__file__).parent
-OTHER_STORES = {"_message_journal", "_key_total", "_session_repository"}
-"""These write into files of their own; the messages of a Heinzel come along as such (`_move_letters`)."""
+OTHER_STORES = {"_message_journal", "_key_total", "_session_repository", "_outside_agents", "_outside_journal"}
+"""These write into files of their own; the messages of a Heinzel come along as such (`_move_letters`), and what agents
+on this computer gave it to do stays with them."""
 CHOSEN = {
     ("_notification_delivery", "f'notification.{status}'"): ["notification.recorded", "notification.uncertain"],
     ("_session_crud", "f'schedule.{action}'"): ["schedule.activate", "schedule.pause", "schedule.resume"],

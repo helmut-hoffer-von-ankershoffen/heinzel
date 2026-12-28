@@ -246,6 +246,7 @@ class CrewTools(NoteTools):
     def _move_one(self, arguments: dict[str, JsonValue]) -> str:
         """Send one to another workspace of the person, at their word."""
         where = Where.model_validate(arguments)
+        self._fixes = False  # that was about an earlier wish of this answer
         who, there = move(self._kernel, self._crew, self._session, where, theirs=self._at_once())
         line = goes(self._name(), who, there)
         self._goes.append(line)
