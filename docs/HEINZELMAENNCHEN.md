@@ -310,7 +310,8 @@ these reports nor `hz mail new`.
 **At night it dreams.** After a day on which you talked with it, a Heinzel thinks back on that day once: it keeps what
 will still help in a month in its notes, joins notes about one thing, learns from what went wrong and goes on with the
 story of its life. Each line names the day and the message it is from. Its page shows in the morning what it did, with
-Undo for each part. It waits while your Mac runs on battery or you work, and uses a small, fixed amount of your AI.
+Undo for each part. It waits while your Mac runs on battery or you work, and has a small limit for what it may use of
+your AI: 60,000 tokens a night, and 5 cents where hz knows the price. With a dear model that is less of a long day.
 "Dreaming at night" in Settings, under Heinzels, switches it off for all; "Pause" in its own schedule for one.
 
 **Answers to your mail** it can write, too, and send none by itself:

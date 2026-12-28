@@ -742,6 +742,23 @@ def test_what_hz_sets_may_wait_for_a_better_moment(house, dreams):
     assert len(dreams) == 1  # the same moment, later
 
 
+def test_what_hz_sets_comes_the_same_night_though_another_entry_has_used_up_its_day(house, dreams, monkeypatch):
+    busy = [True]
+    entry = _own_standing.standing_entry("own-hz-dream")
+    register_standing_entry(replace(entry, waits=lambda _crud, _session, _now: busy[0]))
+    house.now = datetime(2026, 12, 27, 5, 0, tzinfo=UTC)
+    house.says(WASHING | {"every_minutes": 5, "until": None, "times": 6})
+    monkeypatch.setattr("heinzel.modules.heinzel._own_journal.A_DAY", 1)
+    assert house.ticks(5) == 1
+    house.wait(minutes=5)
+    said = house.tick()
+    assert (said.until, dreams) == (house.now + timedelta(minutes=15), [])
+    assert "times today" in said.result.reason
+    busy[0], house.now = False, said.until
+    house.tick()
+    assert len(dreams) == 1
+
+
 def test_a_day_of_the_schedule_holds_what_the_owner_asked_for():
     assert A_DAY >= 24
     assert JobWhen(every_minutes=60).every_minutes == 60

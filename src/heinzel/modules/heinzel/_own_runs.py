@@ -132,6 +132,8 @@ class OwnRuns(JobRuns):
             entries = entries_of(self._crud, session, events, now)
             free = [e for e in entries if standing_entry(e.entry.entry_id) is not None or not used_up(e, facts, now)]
             comes = next_of(free, now)  # another one may still come today
+            if stands:  # and what hz set comes as soon as its moment is better
+                tomorrow = min(tomorrow, now + _QUIET)
             return self._rest(waits, tomorrow if comes is None else min(tomorrow, comes))
         if stands:  # nobody waits for it, so hz does not ask again each minute of the day
             comes = next_of(entries_of(self._crud, session, events, now), now)

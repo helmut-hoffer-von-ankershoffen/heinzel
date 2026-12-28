@@ -549,8 +549,9 @@ class HeinzelSettings(ModuleSettings):
         default=True,
         title="Dreaming at night",
         description="Once a night each Heinzel you talked with thinks back on its day: it keeps what matters in its "
-        "notes, tidies them and goes on with the story of its life. It uses the small model of your AI, and never "
-        "starts on battery or while you work. Off, no Heinzel does; for a single one, pause it on its page.",
+        "notes, tidies them and goes on with the story of its life. It uses the small model of your AI, where it names "
+        "one, and never starts on battery or while you work. Off, no Heinzel does; for a single one, pause it on its "
+        "page.",
         json_schema_extra={"x-live": True},  # read again each time a night is due, and before each of its steps
     )
     searches_month_max: int = Field(

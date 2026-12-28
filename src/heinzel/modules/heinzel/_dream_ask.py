@@ -9,12 +9,14 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._job_turn",
+    "heinzel.modules.heinzel._plugin_turn",
 ]
 
 import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Final, cast
 
 import pydantic_ai
@@ -23,8 +25,10 @@ from pydantic_ai import ModelRetry
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._dream_models import MOST_DAYS
+from heinzel.modules.heinzel._dream_price import MOST_WRITTEN, WORST, Need, Price, writing
 from heinzel.modules.heinzel._engine import TurnAuthority, TurnDeps
 from heinzel.modules.heinzel._job_turn import JobTurn
+from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -35,8 +39,6 @@ NIGHT_USD: Final = 0.05
 """What a night may cost: five cents. A request that would probably pass it is not made."""
 NIGHT_TOKENS: Final = 60_000
 """What a night may use, read and written together, also where nobody says a price: a full day takes half of it."""
-_LETTERS: Final = 3
-"""So few letters make one token at the worst."""
 SECONDS: Final = 120.0
 TRIES: Final = 1
 """An answer that is no such JSON is asked for once more."""
@@ -104,6 +106,18 @@ SORT: Final = (
 )
 
 
+def after_the_day(letters: int) -> Need:
+    """What a day of so many letters needs beside them: its answer, the second look, and a place for each sentence."""
+    look = (len(HOLD) + 300 + letters * 13 // 10, 100)  # a message stands beside each sentence that names it
+    return Need(min(1_500, 200 + letters // 10), (look, _PLACES))
+
+
+_PLACES: Final = (len(SORT) + 2_500, 300)
+"""The last question with a few sentences and a short note; it is given more notes when there is room."""
+AFTER_THE_LOOK: Final = Need(100, (_PLACES,))
+LAST: Final = Need(300)
+
+
 class TooDearError(HeinzelError):
     """The next request would probably pass what a night may cost."""
 
@@ -144,48 +158,85 @@ class Asking:
             for meter in self._job.meters
             for use in meter.entries
         )
-        return max(said, self._letters // _LETTERS)
+        return max(said, self._letters // WORST)
 
-    def _room(self, letters: int) -> None:
-        """Whether so many letters more fit into the night.
+    @cached_property
+    def _price(self) -> Price:
+        """The prices of the model that will be asked."""
+        plugin, _ = self.chat.for_a_turn(self.session, self._job, talk=False)
+        return Price(plugin.offer.id, plugin.source.prices) if plugin is not None else Price()
+
+    def _spent(self) -> float:
+        """What is gone of the money, as far as anybody can say."""
+        return sum(self._price.paid(use) or 0.0 for meter in self._job.meters for use in meter.entries)
+
+    def fits(self, letters: int, need: Need) -> bool:
+        """Whether a request with so many letters, and what comes after it, fits into the night."""
+        if self.tokens + letters // WORST + need.writes + need.later_tokens > self.most_tokens:
+            return False
+        spent, asks = self._spent(), self._price.of(letters // WORST, need.writes)
+        if asks is None:  # no price list: what the requests before came to says what this one will
+            asks = 1.2 * spent * letters / self._letters if self._letters else 0.0
+        return spent + asks + self._price.later(need) <= self.most
+
+    def has_room(self, instructions: str, data: dict[str, JsonValue], need: Need) -> bool:
+        """Whether this question can be asked."""
+        return self.fits(len(instructions) + len(_prompt(data)), need)
+
+    def _room(self, letters: int, need: Need) -> None:
+        """Take so many letters of the night.
 
         Raises:
             TooDearError: If they would probably pass what it may use or cost.
         """
-        spent = self.cost
-        if self.tokens + letters // _LETTERS > self.most_tokens or (
-            spent is not None and self._letters and spent + 1.2 * spent * letters / self._letters > self.most
-        ):
+        if not self.fits(letters, need):
             msg = "The next step would cost more than a night may"
             raise TooDearError(msg)
         self._letters += letters
 
-    async def ask[T: BaseModel](self, instructions: str, data: dict[str, JsonValue], shape: type[T]) -> T:
+    def _may_write(self, letters: int, need: Need) -> int:
+        """How many tokens the answer may have at most, so that the night stays within its limits whatever it says."""
+        tokens = self.most_tokens - self.tokens - letters // WORST
+        asks = self._price.of(letters // WORST, 0) or 0.0
+        bought = self._price.buys(self.most - self._spent() - asks - self._price.later(need))
+        return min(tokens, MOST_WRITTEN if bought is None else bought, MOST_WRITTEN)
+
+    async def ask[T: BaseModel](
+        self, instructions: str, data: dict[str, JsonValue], shape: type[T], need: Need = LAST
+    ) -> T:
         """Ask one question and answer with its shape.
 
         Raises:
             TooDearError: If it would probably pass what the night may cost.
             HeinzelError: If the AI does not answer with it.
         """
-        prompt = json.dumps(data, ensure_ascii=False)
+        prompt = _prompt(data)
         length = len(instructions) + len(prompt)
-        self._room(length)
+        most = self._may_write(length, need)
+        self._room(length, need)
         self.requests += 1
         turn = f"interactive-{hashlib.sha256(f'{self.night}/{self.requests}'.encode()).hexdigest()}"
         model, hooks = await self.chat.aside(self.session, turn, SECONDS, self._job, self.still, TRIES + 1)
+        for hook in hooks:
+            if isinstance(hook, PluginTurnGuard):
+                hook.settings = writing(hook.settings, most)
         agent = pydantic_ai.Agent(model, output_type=str, deps_type=TurnDeps, instructions=instructions, retries=TRIES)
 
         def read(text: str) -> str:
             try:
                 return _read(text, shape).model_dump_json()
             except ValidationError as exc:
-                self._room(length)  # once more means all of it once more
+                self._room(length, Need(most))  # once more means all of it once more
                 where = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:3])
                 msg = f"That is not the JSON that was asked for: {where}. Answer with the JSON alone."
                 raise ModelRetry(msg) from None
 
         agent.output_validator(read)
-        answer = await agent.run(prompt, deps=self._deps(turn), capabilities=hooks)
+        try:
+            answer = await agent.run(prompt, deps=self._deps(turn), capabilities=hooks)
+        except pydantic_ai.UnexpectedModelBehavior as exc:
+            msg = "The AI didn't answer in the way it was asked to"
+            raise HeinzelError(msg) from exc
         return shape.model_validate_json(answer.output)
 
     def _deps(self, turn: str) -> TurnDeps:
@@ -197,6 +248,10 @@ class Asking:
             policy_revision=1,
         )
         return TurnDeps(self.session, turn, "scheduled", authority)
+
+
+def _prompt(data: dict[str, JsonValue]) -> str:
+    return json.dumps(data, ensure_ascii=False)
 
 
 def _read[T: BaseModel](text: str, shape: type[T]) -> T:

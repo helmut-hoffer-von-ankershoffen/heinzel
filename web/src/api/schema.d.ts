@@ -16006,7 +16006,7 @@ export interface components {
             night: string;
             /**
              * Problem
-             * @description Why it broke off, if it did; the next night then looks again.
+             * @description Why it broke off, if it did; a later night then looks again.
              * @default
              */
             problem: string;

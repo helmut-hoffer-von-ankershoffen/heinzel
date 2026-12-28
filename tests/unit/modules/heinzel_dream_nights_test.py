@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.usage import RequestUsage
 
 from heinzel import CallIdentity, HeinzelError, ModelOffer, NothingDue
 from heinzel.kernel._claude_code import LEVEL_MODELS
@@ -25,16 +26,19 @@ from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._dream import Night, life_now, nights
-from heinzel.modules.heinzel._dream_ask import GATHER, HOLD, NIGHT_TOKENS, SORT, Asking
+from heinzel.modules.heinzel._dream_ask import GATHER, HOLD, NIGHT_TOKENS, NIGHT_USD, SORT, Asking
 from heinzel.modules.heinzel._dream_day import ROOM
 from heinzel.modules.heinzel._dream_heard import learned
 from heinzel.modules.heinzel._dream_models import Gathered
 from heinzel.modules.heinzel._dream_operations import register_dreaming
+from heinzel.modules.heinzel._dream_price import writing
 from heinzel.modules.heinzel._dream_write import MOST_LETTERS
 from heinzel.modules.heinzel._job_records import last_happened
 from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._levels import LevelChange
 from heinzel.modules.heinzel._note_book import NoteBook
+from heinzel.modules.heinzel._note_models import NoteMark
+from heinzel.modules.heinzel._note_profile import LEARNED, Profiles
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import OwnPause
 from heinzel.modules.heinzel._own_records import OWN_BEGAN
@@ -390,6 +394,72 @@ def test_a_night_cut_off_anywhere_loses_nothing_and_the_next_one_writes_nothing_
     assert len(diary) == len(set(diary)) == 3
 
 
+def test_a_lesson_of_a_night_that_was_cut_off_stands_once_on_a_marked_page_and_is_heard(bed, monkeypatch):
+    rule = "Say times in Berlin time."
+    real = bed.model
+
+    def model(messages, info):
+        data = json.loads(messages[-1].parts[-1].content)
+        if "day" not in data:
+            return real(messages, info)
+        place = next(each["place"] for each in data["day"] if rule in each["text"])
+        lesson = {"kind": "lesson", "about": "Time", "text": rule, "places": [place]}
+        return ModelResponse(parts=[TextPart(json.dumps({"things": [lesson]}))])
+
+    def page() -> list[str]:
+        with bed.person.user.local("cli"):
+            return Profiles(bed.person.kernel).section(bed.talk.session, LEARNED).splitlines()
+
+    def dead(*_):
+        raise KilledError
+
+    bed.model = model
+    private = "Mr Birch owes 900 euros."
+    with bed.person.user.local("cli"):
+        pages = Profiles(bed.person.kernel)
+        pages.change_section(bed.talk.session, LEARNED, lambda _now: private, mark=NoteMark(private=["mail"]))
+    bed.talk.said(rule, "Noted.")
+    with monkeypatch.context() as broken:
+        broken.setattr(Night, "_keep", dead)
+        with pytest.raises(KilledError):
+            bed.sleeps_until(bed.now + timedelta(days=1))
+    assert sum(rule in line for line in page()) == 1
+    bed.sleeps_until(bed.now + timedelta(days=2))
+    assert len(bed.nights()) == 1
+    assert sum(rule in line for line in page()) == 1
+    with bed.person.user.local("cli"):
+        assert learned(NoteBook(bed.person.kernel), bed.talk.session)["lessons"] == [rule]
+    assert "Birch" not in json.dumps(bed.asked)
+
+
+def test_a_day_stands_once_in_the_diary_though_the_next_night_says_it_in_other_words(bed, monkeypatch):
+    def dead(*_):
+        raise KilledError
+
+    bed.now += timedelta(hours=15)  # too late to make up for the night before
+    bed.talk.said(CHOIR, "Noted.")
+    bed.talk.said("The hall is cold.", "Noted.")
+    with monkeypatch.context() as broken:
+        broken.setattr(Night, "_keep", dead)
+        with pytest.raises(KilledError):
+            bed.sleeps_until(bed.now + timedelta(days=1))
+    assert any("You told of the hall." in text for title, text in bed.all_notes().items() if title.startswith("Diary"))
+    real = bed.model
+
+    def model(messages, info):
+        said = real(messages, info).parts[0].content
+        return ModelResponse(parts=[TextPart(said.replace("You told of", "You talked about"))])
+
+    bed.model = model
+    bed.talk.said(BOAT, "Noted.")
+    bed.sleeps_until(bed.now + timedelta(days=1))
+    diary = [line for title, text in bed.all_notes().items() if title.startswith("Diary") for line in text.splitlines()]
+    assert [line.split(": ")[1].split(" (")[0] for line in diary] == [
+        "You talked about the hall.",
+        "You talked about the boat.",
+    ]
+
+
 # What is private ----------------------------------------------------------------------------------------------------
 
 
@@ -462,3 +532,128 @@ def test_a_night_takes_the_small_model_also_of_a_heinzel_with_a_model_of_its_own
         assert chat.for_a_turn(session, None, talk=True)[0].offer.id == "large"
         claude = UserChatService(crud, bed.person.user, RunnerSnapshotService(), load=lambda: Settings("claude-code"))
         assert claude.claude_level(session, job).model == LEVEL_MODELS["low"]
+
+
+def test_a_crooked_answer_is_not_asked_for_again_when_that_would_pass_the_tokens(bed):
+    asked = []
+
+    def junk(messages, _info):
+        asked.append(messages)
+        return ModelResponse(parts=[TextPart("I can't do that.")])
+
+    bed.model = junk
+    with bed.person.user.local("cli"):
+        asking = _asking(bed)
+        asking.most_tokens = 5_000
+        with pytest.raises(HeinzelError, match="more than a night may"):
+            asyncio.run(asking.ask("Look.", {"day": [], "long": "x" * 9_000}, Gathered))
+        assert len(asked) == 1
+        with pytest.raises(HeinzelError):  # with room for it, it is
+            asyncio.run(_asking(bed).ask("Look.", {"day": [], "long": "x" * 9_000}, Gathered))
+    assert len(asked) == 3
+
+
+def _on_a_key(bed: Bed, name: str, *, endless: bool = False) -> None:
+    """An AI that a key pays at list prices and that marks no small model; `endless`: it writes all it may."""
+
+    class Priced(Plugin):
+        billing = "api"
+        prices = "anthropic"
+
+        def models(self):
+            return [ModelOffer(id=name)]
+
+    def model(messages, info):
+        data = json.loads(messages[-1].parts[-1].content)
+        bed.asked.append(("day" if "day" in data else "sentences" if "sentences" in data else "notes", ""))
+        answer = {}
+        if "day" in data:
+            mine = [each for each in data["day"] if each["who"] == "person"]
+            answer["things"] = [
+                {"kind": "fact", "about": f"Choir {n}", "text": f"The choir {n} sings.", "places": [each["place"]]}
+                for each in mine[-12:]
+                if (n := each["text"].split()[2])
+            ]
+            answer["days"] = [{"text": "You told of the choir.", "places": [each["place"] for each in mine]}]
+        text = "la " * 60_000 if endless else json.dumps(answer)
+        read = len(str(info.instructions or "")) + sum(len(str(p.content)) for m in messages for p in m.parts)
+        written = min(len(text) // 4 + 1, info.model_settings["max_tokens"])
+        usage = RequestUsage(input_tokens=read // 4, output_tokens=written)
+        return ModelResponse(parts=[TextPart(text[: 4 * written])], usage=usage)
+
+    def chat() -> UserChatService:
+        return UserChatService(
+            bed.person.crud,
+            bed.person.user,
+            RunnerSnapshotService(),
+            load=Settings,
+            models=Models(Priced(lambda each: FunctionModel(model, model_name=each))),
+            tools_kernel=bed.person.kernel,
+        )
+
+    bed.chat = chat
+
+
+def _a_full_day(bed: Bed) -> None:
+    for number in range(28):
+        bed.talk.said(f"The choir {number} sings. {'la ' * 420}", "Noted.")
+
+
+@pytest.mark.parametrize("name", ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"])
+def test_a_full_day_on_a_dear_model_stays_below_the_limit_and_is_done_in_one_night(bed, name):
+    _on_a_key(bed, name)
+    _a_full_day(bed)
+    bed.sleeps_until(bed.now + timedelta(days=5))
+    [night] = bed.nights()
+    assert (night.problem, 0 < night.cost_usd <= NIGHT_USD) == ("", True)
+    assert "Choir 27" in bed.all_notes()  # the newest first
+    assert night.looked_at + night.too_much == 56
+
+
+def test_a_model_too_dear_for_a_night_is_asked_nothing_and_says_so(bed):
+    _on_a_key(bed, "claude-opus-4-1")
+    _a_full_day(bed)
+    bed.sleeps_until(bed.now + timedelta(days=5))
+    assert bed.asked == []
+    assert [(night.requests, night.cost_usd) for night in bed.nights()] == [(0, None), (0, None)]
+    assert "With this AI even the last messages would cost more" in bed.nights()[0].line
+
+
+@pytest.mark.parametrize("name", ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"])
+def test_an_ai_that_writes_without_end_costs_no_more_than_a_night_may_and_not_every_night(bed, name):
+    _on_a_key(bed, name, endless=True)
+    _a_full_day(bed)
+    bed.sleeps_until(bed.now + timedelta(days=5))
+    costs = [night.cost_usd for night in bed.nights()]
+    assert len(costs) == 2
+    assert all(0 < usd <= NIGHT_USD for usd in costs)
+
+
+def test_a_night_that_broke_off_twice_waits_for_a_word_of_its_person(bed):
+    asked = []
+
+    def junk(_messages, _info):
+        asked.append(bed.now.date())
+        return ModelResponse(parts=[TextPart("I can't do that.")])
+
+    real, bed.model = bed.model, junk
+    bed.talk.said(CHOIR, "Noted.")
+    bed.sleeps_until(bed.now + timedelta(days=5))
+    assert (len(asked), len(set(asked))) == (4, 2)  # an answer that is no such JSON is asked for once more
+    second, first = (night.line for night in bed.nights())
+    assert "The next one looks at the same day again." in first
+    assert "It looks again once you have written to it." in second
+    with bed.person.user.local("cli"):  # a press is another matter
+        assert Night(bed.person.kernel, bed.person.crud, bed.chat(), bed.talk.session).run().problem
+    bed.model = real
+    bed.talk.said(KEY, "Noted.")
+    bed.sleeps_until(bed.now + timedelta(days=1))
+    assert (bed.nights()[0].problem, bed.nights()[0].looked_at) == ("", 4)
+    assert {"Choir", "Key"} <= bed.all_notes().keys()
+
+
+def test_an_answer_has_no_more_room_than_the_night_and_thinking_that_would_fill_it_is_left_out():
+    settings = {"max_tokens": 18_432, "anthropic_thinking": {"type": "enabled", "budget_tokens": 2_048}}
+    assert writing(settings, 4_096) == settings | {"max_tokens": 4_096}
+    assert writing(settings, 1_500) == {"max_tokens": 1_500}
+    assert writing({"max_tokens": 100}, 1_500) == {"max_tokens": 100}
