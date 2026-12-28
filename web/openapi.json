@@ -43603,6 +43603,244 @@
         "title": "WorkspaceDaemonVersion",
         "type": "object"
       },
+      "WorkspaceFacts": {
+        "description": "How a workspace is, as it said last. What is not known is null, never guessed.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it said so, in UTC; null when it never did.",
+            "title": "At"
+          },
+          "at_work": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of them work right then.",
+            "title": "At Work"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stable",
+                  "beta",
+                  "dev",
+                  "main"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The channel its updates come from.",
+            "title": "Channel"
+          },
+          "chip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its chip.",
+            "title": "Chip"
+          },
+          "compared": {
+            "anyOf": [
+              {
+                "enum": [
+                  "same",
+                  "behind",
+                  "ahead"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That version beside the one that runs here.",
+            "title": "Compared"
+          },
+          "heinzels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Heinzels live there.",
+            "title": "Heinzels"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version installed there; it may wait for a restart.",
+            "title": "Installed"
+          },
+          "mac": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of Mac it is, never which one.",
+            "title": "Mac"
+          },
+          "memory_gb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its memory in GB.",
+            "title": "Memory Gb"
+          },
+          "newest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version that waits there.",
+            "title": "Newest"
+          },
+          "runs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of hz that runs there.",
+            "title": "Runs"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By how many release candidates, where they can be counted.",
+            "title": "Steps"
+          },
+          "system": {
+            "anyOf": [
+              {
+                "enum": [
+                  "macOS",
+                  "Linux"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its system.",
+            "title": "System"
+          },
+          "system_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of its system.",
+            "title": "System Version"
+          },
+          "tells": {
+            "description": "Whether it tells more than its version; an hz before 0.9.99rc94 does not.",
+            "title": "Tells",
+            "type": "boolean"
+          },
+          "troubles": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "disk-low",
+                    "battery-low",
+                    "service-off",
+                    "busy"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is not well there; empty when all is fine.",
+            "title": "Troubles"
+          },
+          "update": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "waits",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether an update waits there, or the last one failed.",
+            "title": "Update"
+          }
+        },
+        "required": [
+          "at",
+          "tells"
+        ],
+        "title": "WorkspaceFacts",
+        "type": "object"
+      },
       "WorkspaceInstalledVersion": {
         "description": "The separately inspected installation, not a guess from the web server's imported package.",
         "properties": {
@@ -43881,6 +44119,17 @@
             "description": "When a chat here was last used from there, in UTC.",
             "title": "Chats Used"
           },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceFacts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its version and how it does, as it said last; null before both sides said yes."
+          },
           "handed_heinzels": {
             "description": "The Heinzels of this workspace you handed over to it.",
             "items": {
@@ -44069,6 +44318,17 @@
             },
             "title": "Connections",
             "type": "array"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceFacts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of this workspace and how it does."
           },
           "name": {
             "description": "What this workspace is called at the others.",

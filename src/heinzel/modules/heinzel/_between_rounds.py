@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from packaging.version import InvalidVersion, Version
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from heinzel import HeinzelError, __version__
 from heinzel.kernel._logging import get_logger, log_event
@@ -183,11 +183,14 @@ class Visits:
         copies: Callable[[Connection], Copies],
         clock: Callable[[], float] = time.time,
         kept: Callable[[Connection], None] = lambda _connection: None,
+        facts: Callable[[str, str, JsonValue], None] = lambda _connection, _hz, _said: None,
     ) -> None:
         """`notes`: all notes this side shares with a connection in one hash; `copies`: where that one's notes go.
 
         `kept`: hands over what the person wrote to Heinzels there while it was away.
+        `facts`: keeps how that workspace says it is, with its version.
         """
+        self._facts = facts
         self._store, self._asking, self._cargo, self._clock = store, asking, cargo, clock
         self._digest, self._copies, self._kept = notes, copies, kept
         self._announced = dict[str, str]()
@@ -236,6 +239,7 @@ class Visits:
             except SaidNoError as no:
                 if not there:  # with one that only refuses a note or a message the rest goes on
                     self._store.silent(connection, self._clock())
+                    self._store.no_facts(connection, "unreadable" if isinstance(no, UnreadableError) else "refuses")
                 why = str(no) if isinstance(no, UnreadableError) else f"{now.name} says: {no}"
                 self.problems[connection] = why
                 self._cargo.delayed(now, why)
@@ -260,6 +264,7 @@ class Visits:
             self._store.change(now.id, "asked", state="joined", until=None)
         self._store.people(now.id, who.people, self._clock(), who.nameless)
         self._store.set_chats(now.id, there=who.chats)
+        self._facts(now.id, who.hz, who.facts)
         greeted = self._store.connection(now.id)
         if greeted is not None and who.notes is not None:
             self._announced[now.id] = who.notes

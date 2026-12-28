@@ -4,9 +4,29 @@ import { expect, it } from "vitest";
 import { shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
+import type { WorkspaceFacts } from "./HowItIs";
 import type { Workspace, Workspaces } from "./workspaces";
 
 const CODE = "hz-connect-made-up";
+const facts: WorkspaceFacts = {
+  at: "2026-12-26T10:00:00Z",
+  tells: true,
+  runs: "0.9.99rc94",
+  compared: "behind",
+  steps: 1,
+  installed: "0.9.99rc94",
+  channel: "beta",
+  update: "none",
+  newest: null,
+  mac: "MacBook Air",
+  chip: "Apple M4",
+  memory_gb: 16,
+  system: "macOS",
+  system_version: "27.2",
+  troubles: [],
+  heinzels: 2,
+  at_work: 0,
+};
 const other: Workspace = {
   id: `ws-${"1".repeat(32)}`,
   name: "birch",
@@ -27,6 +47,7 @@ const other: Workspace = {
   chats_used: null,
   chats: "closed",
   kept: 0,
+  facts: null,
 };
 const larch: Workspaces = {
   name: "larch",
@@ -34,6 +55,7 @@ const larch: Workspaces = {
   only_here: false,
   problem: "",
   connections: [],
+  facts: null,
 };
 
 function open(first: Workspaces, more: Parameters<typeof mockApi>[0] = {}) {
@@ -196,4 +218,39 @@ it("offers no chats to a workspace that gets only what is handed over", async ()
   open({ ...larch, connections: [{ ...other, shares: "handed-over" }] });
   const card = within(within(await page()).getByRole("article", { name: "birch" }));
   expect(card.queryByRole("switch", { name: /chats/ })).not.toBeInTheDocument();
+});
+
+const row = (box: ReturnType<typeof within>, what: string) => box.getByText(what).nextElementSibling;
+
+it("shows how this workspace and each connected one are", async () => {
+  const here = { ...facts, runs: "0.9.99rc95", compared: "same" as const, steps: null };
+  open({ ...larch, facts: here, connections: [{ ...other, facts }] });
+  const birch = within(await screen.findByRole("article", { name: "birch" }));
+  expect(row(birch, "Version")).toHaveTextContent("0.9.99rc94, one behind the one here");
+  expect(row(birch, "Computer")).toHaveTextContent("MacBook Air, Apple M4, 16 GB memory, macOS 27.2");
+  expect(row(birch, "How it does")).toHaveTextContent("Fine");
+  expect(birch.queryByText("Update")).not.toBeInTheDocument();
+  expect(birch.queryByText(/^As it was/)).not.toBeInTheDocument();
+  expect(screen.getByText("0.9.99rc95")).toBeInTheDocument();
+  await expectAccessible(await page());
+});
+
+it("says what is not well, and how old it is when the other one is not there", async () => {
+  const ill: WorkspaceFacts = { ...facts, update: "failed", troubles: ["disk-low", "service-off"] };
+  open({ ...larch, connections: [{ ...other, there: false, facts: ill }] });
+  const birch = within(await screen.findByRole("article", { name: "birch" }));
+  expect(row(birch, "How it does")).toHaveTextContent("Low on disk, Background service not running");
+  expect(row(birch, "Update")).toHaveTextContent("The last one failed");
+  expect(birch.getByText(/^As it was/)).toBeInTheDocument();
+});
+
+it.each<[Partial<WorkspaceFacts>, string]>([
+  [{ compared: "same", steps: null }, "0.9.99rc94, the same as here"],
+  [{ compared: "behind", steps: 3 }, "0.9.99rc94, 3 behind the one here"],
+  [{ compared: "ahead", steps: null }, "0.9.99rc94, newer than the one here"],
+  [{ tells: false, runs: null, compared: null, troubles: null, mac: null }, "Older than 0.9.99rc94. It says no more."],
+])("says the version in words: %o", async (more, said) => {
+  open({ ...larch, connections: [{ ...other, facts: { ...facts, ...more } }] });
+  const birch = within(await screen.findByRole("article", { name: "birch" }));
+  expect(row(birch, "Version")).toHaveTextContent(said);
 });

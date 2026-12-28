@@ -18,6 +18,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._shared_space",
+    "heinzel.modules.heinzel._workspace_here",
 ]
 
 from typing import Annotated, Final
@@ -48,6 +49,7 @@ from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
+from heinzel.modules.heinzel._workspace_here import OwnFacts
 from heinzel.spec._between import WorkspaceDoors
 from heinzel.spec._between_chats import AUDIENCE, WorkspaceChats
 
@@ -130,6 +132,7 @@ def register_between_operations(module: Module) -> None:
             web=lambda: _web_of(kernel),
             crew=NotesCrew(kernel),
             here=_here(kernel),
+            own=OwnFacts(kernel, sessions, user),
         )
 
     def doors(service: Between) -> WorkspaceDoors:

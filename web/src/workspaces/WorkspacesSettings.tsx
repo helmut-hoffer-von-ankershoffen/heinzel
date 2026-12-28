@@ -10,6 +10,7 @@ import { SegmentedControl } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { format, t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
+import { HowItIs } from "./HowItIs";
 import {
   type Shares,
   useAccept,
@@ -42,6 +43,7 @@ export function WorkspacesSettings() {
         {(all) => (
           <>
             <Name all={all} />
+            {all.facts && <HowItIs facts={all.facts} isHere />}
             <div className="space-y-3">
               <h4 className="font-medium">{t("workspaces.connected")}</h4>
               {all.connections.length === 0 && <p className="text-muted-foreground">{t("workspaces.none")}</p>}
@@ -187,6 +189,7 @@ function Joined({
           ? t("workspaces.has", { heinzels: one.heinzels, notes: one.notes })
           : t("workspaces.hasOnly")}
       </p>
+      {one.facts && <HowItIs facts={one.facts} there={one.there} />}
       {one.waiting > 0 && (
         <p>{one.waiting === 1 ? t("workspaces.waitsOne") : t("workspaces.waits", { count: one.waiting })}</p>
       )}

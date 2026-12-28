@@ -58,6 +58,7 @@ from heinzel.modules.heinzel._between_models import (
 )
 from heinzel.modules.heinzel._between_store import Connection, Store, lets_chats
 from heinzel.modules.heinzel._this_workspace import as_folder
+from heinzel.modules.heinzel._workspace_known import KnownFacts
 from heinzel.spec._between import DoorAnswer
 
 _EVENTS = get_logger("heinzel.between")
@@ -88,6 +89,11 @@ class Inside(Protocol):
     @property
     def name(self) -> str:
         """What this workspace is called."""
+        ...
+
+    @property
+    def known(self) -> KnownFacts:
+        """How this workspace is."""
         ...
 
     def people(self, connection: Connection) -> list[Person]:
@@ -316,6 +322,7 @@ class Doors:
             nameless=self._inside.nameless(now),
             notes=self._inside.all_notes(now),
             hz=__version__,
+            facts=self._inside.known.told_to(now),
             chats=lets_chats(now, self._store.chats(now.id)),
         )
 

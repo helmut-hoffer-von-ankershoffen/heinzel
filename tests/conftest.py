@@ -200,9 +200,10 @@ def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _no_surroundings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """No Heinzel of a test senses the load, the model or the name of the machine the tests run on (ADR 0229)."""
-    from heinzel.modules.heinzel import _senses
+    from heinzel.modules.heinzel import _senses, _workspace_here
 
     monkeypatch.setattr(_senses, "_in_the_background", lambda _read: None)
+    monkeypatch.setattr(_workspace_here, "_in_the_background", lambda _read: None)
 
 
 @pytest.fixture(autouse=True)

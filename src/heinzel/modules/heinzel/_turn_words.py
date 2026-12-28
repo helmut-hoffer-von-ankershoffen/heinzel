@@ -42,6 +42,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "heinzel:list": ("Looked who is here", "Look who is here"),
     "heinzel:made": ("Made a new Heinzel", "Make a new Heinzel"),
     "heinzel:make": ("Made a new Heinzel", "Make a new Heinzel"),
+    "workspace:list": ("Looked how your workspaces are", "Look how your workspaces are"),
     "heinzel:read": ("Looked at a Heinzel", "Look at a Heinzel"),
     "access:ask": ("Asked to use more of your data", "Ask to use more of your data"),
     "job:change": ("Changed one of its jobs", "Change one of its jobs"),

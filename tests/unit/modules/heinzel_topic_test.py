@@ -284,6 +284,8 @@ class There:
 
     rounds = SimpleNamespace(nudge=lambda: None)
     """A written note wants to go there at once (ADR 0246)."""
+    known = None
+    """How they are is told elsewhere (ADR 0265)."""
 
     def neighbours(self):
         return [

@@ -34618,6 +34618,97 @@ export interface components {
             status_observed_at?: string | null;
         };
         /**
+         * WorkspaceFacts
+         * @description How a workspace is, as it said last. What is not known is null, never guessed.
+         */
+        WorkspaceFacts: {
+            /**
+             * At
+             * @description When it said so, in UTC; null when it never did.
+             */
+            at: string | null;
+            /**
+             * At Work
+             * @description How many of them work right then.
+             */
+            at_work?: number | null;
+            /**
+             * Channel
+             * @description The channel its updates come from.
+             */
+            channel?: ("stable" | "beta" | "dev" | "main") | null;
+            /**
+             * Chip
+             * @description Its chip.
+             */
+            chip?: string | null;
+            /**
+             * Compared
+             * @description That version beside the one that runs here.
+             */
+            compared?: ("same" | "behind" | "ahead") | null;
+            /**
+             * Heinzels
+             * @description How many Heinzels live there.
+             */
+            heinzels?: number | null;
+            /**
+             * Installed
+             * @description The version installed there; it may wait for a restart.
+             */
+            installed?: string | null;
+            /**
+             * Mac
+             * @description What kind of Mac it is, never which one.
+             */
+            mac?: string | null;
+            /**
+             * Memory Gb
+             * @description Its memory in GB.
+             */
+            memory_gb?: number | null;
+            /**
+             * Newest
+             * @description The version that waits there.
+             */
+            newest?: string | null;
+            /**
+             * Runs
+             * @description The version of hz that runs there.
+             */
+            runs?: string | null;
+            /**
+             * Steps
+             * @description By how many release candidates, where they can be counted.
+             */
+            steps?: number | null;
+            /**
+             * System
+             * @description Its system.
+             */
+            system?: ("macOS" | "Linux") | null;
+            /**
+             * System Version
+             * @description The version of its system.
+             */
+            system_version?: string | null;
+            /**
+             * Tells
+             * @description Whether it tells more than its version; an hz before 0.9.99rc94 does not.
+             */
+            tells: boolean;
+            /**
+             * Troubles
+             * @description What is not well there; empty when all is fine.
+             */
+            troubles?: ("disk-low" | "battery-low" | "service-off" | "busy")[] | null;
+            /**
+             * Update
+             * @description Whether an update waits there, or the last one failed.
+             */
+            update?: ("none" | "waits" | "failed") | null;
+        };
+        /**
          * WorkspaceInstalledVersion
          * @description The separately inspected installation, not a guess from the web server's imported package.
          */
@@ -34742,6 +34833,8 @@ export interface components {
              * @description When a chat here was last used from there, in UTC.
              */
             chats_used: string | null;
+            /** @description Its version and how it does, as it said last; null before both sides said yes. */
+            facts?: components["schemas"]["WorkspaceFacts"] | null;
             /**
              * Handed Heinzels
              * @description The Heinzels of this workspace you handed over to it.
@@ -34859,6 +34952,8 @@ export interface components {
              * @description The connections, the newest first.
              */
             connections: components["schemas"]["WorkspaceView"][];
+            /** @description The version of this workspace and how it does. */
+            facts?: components["schemas"]["WorkspaceFacts"] | null;
             /**
              * Name
              * @description What this workspace is called at the others.
@@ -39015,6 +39110,7 @@ export type SchemaWorkItem = components['schemas']['WorkItem'];
 export type SchemaWorkItems = components['schemas']['WorkItems'];
 export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
+export type SchemaWorkspaceFacts = components['schemas']['WorkspaceFacts'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
 export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];

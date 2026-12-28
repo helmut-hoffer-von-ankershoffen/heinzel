@@ -24,6 +24,7 @@ _OWN: Final[Mapping[str, Doing]] = {
     "file:find": "search",
     "file:read": "read",
     "heinzel:list": "read",
+    "workspace:list": "read",
     "heinzel:propose": "write",
     "heinzel:read": "read",
     "hz:helper": "helpers",

@@ -51,7 +51,7 @@ from pydantic import JsonValue
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel import _thing_text as reading
 from heinzel.modules.heinzel._answer_language import answer_in
-from heinzel.modules.heinzel._beside import apart, as_said, keep_beside, told_before, with_time
+from heinzel.modules.heinzel._beside import BESIDE, apart, as_said, keep_beside, told_before, with_time
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._context_kept import files_again, goes_along_for
@@ -80,6 +80,7 @@ from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, Spoken, line,
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import began_in
 from heinzel.modules.heinzel._work_tool import FILE_WORK, WorkTool
+from heinzel.modules.heinzel._workspace_known import is_its_persons, without_them
 from heinzel.services.session._guessed import GUESSED, Heard, calling_with, hearing, with_guesses
 
 if TYPE_CHECKING:
@@ -264,7 +265,7 @@ class Things:
         every later turn, so that the talk before a question is always the same.
         """
         beside = as_said(self._beside(entries))
-        entries = apart(entries)
+        entries = apart(entries if self._is_theirs else without_them(entries, BESIDE, SENSED))
         talk = [*entries, current | {"things": self._ids} if self._ids else current]
         with_files = [number for number, each in enumerate(talk) if each.get("things")]
         if not self.here and not with_files:
@@ -283,11 +284,17 @@ class Things:
         before = (part for each in said[:-1] for part in each)
         return talk_for(model, [*front, *before], [*said[-1], *beside], at, notes)
 
+    @property
+    def _is_theirs(self) -> bool:
+        """Whether the person wrote this message themselves: nobody else hears of their other workspaces."""
+        return is_its_persons(self._events, self._message)
+
     def _beside(self, entries: Sequence[dict[str, Any]]) -> list[str]:
         """What hz says with this message, kept for later turns: how the Heinzel is, what it senses, a press."""
         session = self._journal.session
         pressed = press_told(self._crud, session, self._events, self._message.removeprefix("message-"))
-        senses = senses_told(self._crud, session, self._events, self._message, told_before(entries, SENSED))
+        known = told_before(entries, SENSED)
+        senses = senses_told(self._crud, session, self._events, self._message, known)
         mood = mood_changed(self._crud, session, told_before(entries, MOOD))
         shop = "de" if began_in(self._crud, session, self._events) == "German" else "en"
         worlds = worlds_told(self._crud, shop, told_before(entries, WORLD))
