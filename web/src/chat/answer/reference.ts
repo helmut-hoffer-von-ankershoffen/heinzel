@@ -14,7 +14,7 @@ export function sourceOf(said: string | null | undefined): URL | null {
   return url && /^https?:$/.test(url.protocol) ? url : null;
 }
 
-const NAMES: Record<string, string> = { "commons.wikimedia.org": "Wikimedia Commons", "wikipedia.org": "Wikipedia" };
+const NAMES: Record<string, string> = { "commons.wikimedia.org": "Wikimedia", "wikipedia.org": "Wikipedia" };
 /** The site as people know it. */
 export function siteOf(source: URL): string {
   const host = source.hostname.replace(/^www\./, "");

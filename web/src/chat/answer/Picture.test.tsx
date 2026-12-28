@@ -48,10 +48,7 @@ it("draws a picture hz keeps, with where it is from, and opens it large", async 
   const { container } = show(`- The robin\n  ${ROBIN}\n- The wren`);
   const picture = await screen.findByRole("img", { name: "Robin" });
   expect(picture).toHaveAttribute("src", "data:image/jpeg;base64,AAAA");
-  expect(screen.getByRole("link", { name: "Where the picture is from: Wikimedia Commons" })).toHaveAttribute(
-    "href",
-    SOURCE,
-  );
+  expect(screen.getByRole("link", { name: "Where the picture is from: Wikimedia" })).toHaveAttribute("href", SOURCE);
   expect(screen.getByText(/Ada, CC BY 4.0/)).toBeVisible();
   await expectAccessible(container);
   fireEvent.click(screen.getByRole("button", { name: "Look at the picture “Robin” large" }));

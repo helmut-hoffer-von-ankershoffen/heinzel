@@ -90,6 +90,7 @@ set of modules truly needs a restart.
 | `heinzel.outside_agents_over_http` | yes | The tools of the server for agents with a token are listed as it starts. |
 | `heinzel.searches_month_max` | no | Read again before every search. |
 | `heinzel.searches_ask_first` | no | Read again before every search. |
+| `heinzel.pictures_max_mb` | no | Read again with every chat turn. |
 | `org.handle` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.role` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.timezone` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

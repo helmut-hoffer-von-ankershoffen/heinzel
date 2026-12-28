@@ -13,9 +13,11 @@ import { type Reference, siteOf, sourceOf } from "./reference";
 
 const LargePicture = lazy(() => import("./LargePicture"));
 
-/** How high it stands: large alone, smaller beside others or in a list, small in a table. */
-const HIGH =
-  "[--high:16rem] [p:has([data-picture]~[data-picture])_&]:[--high:9rem] [li_&]:[--high:10rem] [td_&]:[--high:5.5rem]";
+/** How high it stands: large alone, smaller in a list, small in a table. */
+const HIGH = "[--high:16rem] [li_&]:[--high:10rem] [td_&]:[--high:5.5rem]";
+/** Several of one paragraph are tiles of one shape, two or more side by side; the whole picture is a tap away. */
+const TILE =
+  "[p:has([data-picture]~[data-picture])>&]:w-[calc(50%-0.75rem)] [p:has([data-picture]~[data-picture])>&]:max-w-56 [p:has([data-picture]~[data-picture])>&]:[--shape:4/3]";
 
 /** Whether it has come near what is seen; from then on it is loaded. */
 function useNear() {
@@ -71,8 +73,12 @@ export function Picture({
     <span
       ref={place}
       data-picture=""
-      className={cn("my-1 mr-2 inline-flex w-(--wide) max-w-full flex-col align-top last:mr-0 [td_&]:max-w-none", HIGH)}
-      style={{ "--wide": `calc(var(--high) * ${ratio.toFixed(4)})` } as CSSProperties}
+      className={cn(
+        "my-1 mr-2 inline-flex w-(--wide) max-w-full flex-col align-top last:mr-0 [td_&]:max-w-none [--shape:var(--own)]",
+        HIGH,
+        TILE,
+      )}
+      style={{ "--wide": `calc(var(--high) * ${ratio.toFixed(4)})`, "--own": `${width}/${height}` } as CSSProperties}
     >
       <Button
         ref={opener}
@@ -80,8 +86,7 @@ export function Picture({
         variant="ghost"
         aria-label={t("answer.picture.look", { words })}
         disabled={writing || !shown}
-        className="block h-auto w-full overflow-hidden rounded-lg bg-muted p-0 disabled:opacity-100"
-        style={{ aspectRatio: `${width} / ${height}` }}
+        className="block aspect-(--shape) h-auto w-full overflow-hidden rounded-lg bg-muted p-0 disabled:opacity-100"
         onClick={() => setLarge(true)}
       >
         {shown && <img src={shown} alt={words} className="block size-full object-cover" />}
