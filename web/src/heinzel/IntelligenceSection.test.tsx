@@ -118,17 +118,19 @@ describe("IntelligenceSection", () => {
     await expectAccessible(container);
   });
 
-  it("saves a level at once against the revision it read, and Undo puts it back", async () => {
+  it("saves a level at once, whatever else changed meanwhile, and Undo puts it back", async () => {
     const server = serve(view("medium"));
     show();
     await screen.findByRole("radiogroup", { name: "How hard it thinks" });
     fireEvent.click(within(levels()).getByRole("radio", { name: "Thoroughly" }));
     expect(await screen.findByText("From now on: Thoroughly.")).toBeInTheDocument();
-    expect(server.saved[0]).toMatchObject({ session_id: id, level: "high", expected_revision: 3 });
+    expect(server.saved[0]).toMatchObject({ session_id: id, level: "high" });
+    // It names no revision: a look saved in the chat beside it is no reason to refuse it.
+    expect(server.saved[0]).not.toHaveProperty("expected_revision");
     expect(typeof server.saved[0]?.request_id).toBe("string");
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(server.saved).toHaveLength(2));
-    expect(server.saved[1]).toMatchObject({ level: "medium", expected_revision: 4 });
+    expect(server.saved[1]).toMatchObject({ level: "medium" });
     expect(server.saved[1]?.request_id).not.toBe(server.saved[0]?.request_id);
     await waitFor(() =>
       expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true"),

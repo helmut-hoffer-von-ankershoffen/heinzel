@@ -3,7 +3,7 @@
 // Heinzelmännchen and the Heinzel's page share it, so there is one look editor, not two.
 import { type KeyboardEvent, type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
-import type { HeinzelState } from "@/components/heinzel";
+import type { HeinzelState, Mood } from "@/components/heinzel";
 import {
   ACCESSORIES,
   AGES,
@@ -171,16 +171,20 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
         </div>
       );
     case "trousers":
-    case "boots":
+    case "boots": {
+      // Each by its name: a computed key would take any field past the type of a look.
+      const wear = (chosen: Look["boots"]) =>
+        onLook(part === "boots" ? { ...look, boots: chosen } : { ...look, trousers: chosen });
       return (
         <Swatches
           label={partLabel(part)}
           palette={CLOTHES}
           value={look[part] ?? null}
           unchosen="personal.usual"
-          onChange={(chosen) => onLook({ ...look, [part]: chosen })}
+          onChange={wear}
         />
       );
+    }
     case "shirt":
       return (
         <div className="flex flex-col gap-3">
@@ -240,6 +244,7 @@ export function Figure({
   name,
   look,
   state,
+  mood,
   className,
   children,
 }: {
@@ -247,6 +252,8 @@ export function Figure({
   name?: string;
   look: Look;
   state?: HeinzelState;
+  /** How it is: drawn with the look, and never a part of it. */
+  mood?: Mood;
   className: string;
   children?: ReactNode;
 }) {
@@ -260,6 +267,7 @@ export function Figure({
         label={name && t("meet.figure", { name })}
         {...appearanceLook(look)}
         state={state}
+        mood={mood}
         className="size-full"
       />
       {children}
@@ -274,6 +282,7 @@ export function LookFigure({
   part,
   onPart,
   state,
+  mood,
 }: {
   name: string;
   look: Look;
@@ -281,10 +290,11 @@ export function LookFigure({
   part: PartId;
   onPart: (part: PartId) => void;
   state?: HeinzelState;
+  mood?: Mood;
 }) {
   const place = areas(look);
   return (
-    <Figure name={name} look={look} state={state} className="w-36">
+    <Figure name={name} look={look} state={state} mood={mood} className="w-36">
       <PartRadios
         parts={ON_FIGURE}
         part={part}

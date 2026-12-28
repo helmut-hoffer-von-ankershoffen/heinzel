@@ -298,7 +298,7 @@ export function madeUpHz(state) {
     profile_revision: now.revision,
     contract_version: null,
     state: now.state,
-    last_seq: 1,
+    last_seq: now.revision, // each change is one more entry in its record
     messages: [],
     pending_actions: [],
     questions: [],
@@ -313,12 +313,12 @@ export function madeUpHz(state) {
   const answers = {
     "/api/heinzel/session": (body, query) => session(whose(body, query)),
     "/api/heinzel/sessions": () => ({
-      sessions: all.map(({ id, name, look, state: stands, asks }) => ({
+      sessions: all.map(({ id, name, look, state: stands, asks, revision }) => ({
         session_id: id,
         name,
         appearance: look,
         state: stands,
-        last_seq: 1,
+        last_seq: revision,
         updated_at: at(-1),
         waiting_count: asks.length,
         runs_last_hour: 0,
@@ -328,8 +328,11 @@ export function madeUpHz(state) {
         activity: asks.length ? "waiting_for_you" : "idle",
       })),
     }),
-    "/api/heinzel/profile": ({ name, appearance }) => {
-      Object.assign(now, { name, look: appearance, revision: now.revision + 1 });
+    "/api/heinzel/profile": ({ name, appearance, parts }) => {
+      const said = (part) => !parts || parts.includes(part);
+      const worn = Object.entries(appearance).filter(([part]) => said(part));
+      const look = { ...now.look, ...Object.fromEntries(worn) };
+      Object.assign(now, { name: said("name") ? name : now.name, look, revision: now.revision + 1 });
       return session(now);
     },
     "/api/heinzel/new-chat": ({ name, appearance }) => {

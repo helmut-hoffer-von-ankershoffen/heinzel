@@ -5,9 +5,10 @@ import { useId } from "react";
 import { useNavigate } from "react-router";
 import { NavRow } from "@/components/ui/nav-row";
 import { Switch } from "@/components/ui/switch";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { momentWords } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
+import { reasonOf } from "@/heinzel/press";
+import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { usePressSkill, useSkillsOf } from "./queries";
@@ -43,7 +44,7 @@ export function HeinzelSkills({ sessionId, name }: { sessionId: string; name: st
               <Switch
                 labelledBy={label}
                 on={on}
-                disabled={press.isPending}
+                disabled={false}
                 onToggle={() =>
                   press.mutate({
                     name: skill.name,
@@ -55,6 +56,7 @@ export function HeinzelSkills({ sessionId, name }: { sessionId: string; name: st
           );
         })}
       </ul>
+      <Saving of={press} />
       {press.isError && <p role="alert">{reasonOf(press.error)}</p>}
       <NavRow onClick={() => navigate(SKILLS)} className="-ml-2 gap-1 self-start">
         {t("skills.of.all")}

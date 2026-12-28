@@ -7,6 +7,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._one_row",
+    "heinzel.modules.heinzel._profile_changed",
+    "heinzel.modules.heinzel._profile_parts",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
@@ -52,6 +54,8 @@ from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._never_answered import left_messages, marked, waiting_head
 from heinzel.modules.heinzel._one_row import summary_of
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
+from heinzel.modules.heinzel._profile_changed import require_newest
+from heinzel.modules.heinzel._profile_parts import put_on
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
     CHECK_IN_CONTRACT,
@@ -442,13 +446,14 @@ class SessionCrud(ApprovalIssuer):
         self,
         session_id: str,
         request_id: str,
-        expected_revision: int,
+        expected_revision: int | None,
         *,
         name: str | None = None,
         appearance: HeinzelAppearance | None = None,
         level: LevelChange | None = None,
+        parts: list[str] | None = None,
     ) -> SessionSnapshot:
-        """Replace explicit personal fields against the exact version the user saw, including default inheritance.
+        """Replace explicit personal fields against the version the user saw, or only `parts` of them on what stands.
 
         Raises:
             HeinzelError: If a replay changes its payload or the displayed revision is stale.
@@ -465,6 +470,8 @@ class SessionCrud(ApprovalIssuer):
         if level is not None:  # only then, so an older retry's request hash is unchanged
             # The change as asked, not the merged result, so an exact retry replays after later changes.
             request["level"] = level.model_dump(mode="json")
+        if parts is not None:
+            request["parts"] = [*parts]
         digest = _digest(request)
         with self.repository.control_writer(session_id) as writer:
             events = self.repository.control_read(session_id).events
@@ -475,15 +482,10 @@ class SessionCrud(ApprovalIssuer):
                     raise HeinzelError(msg)
             else:
                 current, revision = self._profile(session_id, events)
-                if type(expected_revision) is not int or expected_revision != revision:
+                if parts is None and (expected_revision is not None or level is None):
                     what = "saving your appearance" if level is None else "setting its level"
-                    msg = f"This Heinzel's profile changed; reload before {what}"
-                    raise HeinzelError(msg)
-                profile = PersonalProfile(
-                    name=current.name if name is None else name,
-                    appearance=current.appearance if appearance is None else appearance,
-                    intelligence=current.intelligence if level is None else level.applied(current.intelligence),
-                )
+                    require_newest(expected_revision, revision, before=what)
+                profile = put_on(current, name, appearance, level, parts)
                 body = immutable_body(writer, "profile", profile.model_dump(mode="json"), control=True)
                 writer.append(
                     "profile.updated",

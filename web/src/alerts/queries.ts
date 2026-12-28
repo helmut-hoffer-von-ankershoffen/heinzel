@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn } from "@/api/overlay";
 import type { components } from "@/api/schema";
 import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
@@ -71,8 +72,8 @@ export function useEndAlertRight(sessionId: string) {
       (await unwrap(
         api.POST("/heinzel/end-alert-right", { body: { session_id: sessionId, right_id } }),
       )) as AlertRights,
-    onSuccess: (now) => {
-      client.setQueryData(keys.heinzel.alertRights(sessionId), now);
+    onSuccess: async (now) => {
+      await takeIn(client, keys.heinzel.alertRights(sessionId), now);
       tellOtherWindows([sessionId]);
       void client.invalidateQueries({ queryKey: keys.heinzel.alerts });
     },

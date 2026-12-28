@@ -107,7 +107,7 @@ describe.each([
     await waitFor(() => expect(seen()).toEqual(everywhere("red")));
   });
 
-  it("offers no Undo on its page that would take away what was changed after it", async () => {
+  it("takes back only what was pressed on its page, and offers no Undo once that was changed again", async () => {
     const hz = changingHeinzel();
     await open(hz, tells);
     const main = within(screen.getByRole("main"));
@@ -117,12 +117,16 @@ describe.each([
     hz.change({ name: "Fritz" });
     elsewhere(hz);
     expect(await main.findByRole("heading", { level: 1, name: "Fritz" })).toBeInTheDocument();
-    expect(main.queryByRole("button", { name: "Undo" })).toBeNull();
-    await userEvent.click(await main.findByRole("radio", { name: "Purple" }));
-    await waitFor(() => expect(seen()).toEqual(everywhere("purple")));
-    await userEvent.click(await main.findByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(seen()).toEqual(everywhere("blue")));
+    await userEvent.click(main.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(seen()).toEqual(everywhere("red")));
     expect(main.getByRole("heading", { level: 1, name: "Fritz" })).toBeInTheDocument();
+    await userEvent.click(await main.findByRole("radio", { name: "Purple" }));
+    expect(await main.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await waitFor(() => expect(seen()).toEqual(everywhere("purple")));
+    hz.change({ appearance: { ...RED, hat: "green" } });
+    elsewhere(hz);
+    await waitFor(() => expect(seen()).toEqual(everywhere("green")));
+    expect(main.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("shows at both places that it was retired, and that it is back", async () => {

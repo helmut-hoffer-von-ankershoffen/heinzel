@@ -21,6 +21,8 @@ import { type ProfileSaving, useProfile } from "./useProfile";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
 
+const SAYS = { saving: "page.saving", saved: "jobs.save.saved", undone: "page.undone" } as const;
+
 /** Its name as the page's heading, and a field in its place while it is being changed. */
 function Name({
   profile: { shown, change },
@@ -124,17 +126,17 @@ export function Head({
   const profile = useProfile(snapshot);
   const [part, setPart] = useState<PartId | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const { shown, change, undo, canUndo, state } = profile;
+  const { shown, change, undo, canUndo, failed, state } = profile;
   const { name, appearance } = shown;
-  const look = { ...appearance, mood: retired ? undefined : knownMood(mood) };
   const pose = retired ? "asleep" : activityPose(activity, true);
+  const face = { look: appearance, state: pose, mood: retired ? undefined : knownMood(mood) };
   return (
     <header className="flex flex-col gap-4">
       <div className="flex items-start gap-4 sm:gap-6">
         {retired ? (
-          <Figure name={name} look={look} state={pose} className="w-24 sm:w-36" />
+          <Figure name={name} {...face} className="w-24 sm:w-36" />
         ) : part ? (
-          <LookFigure name={name} look={look} part={part} onPart={setPart} state={pose} />
+          <LookFigure name={name} {...face} part={part} onPart={setPart} />
         ) : (
           <Button
             ref={opener}
@@ -143,7 +145,7 @@ export function Head({
             className="h-auto shrink-0 flex-col gap-1.5 rounded-2xl p-1"
             onClick={() => setPart("hat")}
           >
-            <Figure look={look} state={pose} className="w-24 sm:w-36" />
+            <Figure {...face} className="w-24 sm:w-36" />
             <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5">
               <PencilLine aria-hidden />
               {t("page.look")}
@@ -168,9 +170,18 @@ export function Head({
           aria-label={t("page.look")}
           className="flex flex-col gap-3 rounded-xl border border-border bg-card px-3 pt-1 pb-3"
         >
-          <LookParts look={look} part={part} onPart={setPart} onLook={(appearance) => change({ name, appearance })} />
+          <LookParts
+            look={appearance}
+            part={part}
+            onPart={setPart}
+            onLook={(next) => change({ name, appearance: next })}
+          />
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" className="min-h-11" onClick={() => change({ name, appearance: surpriseLook(look) })}>
+            <Button
+              type="button"
+              className="min-h-11"
+              onClick={() => change({ name, appearance: surpriseLook(appearance) })}
+            >
               <Shuffle aria-hidden />
               {t("meet.surprise")}
             </Button>
@@ -189,11 +200,8 @@ export function Head({
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
-        {state && (
-          <p role={state === "failed" ? "alert" : "status"}>
-            {t(state === "failed" ? "page.saveElsewhere" : state === "undone" ? "page.undone" : "jobs.save.saved")}
-          </p>
-        )}
+        {failed && <p role="alert">{failed}</p>}
+        {state && <p role="status">{t(SAYS[state])}</p>}
         {canUndo && (
           <Button type="button" variant="ghost" className="min-h-11" onClick={undo}>
             <Undo2 aria-hidden />

@@ -10,10 +10,11 @@ import { Loaded } from "@/components/common";
 import { StableSelect } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { momentWords, together } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
+import { reasonOf } from "@/heinzel/press";
+import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { useOpenChat } from "@/lib/chatIntent";
@@ -102,7 +103,7 @@ function Who({ skill, zone }: { skill: Skill; zone: string | undefined }) {
               <Switch
                 labelledBy={label}
                 on={!user?.off}
-                disabled={press.isPending}
+                disabled={false}
                 onToggle={() =>
                   press.mutate({ name: skill.name, press: { do: "switch", heinzel, on: user?.off ?? false } })
                 }
@@ -111,6 +112,7 @@ function Who({ skill, zone }: { skill: Skill; zone: string | undefined }) {
           );
         })}
       </ul>
+      <Saving of={press} />
       {press.isError && <p role="alert">{reasonOf(press.error)}</p>}
     </section>
   );

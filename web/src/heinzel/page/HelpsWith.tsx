@@ -4,9 +4,9 @@ import { type FormEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { useSetRole } from "@/heinzel/jobs/queries";
 import { MAX_ROLE } from "@/heinzel/jobs/types";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 

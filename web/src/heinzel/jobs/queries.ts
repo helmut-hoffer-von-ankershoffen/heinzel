@@ -2,13 +2,17 @@
 // its page and Today share it, so a question answered in one place is gone in the others.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { api, unwrap } from "@/api/client";
+import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn } from "@/api/overlay";
 import { heinzelChanged } from "@/heinzel/changed";
 import type { Example } from "@/heinzel/examples";
+import { takeSnapshot } from "@/heinzel/news";
 import { comesSoon, useOwnSchedule } from "@/heinzel/own/queries";
+import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { holds, reading } from "./access";
+import { forgetPress } from "./lostPress";
 import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView } from "./types";
 
 const WORKING_MS = 2_000;
@@ -61,15 +65,12 @@ export function useChatFollowsRuns(sessionId: string) {
   }, [client, sessionId, now]);
 }
 
-/** What stands after a press: hz's answer at once, then everything that shows them. `others`: whom else it changed. */
-async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs, others: readonly string[] = []) {
-  if (jobs) {
-    // A read that began before the press must not bring back what stood before it.
-    await client.cancelQueries({ queryKey: keys.heinzel.jobs(sessionId) });
-    client.setQueryData(keys.heinzel.jobs(sessionId), jobs);
-  }
-  const read = heinzelChanged(client, [sessionId, ...others], jobs && [keys.heinzel.jobs(sessionId)]);
-  if (!jobs) await read;
+/** What stands after a press: hz's answer at once, then everything that shows them. */
+async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs) {
+  if (!jobs) return heinzelChanged(client, [sessionId]);
+  const key = keys.heinzel.jobs(sessionId);
+  await takeIn(client, key, jobs);
+  void heinzelChanged(client, [sessionId], [key]);
 }
 
 /** One press on a question: it names the exact text that was on the screen. A yes to a new Heinzel says which it is. */
@@ -78,16 +79,19 @@ export function useAnswerAsk(sessionId: string) {
   return useMutation({
     mutationFn: async (press: { ask_id: string; digest: string; yes: boolean }): Promise<Answered> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body: { session_id: sessionId, ...press } }))),
-    // A yes to a picture, a name or a job of another one changes that Heinzel, and a new one is there from now on.
-    onSuccess: (jobs) =>
-      settle(
-        client,
-        sessionId,
-        jobs,
-        [jobs.changed?.session_id, jobs.created].filter((id) => typeof id === "string"),
-      ),
+    // Whom it changed or made stands there whole, before the card says what came of it.
+    onSuccess: async (jobs) => {
+      const key = keys.heinzel.jobs(sessionId);
+      const ids = [sessionId, jobs.changed?.session_id, jobs.created].filter((id) => typeof id === "string");
+      void tookNews(client, jobs.news, ids, [key]);
+      await takeIn(client, key, jobs);
+      forgetPress(sessionId);
+    },
     // The question may have changed or gone: the card shows what stands now before anything is pressed again.
-    onError: () => settle(client, sessionId),
+    onError: (error) => {
+      if (error instanceof ApiError) forgetPress(sessionId);
+      return settle(client, sessionId);
+    },
   });
 }
 
@@ -243,7 +247,10 @@ function useComeOrGo(path: "/heinzel/restore" | "/heinzel/retire", sessionId: st
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST(path, { body: { session_id: sessionId, request_id: crypto.randomUUID() } })),
-    onSuccess: () => settle(client, sessionId, undefined, chat ? [chat] : []),
+    onSuccess: (now) => {
+      takeSnapshot(client, now);
+      return heinzelChanged(client, chat ? [sessionId, chat] : [sessionId]);
+    },
   });
 }
 

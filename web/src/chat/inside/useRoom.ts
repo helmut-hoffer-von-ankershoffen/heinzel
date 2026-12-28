@@ -5,13 +5,17 @@ import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import type { SchemaSessionMessage } from "@/api/schema";
+import { layOverAll, takeIn } from "@/api/overlay";
+import type { components, SchemaSessionMessage } from "@/api/schema";
 import { showInChat } from "@/chat/showInChat";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { useChangePlaces, useToolPlaces } from "@/heinzel/places/places";
+import { usePress } from "@/heinzel/press";
 import { CONNECTORS, PLUGINS } from "@/layout/settingsSections";
 import type { RoomActions } from "./RoomView";
 import { leftAfter, type RoomItem, tokensOf } from "./room";
+
+type ChatContext = components["schemas"]["heinzel__modules__heinzel___context_models__ChatContext"];
 
 /** What an answer that runs has in mind now, from its stream. */
 export type LiveRoom = { used: number; limit: number | null };
@@ -91,19 +95,31 @@ export function useRoomActions(
   const [params] = useSearchParams();
   const connectors = useSettingsTarget(CONNECTORS);
   const plugins = useSettingsTarget(PLUGINS);
+  const anew = () => {
+    void client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) });
+    void client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) });
+    void client.invalidateQueries({ queryKey: keys.heinzel.things.all(sessionId) });
+  };
   const change = useMutation({
-    mutationFn: (what: { sumUp: true } | { file: string } | { length: number | null }): Promise<unknown> =>
-      "length" in what
-        ? unwrap(api.POST("/heinzel/sum-up-at", { body: { session_id: sessionId, kb: what.length } }))
-        : "file" in what
-          ? unwrap(api.POST("/heinzel/file-drop", { body: { session_id: sessionId, file: what.file } }))
-          : unwrap(api.POST("/heinzel/sum-up", { body: { session_id: sessionId } })),
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) }),
-        client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) }),
-        client.invalidateQueries({ queryKey: keys.heinzel.things.all(sessionId) }),
-      ]),
+    mutationFn: (what: { sumUp: true } | { file: string }): Promise<unknown> =>
+      "file" in what
+        ? unwrap(api.POST("/heinzel/file-drop", { body: { session_id: sessionId, file: what.file } }))
+        : unwrap(api.POST("/heinzel/sum-up", { body: { session_id: sessionId } })),
+    onSettled: anew,
+  });
+  const newest = messages.at(-1)?.id ?? "";
+  const length = usePress<ChatContext, number | null>(sessionId, "sum up at", {
+    send: (kb) => unwrap(api.POST("/heinzel/sum-up-at", { body: { session_id: sessionId, kb } })),
+    // The summary of a talk stands under the same key, and has no length to choose.
+    shows: (kb) =>
+      layOverAll<ChatContext>(client, keys.heinzel.room.all(sessionId), (now) =>
+        "lengths" in now ? { ...now, sums_up_at: kb } : now,
+      ),
+    takes: async (now) => {
+      await takeIn(client, keys.heinzel.room.of(sessionId, newest), now);
+      anew();
+    },
+    refused: anew,
   });
   const places = useToolPlaces(sessionId).data?.places;
   const switches = useChangePlaces();
@@ -145,10 +161,10 @@ export function useRoomActions(
       return words.length > FIRST_WORDS ? `${words.slice(0, FIRST_WORDS).trimEnd()}…` : words;
     },
     sumUp: () => change.mutate({ sumUp: true }),
-    sumUpAt: (kb) => change.mutate({ length: kb }),
+    sumUpAt: (kb) => length.mutate(kb),
     sums: change.isPending && "sumUp" in change.variables,
     stopSummingUp: () => stop.mutate(),
     busy: change.isPending || switches.isPending,
-    problem: (change.error ?? switches.error)?.message ?? null,
+    problem: (length.error ?? change.error ?? switches.error)?.message ?? null,
   };
 }

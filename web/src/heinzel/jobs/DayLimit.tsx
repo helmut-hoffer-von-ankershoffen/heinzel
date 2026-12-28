@@ -4,8 +4,8 @@ import { Play } from "lucide-react";
 import { useId } from "react";
 import { StableSelect } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
-import { reasonOf } from "./JobAsks";
 import { useDayLimit } from "./queries";
 import type { HeinzelJobs } from "./types";
 

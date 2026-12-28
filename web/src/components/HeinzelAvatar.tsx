@@ -154,7 +154,13 @@ export function HeinzelAvatar({ view = "full", label, className, alive = false, 
       data-age={look.age}
       data-beard={look.beard}
       data-hat={look.hat}
+      data-hat-kind={look.hat_kind}
+      data-hair={look.hair}
+      data-hair-style={look.hair_style}
       data-shirt={look.shirt}
+      data-pattern={look.pattern}
+      data-trousers={look.trousers}
+      data-boots={look.boots}
       data-build={look.build}
       data-accessories={accessories.length ? accessories.join(" ") : undefined}
       // A head or bust ends at its lower edge: the hat may tilt and hop out of the box, the body below never shows.

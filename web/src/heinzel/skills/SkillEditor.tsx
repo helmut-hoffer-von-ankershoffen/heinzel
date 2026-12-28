@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { StableInput, StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { type Skill, useSaveSkill } from "./queries";
 

@@ -45,7 +45,7 @@ describe("what is read anew for what was told", () => {
     chat: ["session", "profile-proposal", "web-searches"],
     jobs: ["jobs", "job-runs", "coming"],
     asks: ["jobs"],
-    changes: ["changes", "profile-proposal"],
+    changes: ["changes", "jobs", "profile-proposal"],
     own: ["own-schedule", "coming"],
     talk: ["chat-model", "inside", "room"],
     level: ["level", "chat-model"],

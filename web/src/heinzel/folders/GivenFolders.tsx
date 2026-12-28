@@ -2,6 +2,7 @@
 import { Folder } from "lucide-react";
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { placeOf, useChangeFolders, useFolderMachine, useGivenFolders } from "./folders";
 import { LookOrChange } from "./LookOrChange";
@@ -12,7 +13,6 @@ export function GivenFolders({ sessionId, name }: { readonly sessionId: string; 
   const change = useChangeFolders(sessionId);
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const asked = change.isPending ? change.variables : undefined;
   // The last one taken back leaves a line behind, so that one hears that it is gone.
   const taken = change.data && change.variables?.does === "take-folder" ? change.variables.path : "";
   if (folders.length === 0 && !taken) return null;
@@ -24,7 +24,6 @@ export function GivenFolders({ sessionId, name }: { readonly sessionId: string; 
       {folders.length > 0 && (
         <ul className="flex flex-col gap-3">
           {folders.map((folder) => {
-            const here = asked?.path === folder.path ? asked : undefined;
             const label = `${id}-${folder.path}`;
             return (
               <li key={folder.path} className="flex flex-col gap-2 rounded-lg border border-border p-3">
@@ -61,7 +60,6 @@ export function GivenFolders({ sessionId, name }: { readonly sessionId: string; 
                     legend=""
                     labelledBy={label}
                     change={folder.change}
-                    asked={here?.does === "give-folder" ? here.change : null}
                     onChoose={(may) => change.mutate({ does: "give-folder", path: folder.path, change: may })}
                   />
                 )}
@@ -70,6 +68,7 @@ export function GivenFolders({ sessionId, name }: { readonly sessionId: string; 
           })}
         </ul>
       )}
+      <Saving of={change} />
       <p role="status" className="text-muted-foreground text-xs empty:hidden">
         {change.isError
           ? change.error.message || t("folders.failed")

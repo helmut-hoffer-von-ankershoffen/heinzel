@@ -15,12 +15,15 @@ if (pictures) mkdirSync(pictures, { recursive: true });
 const NOTE = "n-0000000001";
 const at = () => new Date().toISOString();
 
+const pick = (from, parts) =>
+  Object.fromEntries(parts.filter((part) => part in from).map((part) => [part, from[part]]));
+
 /** hz with one Heinzel: every read says how it is now, after as long as a real one takes. */
 function changing() {
   const made = madeUpHz("three");
   const { now, answers } = made;
   now.look = { age: "grown", build: "regular", beard: "medium", hat: "teal", shirt: "ochre", accessories: [] };
-  let [seq, tags, asks, before] = [10, ["choir"], [], null];
+  let [seq, tags, asks, done, before] = [10, ["choir"], [], [], null];
   /** As in hz: every change has a number, and says which parts it is about. */
   const news = [{ number: 1000, parts: [] }];
   const number = () => news.at(-1).number;
@@ -64,14 +67,24 @@ function changing() {
     "/api/heinzel/sessions": () => ({
       sessions: sessions().sessions.map((one) => ({ ...one, last_seq: seq, updated_at: at() })),
     }),
-    "/api/heinzel/jobs": () => ({ ...jobs(null, null), asks }),
+    "/api/heinzel/jobs": () => ({ ...jobs(null, null), asks, done }),
     "/api/heinzel/changes": () => changes(undone),
-    "/api/heinzel/profile": ({ name, appearance }) => {
-      change({ name, look: appearance });
+    "/api/heinzel/profile": ({ name, appearance, parts }) => {
+      change({
+        name: !parts || parts.includes("name") ? name : now.name,
+        look: parts ? { ...now.look, ...pick(appearance, parts) } : appearance,
+      });
       return answers["/api/heinzel/session"]();
     },
     "/api/heinzel/answer-ask": () => {
       change({ look: asks[0].other.itself.look });
+      done = [
+        {
+          ...{ ask_id: asks[0].ask_id, kind: "card", turn_id: "t1", at: at(), yes: true, about: "other" },
+          ...{ session_id: helmi, name: now.name, look: now.look, did: "changed", says: "a blue hat", stands: "so" },
+          changes: changes(false).changes,
+        },
+      ];
       asks = [];
       tell("asks", "jobs");
       const changed = { session_id: helmi, name: now.name, changes: ["change-look"], retired: false };
@@ -80,6 +93,7 @@ function changing() {
     "/api/heinzel/undo-change": () => {
       change(before);
       undone = true;
+      done = done.map((one) => ({ ...one, says: "a teal hat", stands: "undone" }));
       return changes(undone);
     },
     "/api/heinzel/chat": ({ request_id, message }) => {
@@ -253,12 +267,12 @@ async function desk() {
 
   const list = await beside("/heinzel", 2, ["{name}"]);
   await press(mine, "Change Helmi");
-  await mine.getByText("Saved").first().waitFor();
-  took.hat = await everywhere(hz, "hat", [{ ...own, words: ["A blue hat"] }, list]);
+  await mine.getByText("Saved: a blue hat.").first().waitFor();
+  took.hat = await everywhere(hz, "hat", [{ ...own, words: ["a blue hat"] }, list]);
   assert.equal(hz.now.look.hat, "blue");
   await picture("1-hat");
   await press(mine, "Undo: A blue hat");
-  await mine.getByText("Undone").first().waitFor();
+  await mine.getByText("Undone: a teal hat again.").first().waitFor();
   took["hat-undone"] = await everywhere(hz, "hat-undone", [own, list]);
   assert.equal(hz.now.look.hat, "teal");
 
@@ -330,8 +344,8 @@ async function phone() {
   hz.asks({ ...hz.now.look, hat: "blue" }, "a blue hat");
   await page.goto(at_(`/?chat=${helmi}`));
   await press(page, "Change Helmi");
-  await page.getByText("Saved").first().waitFor();
-  took["on a phone"] = await everywhere(hz, "phone-chat", [{ page, many: 3, words: ["A blue hat"] }]);
+  await page.getByText("Saved: a blue hat.").first().waitFor();
+  took["on a phone"] = await everywhere(hz, "phone-chat", [{ page, many: 3, words: ["a blue hat"] }]);
   if (pictures) await page.screenshot({ path: `${pictures}/phone-chat-${engine}.png` });
   await press(page, "Open Helmi");
   await page.getByRole("heading", { level: 1, name: "Helmi" }).waitFor();

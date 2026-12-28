@@ -5,6 +5,7 @@ import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, Undo2 } from "luci
 import { useRef, useState } from "react";
 import { ApiError, api, problem, type SchemaChatAction, type SchemaChatSession } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeInAll } from "@/api/overlay";
 import { ActionCard, Values } from "@/chat/ActionCard";
 import { actOf, wishOf } from "@/chat/acts";
 import { cardKey, useSteadyCards } from "@/chat/firstClick";
@@ -251,6 +252,10 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
                   JSON.stringify(recorded.arguments) !== JSON.stringify(action.arguments)
                 )
                   throw new Error("The response did not match the reviewed action.");
+                // A read from before the press must not put the card there again.
+                await takeInAll<NonNullable<typeof chats.data>>(client, heinzelActionsKey(sessionId), (all) =>
+                  all.map((one) => (one.id === updated.id ? updated : one)),
+                );
                 setLast({ action: recorded, chat: chat.id, press, until });
               } catch (cause) {
                 // What hz refuses it says itself; without its word nobody knows what became of the press.

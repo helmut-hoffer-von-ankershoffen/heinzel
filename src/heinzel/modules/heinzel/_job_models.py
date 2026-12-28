@@ -6,11 +6,13 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from heinzel.modules.heinzel._card_models import CardDone
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._model_names import TalkAsk
+from heinzel.modules.heinzel._news_models import HeinzelNews
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._outside_agent_models import HearsAsk
 from heinzel.modules.heinzel._own_ask_models import WakeAsk
@@ -398,6 +400,10 @@ class HeinzelJobs(BaseModel):
     sources: list[JobSource] = Field(
         default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
     )
+    done: list[CardDone] = Field(
+        default_factory=list[CardDone],
+        description="What came of its latest cards and Undo buttons, the oldest first; only you see it.",
+    )
 
 
 class Answered(HeinzelJobs):
@@ -405,6 +411,7 @@ class Answered(HeinzelJobs):
 
     created: SessionId | None = Field(default=None, description="The Heinzel a yes has made; null otherwise.")
     changed: ChangedHeinzel | None = Field(default=None, description="The other Heinzel a yes has changed, or null.")
+    news: HeinzelNews | None = Field(default=None, description="Every Heinzel this press changed, as it stands now.")
 
 
 class JobReport(BaseModel):

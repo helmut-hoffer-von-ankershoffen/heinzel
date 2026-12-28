@@ -8,6 +8,7 @@ from typing import Final, Literal
 
 from pydantic import AwareDatetime, Field
 
+from heinzel.modules.heinzel._news_models import HeinzelNews
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
 from heinzel.spec._model import BaseModel
 
@@ -160,4 +161,7 @@ class HeinzelChanges(BaseModel):
     )
     offered: list[UndoHere] = Field(
         default_factory=list[UndoHere], description="The Undo button hz put under an answer of this chat, if any."
+    )
+    news: HeinzelNews | None = Field(
+        default=None, description="After an Undo: every Heinzel it changed, as it stands now. Null for a mere look."
     )

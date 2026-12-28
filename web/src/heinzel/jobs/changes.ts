@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn, takeInAll } from "@/api/overlay";
 import type { components } from "@/api/schema";
 import { heinzelChanged } from "@/heinzel/changed";
+import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
-import type { Full } from "./types";
+import type { CardDone, Full, HeinzelJobs } from "./types";
 
 export type HeinzelChanges = Full<components["schemas"]["HeinzelChanges"]>;
 export type HeinzelChange = HeinzelChanges["changes"][number];
@@ -42,6 +44,35 @@ export function useChangesFollow(sessionId: string, newest: string) {
   }, [client, sessionId, newest]);
 }
 
+/** A card's result says it with the press; hz's own words for it come with the next read. */
+const takenBack =
+  ({ session_id: id, changes }: HeinzelChanges) =>
+  (one: CardDone): CardDone => {
+    const now = one.changes.map((each) => changes.find(({ change_id }) => change_id === each.change_id) ?? each);
+    if (one.session_id !== id || now.length === 0) return one;
+    if (!now.every(({ undone }) => undone)) return { ...one, changes: now };
+    const back = changes.filter(({ undoes }) => now.some(({ change_id }) => undoes.includes(change_id)));
+    const says = back.map(({ line }) => `${line.charAt(0).toLowerCase()}${line.slice(1)}`).join("; ");
+    return { ...one, changes: now, stands: "undone", says };
+  };
+
+/** What the button had promised to say after a press. */
+const pressedNow = ({ turn_id, session_id, done }: HeinzelChanges["offered"][number]): CardDone => ({
+  ask_id: `undo ${turn_id}`,
+  kind: "undo",
+  turn_id,
+  at: new Date().toISOString(),
+  yes: true,
+  about: "undo",
+  session_id,
+  name: "",
+  look: null,
+  did: "changed",
+  says: done,
+  stands: "so",
+  changes: [],
+});
+
 /** Press the button hz put under an answer (ADR 0220): it names what it says, so an old one does nothing. */
 export function useUndoOffered(sessionId: string) {
   const client = useQueryClient();
@@ -50,10 +81,14 @@ export function useUndoOffered(sessionId: string) {
       const body = { session_id: sessionId, turn_id, digest };
       return mine(sessionId, await unwrap(api.POST("/heinzel/undo-offered", { body })));
     },
-    onSuccess: async (now, { session_id }) => {
-      await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
-      client.setQueryData(keys.heinzel.changes(sessionId), now);
-      void heinzelChanged(client, [sessionId, session_id], [keys.heinzel.changes(sessionId)]);
+    onSuccess: async (now, offer) => {
+      void tookNews(client, now.news, [sessionId, offer.session_id], [keys.heinzel.changes(sessionId)]);
+      await takeInAll<HeinzelJobs>(client, keys.heinzel.jobs(sessionId), (jobs) => ({
+        ...jobs,
+        done: [...(jobs.done ?? []), pressedNow(offer)],
+      }));
+      await takeIn(client, keys.heinzel.changes(sessionId), now);
+      void client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
     },
     onError: () => heinzelChanged(client, [sessionId]),
   });
@@ -73,10 +108,13 @@ export function useUndoChange(sessionId: string) {
       return mine(sessionId, await unwrap(api.POST("/heinzel/undo-change", { body })));
     },
     onSuccess: async (now) => {
-      // A read that began before the press must not bring back what stood before it.
-      await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
-      client.setQueryData(keys.heinzel.changes(sessionId), now);
-      void heinzelChanged(client, [sessionId], [keys.heinzel.changes(sessionId)]);
+      void tookNews(client, now.news, [sessionId], [keys.heinzel.changes(sessionId)]);
+      await takeInAll<HeinzelJobs>(client, keys.heinzel.jobsOfAll, (jobs) => ({
+        ...jobs,
+        done: jobs.done?.map(takenBack(now)) ?? [],
+      }));
+      await takeIn(client, keys.heinzel.changes(sessionId), now);
+      void client.invalidateQueries({ queryKey: keys.heinzel.jobsOfAll });
       void client.invalidateQueries({ queryKey: keys.heinzel.artifacts });
     },
     // Something may have changed since: what stands now is shown before anything is pressed again.

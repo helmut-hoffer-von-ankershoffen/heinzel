@@ -14,6 +14,8 @@ export type HeinzelJobs = Full<Schemas["HeinzelJobs"]>;
  * another one `changed` says which. */
 export type Answered = Full<Schemas["Answered"]>;
 export type HeinzelAsk = HeinzelJobs["asks"][number];
+/** What came of a card, or of the Undo button hz put under an answer. */
+export type CardDone = HeinzelJobs["done"][number];
 /** What a Heinzel asks about the limit of its jobs' day. */
 export type DayAsk = NonNullable<HeinzelAsk["day"]>;
 export type NewHeinzel = NonNullable<HeinzelAsk["heinzel"]>;

@@ -1000,7 +1000,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
 * `press-device-card`: Press a button of one of these widgets: it...
-* `profile`: Save this Heinzel&#x27;s name or look against...
+* `profile`: Save this Heinzel&#x27;s name or look over the...
 * `propose-check-in`: Propose local five-minute check-ins; the...
 * `propose-scheduled-agent`: Save an inert agent execution proposal; it...
 * `prune`: (expert) Delete drafts and records older...
@@ -2721,7 +2721,7 @@ $ hz heinzel press-device-card [OPTIONS] {card_id} {revision} {key} {press}
 
 ### `hz heinzel profile`
 
-Save this Heinzel&#x27;s name or look against the exact profile revision you saw.
+Save this Heinzel&#x27;s name or look over the profile revision you saw, or only the parts you name.
 
 **Usage**:
 
@@ -2739,6 +2739,7 @@ $ hz heinzel profile [OPTIONS] {session_id} {request_id} {expected_revision}
 
 * `--name <str>`: The new personal display name; null leaves it unchanged.
 * `--appearance JSON`: The complete personal appearance overrides; null leaves the current look unchanged. JSON, @FILE with it, or - for standard input.
+* `--parts <list[str]>`: Only these are changed, on top of how it stands now, so a newer revision refuses nothing: name, or parts of the look such as hat. Null: all you give, and only over that exact revision.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3305,22 +3306,22 @@ $ hz heinzel set-chat-model [OPTIONS] {session_id} {request_id}
 
 ### `hz heinzel set-level`
 
-Set this Heinzel&#x27;s level, provider or exact model against the exact profile revision you saw.
+Set this Heinzel&#x27;s level, provider or exact model.
 
 **Usage**:
 
 ```console
-$ hz heinzel set-level [OPTIONS] {session_id} {request_id} {expected_revision}
+$ hz heinzel set-level [OPTIONS] {session_id} {request_id}
 ```
 
 **Arguments**:
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
-* `expected_revision <int>`: The exact profile_revision you last read.  [required]
 
 **Options**:
 
+* `--expected-revision <int>`: The exact profile_revision you last read: another one by now refuses this. Left out: only what you name here is changed, on top of how it stands now.
 * `--level <auto|low|medium|high>`: auto, low, medium or high; null leaves it unchanged.
 * `--provider <str>`: An AI access option&#x27;s name; empty for the configured one; null leaves it.
 * `--model <str>`: An exact model id; empty clears it; null leaves it unchanged.

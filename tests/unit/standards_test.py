@@ -114,6 +114,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/contexts.py": "reads Core's contexts.toml and generates its import contracts; plugins have no context map",
     "scripts/preflight_standards.txt": "lists the whole-tree tests of Core; plugins carry none of those ratchets",
     "scripts/dream_bench.py": "lets a real AI dream made-up days of a Heinzel; plugins have no Heinzels and no nights",
+    "scripts/talk_bench.py": "measures what talking costs Heinzels in Core; plugins have none",
     "scripts/album_beats.py": "measures the beat grid of Core's soundscape album; plugins have no album",
     "scripts/acme_setup_e2e.py": "proves the core plugin catalog installs a company plugin with its required plugins",
     "scripts/check_apple_ci.py": "checks Core Apple fixture results; plugins have no Apple CI job",

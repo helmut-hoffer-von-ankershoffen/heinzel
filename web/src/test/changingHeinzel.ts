@@ -1,15 +1,16 @@
 // An hz in memory with one Heinzel that changes, for the tests of what then has to look different: every read answers
 // with how it is now, every press changes it, and each change is one more entry in its record.
 import type { components } from "@/api/schema";
-import type { HeinzelAsk } from "@/heinzel/jobs/types";
+import type { CardDone, HeinzelAsk } from "@/heinzel/jobs/types";
 import { dataRights } from "./dataRights";
 import { shell } from "./fixtures";
 import { sessionId, snapshot } from "./heinzelPage";
-import { ask, heinzelJobs, unsaid } from "./jobs";
+import { ask, cardDone, heinzelJobs, unsaid } from "./jobs";
 
 type Schemas = components["schemas"];
 type Look = NonNullable<HeinzelAsk["look"]>;
 type Itself = NonNullable<NonNullable<HeinzelAsk["other"]>["itself"]>;
+type Changes = CardDone["changes"];
 type Self = { name: string; appearance: Look; role: string; state: Schemas["SessionSummary"]["state"] };
 
 export const RED: Look = {
@@ -57,6 +58,8 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
   let revision = 1;
   let undone = false;
   let open: HeinzelAsk[] = [];
+  /** What came of its cards, as hz keeps it. */
+  let done: CardDone[] = [];
   /** What the next answer of its chat, or the next yes on a card of the chat, does to it. */
   let next: Partial<Self> = {};
   let card: object | null = null;
@@ -108,7 +111,7 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
     mood: null,
   });
   const jobs = (more: object = {}) => ({
-    ...heinzelJobs({ session_id: sessionId, role: now.role, asks: open }),
+    ...heinzelJobs({ session_id: sessionId, role: now.role, asks: open, done }),
     ...more,
   });
   const changes = () => ({
@@ -127,6 +130,7 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
               turn_id: null,
               kind: "changed",
               job_id: null,
+              entry_id: null,
               title: "",
               through: "",
               line: "Another look",
@@ -200,17 +204,22 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
       const { yes } = (await request.json()) as { yes: boolean };
       const itself = open[0]?.other?.itself;
       open = [];
+      const answered = { turn_id: "t1", session_id: sessionId };
+      done = [cardDone({ ...answered, name: now.name, look: now.appearance, yes: false, did: "nothing", says: "" })];
       if (!yes || !itself) return jobs();
       change({
         ...(itself.look && { appearance: itself.look }),
         ...(itself.name && { name: itself.name }),
         ...(itself.role && { role: itself.role }),
       });
+      const { name, appearance: look } = now;
+      done = [cardDone({ ...answered, name, look, says: "another look", changes: changes().changes as Changes })];
       return jobs({ changed: { session_id: sessionId, name: now.name, changes: [CHANGE], retired: false } });
     },
     "/api/heinzel/undo-change": () => {
       change(before);
       undone = true;
+      done = done.map((one) => ({ ...one, stands: "undone", changes: changes().changes as Changes }));
       return changes();
     },
     "/api/heinzel/undo-offered": () => {
@@ -218,8 +227,9 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
       return changes();
     },
     "/api/heinzel/profile": async (request: Request) => {
-      const { name, appearance } = (await request.json()) as Self;
-      change({ name, appearance });
+      const { name, appearance, parts } = (await request.json()) as Self & { parts: string[] };
+      const worn = Object.fromEntries(Object.entries(appearance).filter(([part]) => parts.includes(part)));
+      change({ name: parts.includes("name") ? name : now.name, appearance: { ...now.appearance, ...worn } });
       return session();
     },
     "/api/heinzel/set-role": async (request: Request) => {

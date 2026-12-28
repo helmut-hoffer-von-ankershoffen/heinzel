@@ -7,7 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = ["heinzel.modules.heinzel._commands", "heinzel.modules.heinzel._session_crud"]
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 
@@ -86,11 +86,18 @@ def register_profile(module: Module) -> None:
             Field(description="The new personal display name; null leaves it unchanged.", min_length=1, max_length=100),
         ] = None,
         appearance: Appearance = None,
+        parts: Annotated[
+            list[str] | None,
+            Field(
+                description="Only these are changed, on top of how it stands now, so a newer revision refuses nothing: "
+                "name, or parts of the look such as hat. Null: all you give, and only over that exact revision."
+            ),
+        ] = None,
     ) -> SessionSnapshot:
-        """Save this Heinzel's name or look against the exact profile revision you saw."""
-        return _told(
-            kernel, service.profile(session_id, request_id, expected_revision, name=name, appearance=appearance)
-        )
+        """Save this Heinzel's name or look over the profile revision you saw, or only the parts you name."""
+        only: dict[str, Any] = {} if parts is None else {"parts": parts}  # an hz in memory may know none yet
+        change = service.profile(session_id, request_id, expected_revision, name=name, appearance=appearance, **only)
+        return _told(kernel, change)
 
 
 def register_lifecycle_operations(module: Module) -> None:
