@@ -11,7 +11,7 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple
 
 import anyio.to_thread
 from mcp.server import MCPServer
@@ -25,6 +25,7 @@ from pydantic_core import to_jsonable_python
 from heinzel import __version__
 from heinzel.services.core._logging import step
 from heinzel.services.core._settings import Settings
+from heinzel.services.install._bytecode import keep_out_of_tool
 from heinzel.services.session._outside_crew import TOOLS, CrewTool, OutsideCrew, ask, called, checked, program
 from heinzel.services.session._outside_tasks import Agent
 from heinzel.spec._errors import HeinzelError
@@ -105,13 +106,21 @@ def _program(ctx: Context) -> str:
     return said.client_info.name if said is not None else ""
 
 
+class _Alone(NamedTuple):
+    """This server has no kernel; its settings are all that is asked of one."""
+
+    settings: Settings
+
+
 def serve(name: str) -> None:
     """Serve the tools over stdio to the agent called `name`, until it goes.
 
     Raises:
         HeinzelError: If that is no name.
     """
-    agent, state_dir = called(name), Settings().state_dir
+    agent, alone = called(name), _Alone(Settings())
+    keep_out_of_tool(alone)  # it runs as long as the agent does, for days, while hz is updated
+    state_dir = alone.settings.state_dir
     server = MCPServer(name="heinzel-crew", title="Heinzels", version=__version__, instructions=INSTRUCTIONS)
     mount(server, lambda tool, arguments, client: ask(state_dir, agent, tool.name, arguments, client))
     server.run("stdio")

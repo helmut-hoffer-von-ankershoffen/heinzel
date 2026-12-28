@@ -1,6 +1,7 @@
 """The small server for outside agents: its tools, the line to the hz that runs, and what a token may (ADR 0247)."""
 
 import asyncio
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -214,3 +215,18 @@ def test_http_does_not_show_the_tools_while_the_person_has_not_switched_them_on(
     kernel = SimpleNamespace(provides=lambda _: True, resolve=lambda _: crew)
     _crew_server.mount_for_tokens(server, kernel)
     assert asyncio.run(server.list_tools()) == []
+
+
+def test_it_keeps_its_compiled_code_out_of_the_tool_before_it_serves(monkeypatch, tmp_path):
+    """Claude or Codex keeps it running for days, while hz is updated under it."""
+    prefix = tmp_path / "tools/heinzel"
+    prefix.mkdir(parents=True)
+    (prefix / "uv-receipt.toml").touch()
+    monkeypatch.setattr(sys, "prefix", str(prefix))
+    monkeypatch.setattr(sys, "pycache_prefix", None)
+    monkeypatch.setenv("PYTHONPYCACHEPREFIX", "")
+    monkeypatch.setenv("HZ_CACHE_DIR", str(tmp_path / "cache"))
+    seen = []
+    monkeypatch.setattr(_crew_server.MCPServer, "run", lambda _self, _how: seen.append(sys.pycache_prefix))
+    _crew_server.serve("Claude Code")
+    assert seen == [str(tmp_path / "cache/pycache")]
