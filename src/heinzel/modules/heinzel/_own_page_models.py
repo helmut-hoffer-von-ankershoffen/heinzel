@@ -116,7 +116,8 @@ class PageWish(BaseModel):
             msg = f"Not kept: {exc}"
             raise HeinzelError(msg) from exc
         turns = self.page_is or ("says" if self.page_says else before.turns if before is not None else "changed")
-        if turns in _BY_WORDS and not (words := (self.page_says or (before.words if before else "")).strip()):
+        words = (self.page_says or (before.words if before else "")).strip()
+        if turns in _BY_WORDS and not words:
             msg = f"With page_is {turns} say the words to look for in page_says"
             raise HeinzelError(msg)
         return OwnPage(address=address, turns=turns, words=words if turns in _BY_WORDS else "")
