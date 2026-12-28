@@ -232,6 +232,20 @@ what really happened, and it fades within two days. Say "cheer up" and it may mo
 face shows it in the list, in the chat and in "Inside NAME", with the word beside it. A mood changes nothing about its work
 and asks nothing of you ([why](adr/0221-a-heinzel-has-a-mood-made-of-what-happened-to-it.md)).
 
+Write once how you like things. In the account menu, **My profile** has a text for it: how to talk to you, what you like,
+what to leave out. Every Heinzel goes by it from its next answer on, in chats, jobs and when it wakes by itself, and so
+does its AI. It gives no Heinzel a right, and hz refuses what would send its words out. You can also just say it, "from
+now on, all of you, short answers": hz checks that you typed what the Heinzel goes by, the Heinzel words the line, and
+the line above its answer shows it, so you can say "undo". Where hz does not find it, or the chat holds somebody else's
+words or private data and the line is not word for word yours, a card asks you first. The page shows what single
+Heinzels noted about you, to move what all of them shall know, and one switch stops it without losing the
+text. From the CLI:
+
+```bash
+hz heinzel person-profile          # the text, its file and who changed it last
+hz heinzel person-profile-undo     # take the last change back
+```
+
 It also senses where it lives: when it was born, its Mac and how busy that is, how many others live there, your name,
 role and team, the device you write from, and the weather if a plugin tells it. It hears of these with your message, and
 only what is different; it brings them up when they matter or when you ask. To read exactly what it hears, press "Look

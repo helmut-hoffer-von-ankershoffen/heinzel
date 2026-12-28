@@ -230,6 +230,14 @@ class Settings(ModuleSettings):
         "folder Files. Off, no command has a network. It counts only while commands are on.",
         json_schema_extra={"x-live": True},
     )
+    heinzel_profile: bool = Field(
+        default=True,
+        title="Heinzels go by my profile",
+        description="What you wrote in your profile about your preferences, your taste and the style and tone you like "
+        "goes to every Heinzel, and so to its AI, with everything it does for you. Off, no Heinzel hears it, and your "
+        "text stays as it is.",
+        json_schema_extra={"x-live": True},
+    )
     native_widgets: bool = Field(
         default=True,
         title="Widgets from your Heinzels",

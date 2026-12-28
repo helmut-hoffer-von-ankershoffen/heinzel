@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._long_turn",
     "heinzel.modules.heinzel._meant_tool",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._plugin_choice",
     "heinzel.modules.heinzel._talk_model",
     "heinzel.modules.heinzel._turn_stop",
@@ -34,6 +35,7 @@ from heinzel.modules.heinzel._answer_words import DU, PLAIN
 from heinzel.modules.heinzel._engine import TurnAuthority, TurnDeps
 from heinzel.modules.heinzel._long_turn import answer_text, run_long_turn
 from heinzel.modules.heinzel._meant_tool import MeantTool
+from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._plugin_choice import PluginTurnChoice
 from heinzel.modules.heinzel._talk_model import Wanted
 from heinzel.modules.heinzel._turn_pace import TurnPace
@@ -287,12 +289,16 @@ async def work(caller: Caller, asked: Asked, rights: DataRights | None, hears: H
         ),
     )
     last = _Last(box, never=_keeps_nothing(caller))
+    profile = await asyncio.to_thread(profile_line, caller.kernel)
     async with stopwork.watching(hears.wanted_stop):
         ended = await run_long_turn(
             model,
             deps,
             prompt_of(asked),
-            instructions=_HOW + (_LOOK_UP if web else "") + (" " + box.instructions if box is not None else ""),
+            instructions=_HOW
+            + (_LOOK_UP if web else "")
+            + (" " + box.instructions if box is not None else "")
+            + (f"\n{profile}" if profile else ""),
             pace=PACE,
             work=stopwork,
             limits=limits,

@@ -176,11 +176,12 @@ export const PAGES: Page[] = [
       "hz.heinzel_hands_network",
       "hz.native_widgets",
       "hz.work_sessions",
+      "hz.heinzel_profile",
       ...NIGHT_SETTINGS,
       ...SKILL_SETTINGS,
     ],
     keywords:
-      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen dream dreaming night memory notes diary life skill learn correct switch off",
+      "my profile taste preferences style tone chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen dream dreaming night memory notes diary life skill learn correct switch off",
   },
   {
     id: CONNECTORS,

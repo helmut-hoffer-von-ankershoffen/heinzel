@@ -2,6 +2,7 @@
 // opens it to read and to change. Nothing stands here before it has written something.
 import { Check, ChevronDown, NotebookPen, PencilLine, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
@@ -22,6 +23,8 @@ const OWN = {
   "What I learned": "page.mind.learned",
   "Who I work with": "page.mind.others",
 } as const;
+/** Only this Heinzel hears it; what the person wants of all of them stands in their profile. */
+const ABOUT_YOU: keyof typeof OWN = "What I know about you";
 const wordsOf = (heading: string) => (heading in OWN ? OWN[heading as keyof typeof OWN] : null);
 
 /** The beginning in one line, without the signs of Markdown. */
@@ -113,8 +116,21 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
   );
 }
 
+/** Whose ears this is for, and the way to what all of them hear. */
+function OnlyThisOne({ name }: Readonly<{ name: string }>) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+      <p className="text-foreground/80">{t("mine.only", { name })}</p>
+      <Button type="button" className="min-h-11" onClick={() => navigate("/profile")}>
+        {t("nav.profile")}
+      </Button>
+    </div>
+  );
+}
+
 function Row(props: PartProps) {
-  const { part, title, kept } = props;
+  const { name, part, title, kept } = props;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -148,6 +164,7 @@ function Row(props: PartProps) {
                 {t("page.mind.change")}
               </Button>
             )}
+            {part.heading === ABOUT_YOU && <OnlyThisOne name={name} />}
           </>
         )}
         {open && writing && (

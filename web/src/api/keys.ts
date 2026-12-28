@@ -53,6 +53,8 @@ export const keys = {
     home: (session: string) => ["heinzel", "home", session] as const,
     life: (session: string) => ["heinzel", "life", session] as const,
     mind: (session: string) => ["heinzel", "mind", session] as const,
+    /** What the person wants of every Heinzel: `text`, what Heinzels `noted`, files of other programs that are `there`. */
+    person: (what: "text" | "noted" | "there") => ["heinzel", "person", what] as const,
     skills: {
       all: ["heinzel", "skills"],
       lists: ["heinzel", "skills", "list"],

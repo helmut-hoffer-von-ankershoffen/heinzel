@@ -314,11 +314,12 @@ def said_to(  # noqa: PLR0913, PLR0917 - the run, and what hz knows about it
     person: str = "",
     sample: str = "",
     mails: str = "",
+    profile: str = "",
 ) -> str:
     """The run in hz's words; `before` is when the job's last report was made.
 
     `person`: their name as hz has it. `sample`: what hz writes above the report of a run that is one. `mails`: how
-    those stand it answers.
+    those stand it answers. `profile`: how the person wants things from every Heinzel.
     """
     last = f"Your report before this one is from {moment_words(before)}." if before is not None else ""
     return "\n".join(
@@ -326,6 +327,7 @@ def said_to(  # noqa: PLR0913, PLR0917 - the run, and what hz knows about it
             time_line(job, run, sample),
             *([f"{last} What has come since then is new to your person."] if last else []),
             *([f"Your person's name is “{person}”; hz knows no more about who they are."] if person else []),
+            *([profile] if profile else []),
             *([f"What you are there for: {role}"] if role else []),
             f"The job: {job.title}",
             f"What to do: {job.task}",

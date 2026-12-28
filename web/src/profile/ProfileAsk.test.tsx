@@ -1,0 +1,31 @@
+// The card a Heinzel leaves when it wants to write into the profile of its person.
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it } from "vitest";
+import { JobAsks } from "@/heinzel/jobs/JobAsks";
+import { posted, renderPage } from "@/test/heinzelPage";
+import { ask, heinzelJobs, pip } from "@/test/jobs";
+import { expectAccessible, mockApi } from "@/test/render";
+
+it("shows the text as it would be beside the one of today, and a yes covers exactly that", async () => {
+  const profile = { before: "Short answers.", after: "Long answers.", saw: "v-1" };
+  const wanted = ask({ access: null, profile, why: "" });
+  let now = heinzelJobs({ asks: [wanted] });
+  const { calls } = mockApi({
+    "/api/heinzel/jobs": () => now,
+    "/api/heinzel/answer-ask": () => {
+      now = heinzelJobs();
+      return now;
+    },
+  });
+  const { container } = renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
+  const card = await screen.findByRole("region", { name: "Shall this go into your profile?" });
+  expect(card).toHaveTextContent("Every Heinzel goes by your profile, not only this one.");
+  expect(card).toHaveTextContent("Long answers.");
+  expect(card).toHaveTextContent("Short answers.");
+  await expectAccessible(container);
+  await userEvent.click(within(card).getByRole("button", { name: "Yes, save it" }));
+  expect(await screen.findByText(/^It is in your profile\./)).toBeVisible();
+  const [press] = posted(calls, "/heinzel/answer-ask");
+  expect(await press?.json()).toMatchObject({ digest: wanted.digest });
+});

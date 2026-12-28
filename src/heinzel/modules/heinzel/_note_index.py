@@ -43,8 +43,10 @@ from heinzel.modules.heinzel._note_text import (
 )
 from heinzel.services.core._private_control import private_write
 
-_VERSION: Final = 4
+_VERSION: Final = 5
 """Another number makes every index anew."""
+PERSON: Final = "person"
+"""What the profile of the person is about (`_person_profile`); its head says it with the same word."""
 _WAIT: Final = 20.0
 """So many seconds a look waits for somebody else who has the index."""
 _SCHEMA: Final = """
@@ -95,7 +97,7 @@ class Indexed:
     begins: str
     kind: str
     about: str = ""
-    """The Heinzel whose page it is."""
+    """The Heinzel whose page it is; `person` for the profile of the person."""
 
     @property
     def folder(self) -> str:
@@ -357,7 +359,7 @@ class NoteIndex:
                 unread,
                 len(text),
                 head.kind,
-                str(head.facts.get("profile") or ""),
+                str(head.facts.get("profile") or (PERSON if head.facts.get(PERSON) is True else "")),
             ),
         ).lastrowid
         db.executemany("INSERT INTO tags VALUES(?, ?)", [(tag, row) for tag in head.tags])
@@ -490,9 +492,9 @@ class Look:
         return [row["path"] for row in self._db.execute("SELECT path FROM notes WHERE unread ORDER BY path")]
 
     def closed(self) -> list[str]:
-        """The files that hold a mark of their own, or can't be read as a note."""
-        asked = "SELECT path FROM notes WHERE unread OR mark != ? ORDER BY path"
-        return [row["path"] for row in self._db.execute(asked, (NoteMark().model_dump_json(),))]
+        """The files that hold a mark of their own or the profile of the person, or can't be read as a note."""
+        asked = "SELECT path FROM notes WHERE unread OR mark != ? OR about = ? ORDER BY path"
+        return [row["path"] for row in self._db.execute(asked, (NoteMark().model_dump_json(), PERSON))]
 
     @cached_property
     def written(self) -> int:
@@ -508,8 +510,13 @@ class Look:
 
     def pages(self) -> list[Indexed]:
         """The pages of all Heinzels, also of those in other workspaces."""
-        asked = "SELECT * FROM notes WHERE about != '' AND NOT unread ORDER BY workspace = ? DESC, path"
-        return list(map(self._row, self._db.execute(asked, (self._own,))))
+        asked = "SELECT * FROM notes WHERE about NOT IN ('', ?) AND NOT unread ORDER BY workspace = ? DESC, path"
+        return list(map(self._row, self._db.execute(asked, (PERSON, self._own))))
+
+    def persons(self) -> list[Indexed]:
+        """The files that say they are the profile of the person: the one written here, and copies of others."""
+        asked = "SELECT * FROM notes WHERE about = ? AND NOT unread ORDER BY workspace = ? DESC, path"
+        return list(map(self._row, self._db.execute(asked, (PERSON, self._own))))
 
     @cached_property
     def kept(self) -> int:
@@ -658,22 +665,24 @@ class Look:
         turn: str = "",
         near: tuple[Indexed, int] | None = None,
         pages: bool = True,
+        person: bool = True,
         begin: int = 0,
         limit: int = 50,
     ) -> tuple[int, list[Hit]]:
         """How many notes fit, and those from `begin` on, the best first.
 
-        Without `words` it is the nearest first, then the newest. `pages`: also those about Heinzels.
+        Without `words` it is the nearest first, then the newest. `pages`: also those about Heinzels, and
+        `person`: the profile of the person as well.
         """
         steps = self.around(*near) if near is not None else None
         scored = self._scored(words) if words else None
         asked = (
             "SELECT id, at, length, path FROM notes WHERE NOT unread AND (?1 = '' OR workspace = ?1) "
             "AND (?2 = '' OR kind = ?2) AND (?3 = '' OR id IN (SELECT id FROM tags WHERE tag = ?3)) "
-            "AND (?4 = '' OR json_extract(by, '$.turn') = ?4) AND (?5 OR about = '')"
+            "AND (?4 = '' OR json_extract(by, '$.turn') = ?4) AND (?5 OR about = '') AND (?6 OR about != ?7)"
         )
         found = list[tuple[float, int, float, str, int]]()
-        for id_, at, length, path in self._db.execute(asked, (workspace, kind, tag, turn, pages)):
+        for id_, at, length, path in self._db.execute(asked, (workspace, kind, tag, turn, pages, person, PERSON)):
             if (scored is None or id_ in scored) and (steps is None or id_ in steps):
                 score = scored[id_].score / (1 + math.log10(1 + length / _LONG_NOTE)) if scored is not None else 0.0
                 found.append((-score, steps[id_][1] if steps is not None else 0, -at, path, id_))

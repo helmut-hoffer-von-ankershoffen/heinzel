@@ -17,6 +17,7 @@ from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, Hein
 from heinzel.modules.heinzel._outside_agent_models import HearsAsk
 from heinzel.modules.heinzel._own_ask_models import WakeAsk
 from heinzel.modules.heinzel._own_months import MonthDay
+from heinzel.modules.heinzel._profile_models import ProfileAsk
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.modules.heinzel._skill_models import SkillAsk, SkillWord
 from heinzel.spec._model import BaseModel
@@ -315,6 +316,10 @@ class HeinzelAsk(BaseModel):
         default=None,
         description="A skill it would write, change or retire (ADR 0237); the folder has nothing of it yet.",
     )
+    profile: ProfileAsk | None = Field(
+        default=None,
+        description="Your profile as it would be, for every Heinzel (ADR 0218); nothing of it is written yet.",
+    )
     look: HeinzelAppearance | None = Field(default=None, description="How that other Heinzel looks.")
     touches: list[HeinzelJob] = Field(
         default_factory=list[HeinzelJob], description="The jobs of the other Heinzel it is about, as they stand today."
@@ -357,7 +362,7 @@ class HeinzelAsk(BaseModel):
         """
         one_of = [
             *(self.access, self.heinzel, self.job, self.day, self.talk, self.role, self.other, self.wake),
-            *(self.skill, self.hears),
+            *(self.skill, self.hears, self.profile),
         ]
         if one_of.count(None) != len(one_of) - 1:
             msg = "A question asks for one thing"

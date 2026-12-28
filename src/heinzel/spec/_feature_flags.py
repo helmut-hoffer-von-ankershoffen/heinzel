@@ -38,7 +38,14 @@ FEATURES: dict[str, str] = {
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
 SWITCHES: frozenset[str] = frozenset(
-    {"heinzel_hands", "heinzel_hands_network", "heinzel_things", "native_widgets", "work_sessions"}
+    {
+        "heinzel_hands",
+        "heinzel_hands_network",
+        "heinzel_profile",
+        "heinzel_things",
+        "native_widgets",
+        "work_sessions",
+    }
 )
 """What is on unless its person switches it off: each is a yes-or-no setting of this name in the kernel's `Settings`,
 which a project's hz.toml can't set. A setting `features` that still names one is ignored, not reported."""

@@ -285,7 +285,7 @@ export const settings = {
   "settings.from": "{what} from",
   "settings.to": "{what} to",
   "settings.openFolder": "Open folder",
-  "profile.title": "Profile",
+  "profile.title": "My profile",
   "profile.intro": "Who you are to hz, kept on this machine. Your Heinzels' jobs tell your name to your AI.",
   "profile.edit": "Edit profile",
   "profile.editField": "Edit {field}, currently {value}",

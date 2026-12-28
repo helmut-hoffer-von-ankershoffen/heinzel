@@ -235,6 +235,11 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Write one part of the page of a Heinzel; the other parts stay as they are. | `hz heinzel note-section-save` | — | — | `POST /api/heinzel/note-section-save` | yes |  |
 | Make two tags one, in all notes and pages of this workspace at once. | `hz heinzel note-tag-join` | — | — | `POST /api/heinzel/note-tag-join` | yes |  |
 | Bring two tags back that were made one. | `hz heinzel note-tag-undo` | — | — | `POST /api/heinzel/note-tag-undo` | yes |  |
+| Show what you want of every Heinzel: your taste, your tone, what to leave out. | `hz heinzel person-profile` | — | — | `GET /api/heinzel/person-profile` |  |  |
+| Write your profile; every Heinzel goes by it from its next answer on. | `hz heinzel person-profile-save` | — | — | `POST /api/heinzel/person-profile-save` | yes |  |
+| Take the last change of your profile back. | `hz heinzel person-profile-undo` | — | — | `POST /api/heinzel/person-profile-undo` | yes |  |
+| List what your Heinzels noted about you, each on its own page. | `hz heinzel person-profile-lines` | — | — | `GET /api/heinzel/person-profile-lines` |  |  |
+| Say whether Claude Code or Codex has a file of what you want of it, without reading one. | `hz heinzel person-profile-found` | — | — | `GET /api/heinzel/person-profile-found` |  |  |
 | List the skills of your Heinzels: what each is for, who uses it, when, and how it went. | `hz heinzel skills` | — | — | `GET /api/heinzel/skills` |  |  |
 | Show one skill: its steps, its files, its versions and when it was used. | `hz heinzel skill` | — | — | `GET /api/heinzel/skill` |  |  |
 | Write a skill, or the next version of one. | `hz heinzel skill-save` | — | — | `POST /api/heinzel/skill-save` | yes |  |
@@ -324,6 +329,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take a file, photo or folder away: hz deletes what it kept, and your Heinzel can't open it any more. | — | — | — | `POST /api/heinzel/file-drop` | yes |  |
 | List the files, photos and folders of this chat, the newest first. | — | — | — | `GET /api/heinzel/files` |  |  |
 | Show one page of a file of this chat, as a picture hz drew anew, or as text. | — | — | — | `GET /api/heinzel/file-view` |  |  |
+| Move what your Heinzels noted about you into your profile, so that all of them know it. | — | — | — | `POST /api/heinzel/person-profile-move` | yes |  |
+| Read one of these files for the field of your profile; nothing is saved. | — | — | — | `POST /api/heinzel/person-profile-take` | yes |  |
 | List the folders in one folder of this computer; it names no file. | — | — | — | `GET /api/heinzel/folders` |  |  |
 | Give this Heinzel a folder and add it to the next message; it may use it until you take it back. | — | — | — | `POST /api/heinzel/folder-add` | yes |  |
 | List the folders you gave this Heinzel, and what it may do in each. | — | — | — | `GET /api/heinzel/given-folders` |  |  |

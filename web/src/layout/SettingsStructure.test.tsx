@@ -217,6 +217,7 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
       ["heinzel_hands_network", "Web access for commands"],
       ["native_widgets", "Widgets from your Heinzels"],
       ["work_sessions", "Work sessions"],
+      ["heinzel_profile", "Heinzels go by my profile"],
     ].map(([key = "", title]) => ({
       ...{ section: "hz", key, value: true, default: true, source: "default", env: `HZ_${key.toUpperCase()}` },
       ...{ description: "What it is.", json_schema: { type: "boolean", title, default: true, "x-live": true } },

@@ -5,6 +5,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
+    "heinzel.modules.heinzel._note_index",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_text",
 ]
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._note_head import by_hand, said_beside
+from heinzel.modules.heinzel._note_index import PERSON
 from heinzel.modules.heinzel._note_models import (
     Note,
     NoteEdge,
@@ -55,7 +57,7 @@ def row(book: "NoteBook", note: "Indexed", links: int, away: bool = False) -> No
         at=note.at,
         links=links,
         mark=note.mark,
-        heinzel=note.about or None,
+        heinzel=note.about if note.about not in {"", PERSON} else None,
         away=note.at if away else None,
     )
 
@@ -110,7 +112,7 @@ def _said(note: "Indexed") -> str:
 
 
 def _writers(notes: "Sequence[Indexed]") -> list[str]:
-    from heinzel.modules.heinzel._note_kit import who  # noqa: PLC0415 - the tools and the app name them alike
+    from heinzel.modules.heinzel._note_said import who  # noqa: PLC0415 - the tools and the app name them alike
 
     return who(notes)
 
@@ -153,10 +155,19 @@ def _whole(book: "NoteBook", look: "Look", opened: "Open", number: int | None, *
         links_to=[_link(each).model_copy(update={"deleted": _deleted(each, gone)}) for each in to],
         linked_from=[_link(each) for each in back],
         versions=[each.seen() for each in reversed(kept)],
-        sections=in_parts(text) if note.about else [],
-        can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text),
+        sections=in_parts(text) if note.about not in {"", PERSON} else [],
+        can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text) and _takes_back(book, look, note),
         shown=number,
     )
+
+
+def _takes_back(book: "NoteBook", look: "Look", note: "Indexed") -> bool:
+    """Whether its last change can be taken back here; that of the profile may be one of another Mac."""
+    if note.about != PERSON:
+        return True
+    from heinzel.modules.heinzel._person_profile import last_change  # noqa: PLC0415 - only for this one note
+
+    return last_change(book, look) is not None
 
 
 def _deleted(link: "Leads", gone: "Mapping[str, datetime]") -> "datetime | None":

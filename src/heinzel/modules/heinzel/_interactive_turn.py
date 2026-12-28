@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._long_turn",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._note_tools",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._priced_model",
     "heinzel.modules.heinzel._senses_at_work",
@@ -83,6 +84,7 @@ from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._never_answered import refuse_too_long, said_before
 from heinzel.modules.heinzel._note_tools import ThingsAndNotes, tell_of_strangers
 from heinzel.modules.heinzel._own_files import require_own_files
+from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._plain_order import ASKED_AGAIN
 from heinzel.modules.heinzel._priced_model import ReservedModel, priced
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotifications
@@ -347,7 +349,12 @@ class InteractiveTurn(TurnRecords):
             summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
             itself = about_itself(self._crud, session_id, room, hears_all=hears_all) if wakes else None
             skills = skills_line(playbook_kernel, session_id) if wakes else None
-            front = in_front(rights.why_untold() if rights is not None and untold else None, itself, skills)
+            front = in_front(
+                rights.why_untold() if rights is not None and untold else None,
+                profile_line(playbook_kernel) if wakes else None,
+                itself,
+                skills,
+            )
             notes = [
                 *before_it_answers(toolbox),
                 *(pages_here(self._crud, session_id, hears_all=hears_all) if wakes else []),

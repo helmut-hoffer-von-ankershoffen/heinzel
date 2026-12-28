@@ -201,6 +201,7 @@ class _Work:
             f"{self.caller.turn}.{self.asked.id}",
             attended=False,
         )
+        rights.repeats = getattr(before, "repeats", None)
         # Its task is in the words of a turn that may have read private data or a stranger's words by now.
         if getattr(before, "has_read", lambda: True)():
             rights.note_read("heard")

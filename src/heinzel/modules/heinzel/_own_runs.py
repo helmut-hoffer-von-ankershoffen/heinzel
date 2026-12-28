@@ -22,6 +22,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._senses_so",
@@ -56,6 +57,7 @@ from heinzel.modules.heinzel._own_records import own_facts
 from heinzel.modules.heinzel._own_run_tools import OwnRunTools
 from heinzel.modules.heinzel._own_standing import StandingWake, begin_standing, standing_entry
 from heinzel.modules.heinzel._own_times import Due, next_at
+from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._senses import on_waking
 from heinzel.modules.heinzel._senses_so import IN_WORDS
@@ -263,6 +265,8 @@ class OwnRuns(JobRuns):
             lines.append(f"The last time you did this was {moment_words(before)}.")
         if person:
             lines.append(f"Your person's name is “{person}”; hz knows no more about who they are.")
+        if profile := profile_line(self._kernel):
+            lines.append(profile)
         if role:
             lines.append(f"What you are there for: {role}")
         lines += on_waking(self._kernel, self._crud, self._woken)

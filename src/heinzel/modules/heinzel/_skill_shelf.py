@@ -57,9 +57,7 @@ from heinzel.modules.heinzel._skill_text import (
     with_needs,
 )
 from heinzel.services.core._private_control import private_write
-from heinzel.spec._skill_declarations import (
-    SKILL_FILE,
-)
+from heinzel.spec._skill_declarations import SKILL_FILE
 
 if TYPE_CHECKING:
     from heinzel import Kernel

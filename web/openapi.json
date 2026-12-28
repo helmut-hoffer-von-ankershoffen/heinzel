@@ -13932,6 +13932,13 @@
         "title": "File",
         "type": "object"
       },
+      "FileOf": {
+        "enum": [
+          "claude-code",
+          "codex"
+        ],
+        "type": "string"
+      },
       "FileView": {
         "description": "One page of a file, for its person.",
         "properties": {
@@ -14480,6 +14487,44 @@
           "heinzel"
         ],
         "title": "Follower",
+        "type": "object"
+      },
+      "FoundFile": {
+        "description": "A file in which you may have said the same to another program; hz has not opened it.",
+        "properties": {
+          "file": {
+            "description": "Where it is.",
+            "title": "File",
+            "type": "string"
+          },
+          "of": {
+            "$ref": "#/components/schemas/FileOf",
+            "description": "Whose it is."
+          }
+        },
+        "required": [
+          "of",
+          "file"
+        ],
+        "title": "FoundFile",
+        "type": "object"
+      },
+      "FoundFiles": {
+        "description": "Those that are there.",
+        "properties": {
+          "files": {
+            "description": "The files; none has been read.",
+            "items": {
+              "$ref": "#/components/schemas/FoundFile"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "FoundFiles",
         "type": "object"
       },
       "FoundServer": {
@@ -16271,6 +16316,17 @@
             ],
             "description": "Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.",
             "title": "Problem"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileAsk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your profile as it would be, for every Heinzel (ADR 0218); nothing of it is written yet."
           },
           "role": {
             "anyOf": [
@@ -19710,6 +19766,90 @@
           "file"
         ],
         "type": "string"
+      },
+      "KnownLine": {
+        "description": "What one Heinzel noted about you.",
+        "properties": {
+          "heinzel": {
+            "description": "Whose page it stands on.",
+            "maxLength": 100,
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line, letter for letter as it stands there.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel",
+          "line"
+        ],
+        "title": "KnownLine",
+        "type": "object"
+      },
+      "KnownLineView": {
+        "description": "The same, for you to look at.",
+        "properties": {
+          "heinzel": {
+            "description": "Whose page it stands on.",
+            "maxLength": 100,
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line, letter for letter as it stands there.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Line",
+            "type": "string"
+          },
+          "marked": {
+            "description": "Whether somebody else's words or private data may be on that page.",
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What the Heinzel is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "words": {
+            "description": "The line without the mark of a list in front of it.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel",
+          "line",
+          "name",
+          "words",
+          "marked"
+        ],
+        "title": "KnownLineView",
+        "type": "object"
+      },
+      "KnownLines": {
+        "description": "What the Heinzels that live here noted about you, each on its own page.",
+        "properties": {
+          "lines": {
+            "description": "The lines below “What I know about you”.",
+            "items": {
+              "$ref": "#/components/schemas/KnownLineView"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "KnownLines",
+        "type": "object"
       },
       "LastTest": {
         "description": "The last live check of an option, as `hz ai access test` kept it.",
@@ -29363,6 +29503,62 @@
         "title": "Profile",
         "type": "object"
       },
+      "ProfileAsk": {
+        "additionalProperties": false,
+        "description": "What a Heinzel would write into the profile, for one press.",
+        "properties": {
+          "after": {
+            "description": "The whole text as it would be after a yes, letter for letter.",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "description": "The whole text as it stands today; empty when there is none.",
+            "title": "Before",
+            "type": "string"
+          },
+          "saw": {
+            "default": "",
+            "description": "The version it was written over.",
+            "maxLength": 64,
+            "title": "Saw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "ProfileAsk",
+        "type": "object"
+      },
+      "ProfileBeside": {
+        "description": "A note with the name of the profile that is none, until its person has looked at it and saves it.",
+        "properties": {
+          "note": {
+            "description": "The note.",
+            "title": "Note",
+            "type": "string"
+          },
+          "text": {
+            "description": "What it says.",
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "description": "What a save must name to put a profile in its place.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "text",
+          "version"
+        ],
+        "title": "ProfileBeside",
+        "type": "object"
+      },
       "ProfileProposal": {
         "additionalProperties": false,
         "description": "Private suggested identity and appearance; applying it requires a separate user save.",
@@ -29419,6 +29615,118 @@
           "preview_sha256"
         ],
         "title": "ProfileProposal",
+        "type": "object"
+      },
+      "ProfileView": {
+        "description": "What you want of every Heinzel, as it stands now.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was written.",
+            "title": "At"
+          },
+          "beside": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileBeside"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A note with its name that is no profile yet."
+          },
+          "by": {
+            "$ref": "#/components/schemas/NoteBy",
+            "description": "Who wrote it."
+          },
+          "file": {
+            "description": "Its file on this computer, also while there is none yet.",
+            "title": "File",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Whether something that looks like a key was left out of what a Heinzel hears.",
+            "title": "Keys",
+            "type": "boolean"
+          },
+          "letters": {
+            "description": "How many letters it has.",
+            "title": "Letters",
+            "type": "integer"
+          },
+          "most": {
+            "description": "How many of them a Heinzel hears.",
+            "title": "Most",
+            "type": "integer"
+          },
+          "note": {
+            "description": "The note it is, with its versions; empty while there is none.",
+            "title": "Note",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether the Heinzels go by it.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "other": {
+            "description": "The note with what another Mac wrote at the same time and does not count.",
+            "title": "Other",
+            "type": "string"
+          },
+          "over": {
+            "description": "How many letters too many it has; a Heinzel hears only what stands before them.",
+            "title": "Over",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The whole text in Markdown; empty when there is none.",
+            "title": "Text",
+            "type": "string"
+          },
+          "undo": {
+            "description": "Whether its last change can be taken back here.",
+            "title": "Undo",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The text in a few letters; a save must name it.",
+            "title": "Version",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "The workspace whose file counts.",
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "letters",
+          "most",
+          "over",
+          "keys",
+          "on",
+          "file",
+          "note",
+          "workspace",
+          "version",
+          "at",
+          "by",
+          "undo",
+          "other",
+          "beside"
+        ],
+        "title": "ProfileView",
         "type": "object"
       },
       "ProgressWidget": {
@@ -37210,6 +37518,41 @@
           "followers"
         ],
         "title": "TagJoin",
+        "type": "object"
+      },
+      "TakenFile": {
+        "description": "One of them, read once and kept nowhere.",
+        "properties": {
+          "file": {
+            "description": "Where it is.",
+            "title": "File",
+            "type": "string"
+          },
+          "of": {
+            "$ref": "#/components/schemas/FileOf",
+            "description": "Whose it is."
+          },
+          "others": {
+            "description": "The files it names with an @, which were not read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "text": {
+            "description": "What it says.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "of",
+          "file",
+          "text",
+          "others"
+        ],
+        "title": "TakenFile",
         "type": "object"
       },
       "TalkAsk": {
@@ -45503,6 +45846,84 @@
           "entry_id"
         ],
         "title": "heinzel_pause_own_entry_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_move_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "Those you ticked.",
+            "items": {
+              "$ref": "#/components/schemas/KnownLine"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "version": {
+            "default": "",
+            "description": "The `version` you saw, empty for none; refused if it changed.",
+            "maxLength": 64,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "heinzel_person_profile_move_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_save_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "The whole text in Markdown; empty for none.",
+            "maxLength": 40000,
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "description": "The `version` you saw, empty for none; refused if it changed.",
+            "maxLength": 64,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "heinzel_person_profile_save_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_take_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "of": {
+            "$ref": "#/components/schemas/FileOf",
+            "description": "Which of the two files."
+          }
+        },
+        "required": [
+          "of"
+        ],
+        "title": "heinzel_person_profile_take_Input",
+        "type": "object"
+      },
+      "heinzel_person_profile_undo_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "default": "",
+            "description": "The `version` you saw, empty for none; refused if it changed.",
+            "maxLength": 64,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "heinzel_person_profile_undo_Input",
         "type": "object"
       },
       "heinzel_prepare_connected_read_set_review_Input": {
@@ -56260,6 +56681,240 @@
           }
         },
         "summary": "Pause one entry of a Heinzel's own schedule; it can't start that again itself.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile": {
+      "get": {
+        "description": "Show what you want of every Heinzel: your taste, your tone, what to leave out.",
+        "operationId": "heinzel_person_profile",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show what you want of every Heinzel: your taste, your tone, what to leave out.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-found": {
+      "get": {
+        "description": "Say whether Claude Code or Codex has a file of what you want of it, without reading one.",
+        "operationId": "heinzel_person_profile_found",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundFiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether Claude Code or Codex has a file of what you want of it, without reading one.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-lines": {
+      "get": {
+        "description": "List what your Heinzels noted about you, each on its own page.",
+        "operationId": "heinzel_person_profile_lines",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnownLines"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List what your Heinzels noted about you, each on its own page.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-move": {
+      "post": {
+        "description": "Move what your Heinzels noted about you into your profile, so that all of them know it.",
+        "operationId": "heinzel_person_profile_move",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_move_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move what your Heinzels noted about you into your profile, so that all of them know it.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-save": {
+      "post": {
+        "description": "Write your profile; every Heinzel goes by it from its next answer on.",
+        "operationId": "heinzel_person_profile_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_save_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write your profile; every Heinzel goes by it from its next answer on.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-take": {
+      "post": {
+        "description": "Read one of these files for the field of your profile; nothing is saved.",
+        "operationId": "heinzel_person_profile_take",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_take_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakenFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read one of these files for the field of your profile; nothing is saved.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/person-profile-undo": {
+      "post": {
+        "description": "Take the last change of your profile back.",
+        "operationId": "heinzel_person_profile_undo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_person_profile_undo_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take the last change of your profile back.",
         "tags": [
           "heinzel"
         ]
