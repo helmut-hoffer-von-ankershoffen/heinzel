@@ -431,7 +431,21 @@ const states = {
   },
   "question-data": {
     messages: [you(1, "What do we have on tomorrow?"), pips(2, "For that I have to look into your calendar.")],
-    questions: [{ id: "q1", kind: "calendar" }],
+    questions: [
+      {
+        id: "q1",
+        kind: "calendar",
+        source: {
+          data: "calendar",
+          provider: "google",
+          beside: [],
+          accounts: ["Work", "Family"],
+          others: [],
+          problem: "",
+          partly: "You are not signed in to Family. Sign in there in Settings.",
+        },
+      },
+    ],
   },
   "job-changed": {
     messages: [
