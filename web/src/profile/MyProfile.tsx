@@ -309,7 +309,7 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
         {failed && !elsewhere && <p role="alert">{t("mine.failed", { reason: reasonOf(failed) })}</p>}
         <p role="status" className="text-sm text-muted-foreground empty:hidden">
           {said && !dirty
-            ? t(said)
+            ? t(said === "mine.saved" && !now.on ? "mine.saved.off" : said)
             : now.at && !dirty && t("mine.by", { who: writer(now.by), when: when(now.at) ?? "" })}
         </p>
       </form>

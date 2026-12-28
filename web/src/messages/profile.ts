@@ -9,6 +9,7 @@ export const profile = {
   "mine.save": "Save",
   "mine.saving": "Saving …",
   "mine.saved": "Saved. Your Heinzels go by it from their next answer on.",
+  "mine.saved.off": "Saved. No Heinzel goes by it while “Heinzels go by my profile” is off.",
   "mine.undo": "Undo the last change",
   "mine.undone": "It is as it was before.",
   "mine.failed": "That did not work. {reason}",
@@ -65,9 +66,11 @@ export const profile = {
 
   "mine.ask": "Shall this go into your profile?",
   "mine.ask.all": "Every Heinzel goes by your profile, not only this one.",
+  "mine.ask.all.off": "It is for every Heinzel, but your profile is switched off: no Heinzel goes by it now.",
   "mine.ask.text": "Your profile",
   "mine.ask.empty": "Your profile is empty then.",
   "mine.ask.yes": "Yes, save it",
   "mine.ask.no": "No",
   "mine.ask.done": "It is in your profile. Every Heinzel goes by it from the next answer on.",
+  "mine.ask.done.off": "It is in your profile. Your profile is switched off, so no Heinzel goes by it now.",
 } as const;

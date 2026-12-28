@@ -29,3 +29,22 @@ it("shows the text as it would be beside the one of today, and a yes covers exac
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toMatchObject({ digest: wanted.digest });
 });
+
+it("says before and after the yes that no Heinzel goes by a profile that is switched off", async () => {
+  const profile = { before: "", after: "Long answers.", saw: "" };
+  let now = heinzelJobs({ asks: [ask({ access: null, profile, why: "" })] });
+  mockApi({
+    "/api/heinzel/person-profile": { text: "", on: false },
+    "/api/heinzel/jobs": () => now,
+    "/api/heinzel/answer-ask": () => {
+      now = heinzelJobs();
+      return now;
+    },
+  });
+  renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
+  const card = await screen.findByRole("region", { name: "Shall this go into your profile?" });
+  expect(await within(card).findByText(/your profile is switched off: no Heinzel goes by it now/)).toBeVisible();
+  expect(card).not.toHaveTextContent("Every Heinzel goes by your profile");
+  await userEvent.click(within(card).getByRole("button", { name: "Yes, save it" }));
+  expect(await screen.findByText(/^It is in your profile\. Your profile is switched off/)).toBeVisible();
+});

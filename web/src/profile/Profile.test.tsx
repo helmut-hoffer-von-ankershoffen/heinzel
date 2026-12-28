@@ -207,6 +207,15 @@ describe("what I want of every Heinzel", () => {
     expect(await sent("save")).toBeNull();
   });
 
+  it("does not say that Heinzels go by it while it is switched off", async () => {
+    const user = userEvent.setup();
+    shown({ now: view("Short.", { on: false }), save: ({ text }) => view(text, { on: false }) });
+    await user.type(await field(), " Kind.");
+    await user.click(button("Save"));
+    expect(await screen.findByText(/^Saved\. No Heinzel goes by it while/)).toBeVisible();
+    expect(screen.queryByText(/go by it from their next answer/)).toBeNull();
+  });
+
   it("is switched off and on with one press", async () => {
     const user = userEvent.setup();
     const { calls } = shown({ now: view("Short.") });
