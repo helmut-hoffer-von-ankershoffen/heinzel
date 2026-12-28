@@ -3,7 +3,7 @@
 The model has the idea, and hz decides what becomes of it: it counts at once, it stands on a card, or it is not
 written. The model names what its person said, letter for letter, and hz looks that up among the messages the person
 typed here themselves. Whether they asked for a skill, and whether something shall hold, hz reads from fixed words
-(`_skill_words`).
+(`_skill_wish`, `_skill_words`).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._skill_ask",
+    "heinzel.modules.heinzel._skill_wish",
     "heinzel.modules.heinzel._skill_words",
 ]
 
@@ -34,7 +35,8 @@ from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._skill_ask import ASKED
 from heinzel.modules.heinzel._skill_reason import Reason, SkillSaid
-from heinzel.modules.heinzel._skill_words import holds, is_among, only_theirs, places, wish, with_their_links
+from heinzel.modules.heinzel._skill_wish import wish
+from heinzel.modules.heinzel._skill_words import holds, is_among, only_theirs, places, with_their_links
 
 if TYPE_CHECKING:
     from heinzel import SessionEvent
@@ -58,6 +60,11 @@ _PAUSE: Final = timedelta(hours=1)
 """After such a gap between two messages another conversation begins."""
 _NEW_A_DAY: Final = 1
 _CHANGES_A_DAY: Final = 3
+_NOT_SURE: Final = "hz is not sure that they asked for it in this message"
+_SAY_IT: Final = (
+    "If they asked for it just now, tell them that it counts when they say it plainly, like “make a skill of that” or "
+    "“change the skill: ...”. Else don't bring it up"
+)
 _BY_HAND: Final = frozenset({"made", "changed", "by-hand"})
 
 _WORD: Final = re.compile(r"[^\W\d_]{4,}")
@@ -228,27 +235,62 @@ class Ideas:
         """Whether it may have such an idea at all."""
         return learns(self.crud, self.session)
 
+    def _wish(self) -> str:
+        return wish(self.message if self.run or self.message.strip() else self.heard)
+
     def asked(self) -> bool:
         """Whether the newest message asks for a skill in so many words."""
-        return wish(self.message if self.run or self.message.strip() else self.heard) == "asked"
+        return self._wish() == "asked"
 
     def judge(
         self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", pieces: Sequence[str], *, repeats: bool
     ) -> Judged:
         """Whose idea this is, and whether hz lets it count at once.
 
+        A plain wish counts whatever else is so. A message that may be one is a card, but where the same thing would
+        count as an idea of the Heinzel's own; what the person said no to stays so.
+
         `repeats`: it opened a skill that was written after a read, and may repeat it.
 
         Raises:
             HeinzelError: If it is not written at all; the text is for the model.
         """
-        if self.asked():
+        wished = self._wish()
+        if wished == "asked" or (wished == "maybe" and not self.message.strip()):
             # written elsewhere, where nobody can say by whom: a card, as it always was
             return Judged(Reason("asked")) if self.message.strip() else Judged()
         if known is not None and _only_named(known, wanted):
             return Judged(Reason("asked"))  # its words tell the model to do it only when asked; one press takes it back
         events = self.crud.repository.control_read(self.session).events
+        if wished == "maybe":
+            return self._maybe(shelf, known, wanted, pieces, repeats=repeats)
         self._may(events)
+        return self._own(shelf, known, wanted, pieces, repeats=repeats)
+
+    def _maybe(
+        self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", pieces: Sequence[str], *, repeats: bool
+    ) -> Judged:
+        """What becomes of it where the message may ask for it: a card at least, but for what they said no to.
+
+        Raises:
+            HeinzelError: If they did not want this very thing not long ago.
+        """
+        events = self.crud.repository.control_read(self.session).events
+        self._refused_before(shelf, known, wanted, events, _SAY_IT)
+        with contextlib.suppress(HeinzelError):
+            self._may(events)
+            return self._own(shelf, known, wanted, pieces, repeats=repeats)
+        return Judged(card=_NOT_SURE)
+
+    def _own(
+        self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", pieces: Sequence[str], *, repeats: bool
+    ) -> Judged:
+        """What becomes of an idea of its own.
+
+        Raises:
+            HeinzelError: If it is not written at all.
+        """
+        events = self.crud.repository.control_read(self.session).events
         if self.run:
             self._refused_before(shelf, known, wanted, events)
             return Judged(Reason("own"))
@@ -320,7 +362,12 @@ class Ideas:
         return place
 
     def _refused_before(
-        self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", events: "Sequence[SessionEvent]"
+        self,
+        shelf: "SkillShelf",
+        known: "Known | None",
+        wanted: "SkillAsk",
+        events: "Sequence[SessionEvent]",
+        then: str = "Don't bring it up",
     ) -> None:
         """Raises where the person did not want this very thing not long ago.
 
@@ -331,13 +378,47 @@ class Ideas:
         if known is not None and _took_back(shelf, known, self.session, since):
             msg = (
                 f"Nothing was written: your person took back what you wrote in “{known.name}” not long ago. It is "
-                "changed only when they ask for it. Don't bring it up"
+                f"changed only when they ask for it. {then}"
             )
             raise HeinzelError(msg)
-        if _turned_down(shelf, known, wanted, events, since):
+        if self._turned_down(shelf, known, wanted, events, since):
             what = "this" if known is None else f"a change of “{known.name}”"
-            msg = f"Nothing was written: your person said no to {what} on a card not long ago. Don't bring it up"
+            msg = f"Nothing was written: your person said no to {what} on a card not long ago. {then}"
             raise HeinzelError(msg)
+
+    def _turned_down(
+        self,
+        shelf: "SkillShelf",
+        known: "Known | None",
+        wanted: "SkillAsk",
+        events: "Sequence[SessionEvent]",
+        since: datetime,
+    ) -> bool:
+        """Whether the person said no on a card, since then, to this skill, one near to it or any change of it."""
+        said_no = {e.key for e in events if e.kind == ANSWERED and e.data.get("yes") is False and e.ts >= since}
+        if not said_no:
+            return False
+        cards = [e for e in events if e.kind == ASKED and e.key in said_no and e.data.get("did") != "retire"]
+        digest = digest_of(wanted.model_dump(mode="json"))
+        if any(e.data.get("digest") == digest for e in cards):
+            return True
+        if known is None:
+            new = [Near(*self._on_the_card(e), "waits") for e in cards if e.data.get("did") == "new"]
+            return any(e.data.get("skill") == wanted.name for e in cards) or (
+                near(wanted.name, wanted.description, new) is not None
+            )
+        versions = shelf.versions(known)
+        names, made = {known.name, *(each.name for each in versions)}, min((v.at for v in versions), default=since)
+        return any(e.data.get("skill") in names and e.ts >= made for e in cards)  # not of another one before it
+
+    def _on_the_card(self, asked: "SessionEvent") -> tuple[str, str]:
+        """The name and the purpose of the skill on a card; the name alone where the rest can't be read."""
+        stored: object = None
+        with contextlib.suppress(HeinzelError, OSError):
+            stored = self.crud.read_body(self.session, asked)
+        skill = stored.get("skill") if isinstance(stored, dict) else None
+        purpose = skill.get("description") if isinstance(skill, dict) else None
+        return str(asked.data.get("skill") or ""), purpose if isinstance(purpose, str) else ""
 
     @staticmethod
     def _too_many(wanted: "SkillAsk", events: "Sequence[SessionEvent]") -> str:
@@ -359,24 +440,6 @@ def _only_named(known: "Known", wanted: "SkillAsk") -> bool:
     same = (wanted.description, wanted.text.strip()) == (wanted.was_description, wanted.was_text.strip())
     same = same and wanted.files == wanted.was_files and set(wanted.needs) == set(known.needs)
     return wanted.did == "change" and bool(wanted.new_name) and wanted.new_name != wanted.name and same
-
-
-def _turned_down(
-    shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", events: "Sequence[SessionEvent]", since: datetime
-) -> bool:
-    """Whether the person said no on a card, since then, to this skill or to any change of it."""
-    said_no = {e.key for e in events if e.kind == ANSWERED and e.data.get("yes") is False and e.ts >= since}
-    if not said_no:
-        return False
-    cards = [e for e in events if e.kind == ASKED and e.key in said_no and e.data.get("did") != "retire"]
-    digest = digest_of(wanted.model_dump(mode="json"))
-    if any(e.data.get("digest") == digest for e in cards):
-        return True
-    if known is None:
-        return any(e.data.get("skill") == wanted.name for e in cards)
-    versions = shelf.versions(known)
-    names, made = {known.name, *(each.name for each in versions)}, min((each.at for each in versions), default=since)
-    return any(e.data.get("skill") in names and e.ts >= made for e in cards)  # not of another one before it
 
 
 def _took_back(shelf: "SkillShelf", known: "Known", session: str, since: datetime) -> bool:

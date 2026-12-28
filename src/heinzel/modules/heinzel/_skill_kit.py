@@ -11,7 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_lines",
     "heinzel.modules.heinzel._skill_text",
-    "heinzel.modules.heinzel._skill_words",
+    "heinzel.modules.heinzel._skill_wish",
 ]
 
 import json
@@ -32,7 +32,7 @@ from heinzel.modules.heinzel._skill_models import MAX_WHY, PAGE, SkillAsk, Skill
 from heinzel.modules.heinzel._skill_reason import NO_REASON, Reason
 from heinzel.modules.heinzel._skill_shelf import Known, Opened, SkillShelf
 from heinzel.modules.heinzel._skill_text import name_for, title_of
-from heinzel.modules.heinzel._skill_words import allows_again, wants_it_used
+from heinzel.modules.heinzel._skill_wish import allows_again, wants_it_used
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import MAX_DESCRIPTION, SKILL_FILE, Skills
 
@@ -567,7 +567,8 @@ class SkillKit:
         if gone is not None:
             msg = (
                 f"Nothing was written: a skill much like this, “{gone.name}”, is in the trash. It comes back, or is "
-                "written anew, only when your person asks for it. Don't bring it up"
+                "written anew, only when your person asks for it plainly, like “make a skill of that”. If they meant "
+                "that just now, tell them so; else don't bring it up"
             )
             raise HeinzelError(msg)
         like = near(name, said.description, every)
@@ -631,7 +632,7 @@ class SkillKit:
         on = said.for_me is True
         known = self.shelf.named(said.name, "on") if on else self.mine(said.name)
         # What they switched off goes on again only by their own words, not because the model finds it useful.
-        said_so = not on or (self.turn.ideas is not None and wants_it_used(self.turn.ideas.message))
+        said_so = not on or (self.turn.ideas is not None and wants_it_used(self.turn.ideas.message, known.name))
         if not said_so or not self.turn.at_once(known):
             msg = f"This has to be your person's own press now, on its page: {link_of(known)}. Give them this link"
             raise HeinzelError(msg)

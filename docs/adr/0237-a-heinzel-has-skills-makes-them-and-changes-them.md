@@ -61,22 +61,37 @@ stepped into, or the same job was changed twice within 14 days. It says only wha
 
 What counts is for hz to decide, never for the AI. For an idea of its own the Heinzel names one to three pieces of what its
 person said, letter for letter. hz looks for them in the messages the person typed in this chat, without quotes, code,
-links and forwarded text. A mail put into a message is known by its head, as Gmail, Outlook, Apple Mail and Thunderbird
-write it; from there on nothing is the person's. A short text pasted without any head can't be told from their own.
+links and forwarded text.
+
+A mail put into a message is known by its head, and from there on nothing is the person's. hz knows these heads: the
+lines Gmail, Outlook, Apple Mail and Thunderbird write above an answer or a forwarded mail; two lines like “From:” and
+“Subject:” in English, German, French, Spanish, Portuguese, Italian or Dutch; a line with only a name and an address in
+<>, maybe with the time; and a name, a time and “to me”, as a mail copied out of an open one begins. It knows no others.
+What is pasted with another head, with none, or stands above the head, like a copied subject, can't be told from the
+person's own words. Neither can a chat message copied from elsewhere.
 
 | | What happens |
 | --- | --- |
-| The newest message asks for a skill, and only the person's words are in the turn | at once |
+| The newest message asks for a skill in a plain form, and only the person's words are in the turn | at once |
+| It speaks of making or changing a skill in another form, and the same would not count at once as an own idea | a card, also where it is switched off or they said no here |
 | Own idea: a change, with one piece found | at once |
 | Own idea: a new skill, with pieces from two messages, or one that says it shall hold | at once |
 | The turn holds private data or a stranger's words, or it is a run | a card |
 | Own idea, and one of these: one piece for a new skill; a piece only in a message of over 1,000 letters, maybe pasted; new needs, also with a new name; a file beside it; a link, an address or a long number the person did not write, or wrote only in such a message; it opened a skill here with the mark below; a skill that was brought in; one with a version the person wrote, unless they say it shall hold; more than one new skill or three changes a day | a card |
-| Own idea, and one of these: no piece found; switched off; the person said no here; within 30 days they put that skill, or one near to it, in the trash, took back what was written in it, or turned down a card for it, whatever the words | nothing, and the Heinzel hears why |
+| Own idea, and one of these: no piece found; switched off; the person said no here; within 30 days they put that skill, or one near to it, in the trash, took back what was written in it, or turned down a card for it or for a new one near to it, whatever the words | nothing, and the Heinzel hears why |
 
-“Asks for a skill” and “shall hold” are fixed words, English and German. A skill has to be what is made or changed, in
-the same clause: “leave the skill alone”, “as the skill says” and “my language skills” ask for none. Before a new skill,
-name and purpose are compared with all there are. One that is near is named to the Heinzel once, which then changes that
-one or says, with its name, that its own is about other work.
+“Asks for a skill” and “shall hold” are fixed words, English and German. After a wish nothing else is checked, neither
+the switch nor what the person wrote in the skill themselves. So only a few plain forms are one, and such a form has to
+be the whole of its clause: “make a skill of that”, “save this as a skill”, “change the skill: ...”, “make the skill
+shorter”, “remember how we did this”.
+
+Any other message in which a skill may be what is made or changed gives a card: “fix the skill so it doesn't use the
+old list”. “Leave the skill alone”, “as the skill says”, “follow the skill”, “in the skill's style” and “my language
+skills” ask for none. Such words can be read wrongly; then a card is there that nobody wanted, or a wish has to be said
+more plainly. What they put in the trash, took back or turned down stays so there, too: only a plain wish brings it back.
+
+Before a new skill, name and purpose are compared with all there are. One that is near is named to the Heinzel once,
+which then changes that one or says, with its name, that its own is about other work.
 
 The words of the tool tell the Heinzel to rename, retire, take back or switch off only when its person says so. hz does
 not check that: it says each of these above the answer, and all of it can be taken back.
@@ -93,11 +108,13 @@ back.
 
 “Don't make a skill of this” holds for what was said so far and until the talk rests for an hour. “Never by yourself”
 holds for this Heinzel until its person says otherwise: hz takes the no back only where their newest message speaks of
-it, by fixed words. The Heinzel notes these two, and hz confirms them above the answer. For all Heinzels it is one
-switch, `heinzel.learn_skills`, on by default.
+it, by fixed words, and has no “only”, “ask”, “before”, “if” or the like in it. The Heinzel notes these
+two, and hz confirms them above the answer. For all Heinzels it is one switch, `heinzel.learn_skills`, on by default.
 
 **On and off in the chat.** When its person says so, a Heinzel switches a skill off for itself, and on again (`for_me`).
-The others keep it. On again needs the person's word in their newest message, or their press on the page.
+The others keep it. On again needs the person's word in their newest message: “use the skill again”, its whole name, or
+“use it again” where nothing else in the message can be meant. Else it is their press on the page, and the Heinzel gives
+them the link.
 
 **A skill gives no right.** It opens no data, place or tool, and the Heinzel hears that with it. A card and the page say
 what it asks for. Programs beside it are started only as commands inside the fence (ADR 0224), which can read the

@@ -412,7 +412,8 @@ Or say it in the chat:
 - "Don't make a skill of this", or "Never make skills by yourself"
 
 To have no Heinzel write any unasked, switch off *Make skills from what you say* in Settings, *Heinzels*. When you ask
-for a skill, it still writes one.
+for a skill in plain words, like "Make a skill of that", it still writes one. Where hz is not sure that you did, you get
+a card.
 
 ```bash
 hz heinzel skills                               # which there are, who made each, and how they did
