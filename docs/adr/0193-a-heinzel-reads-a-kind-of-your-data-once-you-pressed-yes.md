@@ -42,7 +42,8 @@ Chosen option: **a stored question for each kind of data**, because a press on h
 text can imitate.
 
 1. **An operation names its kind.** `@module.operation(private=True, data="work-items")`; the kinds are `work-items`,
-   `mail`, `calendar` and `documents`. A private operation without it stays as private as today, also a plugin's. The
+   `mail`, `calendar`, `documents` and `messages` (what people write in chats such as Slack; no capability maps to it). A private
+   operation without it stays as private as today, also a plugin's. The
    name is the plugin's word, so hz bounds it: one that asks for the capability `tracker`, `mail`, `calendar` or
    `documents`, itself or through its module, can only name that capability's kind. One that names none is treated in a Heinzel's turn by what it asks
    for, and the conformance kit (ADR 0159) warns its author. A new kind is a change of this record.

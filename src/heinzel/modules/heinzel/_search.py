@@ -361,7 +361,8 @@ def turn_search(
         return rights is None or bool(getattr(rights, "has_read", lambda: True)())
 
     if job is not None:  # one without rights reads nothing of the person's
-        return TurnSearch(ways, notes, lambda: rights is not None and has_read(), watched=False)
+        holds = getattr(job, "holds_private", lambda: False)  # a task of an outside agent has heard its earlier runs
+        return TurnSearch(ways, notes, lambda: holds() or (rights is not None and has_read()), watched=False)
     along = rights is not None and getattr(rights, "attended", False) is True
     press = notes.approved()
     named = [way for way in ways if press is not None and way.goes_to == press.goes_to]

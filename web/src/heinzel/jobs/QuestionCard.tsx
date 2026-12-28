@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { HeinzelAsk } from "./types";
 import { together } from "./when";
+import { seen } from "./words";
 
 /** How long the buttons rest after the text under them was replaced, so that no press meets words nobody has read. */
 export const REREAD_MS = 1_500;
@@ -26,6 +27,11 @@ export function AfterReading({ heard }: { heard?: HeinzelAsk["heard"] }) {
     </p>
   );
 }
+
+/** An outside agent gave the task this came from (ADR 0247): the wish is its own, not the Heinzel's. */
+export const WantedBy = ({ agent }: { agent: string }) => (
+  <p className="[overflow-wrap:anywhere]">{t("outside.wanted", { agent: seen(agent) })}</p>
+);
 
 /** Whose card it is, by the face, and what it is about: the same before the press as after it. */
 export const CardHead = ({
@@ -116,6 +122,7 @@ export function QuestionCard({
           {t("jobs.ask.changed")}
         </p>
       )}
+      {ask.wanted_by && <WantedBy agent={ask.wanted_by} />}
       {ask.after_reading && <AfterReading heard={ask.heard} />}
       {ask.why && (
         <figure className="flex flex-col gap-1">

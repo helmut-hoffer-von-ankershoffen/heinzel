@@ -8,6 +8,7 @@ import {
   ListTodo,
   type LucideIcon,
   Mail,
+  MessagesSquare,
   Send,
   ShieldCheck,
   TriangleAlert,
@@ -32,6 +33,7 @@ const DATA_ICON: Record<DataKind, LucideIcon> = {
   calendar: CalendarDays,
   "work-items": ListTodo,
   documents: FileText,
+  messages: MessagesSquare,
 };
 export const accessIcon = (may: May): LucideIcon =>
   may.kind === "read" ? DATA_ICON[may.data] : may.kind === "folder" ? Folder : Blocks;

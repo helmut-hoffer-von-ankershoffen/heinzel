@@ -384,6 +384,37 @@ hz heinzel undo-change <session-id> <change-id>
 Jobs need the background service (`hz system daemon install`). A new one counts within half a minute. Heinzels work
 through Claude Code or a plugin's models: while another AI is chosen in Settings, their jobs wait and say so.
 
+#### Let Claude Code or another agent give it a task
+
+An agent of yours, such as Claude Code, can find your Heinzels, give them tasks and hear what came out. Connect it once;
+the same command stands in **Settings**, **MCP**, with the switch and the list of the agents:
+
+```bash
+claude mcp add --scope user heinzels -- hz system serve mcp --crew --as "Claude Code"
+```
+
+From another Mac of yours it goes over ssh, with the whole path of `hz`, for a command over ssh does not find it by its
+name. `mini` is the name by which ssh reaches the Mac with the Heinzels without a password:
+
+```bash
+claude mcp add --scope user heinzels-mini -- \
+  ssh -o BatchMode=yes mini '~/.local/bin/hz system serve mcp --crew --as "Claude on the Pro"'
+```
+
+An agent that has only a shell uses three commands. `task-wait` ends when the task is over or wants something, also if hz
+restarts meanwhile, so the agent's AI does not have to ask again and again:
+
+```bash
+hz heinzel task-give "Which tree is the oldest?" --to Birch --named "Claude Code" --program claude-code --json
+hz heinzel task-wait <task-id> --named "Claude Code" --program claude-code --json
+hz heinzel task-say <task-id> "The one in front of the house" --named "Claude Code" --program claude-code --json
+```
+
+`task-wait` ends with 0 when the task is done, with 1 when it failed, was declined or stopped, with 2 when it asks the agent
+something or needs you, and with 75 when its time is over (`--most`, in seconds).
+
+What a Heinzel would change or send for an agent waits for your own press. If you say no, the agent hears that too.
+
 ### 15. Schedule a Heinzel that thinks
 
 Older than jobs, and still there for the schedules you have. For something new, give it a job.

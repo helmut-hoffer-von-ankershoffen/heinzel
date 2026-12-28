@@ -40,6 +40,31 @@ def test_paired_products_map_source_revision(target):
     assert guard.plist(guard.APPLE / target)[guard.SOURCE_REVISION] == "$(HEINZEL_SOURCE_REVISION)"
 
 
+@pytest.mark.parametrize("target", ["App/Info.plist", "App/iOS-Info.plist"])
+def test_the_app_says_what_it_uses_the_camera_for(target):
+    assert "when you press Take a photo in a chat" in guard.plist(guard.APPLE / target)["NSCameraUsageDescription"]
+
+
+@pytest.mark.parametrize("name", ["Heinzel", "MacCloudSignIn", "MacWidgetApp", "MacWidgetRefresh"])
+def test_every_mac_app_may_use_the_camera_and_the_microphone(name):
+    held = guard.plist(guard.APPLE / f"App/{name}.entitlements")
+    assert held["com.apple.security.device.camera"] is True
+    assert held["com.apple.security.device.audio-input"] is True
+
+
+def test_the_page_learns_of_the_camera_and_the_app_decides_who_may_ask():
+    view = (guard.APPLE / "App/WorkspaceView.swift").read_text(encoding="utf-8")
+    bridge = view[view.index('Object.defineProperty(window, "heinzelDesktop"') :]
+    assert "\\(Endpoint.cameraMember(Bundle.main.infoDictionary)) share, addFiles: true" in bridge
+    navigation = (guard.APPLE / "App/Navigation.swift").read_text(encoding="utf-8")
+    answer = navigation[navigation.index("decideMediaCapturePermissionsFor") :].split("\n    }\n", 1)[0]
+    assert "isSelected() && endpoint.permitsCapture(type, by: frame.request.url" in answer
+    assert "inMainFrame: frame.isMainFrame) ? .prompt : .deny" in answer
+    browser = (guard.APPLE / "App/IntegratedBrowser.swift").read_text(encoding="utf-8")
+    foreign = browser[browser.index("decideMediaCapturePermissionsFor") :].split("\n}", 1)[0]
+    assert foreign.endswith("{ .deny }"), "a page of somebody else gets no camera"
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple project parsing uses plutil")
 @pytest.mark.parametrize("changed", [None, *SOURCE_FILES])
 def test_source_rejects_each_file_from_the_footer_omission(tmp_path, changed):
@@ -116,6 +141,7 @@ def signed_archive(tmp_path, monkeypatch):
             info["NSExtension"] = {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
         else:
             info["UIBackgroundModes"] = list(guard.APP_MODES)
+            info["NSCameraUsageDescription"] = "Take a photo."
         write_plist(bundle / "Info.plist", info)
         signed[bundle] = {
             "application-identifier": private,
@@ -157,6 +183,7 @@ def signed_archive(tmp_path, monkeypatch):
         ("widget", "HeinzelWidgetKeychainGroup", "team.foreign", "widget Keychain group"),
         ("app", "HeinzelWidgetEnrollmentEnabled", None, "enable widget enrollment"),
         ("app", "UIBackgroundModes", None, "background capture modes"),
+        ("app", "NSCameraUsageDescription", None, "uses the camera for"),
         ("app", "UIBackgroundModes", [], "background capture modes"),
         ("app", "UIBackgroundModes", "screen-capture", "background capture modes"),
         ("app", "UIBackgroundModes", ["screen-capture"], "background capture modes"),

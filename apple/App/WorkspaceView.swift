@@ -225,9 +225,9 @@ struct WorkspaceView: WebRepresentable {
                     const widgets = Array.isArray(request.widgets) ? { widgets: request.widgets.map(String) } : {};
                     return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share, ...widgets });
                 };
-                // `addFiles`: this app opens its file panel for the page.
+                // `addFiles`: this app opens its file panel for the page. `camera`: it may use the camera.
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), \(Endpoint.cameraMember(Bundle.main.infoDictionary)) share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,

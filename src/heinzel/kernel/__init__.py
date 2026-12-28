@@ -441,7 +441,6 @@ __all__ = [
     "DEFAULT_THEME",
     "ENTRY_POINT_GROUP",
     "FILENAME",
-    "FLOW_ENDED",
     "FONT_ROUTE",
     "FOUND_MODULE",
     "GIT_HARDENING",
@@ -598,8 +597,6 @@ __all__ = [
     "EventChange",
     "EventDraft",
     "Exposed",
-    "FinishOn",
-    "FlowState",
     "FoundMcpDiagnostic",
     "FoundMcpServers",
     "FoundMcpTool",
@@ -607,9 +604,6 @@ __all__ = [
     "FreeBusy",
     "Gathered",
     "GitRunner",
-    "Grant",
-    "GrantState",
-    "GrantStatus",
     "GraphicRow",
     "GraphicWidget",
     "HeadRefresh",
@@ -764,11 +758,6 @@ __all__ = [
     "SettingsLet",
     "SetupLet",
     "SetupPhase",
-    "SignInLet",
-    "SignInOutcome",
-    "SignInProgress",
-    "SignInProvider",
-    "SignInStatus",
     "Signal",
     "SignalLet",
     "Skill",
@@ -918,3 +907,6 @@ __all__ = [
     "verify_integration_directory",
     "walk",
 ]
+from heinzel.kernel import _sign_in_exports  # last: imported first, it changes how the lets are published
+
+__all__ += _sign_in_exports.__all__

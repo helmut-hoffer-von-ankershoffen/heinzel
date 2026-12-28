@@ -23,7 +23,7 @@ import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
-import { AfterReading } from "./QuestionCard";
+import { AfterReading, WantedBy } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
 import { useNoticePlace, useUsage } from "./thisHz";
 import type { HeinzelAsk, NewHeinzel, Source } from "./types";
@@ -50,6 +50,7 @@ export function NewHeinzelCard({
   problem,
   unable,
   afterReading = false,
+  wantedBy = null,
   heard,
   onAnswer,
 }: {
@@ -63,6 +64,7 @@ export function NewHeinzelCard({
   unable?: string | null;
   /** The Heinzel that suggests it had read private data before. */
   afterReading?: boolean;
+  wantedBy?: string | null;
   /** Where the words came from that it had read. */
   heard?: HeinzelAsk["heard"];
   onAnswer: (yes: boolean) => void;
@@ -85,6 +87,7 @@ export function NewHeinzelCard({
         </h3>
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
       </Portrait>
+      {wantedBy && <WantedBy agent={wantedBy} />}
       {afterReading && <AfterReading heard={heard} />}
       {/* Never folded: the yes covers these words, and a notification carries the title. */}
       {jobs.map((job) => (

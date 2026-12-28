@@ -37,12 +37,14 @@ from heinzel.modules.heinzel._job_operations import HEADS, Identity
 from heinzel.modules.heinzel._job_operations import _pressed as pressed  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
 from heinzel.modules.heinzel._native_card import Cards, DeviceCard, is_german
 from heinzel.modules.heinzel._native_pictures import Pictures
-from heinzel.modules.heinzel._native_repeat import stopped
+from heinzel.modules.heinzel._native_repeat import FEATURE, stopped
 from heinzel.modules.heinzel._native_tree import walk
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._model import BaseModel
 
 _CHANGED: Final = "The widget was changed meanwhile; look at it again"
+_OFF: Final = "Widgets from your Heinzels are switched off. The switch is in Settings, under Heinzels"
 
 
 _LOCKED: Final = {
@@ -143,9 +145,11 @@ def register_native_preview(module: Module) -> None:
         """Put a widget on your iPhone, iPad and the Mac's desktop as you see it, or take it off them.
 
         Raises:
-            HeinzelError: If it isn't you in the app, or the widget was changed meanwhile.
+            HeinzelError: If it isn't you in the app, widgets are switched off, or this one was changed meanwhile.
         """
         pressed(current)
+        if on and not users_feature_enabled(FEATURE):
+            raise HeinzelError(_OFF)
 
         def change(now: Artifact) -> Artifact:
             if on and design_of(now) != design:

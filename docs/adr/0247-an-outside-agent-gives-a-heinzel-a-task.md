@@ -1,0 +1,119 @@
+---
+status: proposed
+date: 2026-12-26
+implementation: partial
+decision-makers: owner (behaviour), architect (shape)
+related: 0142, 0162, 0193, 0194, 0197, 0217, 0231
+---
+
+# 0247: An outside agent gives a Heinzel a task
+
+## Context and Problem Statement
+
+A person has other agents beside their Heinzels, such as Claude on another computer. hz's MCP server shows such an
+agent every operation of hz, but no way to work with a Heinzel: it can leave a message that no turn begins for, and
+that message then holds up what the person writes next. How does an outside agent find a Heinzel, give it work, hear
+how it stands and get the result, without becoming the person?
+
+## Decision Drivers
+
+- The agent is a colleague, not the person: nothing it says stands for the person's yes.
+- What the person writes to their Heinzel always goes first, and they see all that was asked and answered.
+- A task is done once, without an open page and also after a restart.
+- What a Heinzel read of the person's data does not leave through an answer.
+- The agent needs few tools and starts them at once.
+
+## Considered Options
+
+- **A task with a record and a run of its own** (chosen)
+- **The agent's message as a turn of the chat**: least to build. But such a turn hears the person's whole talk, and its
+  answer goes to somebody outside. It also stands in the person's queue.
+- **A message between Heinzels (ADR 0217), with the agent as one more**: those turns are made for short words, carry
+  marks for the person's own workspaces, and wake each other.
+- **The whole A2A protocol**: discovery, streaming and push are more than one computer needs. The word for a task and
+  its states are close to it, so that a door for it can be added.
+
+## Decision Outcome
+
+Chosen option: **a task with a record and a run of its own**.
+
+**The tools**
+
+1. `crew_find` says who is there: role, what it can do, jobs, whether it is busy. `task_give` gives a task to one, or
+   to whoever fits, and answers at once with an id. `task_look` says how tasks stand and can wait up to 50 seconds for
+   a change. `task_say` answers a question or asks back, `task_stop` stops. Nothing else is offered.
+2. A task is `waiting`, `working`, `asks-you`, `needs-the-person`, `done`, `declined`, `failed` or `stopped`. The
+   Heinzel itself declines, with a tool; nobody guesses that from its words. The same `request` twice is one task.
+   When the person says no to a change it suggested, the task is `declined`, and `why` says so; after a yes it is `done`,
+   and `why` says that. The time of the press counts as a change, and a later run of the task hears of it.
+3. `hz system serve mcp --crew --as NAME` is a small server over stdio. It starts without a kernel and sends each call
+   over an owner-only socket to the hz that runs. Over HTTP the same tools stand beside the others. A token that only
+   reads may find and look. A tool refuses an argument it does not know. Half of the places on the socket are kept for
+   calls that do not wait. An agent with only a shell has `hz heinzel task-give`, `task-say` and `task-wait`, which go
+   the same way; `task-wait` ends when the task is over or wants something, and carries on over a restart of hz.
+
+**Who asks**
+
+4. Over HTTP the token's name is the proof (ADR 0142). Over stdio `--as` is only a name from the agent's settings:
+   whatever runs on this computer runs as the person's own user, so the name keeps the tasks of two agents apart and
+   proves nothing. The two kinds never meet: `token:NAME` is another agent than `here:NAME`.
+5. An agent hears of its own tasks. Another one's id is told like one that does not exist. It hears of every Heinzel
+   its name, role and jobs, without what was written after a read of private data. Of the steps of a task it hears
+   only fixed words by the kind of tool: the address of a page and the words of a search can carry what the Heinzel
+   has read a moment ago.
+6. It is on at first for the programs of this person on this Mac, and Settings, MCP switches it off
+   (`heinzel.outside_agents`). An agent that comes over HTTP with a token may be on another computer, so for those it is
+   off until the person switches it on (`heinzel.outside_agents_over_http`). A project's settings say neither. The same
+   page lists the agents with their last use. "Take away" stops an agent's tasks and refuses its calls until the person
+   lets it in again. Switched off counts at once: no call is answered, nothing begins, and what runs ends.
+
+**The run**
+
+7. The record of the task comes first, in a store of its own; then a run like a job's (ADR 0194). It waits while the
+   Heinzel is busy and never stands among the person's messages. A job of every minute begins what nobody began. A run
+   that was cut off failed and says so; nothing is repeated by itself, for nobody knows what it had done. An update
+   waits for a run as for an answer. An update in place keeps the number of the process, so the new hz itself ends the
+   runs the old one had begun, half a minute after it starts; it also begins what waits, if the background service
+   does not run. What the person wrote during a run is answered after it.
+8. The run hears the task, what was said about it, the Heinzel's name and role, and nothing of its chat. The chat shows
+   a line "From NAME", the agent's words and the answer.
+9. At most 20 tasks of one agent are open, and 40 of all agents. Tasks from outside may use half of the Heinzel's money
+   limit of a day; the rest is for the person's own jobs. An answer wakes no agent, so
+   nothing goes round in a circle.
+
+**The rights**
+
+10. The Heinzel reads what the person lets it read by itself, and searches the web. The words of the task count as a
+   stranger's, so every change it suggests stands on a card, also pausing something, which it may otherwise do at once.
+   It has a short list of tools, and one that is not on it is not there: no commands, no notes, no messages.
+11. An answer goes out only if every tool of the run is known to tell nothing of the person's. Else it stays here, and
+    all later answers of this task as well, and no later run of it asks a place outside hz. If hz can name all kinds
+    of data in it, one card asks the person. It names the agent, the AI company its program says it belongs to, the
+    task, the answer, and how many more answers wait for the same yes. Yes and no hold for this agent, this company
+    and these kinds, whichever Heinzel answers. One thing hz can't name, such as a draft, an answer heard or the tool
+    of a plugin, keeps the answer here without a card, whatever else was read. Only the person reads the task and the
+    answer on the card, for the agent may sit at a terminal as well. The agent hears that hz has asked only while such
+    a card stands, for its company and for all that was read. Else it hears that nobody was asked. A question about
+    other data stands beside an earlier one, and does not replace it. After a no the task is `declined`.
+12. The agent's words mark the turn that repeats them in the chat as one that heard a stranger. A card that came from a
+    task says which agent wanted it. The Heinzel hears only that the card waits, for its report goes out.
+    One change of a task is one card: a reminder at the same times and in nearly the same words, or a new Heinzel of the
+    same name, is the card that stands. If only the times are the same, hz asks the Heinzel back once.
+
+### Consequences
+
+- Good, because an agent can work with a Heinzel while the person does something else, and they can read all of it.
+- Good, because a tool that comes later keeps answers here until somebody says that it is public.
+- Bad, because a Heinzel does not know in a task what it knows in its chat; the agent has to say it.
+- Bad, because everything a cut-off run had found is lost.
+- Neutral, because whoever runs programs as this person can take any name over stdio, and the yes and the "Take away"
+  of that name with it; they could read hz's files too. The card and Settings say so. A token proves its name.
+
+### Confirmation
+
+`tests/unit/modules/heinzel_outside_test.py`, `heinzel_outside_ask_test.py`, `heinzel_outside_cards_test.py`,
+`heinzel_outside_rights_test.py`, `heinzel_outside_state_test.py`, `heinzel_outside_shell_test.py` and
+`tests/unit/heads/crew_server_test.py`.
+
+Not built: topics, files of a result, and a task for a Heinzel on a linked computer (`crew_find` names it and says
+that it can't be reached from here).

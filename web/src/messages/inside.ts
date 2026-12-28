@@ -187,6 +187,7 @@ export const inside = {
   "inside.place.mail": "Your mail",
   "inside.place.work-items": "Your issues",
   "inside.place.documents": "Your documents",
+  "inside.place.messages": "Your chat messages",
   "inside.place.browser": "Web pages",
   "inside.place.heinzels": "Its jobs and other Heinzels",
   "inside.place.team": "People around you",

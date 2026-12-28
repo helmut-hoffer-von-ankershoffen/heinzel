@@ -14,6 +14,9 @@ const REGISTRATION = {
   public_key: "A".repeat(43),
 };
 
+/** What this hz lets a device's key do for its widgets; an app that doesn't know it leaves it out. */
+const WIDGETS = ["widget.press"];
+
 function Probe() {
   usePushRegistration();
   return null;
@@ -61,7 +64,7 @@ describe("usePushRegistration", () => {
     const registration = { ...REGISTRATION, action_key: "B".repeat(43), action_scopes: ["attention"] };
     const { push, calls } = mount(registration);
     await waitFor(() => expect(registers(calls)).toHaveLength(1));
-    expect(push).toHaveBeenCalledWith({ action: "status", paired: true });
+    expect(push).toHaveBeenCalledWith({ action: "status", paired: true, widgets: WIDGETS });
     expect(registers(calls)[0]?.headers.get("authorization")).toBe("Bearer hzd_paired");
   });
 
@@ -111,7 +114,7 @@ describe("usePushRegistration", () => {
       localStorage.setItem("hz.device", "hzd_paired");
       const { push, calls } = mountKey(KEY);
       await waitFor(() => expect(registers(calls)).toHaveLength(1));
-      expect(push).toHaveBeenCalledWith({ action: "key", paired: true });
+      expect(push).toHaveBeenCalledWith({ action: "key", paired: true, widgets: WIDGETS });
       expect(registers(calls)[0]?.headers.get("authorization")).toBe("Bearer hzd_paired");
       expect(await registers(calls)[0]?.clone().json()).toEqual(KEY);
     });
@@ -127,7 +130,7 @@ describe("usePushRegistration", () => {
     it("registers nothing when the app has no key to give", async () => {
       localStorage.setItem("hz.device", "hzd_paired");
       const { push, calls } = mountKey(null);
-      await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "key", paired: true }));
+      await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "key", paired: true, widgets: WIDGETS }));
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(registers(calls)).toHaveLength(0);
     });

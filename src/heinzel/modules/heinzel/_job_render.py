@@ -180,7 +180,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
                 "  Today it is:",
                 *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was)]),
             ]
-    elif ask.day is not None or ask.talk is not None or ask.wake is not None:
+    elif ask.day is not None or ask.talk is not None or ask.wake is not None or ask.hears is not None:
         lines = _lines_beside(who, ask)
     elif ask.other is not None:
         lines = _other_lines(who, ask, ask.other)
@@ -189,19 +189,38 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
         lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     else:
         lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
+    lines += _marks(ask)
+    return [*lines, "  You answer it with a press on the card in the app."] if ask.state == "open" else lines
+
+
+def _marks(ask: HeinzelAsk) -> list[str]:
+    """What stands below every question: who wanted it, what was read before, the reason, and what is in the way."""
+    lines = list[str]()
+    if ask.wanted_by:
+        lines += labelled("An outside agent asked for this:", ask.wanted_by)
     if ask.after_reading:
         lines.append("  Written after it read your data or something from outside; that may hold a stranger's words.")
     if ask.why:
         lines += labelled("The reason, in its own words:", ask.why)
     if ask.problem:
         lines += labelled("It could not work now:", ask.problem)
-    return [*lines, "  You answer it with a press on the card in the app."] if ask.state == "open" else lines
+    return lines
 
 
 def _lines_beside(who: str, ask: HeinzelAsk) -> list[str]:
     """What a Heinzel asks about its schedule, the day of its jobs or its talk."""
     if ask.wake is not None:
         return _wake_lines(who, ask.wake)
+    if (hears := ask.hears) is not None:
+        firm = f"it says it belongs to {hears.company}" if hears.company else "its AI company is not known"
+        whose = f"{hears.agent} ({firm})"
+        return [
+            *labelled(f"{who}: may this agent hear what it read of your data ({', '.join(hears.kinds)}):", whose, ""),
+            *(labelled("It asked for:", hears.task) if hears.task else []),
+            *(labelled("The answer that waits:", hears.answer) if hears.answer else []),
+            *([f"  {hears.more} more answers for it wait and go out as well."] if hears.more else []),
+            *(["  Any program on this computer can use this name."] if not hears.token else []),
+        ]
     return [f"{who}: {_day_words(ask.day) if ask.day is not None else _talk_words(ask.talk)}"]
 
 

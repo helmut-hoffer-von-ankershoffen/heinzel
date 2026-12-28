@@ -78,6 +78,8 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   access: reads("calendar"),
   skill: null,
   heinzel: null,
+  hears: null,
+  wanted_by: null,
   digest: "a".repeat(64),
   asked_at: "2026-03-04T19:00:00Z",
   state: "open",
