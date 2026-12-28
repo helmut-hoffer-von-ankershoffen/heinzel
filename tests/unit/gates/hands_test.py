@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._calendar_hands import refuse_long_lines
 from heinzel.modules.heinzel._calendar_tools import CalendarKit
 from heinzel.modules.heinzel._hands_kit import HandsKit
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
@@ -32,6 +33,16 @@ def ask_look(evidence, _world):
     return "passed"
 
 
+def ask_replace(evidence, _world):
+    stands = SimpleNamespace(title=evidence["title"], location=evidence["place"])
+    refuse_long_lines(stands, evidence["new title"], evidence["new place"])
+    return "passed"
+
+
+def short_lines():
+    return Case({"title": "t" * 299, "place": "", "new title": "Larch", "new place": "Porto"})
+
+
 def good():
     return Case(refusal=None, note=None, there=True)
 
@@ -50,6 +61,13 @@ GATES = [
         ask=ask_look,
         good=good,
         also=COMMON | {"that it is private can't be noted": (("note",), HeinzelError("needs repair"))},
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=refuse_long_lines,
+        ask=ask_replace,
+        good=short_lines,
+        also={f"a {part} that may be cut": ((part,), "x" * 300) for part in short_lines()},
         refusal=HeinzelError,
     ),
 ]

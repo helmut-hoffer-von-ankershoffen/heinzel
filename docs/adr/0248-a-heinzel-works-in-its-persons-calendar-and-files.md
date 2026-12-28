@@ -42,7 +42,8 @@ in a file alike: its words, its hour and its day. A day named with its month is 
 next such day. What hz can't find in a sentence, namely a whole series, how often an entry repeats and a given end,
 waits on a card then. So does whatever takes something away, for a sentence that only asks about a thing holds its
 words, too: cancelling, the trash, a passage taken out or replaced, cells written over, and an old title, old notes or an old
-place.
+place. A message that only asks, or says no to something, is no order at all then: what comes of it waits on a card, also
+a new time or a new entry. "Can you move it to Friday at 17?" is an order.
 Somebody else's entry is never changed. Nothing is deleted for good.
 
 **What the Heinzel hears back.** An invitation's title or a file's name may give orders. The answer of a tool that
@@ -89,6 +90,8 @@ calendar's own trash. A made file goes into the trash only while it holds what t
 
 **What hz can't see stays.** An entry's notes reach hz as plain text, cut, and not at all when it is private. So hz never
 writes them back: a link goes below the notes as the calendar holds them, and new notes replace only those it saw whole.
+A title or a place of 300 characters or more may reach hz cut, too, so it is not replaced, and none that long replaces
+another: Undo could not bring it back whole.
 A cell keeps its exact value and type, and a text file its bytes.
 
 **Guests hear nothing the person was not told of.** The card that cancels says before the press that guests were told

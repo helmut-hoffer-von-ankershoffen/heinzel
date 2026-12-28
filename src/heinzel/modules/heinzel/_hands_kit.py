@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._calendar_hands",
     "heinzel.modules.heinzel._calendar_operations",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._hands_words",
 ]
 
 from collections.abc import Callable, Sequence
@@ -19,6 +20,7 @@ from heinzel.modules.heinzel._calendar_hands import words_in
 from heinzel.modules.heinzel._calendar_operations import inner
 from heinzel.modules.heinzel._data_journal import READ
 from heinzel.modules.heinzel._hands_together import TOGETHER, HandStep, OnTheCard, steps_said
+from heinzel.modules.heinzel._hands_words import is_order
 from heinzel.services.core._capabilities import CapabilityView
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import get_logger, log_event
@@ -97,6 +99,10 @@ class HandsKit:
             return True
         events = self.turn.crud.repository.control_read(self.turn.session).events
         return any(each.kind == READ and each.data.get("kind") != "heard" for each in events)
+
+    def _is_order(self) -> bool:
+        """Whether the person's message may be a wish; a mere question holds the same words as one."""
+        return is_order(self.turn.message)
 
     def _card(self, operation: str, arguments: dict[str, Any]) -> str:
         """Put it on this answer's card, with what stands there already."""

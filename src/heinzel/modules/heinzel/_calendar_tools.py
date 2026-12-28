@@ -35,6 +35,7 @@ from heinzel.modules.heinzel._calendar_hands import (
     Entry,
     entry_of,
     moment,
+    refuse_long_lines,
     repeats_said,
     span,
     undo_of_cancel,
@@ -375,6 +376,7 @@ class CalendarKit(HandsKit):
         guests = sorted({*stands.guests, *wish.add_guests}) if wish.add_guests else None
         if wish.notes is not None and found.notes_hidden:
             raise HeinzelError(NOTES_HIDDEN)
+        refuse_long_lines(stands, wish.title, wish.place)
         links = self._with_links(wish.notes or "", wish.add_files) if wish.add_files else None
         notes, added = (wish.notes, links) if wish.notes is None else (links or wish.notes, None)
         new = {
@@ -497,7 +499,7 @@ class CalendarKit(HandsKit):
         if not self._in_message(*words):
             return False
         if self._heard_strangers():
-            return self._all_said(start, whole=whole, day=day, more=more)
+            return self._is_order() and self._all_said(start, whole=whole, day=day, more=more)
         if start is None or any(first <= start < last for first, last in self._free):
             return True
         named = {int(each) for each in _CLOCKS.findall(message)}

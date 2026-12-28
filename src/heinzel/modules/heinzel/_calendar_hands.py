@@ -48,6 +48,10 @@ NOTES_HIDDEN: Final = (
     "Nothing was done: hz can't see all of this entry's notes, for it is private or they are long, and it does not "
     "write over what it can't see. A file can still be linked in them; new notes are written in the calendar itself."
 )
+_LINE_TOO_LONG: Final = (
+    "Nothing was done: the title or the place, the old one or the new one, has 300 characters or more, and Undo could "
+    "not bring it back whole. Take a shorter one, or change it in the calendar itself."
+)
 _OLD_NOTES: Final = (
     "Nothing was done: this calendar's connector is too old to change notes without losing some of them. Update it, "
     "or change them in the calendar itself"
@@ -161,6 +165,17 @@ def undo_of_cancel(comes_back: ComesBack, told: int) -> str:
     """What Undo of a cancelled entry can do, for the card before the press; empty when it simply comes back."""
     first = {"itself": "Undo brings the entry back." if told else "", "copy": _NEW_ONE, "never": _NO_UNDO}[comes_back]
     return " ".join(filter(None, [first, _TOLD if told else ""]))
+
+
+def refuse_long_lines(stands: "Kept", title: str | None, place: str | None) -> None:
+    """Refuse to replace a title or a place that hz may see cut, or by one it may see cut on Undo.
+
+    Raises:
+        HeinzelError: If the old one or the new one is that long; what is None stays.
+    """
+    for old, new in ((stands.title, title), (stands.location, place)):
+        if new is not None and max(len(old), len(new)) >= _LONGEST_LINE:
+            raise HeinzelError(_LINE_TOO_LONG)
 
 
 def _more_than_seen(event: Event) -> bool:
@@ -451,6 +466,7 @@ class CalendarDesk:
             NotSupportedError: If the calendar's connector can't do that, such as change a whole series.
         """
         now = self._mine(event, seen)
+        refuse_long_lines(kept(now), title, place)
         if notes is not None and ending is None:
             if notes_hidden(now):
                 raise HeinzelError(NOTES_HIDDEN)
@@ -632,6 +648,7 @@ __all__ = [
     "kept",
     "moment",
     "notes_hidden",
+    "refuse_long_lines",
     "repeats_said",
     "span",
     "undo_of_cancel",

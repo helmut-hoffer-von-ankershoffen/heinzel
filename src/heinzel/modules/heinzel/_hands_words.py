@@ -3,12 +3,16 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._said_language"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._asked_for",
+    "heinzel.modules.heinzel._said_language",
+]
 
 import re
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
+from heinzel.modules.heinzel._asked_for import split, wished
 from heinzel.modules.heinzel._calendar_hands import Done, Kept, flat, when_said, words_in
 from heinzel.modules.heinzel._file_hands import FileDone
 from heinzel.modules.heinzel._said_language import say as said
@@ -57,6 +61,20 @@ _DATES: Final = re.compile(
 """A day with its month: 2027-01-08, 8 January 2027, January 8th, 8.1.2027. With slashes nobody knows which is which."""
 _TIME: Final = re.compile(r"\d{1,2}:\d\d")
 _ALONE: Final = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
+
+
+# “i[s]t”, “w[a]r”, “h[a]t” and “ha[b]e” are plain German words, written so for the spelling check.
+_ONLY_ASKS: Final = re.compile(
+    r"\W*(?:is|are|was|were|does|did|has|(?:do|am|have) (?:i|we)|when|what|where|who|why|how|which"
+    r"|i[s]t|sind|w[a]r|waren|h[a]t|(?:ha[b]e?|bin) ich|wann|wo|wer|wie|warum|welche\w*)\b",
+    re.IGNORECASE,
+)
+"""How a question begins, for one that is written without its question mark."""
+
+
+def is_order(message: str) -> bool:
+    """Whether every part of a message may be a wish: “Can you move it?” is, “Is it on Friday?” and a no are not."""
+    return all(wished(each) and not _ONLY_ASKS.match(each) for each in split(message) if each.strip())
 
 
 def _month(name: str) -> int:
@@ -160,4 +178,4 @@ def beside_line(language: str, others: int, *, sure: bool) -> str:
     return "" if sure else said(language, "Not every calendar could be read, so something else may be at that time.")
 
 
-__all__ = ["bare_line", "beside_line", "day_said", "file_line", "line_of", "said"]
+__all__ = ["bare_line", "beside_line", "day_said", "file_line", "is_order", "line_of", "said"]

@@ -311,7 +311,8 @@ class FilesKit(HandsKit):
         Once the talk holds a stranger's words, only what the person wrote themselves counts at once.
         """
         asked = self.turn.message.strip() and self._watched() and self.turn.fresh()
-        if not (alone and asked and (self.turn.clean or self._in_message(*words))):
+        theirs = self._in_message(*words) and (self._is_order() or not self._heard_strangers())
+        if not (alone and asked and (self.turn.clean or theirs)):
             return self._card(operation, arguments)
         did = cast("FileDid", self._write(operation, arguments))
         HandsJournal(self.turn.crud).say(self.turn.session, did.hand_id)

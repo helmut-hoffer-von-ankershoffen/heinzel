@@ -313,6 +313,23 @@ def test_a_word_goes_after_a_stranger(drive, files, said, step):
     assert len(drive.cards()) == 1
 
 
+@pytest.mark.parametrize(
+    ("message", "step"),
+    [
+        ("Is the plan called Larch?", {"new_name": "Larch"}),
+        ("Does the plan say gym?", {"put": "gym"}),
+    ],
+    ids=["name", "words"],
+)
+def test_a_question_after_a_stranger_changes_no_file(drive, files, message, step):
+    drive.do("Make a plan.", ("drive_make", {"kind": "document", "name": "Plan", "text": "Mon: Rent"}))
+    drive.allow()
+    drive.do("What is on next week?", LOOK)
+    drive.do(message, ("drive_change", {"file": "Plan", **step}))
+    assert files.text[files.ref("Plan")] == "Mon: Rent"
+    assert len(drive.cards()) == 1
+
+
 def test_after_a_stranger_a_cell_waits_and_a_new_row_does_not(drive, files):
     rows = [["What", "Euro"], ["Rent", "900"]]
     drive.do("Make a table.", ("drive_make", {"kind": "table", "name": "Costs", "rows": rows}))

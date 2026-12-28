@@ -7,11 +7,11 @@ import pytest
 
 from heinzel import Config, CurrentUser, EventChange, HeinzelError
 from heinzel.kernel import McpChatSessions
-from heinzel.modules.heinzel._calendar_hands import repeats_said
+from heinzel.modules.heinzel._calendar_hands import kept, repeats_said
 from heinzel.modules.heinzel._calendar_operations import inner
 from heinzel.modules.heinzel._data_journal import press, question_id
 from heinzel.modules.heinzel._hands_journal import HandsJournal
-from heinzel.modules.heinzel._hands_words import day_said
+from heinzel.modules.heinzel._hands_words import bare_line, day_said
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.spec._outcomes import UnknownOutcomeError
 from tests._calendar_world import CalendarWorld, at, calendar_module, next_monday
@@ -607,6 +607,79 @@ def test_a_question_after_a_strangers_words_replaces_no_place_and_no_title(allow
     allowed.do(message, ("calendar_change", {"entry": "dentist", **new}))
     assert not allowed.world.calls
     assert len(allowed.cards()) == 1
+
+
+@pytest.mark.parametrize(
+    ("message", "step"),
+    [
+        ("Is the dentist on Friday at 17?", ("calendar_change", {"entry": "dentist", "start": 17})),
+        ("Is the dentist on Friday at 17", ("calendar_change", {"entry": "dentist", "start": 17})),
+        (
+            "Hm, I wonder. Is there a dentist on Friday at 17? Thanks.",
+            ("calendar_put", {"title": "Dentist", "start": 17}),
+        ),
+        ("Steht der Dentist am Freitag um 17 Uhr drin?", ("calendar_change", {"entry": "Dentist", "start": 17})),
+        ("Don't move the dentist to Friday at 17.", ("calendar_change", {"entry": "dentist", "start": 17})),
+    ],
+    ids=["move", "nomark", "put", "german", "no"],
+)
+def test_a_question_after_a_strangers_words_moves_and_puts_nothing(allowed, message, step):
+    allowed.do("What is on next week?", LOOK)
+    allowed.do(message, (step[0], step[1] | {"start": local(4, "17:00")}))
+    assert not allowed.world.calls
+    assert len(allowed.cards()) == 1
+
+
+@pytest.mark.parametrize("message", ["Move the dentist to Friday at 17.", "Can you move the dentist to Friday at 17?"])
+def test_an_order_after_a_strangers_words_still_moves_at_once(allowed, message):
+    allowed.do("What is on next week?", LOOK)
+    allowed.do(message, ("calendar_change", {"entry": "dentist", "start": local(4, "17:00")}))
+    assert allowed.world.titled("Dentist")[0].start == at(4, "17:00")
+    assert not allowed.cards()
+
+
+LINES = {
+    "place": ("location", "Room 1 " + "x" * 392 + "END", "Porto"),
+    "link": ("location", "https://meet.example.com/j?" + "a=b&" * 90, "Porto"),
+    "cut": ("location", "x" * 300, "Porto"),
+    "title": ("title", "Dentist " + "y" * 391 + "END", "Larch"),
+    "new": ("location", "Birch Street 4", "x" * 300),
+}
+
+
+@pytest.mark.parametrize(("name", "old", "new"), LINES.values(), ids=LINES)
+def test_a_line_undo_could_not_bring_back_whole_is_not_replaced(allowed, name, old, new):
+    was = allowed.world.titled("Dentist")[0].model_copy(update={name: old})
+    allowed.world.keep("main", was)
+    field = "title" if name == "title" else "place"
+    allowed.do(f"Make that {new}.", ("calendar_change", {"entry": "dentist", field: new}))
+    assert "Undo could not bring it back whole" in allowed.heard_back
+    assert not allowed.world.calls
+    assert not allowed.cards()
+    # The operation behind a card says no, too.
+    shown = kept(was)
+    with pytest.raises(HeinzelError, match="Undo could not bring it back whole"):
+        allowed.run(
+            "calendar-change",
+            session_id=allowed.helmi,
+            entry=bare_line(shown),
+            expected_event=was.id,
+            expected_state=shown,
+            **{f"new_{field}": new},
+        )
+    assert not allowed.world.calls
+
+
+def test_an_entry_with_a_long_place_is_still_moved_and_moved_back(allowed):
+    was = allowed.world.titled("Dentist")[0].model_copy(update={"location": "x" * 400})
+    allowed.world.keep("main", was)
+    allowed.do(
+        "Move the dentist to Friday at 17.", ("calendar_change", {"entry": "dentist", "start": local(4, "17:00")})
+    )
+    assert allowed.world.titled("Dentist")[0].start == at(4, "17:00")
+    assert "Taken back:" in allowed.do("Take that back.", ("take_back", {}))
+    (now,) = allowed.world.titled("Dentist")
+    assert (now.start, now.location) == (was.start, was.location)
 
 
 def test_a_place_goes_in_at_once_where_none_was(allowed):
