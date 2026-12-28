@@ -7,7 +7,7 @@ beneath a process that held the published module serves that resident namespace.
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -69,7 +69,9 @@ class Reminder:
     note: str = ""
     """What ends its line when the meeting is known only from an old read."""
     common: str = ""
-    """The key of the notice that names this meeting with others that start with it; recorded, it says this one too."""
+    """The key of a notice that names every accepted meeting of this start; recorded, it says this one too."""
+    names: str = ""
+    """The same for those this reminder names: one of a notice that names them all, and more, says it too."""
 
 
 def plan(events: list[Event], now: datetime, *, provider: str = "") -> list[Reminder]:
@@ -126,14 +128,30 @@ def _key(event: Event, kind: str, provider: str) -> str:
     return "calendar:" + hashlib.sha256(f"{identity}\0{kind}".encode()).hexdigest()
 
 
-def _start_keys(event: Event, around: Around, provider: str) -> tuple[str, str]:
-    """The keys of the notices that say the start of `event`: its own, and the one that names all that start with it.
+def _naming(event: Event, ids: Iterable[str], provider: str) -> str:
+    """The key of a notice that names the meetings `ids`, which start with `event`: it can be asked whom it names."""
+    start = _key(event.model_copy(update={"id": ""}), "together", provider)
+    return ":".join([start, *sorted({hashlib.sha256(each.encode()).hexdigest()[:16] for each in ids})])
 
-    Two keys, because a notice says only what it names: once the chosen one is cancelled, the other is still to be said.
-    """
+
+def _names_all(key: str, wanted: str) -> bool:
+    """Whether the notice `key` names each meeting that `wanted`, a key of `_naming`, does."""
+    (_, start, *those), (_, its_start, *these) = key.split(":"), wanted.split(":")
+    return start == its_start and set(these) <= set(those)
+
+
+def _at_once(event: Event, around: Around) -> set[str]:
+    """The ids of the accepted meetings that start with `event`, also of one set aside for another."""
     together: Mapping[str, str] = getattr(around, "together", {})  # the class an hz before an update holds has none
-    first = event.model_copy(update={"id": together.get(event.id, event.id)})
-    return _key(event, "start", provider), _key(first, "together", provider)
+    return {event.id, *(each for each, first in together.items() if first == together.get(event.id))}
+
+
+def _says(key: str, event: Event, provider: str) -> bool:
+    """Whether the notice `key` says the start of `event`, alone or with others.
+
+    A notice says only what it names: once the chosen one is cancelled, the other is still to be said.
+    """
+    return key == _key(event, "start", provider) or _names_all(key, _naming(event, [event.id], provider))
 
 
 def _planned(item: Reminder, events: list[Event], around: Around, provider: str) -> Reminder:
@@ -142,14 +160,29 @@ def _planned(item: Reminder, events: list[Event], around: Around, provider: str)
     item = replace(item, note=around.note(event))
     if item.kind != "start":
         return item
-    own, common = _start_keys(event, around, provider)
     several: frozenset[str] = getattr(around, "several", frozenset())
-    return replace(item, key=common if event.id in several else own, common=common)
+    named = several if event.id in several else {event.id}
+    names, common = _naming(event, named, provider), _naming(event, _at_once(event, around), provider)
+    return replace(item, key=names if event.id in several else item.key, common=common, names=names)
 
 
-def _told(notifications: "Notifications", now: datetime) -> set[str]:
-    """The keys of the notices recorded so far, without those of a clock that was ahead."""
-    return {notice.key for notice in notifications.recent(200) if remembered(notice.at, now) is not None}
+def _unseen(notice: Notice) -> bool:
+    """Whether it was taken back before anything showed it: it told nobody."""
+    return notice.held == "withdrawn" and notice.delivered_by is None
+
+
+def _told(notifications: "Notifications", now: datetime) -> list[Notice]:
+    """The notices recorded so far, without those of a clock that was ahead and those taken back unseen."""
+    return [n for n in notifications.recent(200) if remembered(n.at, now) is not None and not _unseen(n)]
+
+
+def _as_told(item: Reminder, told: list[Notice]) -> Reminder:
+    """`item` under the key of the notice that says it already, or will: one still waiting only if it names no other."""
+    for notice in told if item.names else ():
+        waits = notice.delivered_by is None and notice.key != item.common
+        if not waits and _names_all(notice.key, item.names):
+            return replace(item, key=notice.key)
+    return item
 
 
 def _around(agenda: "Agenda") -> Around:
@@ -241,12 +274,16 @@ def reconcile(
     """
     emit = notifications.emit_once if where is None else partial(notifications.emit_once, where=where)
     told = _told(notifications, now)
-    reminders = [replace(item, key=item.common) if item.common in told else item for item in agenda_plan(agenda, now)]
+    reminders = [_as_told(item, told) for item in agenda_plan(agenda, now)]
     active = {reminder.key for reminder in reminders}
     recorded = [notice for notice in notifications.recent(200) if notice.kind is NoticeKind.CALENDAR]
     for notice in _believed(recorded, notifications, now):
         if notice.delivered_by is None and notice.key not in active:
             notifications.withdraw(notice.key)
+    # What was taken back unseen and counts again, as after "on my way" and back, may be recorded once more.
+    unseen = {notice.key for notice in recorded if _unseen(notice)} - {notice.key for notice in told}
+    if again := unseen & active:
+        notifications.forget_completed(again)
     instant = now.astimezone(UTC)
     for reminder in reminders:
         if reminder.kind == "unread":
@@ -271,7 +308,7 @@ def _say_missed(agenda: "Agenda", notifications: "Notifications", now: datetime,
     if not began:
         return True
     told = _told(notifications, now)
-    began = [event for event in began if told.isdisjoint(_start_keys(event, around, around.provider))]
+    began = [event for event in began if not any(_says(notice.key, event, around.provider) for notice in told)]
     if not began:
         return True
     late = _late(began[-1], around.provider)
@@ -298,7 +335,7 @@ def _look(agenda: "Agenda", now: datetime, reminders: list[Reminder], last: Look
     """What to keep of this look, with the meetings whose start it just said."""
     around = _around(agenda)
     due = {item.key for item in reminders if item.kind == "start" and item.due <= now}
-    said = [event for event in around.events if not due.isdisjoint(_start_keys(event, around, around.provider))]
+    said = [event for event in around.events if any(_says(key, event, around.provider) for key in due)]
     return look(around, now, said, last)
 
 

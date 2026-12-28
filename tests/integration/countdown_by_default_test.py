@@ -5,6 +5,7 @@ The reminders run as the background service runs them, over a made-up calendar; 
 
 import json
 import os
+import re
 from contextlib import nullcontext
 from datetime import timedelta
 from pathlib import Path
@@ -299,6 +300,59 @@ def test_a_second_meeting_accepted_after_the_reminder_is_named_too(day, known: s
     assert day.told(-8, -4.5) == [(-5, f"Meeting starts soon: {known}")]
     day.events = both
     assert day.told(-4, 24) == [(-4, "Meeting starts soon: Budget and Hiring")]
+
+
+def and_a_third(title: str) -> Event:
+    return _meeting(title, 0, 30).model_copy(update={"conference_url": "https://meet.example.com/t"})
+
+
+@pytest.mark.parametrize("third", ["Audit", "Travel"])
+def test_a_third_meeting_accepted_after_the_reminder_is_named_too(day, third: str) -> None:
+    day.events = two_at_once()
+    assert day.told(-8, -4.5) == [(-5, "Meeting starts soon: Budget and Hiring")]
+    day.events = [*day.events, and_a_third(third)]
+    ((minute, said),) = day.told(-4, 24)
+    assert (minute, sorted(re.findall(r"Audit|Budget|Hiring|Travel", said))) == (
+        -4,
+        sorted(["Budget", "Hiring", third]),
+    )
+
+
+def test_a_third_meeting_in_place_of_the_second_is_named_too(day) -> None:
+    day.events = two_at_once()
+    assert day.told(-8, -4.5) == [(-5, "Meeting starts soon: Budget and Hiring")]
+    day.events = [*taken_away(day.events, "Hiring", "gone"), and_a_third("Travel")]
+    assert day.told(-4, 24) == [(-4, "Meeting starts soon: Budget and Travel")]
+
+
+@pytest.mark.parametrize("left", ["Budget", "Hiring"])
+def test_the_one_left_of_two_already_named_is_not_said_again(day, left: str) -> None:
+    day.events = two_at_once()
+    assert day.told(-8, -4.5) == [(-5, "Meeting starts soon: Budget and Hiring")]
+    day.events = [event for event in day.events if event.title == left]
+    assert day.told(-4, 24) == []
+
+
+@pytest.mark.parametrize(("first", "then"), [("Budget", "Hiring"), ("Hiring", "Budget")])
+def test_a_reminder_nobody_has_seen_outlasts_a_choice_and_back(day, first: str, then: str) -> None:
+    day.events, day.now = two_at_once(), BOUNDARY - timedelta(minutes=8)
+    day.choose(first)
+    for minute, title in ((-5, None), (-4.5, then), (-4, first)):
+        day.now = BOUNDARY + timedelta(minutes=minute)
+        if title is not None:
+            day.choose(title)
+        day.looks()  # and no browser fetches what it records
+    assert day.told(-3.5, 24) == [(-3.5, f"Meeting starts soon: {first}")]
+
+
+def test_a_reminder_nobody_has_seen_outlasts_on_my_way_and_back(day) -> None:
+    day.events = [_meeting("next", 0, 30)]
+    for minute, act in ((-5, None), (-4.5, "onmyway"), (-4, "back")):
+        day.now = BOUNDARY + timedelta(minutes=minute)
+        if act is not None:
+            day.card(act)
+        day.looks()
+    assert day.told(-3.5, 0) == [(-3.5, START)]
 
 
 @pytest.mark.parametrize("act", ["onmyway", "join", "skip"])
