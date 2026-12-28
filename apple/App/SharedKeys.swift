@@ -255,7 +255,7 @@ final class SharedKeys {
             }
             throw SharedKeyProblem.cloud
         }
-        try? dropKeys(option, but: offer.key)
+        try? dropKeys(option) { $0 != Shelf.keyAccount(option, offer.key) }
     }
 
     /// Takes the offered key for this Mac's hz.
@@ -290,20 +290,32 @@ final class SharedKeys {
         // Every key a Mac still works with, also an older one than the one offered now.
         var keys = Set(shelf.copies.values.filter { $0.state == .uses }.map(\.key))
         if let offer = shelf.offer { keys.insert(offer.key) }
-        for key in keys where shelf.ends[key] == nil {
-            try store.write(Shelf.endAccount(option, key),
-                            encoded(SharedKeyEnd(key: key, option: option, from: machine.name, at: now())), .facts)
-        }
-        try dropKeys(option, but: nil)
-        try store.remove(Shelf.offerAccount(option), .facts)
         var mine = shelf.copies[machine.id]
-        if everywhere {
-            try await removeHere(option: option)
-            mine?.state = .gone
-            mine?.written = nil
-        } else if mine?.state == .uses {
-            mine?.state = .own
+        // First of all this Mac's copy becomes its own: a look after a failure below, or after the app ended there,
+        // removes the copy of an ended key, and this one stays.
+        if !everywhere, var own = mine, own.state == .uses {
+            own.state = .own
+            own.at = now()
+            try write(own)
         }
+        do {
+            for key in keys where shelf.ends[key] == nil {
+                try store.write(Shelf.endAccount(option, key),
+                                encoded(SharedKeyEnd(key: key, option: option, from: machine.name, at: now())), .facts)
+            }
+        } catch {
+            // This Mac's key is still shared then: its line says so again, and the page offers to take it back.
+            if !everywhere, let mine, let left = try? Shelf(store.all(.facts), option: option), left.ends[mine.key] == nil {
+                try? write(mine)
+            }
+            throw error
+        }
+        try dropKeys(option) { _ in true }
+        try store.remove(Shelf.offerAccount(option), .facts)
+        guard everywhere else { return }
+        try await removeHere(option: option)
+        mine?.state = .gone
+        mine?.written = nil
         mine?.at = now()
         if let mine { try write(mine) }
     }
@@ -321,7 +333,13 @@ final class SharedKeys {
 
     /// Also says what became of this Mac's copy meanwhile, as when another key was typed or it was removed in a terminal.
     private func settle(option: String) async {
-        guard let shelf = try? Shelf(store.all(.facts), option: option), var mine = shelf.copies[machine.id],
+        guard let shelf = try? Shelf(store.all(.facts), option: option) else { return }
+        if !shelf.ends.isEmpty {
+            // Taking it back may have failed before the key itself was gone from iCloud Keychain.
+            let ended = Set(shelf.ends.keys.map { Shelf.keyAccount(option, $0) })
+            try? dropKeys(option) { ended.contains($0) }
+        }
+        guard var mine = shelf.copies[machine.id],
               mine.state == .uses, let place = try? await place(option) else { return }
         let written = login.written(place)
         if written == nil {
@@ -374,9 +392,9 @@ final class SharedKeys {
 
     private func encoded(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
 
-    private func dropKeys(_ option: String, but kept: UUID?) throws {
-        for account in try store.all(.keys).keys where account.hasPrefix(Shelf.keyPrefix(option)) {
-            if let kept, account == Shelf.keyAccount(option, kept) { continue }
+    /// Removes the option's keys from iCloud Keychain that `dropped` names by their account.
+    private func dropKeys(_ option: String, where dropped: (String) -> Bool) throws {
+        for account in try store.all(.keys).keys where account.hasPrefix(Shelf.keyPrefix(option)) && dropped(account) {
             try store.remove(account, .keys)
         }
     }

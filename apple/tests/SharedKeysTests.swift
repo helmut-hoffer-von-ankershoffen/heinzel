@@ -10,12 +10,15 @@ struct SharedKeysTests {
     static let first = "made-up-key-one-for-a-trial"
     static let second = "made-up-key-two-for-a-trial"
 
-    /// iCloud Keychain: what one Mac writes, all of them read. It can be broken for one write, or keep a key back.
+    /// iCloud Keychain: what one Mac writes, all of them read. It can refuse a write or a removal, or keep a
+    /// key back.
     final class Cloud: SharedKeyStore {
         struct Content {
             var facts: [String: Data] = [:]
             var keys: [String: Data] = [:]
             var failing: String?
+            /// What can't be removed for now.
+            var stuck: String?
             var arriving = false
             var keyReads = 0
         }
@@ -38,7 +41,10 @@ struct SharedKeysTests {
             }
         }
         func remove(_ account: String, _ shelf: SharedKeyShelf) throws {
-            content.withLock { if shelf == .facts { $0.facts[account] = nil } else { $0.keys[account] = nil } }
+            try content.withLock {
+                if let stuck = $0.stuck, account.hasPrefix(stuck) { throw SharedKeyProblem.cloud }
+                if shelf == .facts { $0.facts[account] = nil } else { $0.keys[account] = nil }
+            }
         }
         var facts: String { content.withLock { $0.facts.map { $0.key + String(decoding: $0.value, as: UTF8.self) }.joined() } }
         var keys: [String] { content.withLock { $0.keys.values.map { String(decoding: $0, as: UTF8.self) } } }
@@ -125,6 +131,8 @@ struct SharedKeysTests {
         await aNewerKey()
         await takenBackEverywhere()
         await takenBackButKeptHere()
+        await aFailureWhileTakingBackKeepsTheKeyHere()
+        await aFailureWhileTakingBackEverywhere()
         await anotherKeyIsNeverRemoved()
         await anAppThatEndedWhileItTookAKey()
         await hzKeptItAndSaidNo()
@@ -249,6 +257,59 @@ struct SharedKeysTests {
         precondition(air.login.key == first && mini.login.key == nil && cloud.keys.isEmpty)
         let list = await states(air)
         precondition(list == ["Air own here", "Mini gone"], "\(list)")
+    }
+
+    /// The dialog said that this Mac keeps the key: so it does, wherever iCloud Keychain stopped answering. The page looks
+    /// again at once, and that look removes keys that were taken back.
+    @MainActor static func aFailureWhileTakingBackKeepsTheKeyHere() async {
+        for (part, write) in [("mac:", true), ("end:", true), ("key:", false), ("offer:", false)] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            air.login.put(first, at: clock)
+            try! await air.share()
+            try! await mini.take()
+            cloud.content.withLock { if write { $0.failing = part } else { $0.stuck = part } }
+            let failed = await problem { try await air.back(everywhere: false) }
+            precondition(failed == .cloud, part)
+            let during = await air.facts()
+            precondition(air.login.key == first && during.here, "\(part) this Mac keeps the key")
+            cloud.content.withLock { $0.failing = nil; $0.stuck = nil }
+            clock += 300
+            await air.keys.settle()
+            precondition(air.login.key == first, "\(part) also at a later look")
+            if write {
+                // Nothing was taken back yet, the list says so, and the same button still does it.
+                let list = await states(air)
+                let offer = await air.facts().offer
+                precondition(list == ["Air uses here", "Mini uses"] && offer?.used == true, "\(part) \(list)")
+                try! await air.back(everywhere: false)
+            }
+            let list = await states(air)
+            precondition(list == ["Air own here", "Mini waits"], "\(part) \(list)")
+            precondition(cloud.keys.isEmpty, "\(part) no key stays in iCloud with no button to remove it")
+            await mini.keys.settle()
+            await air.keys.settle()
+            precondition(air.login.key == first && mini.login.key == nil, part)
+        }
+    }
+
+    /// Taken back everywhere, this Mac's copy goes too, at the next look at the latest, and none stays in iCloud.
+    @MainActor static func aFailureWhileTakingBackEverywhere() async {
+        for part in ["key:", "offer:"] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            air.login.put(first, at: clock)
+            try! await air.share()
+            try! await mini.take()
+            cloud.content.withLock { $0.stuck = part }
+            let failed = await problem { try await air.back(everywhere: true) }
+            precondition(failed == .cloud, part)
+            cloud.content.withLock { $0.stuck = nil }
+            // Any Mac that looks clears it, also one that is not in the list.
+            await Mac("Pro", cloud).keys.settle()
+            precondition(cloud.keys.isEmpty, "\(part) no key stays in iCloud with no button to remove it")
+            await air.keys.settle()
+            let list = await states(air)
+            precondition(air.login.key == nil && list == ["Air gone here", "Mini waits"], "\(part) \(list)")
+        }
     }
 
     @MainActor static func anotherKeyIsNeverRemoved() async {

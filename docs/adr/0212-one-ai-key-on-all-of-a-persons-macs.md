@@ -41,13 +41,15 @@ Chosen option: **iCloud Keychain, through the signed Mac app**. The app alone ho
    for the login password, because hz wrote the entry. A line above the press says so, and a no changes nothing.
 2. **The other Mac.** Settings, AI says from which Mac the key comes and since when, with "Use it here" and the four
    limits beside it. Nothing arrives before that press. The key is taken only if the limits in force are those shown.
-   A Mac whose hz keeps its keys outside the login keychain is offered none and shares none: there the app could not
-   tell a shared key from one typed later.
+   A Mac whose hz keeps its keys outside the login keychain, or under a name of its own there, is offered none and shares
+   none: there the app could not tell a shared key from one typed later.
 3. **A new key.** It replaces the shared one. A Mac with the older key goes on with it, says "A newer key from ..." and
    needs the press again. A key typed later on that Mac is newer than the shared one, so nothing is offered over it.
 4. **Taking it back.** The person removes the key only here, takes it back from the other Macs, or removes it on all.
    Each Mac removes its own copy when its app next looks: at start, when it comes to the front, and every five minutes.
-   No press is needed there, because it was made on the Mac that took the key back.
+   No press is needed there, because it was made on the Mac that took the key back. A Mac that keeps the key says so
+   before anything is taken back, so a failure on the way never costs it its copy. A key left in iCloud Keychain by such
+   a failure is removed at the next look of any Mac.
 5. **Who still has it.** Every Mac writes one line about its own copy: it uses the key, removed it, or has another one
    since. The list shows a Mac as waiting until that Mac itself said that its copy is gone. Whether a key arrived is read
    from the keychain, not from how hz ended. It never says "everywhere", because two kinds of Mac are not in it: one
@@ -90,7 +92,8 @@ The answer is a fact or a word for what went wrong.
 ### Confirmation
 
 `apple_shared_keys_test.py` compiles the app's part and runs it on made-up Macs with one made-up cloud. It holds the
-presses, the replaced key, the key taken back from a Mac that slept, a refusal, a failure at each step, and that the key
-is in no fact, argument or answer. `KeyOnMyMacs.test.tsx` holds what the dialog says and in which order it asks,
+presses, the replaced key, the key taken back from a Mac that slept, a refusal, a failure at each step of sharing, taking
+and taking back, and that the key is in no fact, argument or answer. `KeyOnMyMacs.test.tsx` holds what the dialog says and
+in which order it asks,
 `ai_access_key_test.py` that `key-place` tells no value, and `apple_macos_developer_id_test.py` who is in the keychain
 group. Two real Macs with a signed candidate and a made-up key are still to be tried.
