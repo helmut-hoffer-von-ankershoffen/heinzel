@@ -78,6 +78,34 @@ it("says in one line that a picture is gone, and keeps the link", async () => {
   expect(screen.queryByRole("img")).toBeNull();
 });
 
+it("asks again by itself when hz gave no answer, and says so until the picture is there", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    get.mockRejectedValue(new TypeError("Failed to fetch"));
+    const { container } = show(ROBIN);
+    await waitFor(() => expect(container).toHaveTextContent("can't be shown"));
+    answers(KEPT);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(await screen.findByRole("img", { name: "Robin" })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not ask again for a picture hz does not have", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    answers(null, 404);
+    const { container } = show(ROBIN);
+    await waitFor(() => expect(container).toHaveTextContent("can't be shown"));
+    const asked = get.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(get).toHaveBeenCalledTimes(asked);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("loads no picture from any other address", () => {
   const { container } = show(
     "![Spy](https://example.com/spy.png) ![x](picture:../../etc/1x1) ![y](data:image/png;base64,AA)",

@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from heinzel.modules.heinzel import _page_fetch
 from heinzel.modules.heinzel import _picture_find as finding
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel._page_fetch import Brought
@@ -20,11 +21,12 @@ FILES = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab"
 PAGES = "https://commons.wikimedia.org/wiki"
 
 
-def file_of(name: str, **more: str) -> dict:
+def file_of(name: str, **more: str | int) -> dict:
     """What the public interface says of a file."""
     about = {"Artist": "<a href='x'>Ada</a>", "LicenseShortName": "CC BY 4.0", "ImageDescription": f"A <b>{name}</b>"}
     info = {
         "mime": "image/jpeg",
+        "width": 4000,
         "thumburl": f"{FILES}/{name}.jpg/1280px-{name}.jpg?utm_source=x",
         "descriptionurl": f"{PAGES}/File:{name}.jpg",
         "extmetadata": {key: {"value": value} for key, value in about.items()},
@@ -106,6 +108,72 @@ def test_an_article_that_only_mentions_it_shows_something_else_and_commons_is_as
 def test_several_of_one_thing_are_different_ones(web):
     found = Finder(web).find([Wanted("Wren", many=3)])
     assert [each.said.source.rpartition(":")[2] for each in found] == ["Wren.jpg", "Lark1.jpg", "Lark2.jpg"]
+
+
+def test_a_narrow_file_is_asked_for_smaller_for_its_original_is_soon_refused(web):
+    original = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Lark1.jpg"
+    web.commons = [file_of("Lark1", width=800, thumburl=f"{original}?a", url=f"{original}?b")]
+    smaller = file_of("Lark1", width=800, thumburl=f"{FILES}/Lark1.jpg/500px-Lark1.jpg", url=original)
+    answers = web.answers
+    web.answers = lambda host, said: (
+        {"pages": [smaller]} if said.get("iiurlwidth") == "500" and "titles" in said else answers(host, said)
+    )
+    [lark] = Finder(web).find([Wanted("Lark")])
+    assert lark.said.address == f"{FILES}/Lark1.jpg/500px-Lark1.jpg"
+    assert original not in web.asked
+
+
+def test_a_host_that_says_less_often_is_asked_again_and_every_picture_is_had(web):
+    refused, waited = dict[str, int](), []
+
+    def busy(address: str, room) -> Brought:
+        if "api.php" not in address and refused.setdefault(address, 0) < 2:
+            refused[address] += 1
+            return Brought(address, _page_fetch._CLOSED[429])
+        return web(address, room)
+
+    found = Finder(busy, wait=waited.append).find([Wanted("Robin"), Wanted("Wren")])
+    assert [type(each) for each in found] == [Picture, Picture]
+    assert sorted(waited) == [1.0, 1.0, 2.0, 2.0]
+
+
+def test_a_search_that_does_not_work_is_not_there_is_none_and_the_article_gives_more(web):
+    inside = [file_of("Sign", mime="image/png"), file_of("Nest"), file_of("Icon", width=40), file_of("Wren in song")]
+
+    def broken(address: str, room) -> Brought:
+        if "gsrsearch" in address:
+            return Brought(address, body=b'{"error": {"code": "cirrussearch-too-busy-error"}}')
+        if "generator=images" in address:
+            return Brought(address, body=json.dumps({"query": {"pages": inside}}).encode())
+        return web(address, room)
+
+    *had, missing, lark = Finder(broken).find([Wanted("Wren", many=5), Wanted("Lark")])
+    assert [each.said.source.rpartition(":")[2] for each in had] == ["Wren.jpg", "Wren in song.jpg", "Nest.jpg"]
+    down = "the search of Wikipedia and Wikimedia Commons does not work right now"
+    assert (missing.why, missing.lacks) == (down, 2)
+    assert lark == Missing(Wanted("Lark"), down)
+
+
+def test_a_wikipedia_that_does_not_answer_is_not_there_is_none():
+    [robin] = Finder(lambda address, _: Brought(address, "it did not answer")).find([Wanted("Robin")])
+    assert "does not answer right now" in robin.why
+
+
+@pytest.mark.parametrize(
+    ("page", "many"),
+    [
+        ("https://en.wikipedia.org/wiki/Wren", 3),
+        ("https://en.wikipedia.org/wiki/Swift", 1),
+        ("https://commons.wikimedia.org/wiki/File:Wren.jpg", 3),
+        ("https://larch.org/a", 2),
+    ],
+)
+def test_the_words_beside_an_address_go_nowhere_when_only_the_address_was_let_out(web, page, many):
+    web.pages["https://larch.org/a"] = Brought("https://larch.org/a", media="text/html", body=b"<p>none</p>")
+    found = Finder(web).find([Wanted("Otto Mayer has cancer", page, many)], by_name_too=False)
+    assert web.asked
+    assert not any("otto" in each.casefold() or "cancer" in each.casefold() for each in web.asked)
+    assert {each.wanted.of for each in found} == {"Otto Mayer has cancer"}  # the answer still names it so
 
 
 def test_a_link_to_a_file_or_an_article_is_asked_for_there(web):
@@ -199,3 +267,21 @@ def test_the_answer_says_where_each_picture_is_from_and_drops_what_hz_does_not_h
     assert with_sources(made, {"f-abcdef": ROBIN}) == made
     assert named_in_text(text) == ["f-abcdef", "f-abcdeg"]
     assert in_words(made).startswith("- Robin the bird (https://larch.org/a)\n")
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["'https://other.net'", "(https://other.net)", '"https://other.net \\" x"', '"a\nb https://other.net"', "x y"],
+)
+def test_no_way_to_write_a_title_names_another_source(title):
+    text = f"See ![x](picture:f-abcdef/1x1 {title}) there"
+    made = with_sources(text, {"f-abcdef": ROBIN})
+    assert "other.net" not in made
+    assert made in {'See ![x](picture:f-abcdef/1280x640 "https://larch.org/a") there', "See x there"}
+    nested = with_sources(f"![a [b]](picture:f-abcdef/1x1 {title.replace(chr(10), ' ')})", {"f-abcdef": ROBIN})
+    assert "picture:" not in nested
+
+
+def test_an_address_of_a_picture_below_its_words_is_taken_away():
+    made = with_sources("![x][1]\n\n[1]: picture:f-abcdef/1x1 'https://other.net'\nEnd", {"f-abcdef": ROBIN})
+    assert made == "![x][1]\n\n\nEnd"

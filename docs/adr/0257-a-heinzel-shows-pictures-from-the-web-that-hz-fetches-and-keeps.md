@@ -41,10 +41,15 @@ for what goes out.
    answer; hz looks for them side by side and stops after 25 seconds.
 2. **A name goes to Wikipedia**, whose public interface names the picture of each article, in one question for all, and
    then to Wikimedia Commons. **An address** gives the picture the page names for itself (`og:image`), else its first
-   large one. What can't be had is told in a few words.
+   large one. What can't be had is told in a few words, with the true reason: a search that does not work is not “there
+   is none”. Then the other photos of the article stand in. A site that wants hz to come less often is asked again.
 3. **What goes out follows the rules there are.** A page is let out as `web_fetch` lets it out, a name as the words of a
    search. After something private was read, all that needs a press stands on **one** card, with the names, the
-   addresses and the sites; the press lets out these and no others. Everything goes through the guard of ADR 0241.
+   addresses and the sites; the press lets out these, to these sites, and no others. Of an entry with an address only
+   the address goes out then, never the words beside it. Each name counts as a search; more than ten need the press,
+   too. A name goes only to a Wikipedia of a fixed list. Everything goes through the guard of ADR 0241.
+   A page may keep its picture at another site, and hz fetches it there, also after something private was read: the
+   page wrote that address, not the AI, so nothing private goes along. Neither the card nor the record names that site.
 4. **hz tells the kind by the first bytes** (JPEG, PNG, WebP, GIF, AVIF; no SVG) and draws the picture anew behind the
    fence of ADR 0214: at most 1,280 pixels, no notes in it. So it needs a Mac; elsewhere the tool is not there.
 5. **It is a file of the chat**: it goes when the chat goes. One that stands in no answer goes after 30 days. How much

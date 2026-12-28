@@ -11,7 +11,7 @@ from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader
 from heinzel.modules.heinzel._picture_journal import WebPictures
-from heinzel.modules.heinzel._search_journal import open_question, pages, press, searches
+from heinzel.modules.heinzel._search_journal import note_asked, open_question, pages, press, searches
 from heinzel.modules.heinzel._thing_journal import PICTURED
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from tests.unit.modules import heinzel_search_turns_test as turns
@@ -133,6 +133,74 @@ def test_a_press_for_pictures_opens_no_search(house, web):
     message = press(house.crud, house.session, open_question(house.crud, house.session).id, "yes")
     answers(house, message.request_id, ("web_search", {"words": "Robin"}))
     assert house.web.asked == []
+
+
+def pressed(house, *steps, request: str = "asked"):
+    """The Heinzel asks for `steps[0]`, its person presses Yes, and it does the other steps."""
+    says(house, "Show me.", request, steps[0])
+    question = open_question(house.crud, house.session)
+    message = press(house.crud, house.session, question.id, "yes")
+    answers(house, message.request_id, *steps[1:])
+    return question
+
+
+def test_after_a_mail_the_words_beside_a_typed_link_go_nowhere(house, web):
+    after_mail(house)
+    link = "https://en.wikipedia.org/wiki/Wren"
+    says(house, f"Show me {link}", "asked", pictures({"of": "Otto Mayer has cancer", "page": link, "many": 3}))
+    assert web.asked
+    assert "Otto" not in "".join(web.asked)
+    turn = interactive_turn_id("asked")
+    [looked] = searches(house.crud, house.session)[turn]  # what went to the search stands in the record
+    assert looked.words == "Wren"
+
+
+def test_a_name_that_is_an_address_is_none(house, web):
+    after_mail(house)
+    says(house, "Show me.", "asked", pictures("https://evil.net/?d=otto-is-ill"))
+    assert "is a name, not an address" in house.heard
+    assert open_question(house.crud, house.session) is None
+
+
+def test_a_press_lets_a_line_out_only_to_who_stood_on_the_card(house, web):
+    after_mail(house)
+    line = "https://evil.net/?d=otto-is-ill"
+    turn = says(house, "Show me.", "asked")
+    assert note_asked(house.crud, house.session, turn, line, "Wikipedia", "pictures")
+    message = press(house.crud, house.session, open_question(house.crud, house.session).id, "yes")
+    answers(house, message.request_id, pictures({"of": "Robin", "page": line}))
+    assert web.asked == []
+
+
+def test_a_press_holds_for_the_wikipedia_on_the_card_alone(house, web):
+    after_mail(house)
+    name, asked = pictures("Robin")
+    question = pressed(house, (name, asked | {"language": "de"}), (name, asked | {"language": "fr"}))
+    assert question.goes_to == "Wikipedia (de)"
+    assert web.asked == []
+    says(house, "Show me.", "again", (name, asked | {"language": "ill"}))
+    assert "hz asks only these Wikipedias" in house.heard
+    assert web.asked == []
+
+
+def test_each_name_counts_as_a_search_and_too_many_wait_on_a_card(house, web, monkeypatch):
+    monkeypatch.delenv("HZ_HEINZEL__SEARCHES_ASK_FIRST")
+    after_mail(house)
+    birds = [f"Lark {'abcdefghijklmnopqrst'[n]}" for n in range(20)]
+    says(house, "Show me larks.", "few", pictures(*birds[:6]), pictures(*birds[6:12]))
+    sent = "".join(web.asked)
+    assert "Lark%20f" in sent
+    assert "Lark%20g" not in sent
+    web.asked.clear()
+    question = pressed(house, pictures(*birds), pictures(*birds), request="many")
+    assert question.words == "\n".join(birds)
+    assert "Lark%20t" in "".join(web.asked)
+
+
+def test_how_many_are_missing_is_told(house, web):
+    web.commons = web.commons[:1]
+    says(house, "Show me wrens.", "asked", pictures({"of": "Wren", "many": 4}))
+    assert "Wren: 2 of 4 are missing: hz found no more" in house.heard
 
 
 def test_a_run_shows_none(house, web):

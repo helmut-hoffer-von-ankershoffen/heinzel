@@ -21,7 +21,7 @@ import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from functools import cached_property
-from typing import TYPE_CHECKING, Annotated, Final, override
+from typing import TYPE_CHECKING, Annotated, Final, NoReturn, override
 from urllib.parse import urlsplit
 
 from pydantic import Field, JsonValue, StringConstraints, field_validator
@@ -39,7 +39,7 @@ from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from heinzel.modules.heinzel._page_fetch import Brought, Room
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -49,6 +49,10 @@ if TYPE_CHECKING:
 
 PICTURES: Final = "web_pictures"
 WIKIPEDIA: Final = "Wikipedia"
+_FREE_NAMES: Final = 10
+"""How many names go out in one call without a press once something private was read, each counted as a search."""
+_AN_ADDRESS: Final = "://"
+"""No name has it, and each address on a card does: so one is never taken for the other."""
 _ONE_CARD: Final = "Not shown: something waits for your person's press already, and there is one card at a time"
 _PUT: Final = (
     "Put each of these lines into your answer exactly as it is, once, where the picture belongs: on a line of its own "
@@ -58,7 +62,8 @@ _PUT: Final = (
 _A_CARD: Final = (
     "Not shown yet: you have read your person's data, so one card in your chat in the app asks them whether hz may "
     "look for these pictures, all together. hz tells you with their next message when they pressed; then call "
-    "web_pictures with exactly the same list. Say in one short sentence that you need their answer there, and stop"
+    "web_pictures with exactly the same list and language. Say in one short sentence that you need their answer "
+    "there, and stop"
 )
 
 
@@ -81,7 +86,20 @@ class _One(BaseModel):
 
 class _Asked(BaseModel):
     pictures: list[_One] = Field(min_length=1, max_length=2 * MOST)
-    language: Annotated[str, StringConstraints(pattern="^[a-z]{2,3}$")] = "en"
+    language: str = "en"
+
+    @field_validator("language")
+    @classmethod
+    def _one_there_is(cls, said: str) -> str:
+        """It becomes the name of a host, so no word of the model's own may stand there.
+
+        Raises:
+            ValueError: If hz does not ask that Wikipedia.
+        """
+        if said not in finding.LANGUAGES:
+            msg = f"hz asks only these Wikipedias: {', '.join(sorted(finding.LANGUAGES))}"
+            raise ValueError(msg)
+        return said
 
 
 def pictures_schema() -> dict[str, JsonValue]:
@@ -171,9 +189,10 @@ class TurnPictures:
         room = self._journal.room(self._most)
         if room <= 0:
             raise HeinzelError(self._full())
-        wanted = self._let_out(asked.pictures)
+        wanted = self._let_out(asked.pictures, _wikipedia(asked.language))
         private = self._fetch.private() is not False
-        found = finding.Finder(self._bring, language=asked.language).find(wanted, by_name_too=not private)
+        finder = finding.Finder(self._bring, language=asked.language)
+        found = finder.find(wanted, by_name_too=not private)
         self._fetch.hears_a_stranger()
         had = [each for each in found if isinstance(each, finding.Picture)]
         fits = list[finding.Picture]()
@@ -183,7 +202,7 @@ class TurnPictures:
             fits.append(each)
         kept = self._journal.keep(fits, self._turn)
         self._count += len(kept)
-        self._note(wanted, found)
+        self._note(wanted, found, finder.searched, _wikipedia(asked.language))
         rows = [(each.wanted.of, its) for each, its in zip(fits, kept, strict=True)]
         missing = [each for each in found if isinstance(each, finding.Missing)]
         return self._told(rows, missing, full=len(fits) < len(had))
@@ -203,44 +222,85 @@ class TurnPictures:
 
     # What may go out --------------------------------------------------------------------------------------------------
 
-    def _let_out(self, asked: Sequence[_One]) -> list[finding.Wanted]:
-        """The things to show, each with its whole address, once all may go out.
+    def _let_out(self, asked: Sequence[_One], wikipedia: str) -> list[finding.Wanted]:
+        """The things to show, each with its whole address, once all may go out; `wikipedia`: who gets the names.
 
         Raises:
             HeinzelError: If some wait for the person, all of them on one card.
         """
-        wanted, waits, private = list[finding.Wanted](), list[str](), self._fetch.private() is not False
-        press = approved(self._crud, self._session, self._turn) if private else None
-        allowed = set(press.words.split("\n")) if press is not None and press.kind == "pictures" else set[str]()
+        wanted, waits, names = list[finding.Wanted](), dict[str, str](), dict[str, str]()
+        private = self._fetch.private() is not False
+        allowed = self._allowed() if private else lambda *_: True
         for each in asked:
-            address, free = self._fetch.lets(each.page) if each.page.strip() else ("", self._search(each.of))
+            if each.page.strip():
+                address, free = self._fetch.lets(each.page)
+                line, goes_to = address, urlsplit(address).hostname or ""
+            elif _AN_ADDRESS in each.of:
+                msg = "Not shown: “of” is a name, not an address. Give an address as “page”"
+                raise HeinzelError(msg)
+            else:
+                address, free, line, goes_to = "", self._search(each.of), each.of, wikipedia
             wanted.append(finding.Wanted(each.of, address, each.many))
-            line = address or each.of
-            if not free and line not in allowed and line not in waits:
-                waits.append(line)
-        if not waits:
-            if private and any(not each.at for each in wanted):
-                self._fetch.count.search()  # how often something goes out could tell something, too
-            return wanted
+            if allowed(line, goes_to):
+                continue
+            if not free:
+                waits[line] = goes_to
+            elif not address:
+                names[line] = goes_to
+        # How many names go out, and which, could tell something, too: too many of them wait with the others.
+        if private and (len(names) > _FREE_NAMES or (not waits and not self._counted(names))):
+            waits |= names
+        if waits:
+            self._ask_for(waits)
+        return wanted
+
+    def _counted(self, names: "Mapping[str, str]") -> bool:
+        """Count each as the search it is; whether there was room for all."""
+        try:
+            for _ in names:
+                self._fetch.count.search()
+        except HeinzelError:
+            return False
+        return True
+
+    def _allowed(self) -> "Callable[[str, str], bool]":
+        """Whether the person's press lets out this line to this receiver: both stood on the card."""
+        press = approved(self._crud, self._session, self._turn)
+        if press is None or press.kind != "pictures":
+            return lambda *_: False
+        lines, receivers = set(press.words.split("\n")), set(press.goes_to.replace(" and ", ", ").split(", "))
+        return lambda line, goes_to: line in lines and goes_to in receivers
+
+    def _ask_for(self, waits: "Mapping[str, str]") -> NoReturn:
+        """Put all of it on one card; `waits`: who gets each line.
+
+        Raises:
+            HeinzelError: Always; the text is for the model.
+        """
         words = "\n".join(waits)
         if len(words) > MOST_ASKED:
             msg = "Not shown: these addresses are too long for one card. Ask for fewer"
             raise HeinzelError(msg)
-        ask = [each for each in wanted if (each.at or each.of) in waits]
-        named = list(dict.fromkeys(urlsplit(each.at).hostname or "" if each.at else WIKIPEDIA for each in ask))
+        named = list(dict.fromkeys(waits.values()))
         goes_to = " and ".join(filter(None, [", ".join(named[:-1]), named[-1]]))
         if not note_asked(self._crud, self._session, self._turn, words, goes_to, "pictures"):
             raise HeinzelError(_ONE_CARD)
         raise HeinzelError(_A_CARD)
 
-    def _note(self, wanted: Sequence[finding.Wanted], found: "Sequence[finding.Picture | finding.Missing]") -> None:
-        """Write down what went out: the names in one line, and each page."""
+    def _note(
+        self,
+        wanted: Sequence[finding.Wanted],
+        found: "Sequence[finding.Picture | finding.Missing]",
+        searched: "Mapping[finding.Wanted, str]",
+        wikipedia: str,
+    ) -> None:
+        """Write down what went out: the names in one line, and each page; `searched`: the words for those with one."""
         number, now = secrets.token_hex(4), datetime.now(UTC)
-        if names := [each.of for each in wanted if not each.at]:
-            had = sum(isinstance(each, finding.Picture) and not each.wanted.at for each in found)
-            looked = Searched(words=", ".join(names), goes_to=WIKIPEDIA, found=had, at=now)
+        if names := {each: searched.get(each, each.of) for each in wanted if not each.at or searched.get(each)}:
+            had = sum(isinstance(each, finding.Picture) and each.wanted in names for each in found)
+            looked = Searched(words=", ".join(names.values()), goes_to=wikipedia, found=had, at=now)
             note_done(self._crud, self._session, self._turn, f"pictures-{number}", looked)
-        whys = {each.wanted: each.why for each in found if isinstance(each, finding.Missing)}
+        whys = {each.wanted: each.why for each in found if isinstance(each, finding.Missing) and not each.lacks}
         for at, each in enumerate(wanted):
             if each.at:
                 page = PageRead(address=each.at, why=whys.get(each, ""), at=now)
@@ -254,7 +314,7 @@ class TurnPictures:
             lines = [_PUT, *(reference(of, each.file, _placed(each)) for of, each in rows)]
         if missing:
             lines.append("Not had. Say so in a few words at its place, with a link if you know a page that shows it:")
-            lines += [f"{each.wanted.of}: {each.why}" for each in missing]
+            lines += [f"{each.wanted.of}: {_how_many(each)}{each.why}" for each in missing]
         if full:
             lines.append(self._full().replace("Not shown", "Not all are here", 1))
         if rows:
@@ -265,6 +325,15 @@ class TurnPictures:
                 f"{self._mark} ends",
             ]
         return "\n".join(lines)
+
+
+def _wikipedia(language: str) -> str:
+    """Who gets a name, as the card says it."""
+    return WIKIPEDIA if language == "en" else f"{WIKIPEDIA} ({language})"
+
+
+def _how_many(each: finding.Missing) -> str:
+    return f"{each.lacks} of {each.wanted.many} are missing: " if each.lacks else ""
 
 
 def _placed(each: WebPicture) -> Placed:

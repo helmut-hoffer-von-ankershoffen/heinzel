@@ -22,8 +22,9 @@ import re
 import sys
 import time
 import unicodedata
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final, cast
@@ -44,6 +45,12 @@ EDGE: Final = 1_280
 SECONDS: Final = 25.0
 """After so long hz begins no new look; the answer goes on with what came."""
 AT_ONCE: Final = 6
+_CODES: Final = (
+    "ar bg bn ca cs da de el en eo es et eu fa fi fr gl he hi hr hu hy id is it ja ka ko lt lv ms nl no pl pt ro ru sk "
+    "sl sq sr sv sw ta th tr uk ur vi zh"
+)
+LANGUAGES: Final = frozenset(_CODES.split())
+"""The Wikipedias a name may go to. A fixed list, for a free word here would go out as the name of a host."""
 _PAGE: Final = Room(3 * 1024 * 1024, 12.0)
 _PICTURE: Final = Room(
     15 * 1024 * 1024, 15.0, cut=False, accept="image/avif, image/webp, image/jpeg, image/png, image/gif;q=0.8"
@@ -53,6 +60,15 @@ _WIDE, _HIGH = 160, 100
 _TRIES: Final = 4
 """How many pictures of one page or one search hz tries until one opens."""
 _READING: Final = 15.0
+_STEPS: Final = (960, 500, 330)
+"""The widths Wikimedia keeps ready below `EDGE`. For a narrower file it names the original, and the host of the
+originals turns hz away after a few."""
+_LESS_OFTEN: Final = "it asks hz to come less often"
+"""What `_page_fetch` says of a 429."""
+_PAUSES: Final = (1.0, 2.0, 4.0)
+"""After how many seconds hz asks such a host again."""
+_PHOTO: Final = 400
+"""How wide a picture inside an article is at least, for one that is no sign."""
 _WIKIPEDIA: Final = "wikipedia.org"
 _COMMONS: Final = "commons.wikimedia.org"
 _FILES: Final = re.compile(r"/wikipedia/(?:commons|[a-z]{2,3})/(?:thumb/)?[0-9a-f]/[0-9a-f]{2}/([^/]+)")
@@ -60,6 +76,9 @@ _TAG: Final = re.compile(r"<[^>]{0,2000}>")
 _EVERYWHERE: Final = frozenset({"list", "the", "and", "liste", "der", "die", "das", "und"})
 _NOTHING: Final = "there is no picture of it on Wikipedia or Wikimedia Commons"
 _LATE: Final = "it took too long"
+_AWAY: Final = "Wikipedia does not answer right now, so hz does not know whether there is one"
+_NO_SEARCH: Final = "the search of Wikipedia and Wikimedia Commons does not work right now"
+_NO_MORE: Final = "hz found no more"
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +123,12 @@ class Missing:
     wanted: Wanted
     why: str
     """The end of a sentence, in hz's words."""
+    lacks: int = 0
+    """How many are missing, where others of it came; 0 when none came."""
+
+
+class _NoAnswerError(Exception):
+    """The public interface did not answer; the text says why, in hz's words."""
 
 
 def kind_of(raw: bytes) -> fence.Opens | None:
@@ -128,13 +153,32 @@ def plain(text: object, most: int = 200) -> str:
 class Finder:
     """Looks for the pictures of one call."""
 
-    def __init__(self, get: Get, *, language: str = "en", clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        get: Get,
+        *,
+        language: str = "en",
+        clock: Callable[[], float] = time.monotonic,
+        wait: Callable[[float], None] = time.sleep,
+    ) -> None:
         """`get`: the guarded way out; `language`: which Wikipedia knows the names."""
-        self._get, self._language, self._clock = get, language, clock
+        self._get, self._language, self._clock, self._wait = get, language, clock, wait
         self._until = clock() + SECONDS
+        self._by_name = True
+        self._articles_of = dict[Wanted, tuple[str, str]]()
+        """The article that shows it, with the host it is on."""
+        self._whys = dict[Wanted, str]()
+        """Why hz could not look for it as it should."""
+        self.searched = dict[Wanted, str]()
+        """The words that went to a search for what has a page."""
 
     def find(self, wanted: Sequence[Wanted], *, by_name_too: bool = True) -> list[Picture | Missing]:
-        """A picture or more for each, in their order; `by_name_too`: a page without one is looked for by its name."""
+        """A picture or more for each, in their order.
+
+        `by_name_too`: a page without one is looked for by its name. Without it nothing but the address goes out for
+        what has a page: nobody has checked the words beside it.
+        """
+        self._by_name = by_name_too
         wikis = dict[Wanted, tuple[str, str]]()
         for each in wanted:
             if (article := _article(each, self._language)) is not None:
@@ -146,45 +190,79 @@ class Finder:
                 known |= self._articles(language, asked)
 
             def one(each: Wanted) -> list[Picture | Missing]:
-                return self._one(each, known.get(each, []), wiki=each in wikis, by_name_too=by_name_too)
+                return self._one(each, known.get(each, []), wiki=each in wikis)
 
             found = list(pool.map(one, wanted))
         return [each for some in found for each in some]
 
-    def _one(self, wanted: Wanted, known: list[Candidate], *, wiki: bool, by_name_too: bool) -> list[Picture | Missing]:
-        why, candidates = _NOTHING, known
-        if not wiki:
+    def _one(self, wanted: Wanted, known: list[Candidate], *, wiki: bool) -> list[Picture | Missing]:
+        if wiki:
+            got, why = self._first(wanted, self._known_and_more(wanted, known))
+            why = self._whys.get(wanted) or why or _NOTHING
+        else:
             direct, candidates, why = self._page(wanted)
             if direct is not None:
                 return [direct]
-        elif not known or wanted.many > len(known):
-            candidates = [*known, *self._commons(wanted.of or _title(wanted.at), wanted.many + _TRIES)]
-        got, whys = self._first(wanted, candidates)
-        if not got and not wiki and by_name_too and wanted.of:
-            got, _ = self._first(wanted, self._named(wanted.of) or self._commons(wanted.of, _TRIES))
-        return [*got] or [Missing(wanted, whys or why)]
+            got, failed = self._first(wanted, candidates)
+            why = failed or why
+            if not got and self._by_name and wanted.of:
+                got, _ = self._first(wanted, self._named(wanted))
+        if not got:
+            return [Missing(wanted, why)]
+        if (lacks := wanted.many - len(got)) > 0:
+            return [*got, Missing(wanted, why if why and why != _NOTHING else _NO_MORE, lacks)]
+        return [*got]
+
+    def _known_and_more(self, wanted: Wanted, known: list[Candidate]) -> Iterator[Candidate]:
+        """The picture of its article, then those of a search; without a search the others in its article.
+
+        Yields:
+            Each only when the one before it was not enough.
+        """
+        yield from known
+        try:
+            yield from self._commons(self._words(wanted), wanted.many + _TRIES)
+        except _NoAnswerError as exc:
+            self._whys[wanted] = str(exc)
+            yield from self._in_article(wanted)
+
+    def _words(self, wanted: Wanted) -> str:
+        """What may go to a search for it; where only the address was let out, the title that stands there."""
+        if not wanted.at:
+            return wanted.of
+        words = wanted.of if self._by_name else ""
+        if not words and (article := _article(wanted, self._language)) is not None:
+            file = article[1].removeprefix("File:")
+            words = article[1] if file == article[1] else file.rpartition(".")[0]
+        self.searched[wanted] = words
+        return words
 
     def _first(self, wanted: Wanted, candidates: Iterable[Candidate]) -> tuple[list[Picture], str]:
         """As many of the `candidates` as are wanted, the first that open; and why the last one did not."""
-        got, why, tried, seen = list[Picture](), "", 0, set[str]()
+        got, why, seen = list[Picture](), "", set[str]()
         for each in candidates:
-            if len(got) >= wanted.many or tried >= wanted.many + _TRIES:
-                break
             if each.address in seen:
                 continue
             seen.add(each.address)
-            tried += 1
-            if (opened := self._open(wanted, each)) and isinstance(opened, Picture):
+            if isinstance(opened := self._open(wanted, each), Picture):
                 got.append(opened)
             else:
-                why = str(opened)
+                why = opened
+            if len(got) >= wanted.many or len(seen) >= wanted.many + _TRIES:
+                break  # before the next one is looked for
         return got, why
 
     def _bring(self, address: str, room: Room) -> Brought:
-        left = self._until - self._clock()
-        if left <= 0:
-            return Brought(address, _LATE)
-        return self._get(address, replace(room, seconds=min(room.seconds, max(left, 3.0))))
+        """What stands there; a host that wants hz to come less often is asked again after a short while."""
+        for pause in (*_PAUSES, None):
+            left = self._until - self._clock()
+            if left <= 0:
+                break
+            brought = self._get(address, replace(room, seconds=min(room.seconds, max(left, 3.0))))
+            if brought.why != _LESS_OFTEN or pause is None or self._until - self._clock() <= pause:
+                return brought
+            self._wait(pause)
+        return Brought(address, _LATE)
 
     def _open(self, wanted: Wanted, candidate: Candidate) -> Picture | str:
         brought = self._bring(candidate.address, _PICTURE)
@@ -209,19 +287,30 @@ class Finder:
     # Wikipedia and Commons ------------------------------------------------------------------------------------------
 
     def _ask(self, host: str, **said: str | int) -> list[dict[str, Any]]:
-        """The pages the public interface answers with; none when it does not answer."""
+        """The pages the public interface answers with.
+
+        Raises:
+            _NoAnswerError: If it does not answer.
+        """
         return cast("list[dict[str, Any]]", self._query(host, **said).get("pages", []))
 
     def _query(self, host: str, **said: str | int) -> dict[str, Any]:
+        """What the public interface answers.
+
+        Raises:
+            _NoAnswerError: If it does not, or only with an error of its own.
+        """
         asked = {"action": "query", "format": "json", "formatversion": 2, "redirects": 1} | said
         brought = self._bring(f"https://{host}/w/api.php?{urlencode(asked, quote_via=quote)}", _ANSWER)
         if brought.why:
-            return {}
+            raise _NoAnswerError(_LATE if brought.why == _LATE else _AWAY)
         try:
             answer = json.loads(brought.body)
         except (ValueError, RecursionError):
-            return {}
-        query = answer.get("query") if isinstance(answer, dict) else None
+            raise _NoAnswerError(_AWAY) from None
+        if not isinstance(answer, dict) or answer.get("error"):
+            raise _NoAnswerError(_NO_SEARCH if "gsrsearch" in said else _AWAY)
+        query = answer.get("query")
         return cast("dict[str, Any]", query) if isinstance(query, dict) else {}
 
     def _articles(self, language: str, asked: dict[Wanted, str]) -> dict[Wanted, list[Candidate]]:
@@ -231,7 +320,11 @@ class Finder:
         articles = {each: title for each, title in asked.items() if each not in files}
         named = dict[Wanted, tuple[str, str]]()
         if articles:
-            query = self._query(host, titles="|".join(dict.fromkeys(articles.values())), **_LOOKS)
+            try:
+                query = self._query(host, titles="|".join(dict.fromkeys(articles.values())), **_LOOKS)
+            except _NoAnswerError as exc:
+                query = {}
+                self._whys |= dict.fromkeys(articles, str(exc))
             leads = {
                 str(each.get("from")): str(each.get("to"))
                 for step in ("normalized", "redirects")
@@ -244,12 +337,17 @@ class Finder:
                     there = leads.get(there, there)
                 if (shown := _picture_of(pages.get(there, {}))) is not None:
                     named[each] = shown
-            lost = [each for each in articles if each not in named and (each.of or articles[each])]
+            lost = [each for each in articles if each not in named and each not in self._whys]
             with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
-                searched = pool.map(lambda each: self._searched(host, each.of or articles[each]), lost)
+                searched = pool.map(lambda each: self._searched(host, each), lost)
                 named |= {each: its for each, its in zip(lost, searched, strict=True) if its is not None}
         titles = [f"File:{file}" for file, _ in named.values()] + list(files.values())
-        about = self._files(host, titles)
+        self._articles_of |= {each: (host, article) for each, (_, article) in named.items()}
+        try:
+            about = self._files(host, titles)
+        except _NoAnswerError as exc:
+            about = dict[str, Candidate]()
+            self._whys |= dict.fromkeys(asked, str(exc))
         found = dict[Wanted, list[Candidate]]()
         for each in asked:
             file, article = named.get(each, (files.get(each, "").removeprefix("File:"), ""))
@@ -257,25 +355,68 @@ class Finder:
                 found[each] = [replace(its, words=f"{article}: {its.words}".strip(": ") if article else its.words)]
         return found
 
-    def _searched(self, host: str, words: str) -> tuple[str, str] | None:
+    def _searched(self, host: str, wanted: Wanted) -> tuple[str, str] | None:
         """The picture of the first article a search for the words finds, if its title has one of them.
 
         Else it is an article that only mentions it, such as a list, and shows something else.
         """
-        pages = self._ask(host, generator="search", gsrsearch=words, gsrlimit=3, **_LOOKS)
+        if not (words := self._words(wanted)):
+            return None
+        try:
+            pages = self._ask(host, generator="search", gsrsearch=words, gsrlimit=3, **_LOOKS)
+        except _NoAnswerError as exc:
+            self._whys[wanted] = str(exc)
+            return None
         pages.sort(key=lambda each: each.get("index", 9))
         meant = _roots(words)
         found = (_picture_of(each) for each in pages if meant & _roots(str(each.get("title", ""))))
         return next((its for its in found if its is not None), None)
 
-    def _named(self, words: str) -> list[Candidate]:
-        wanted = Wanted(words)
-        return self._articles(self._language, {wanted: words}).get(wanted, [])
+    def _named(self, wanted: Wanted) -> Iterator[Candidate]:
+        """What there is by the name of something whose page has no picture.
+
+        Yields:
+            Each only when the one before it was not enough.
+        """
+        self.searched[wanted] = wanted.of
+        by_name = replace(wanted, at="")
+        yield from self._known_and_more(by_name, self._articles(self._language, {by_name: wanted.of}).get(by_name, []))
+
+    def _in_article(self, wanted: Wanted) -> list[Candidate]:
+        """The other photos in its article; no search is needed for them."""
+        host, article = self._articles_of.get(wanted, ("", ""))
+        if not article:
+            return []
+        with suppress(_NoAnswerError):
+            pages = self._about(host, generator="images", titles=article, gimlimit=50)
+            photos = [each for each in pages if _is_photo(each)]
+            # Those named like the article first: a long one also shows its neighbours.
+            photos.sort(key=lambda each: not _roots(article) & _roots(str(each.get("title", ""))))
+            return [replace(its, words=f"{article}: {its.words}") for each in photos if (its := _file_of(each))]
+        return []
+
+    def _about(self, host: str, **said: str | int) -> list[dict[str, Any]]:
+        """What the interface says of files, each with an address of a size that Wikimedia keeps ready.
+
+        Raises:
+            _NoAnswerError: If it does not answer.
+        """
+        pages = self._ask(host, **said, **_ABOUT)
+        narrow = dict[int, list[str]]()
+        for each in pages:
+            if step := _narrower(each):
+                narrow.setdefault(step, []).append(str(each.get("title", "")))
+        smaller = dict[str, dict[str, Any]]()
+        for step, titles in narrow.items():
+            with suppress(_NoAnswerError):  # then the original is tried
+                its = self._ask(host, titles="|".join(titles), **_ABOUT | {"iiurlwidth": step})
+                smaller |= {str(each.get("title", "")): each for each in its if each.get("imageinfo")}
+        return [each | {"imageinfo": smaller.get(str(each.get("title", "")), each).get("imageinfo")} for each in pages]
 
     def _files(self, host: str, titles: Sequence[str]) -> dict[str, Candidate]:
         if not titles:
             return {}
-        pages = self._ask(host, titles="|".join(dict.fromkeys(titles)), **_ABOUT)
+        pages = self._about(host, titles="|".join(dict.fromkeys(titles)))
         return {
             _same(str(each.get("title", "")).partition(":")[2]): its
             for each in pages
@@ -283,9 +424,15 @@ class Finder:
         }
 
     def _commons(self, words: str, most: int) -> list[Candidate]:
-        """What Wikimedia Commons has for these words."""
+        """What Wikimedia Commons has for these words.
+
+        Raises:
+            _NoAnswerError: If its search does not answer.
+        """
+        if not words:
+            return []
         asked = f"{words} filetype:bitmap"
-        pages = self._ask(_COMMONS, generator="search", gsrsearch=asked, gsrnamespace=6, gsrlimit=most, **_ABOUT)
+        pages = self._about(_COMMONS, generator="search", gsrsearch=asked, gsrnamespace=6, gsrlimit=most)
         pages.sort(key=lambda each: each.get("index", 99))
         return [its for each in pages if (its := _file_of(each)) is not None]
 
@@ -313,14 +460,10 @@ def _article(wanted: Wanted, language: str) -> tuple[str, str] | None:
     if (host in {_WIKIPEDIA, _COMMONS} or host.endswith(f".{_WIKIPEDIA}")) and parts.path.startswith("/wiki/"):
         title = unquote(parts.path.removeprefix("/wiki/")).replace("_", " ")
         own = host.partition(".")[0]
-        return ("en" if host == _COMMONS else own if own not in {"www", "wikipedia"} else language), title
+        return ("en" if host == _COMMONS or own in {"www", "wikipedia"} else own), title
     if host.endswith(".wikimedia.org") and (file := _FILES.search(parts.path)) is not None:
         return "en", f"File:{unquote(file[1]).replace('_', ' ')}"
     return None
-
-
-def _title(address: str) -> str:
-    return unquote(urlsplit(address).path.rpartition("/")[2]).replace("_", " ").removeprefix("File:")
 
 
 def _roots(words: str) -> set[str]:
@@ -340,10 +483,29 @@ def _picture_of(page: dict[str, Any]) -> tuple[str, str] | None:
     return str(page["pageimage"]), plain(page.get("title", ""))
 
 
+def _info(page: dict[str, Any]) -> dict[str, Any]:
+    info = next(iter(page.get("imageinfo") or []), None)
+    return cast("dict[str, Any]", info) if isinstance(info, dict) else {}
+
+
+def _is_photo(page: dict[str, Any]) -> bool:
+    """Whether it is no sign, no map and no plan, as far as its kind tells."""
+    info = _info(page)
+    return info.get("mime") == "image/jpeg" and int(info.get("width") or 0) >= _PHOTO
+
+
+def _narrower(page: dict[str, Any]) -> int:
+    """The size to ask for where the interface names the original, for that is no wider than `EDGE`; else 0."""
+    info = _info(page)
+    small, original = (str(info.get(each) or "").partition("?")[0] for each in ("thumburl", "url"))
+    wide = int(info.get("width") or 0)
+    return next((step for step in _STEPS if step < wide), 0) if small and small == original else 0
+
+
 def _file_of(page: dict[str, Any]) -> Candidate | None:
     """What the interface says of one file; a drawing it can show as points counts, too."""
-    info = next(iter(page.get("imageinfo") or []), None)
-    if not isinstance(info, dict) or not str(info.get("mime", "")).startswith("image/"):
+    info = _info(page)
+    if not str(info.get("mime", "")).startswith("image/"):
         return None
     address = str(info.get("thumburl") or info.get("url") or "").partition("?")[0]
     source = str(info.get("descriptionurl") or "")
@@ -393,4 +555,4 @@ def _drawn(wanted: Wanted, candidate: Candidate, raw: bytes) -> Picture | str:
     return Picture(wanted, drawn.jpeg, drawn.width, drawn.height, candidate)
 
 
-__all__ = ["EDGE", "Candidate", "Finder", "Get", "Missing", "Picture", "Wanted", "kind_of", "plain"]
+__all__ = ["EDGE", "LANGUAGES", "Candidate", "Finder", "Get", "Missing", "Picture", "Wanted", "kind_of", "plain"]

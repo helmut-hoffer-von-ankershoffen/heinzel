@@ -14,9 +14,18 @@ from typing import Final, NamedTuple
 from heinzel.spec._outside_files import LETTERS
 
 _ONE: Final = rf"""!?\[(?P<alt>[^\]\n]*)\]\(\s*<?picture:(?P<id>f-[{LETTERS}]{{6}})(?:/(?P<size>\d+x\d+))?>?"""
-_REF: Final = re.compile(rf"""{_ONE}(?:\s+"(?P<source>[^"\n]*)")?\s*\)""")
-_LINKED: Final = re.compile(rf"""\[({_ONE}(?:\s+"[^"\n]*")?\s*\))\]\([^)\n]*\)""")
+_IN: Final = r"\\.|(?!\n[ \t]*\n)"
+_TITLE: Final = rf"""(?:"(?:{_IN}[^"\\])*"|'(?:{_IN}[^'\\])*'|\((?:{_IN}[^()\\])*\))"""
+"""Each way Markdown has to write the title of a picture. hz writes `"…"`; a model may write any."""
+_REF: Final = re.compile(rf"""{_ONE}(?:\s+(?:"(?P<source>[^"\n\\]*)"|{_TITLE}))?\s*\)""")
+_LINKED: Final = re.compile(rf"""\[({_ONE}(?:\s+{_TITLE})?\s*\))\]\([^)\n]*\)""")
 """A picture inside a link: hz shows the way to its source itself."""
+_ODD: Final = re.compile(
+    rf"""{_REF.pattern}|!\[(?P<odd>[^\]\n]*)\]\(\s*<?picture:[^)\n]*\)?|\]\(\s*<?picture:[^)\n]*\)?"""
+)
+"""A picture as hz reads it, or written in any other way: of that one only the words stay."""
+_DEFINED: Final = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*<?picture:[^\n]*$", re.MULTILINE)
+"""The address of a picture somewhere below its words, for `![x][1]`; hz gives no such line."""
 _BROKEN: Final = re.compile(r"!\[[^\]\n]*\]\((?:pict[^)\n]*)?\Z")
 """One that was cut off before it was whole."""
 
@@ -50,8 +59,8 @@ def with_sources(text: str, known: Mapping[str, Placed]) -> str:
     def whole(alt: str, file: str) -> str:
         return reference(alt, file, known[file], whole=True) if file in known else alt
 
-    text = _BROKEN.sub("", _LINKED.sub(r"\1", text))
-    return _REF.sub(lambda each: whole(each["alt"], each["id"]), text)
+    text = _DEFINED.sub("", _BROKEN.sub("", _LINKED.sub(r"\1", text)))
+    return _ODD.sub(lambda each: whole(each["alt"], each["id"]) if each["id"] else each["odd"] or "", text)
 
 
 def in_words(text: str) -> str:

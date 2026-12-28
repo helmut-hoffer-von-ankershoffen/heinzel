@@ -2,7 +2,7 @@
 // asks the site it is from. Its place is as large as the picture will be before it is there, so nothing below it moves.
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
-import { api, unwrap } from "@/api/client";
+import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { PictureSource } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,11 @@ const HIGH = "[--high:16rem] [li_&]:[--high:10rem] [td_&]:[--high:5.5rem]";
 /** Several of one paragraph are tiles of one shape, two or more side by side; the whole picture is a tap away. */
 const TILE =
   "[p:has([data-picture]~[data-picture])>&]:w-[calc(50%-0.75rem)] [p:has([data-picture]~[data-picture])>&]:max-w-56 [p:has([data-picture]~[data-picture])>&]:[--shape:4/3]";
+
+/** After so long it is asked for again when hz gave no answer, as while it starts anew. */
+const AGAIN_MS = 10_000;
+/** Whether asking again may help: hz did not say that there is no such picture. */
+const mayCome = (error: unknown) => error !== null && !(error instanceof ApiError && error.status < 500);
 
 /** Whether it has come near what is seen; from then on it is loaded. */
 function useNear() {
@@ -57,10 +62,13 @@ export function Picture({
     enabled: near && sessionId !== "",
     staleTime: Number.POSITIVE_INFINITY,
     retry: 1,
+    refetchInterval: ({ state }) => (mayCome(state.error) ? AGAIN_MS : false),
+    refetchOnWindowFocus: ({ state }) => mayCome(state.error),
   });
   const from = sourceOf(kept.data?.source ?? source);
   const words = alt || kept.data?.words || t("answer.picture");
-  if (kept.isError)
+  // It stays that way while hz is asked again, so that the text does not jump each time.
+  if (!kept.data && (kept.isError || kept.errorUpdateCount > 0))
     return (
       <span data-picture="gone" className="text-muted-foreground">
         {t("answer.picture.gone", { words })} {from && !writing && <From source={from} />}
