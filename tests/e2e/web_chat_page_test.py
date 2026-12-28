@@ -13,7 +13,7 @@ from heinzel.modules.system.daemon._models import DaemonSettings
 from heinzel.modules.system.daemon._service import DaemonService
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
-from tests.e2e._person import known_person
+from tests.e2e._person import known_person, no_claude
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 
@@ -41,6 +41,7 @@ def test_the_heinzel_page_renames_with_undo_and_resumes_only_on_confirmation(mak
     }.items():
         monkeypatch.setenv(name, str(tmp_path / folder))
     (tmp_path / "home").mkdir()
+    no_claude(monkeypatch, tmp_path)
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
     settings = Settings(
         data_dir=tmp_path / "data",
