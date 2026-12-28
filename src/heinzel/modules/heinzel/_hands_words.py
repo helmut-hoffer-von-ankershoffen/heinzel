@@ -36,9 +36,9 @@ _MONTHS: Final = (
     "feb(?:ruary|ruar)?",
     "mar(?:ch|z)?",
     "apr(?:il)?",
-    "ma[iy]",
+    "may|mai",
     "jun[ei]?",
-    "jul[iy]?",
+    "jul(?:y|i)?",
     "aug(?:ust)?",
     "sept?(?:ember)?",
     "o[ck]t(?:ober)?",
@@ -49,8 +49,8 @@ _MONTH: Final = "|".join(_MONTHS)
 _NUMBER: Final = r"(?<![\d.:/-])(\d{1,2})"
 _DATES: Final = re.compile(
     rf"(?P<iso>(?<!\d)(\d{{4}})-(\d\d)-(\d\d)(?!\d))"
-    rf"|{_NUMBER}(?:st|nd|rd|th|\.)?\s*(?:of\s+)?\b({_MONTH})\b(?:\.?,?\s*(\d{{4}}))?"
-    rf"|\b({_MONTH})\b\.?\s*(?:the\s+)?(\d{{1,2}})(?!\d|:)(?:st|nd|rd|th)?\b(?:,?\s*(\d{{4}}))?"
+    rf"|{_NUMBER}(?:[snrt][tdh]|\.)?\s*(?:of\s+)?\b({_MONTH})\b(?:\.?,?\s*(\d{{4}}))?"
+    rf"|\b({_MONTH})\b\.?\s*(?:the\s+)?(\d{{1,2}})(?!\d|:)(?:[snrt][tdh])?\b(?:,?\s*(\d{{4}}))?"
     rf"|{_NUMBER}\.\s?(\d{{1,2}})\.((?:\s?\d{{4}}|\d\d)(?![\d:]))?"
     rf"|(?P<slash>(?<!\d)\d{{1,2}}/\d{{1,2}}(?:/\d{{2,4}})?(?!\d))"
 )
