@@ -309,6 +309,11 @@ AT = "The call with Lisbon is on 27 December at 10:30 Berlin time."
     [
         (LISBON, AT, "Always say Berlin time.", AT, False),
         (LISBON, AT, "Yes, right.", AT, True),
+        (LISBON, AT, "Right.", AT, True),
+        (LISBON, AT, "Right now I am busy.", AT, False),
+        (LISBON, AT, "Ok, but in the evening.", AT, False),
+        (LISBON, AT, "Ok, at 11.", AT, False),
+        (LISBON, AT, "Ja, aber nicht am Sonntag.", AT, False),
         (LISBON, AT, "Always say Berlin time.", "The call with Lisbon is at 09:30 UTC.", True),
         (LISBON, "Fine.", "Thanks.", "The call with Lisbon is on 27 December at 09:30 UTC.", False),
         (LISBON, "Fine.", "Thanks.", "As of 2026-12-26 the call with Lisbon is at 09:30 UTC.", True),
@@ -747,6 +752,21 @@ def test_a_new_rule_is_a_question_and_changes_nothing_by_itself(sleeper):
     [ask] = now.asks
     assert ask.role.words.endswith("Always answer in German.")
     assert [change.did for change in night.changes] == ["asked"]
+
+
+def test_a_rule_counts_when_the_ai_names_the_answer_to_it_too(sleeper):
+    sleeper.talk.said("Always say Berlin time.", "Understood, always Berlin time, and 24 hours.")
+    sleeper.things = [fact("Always say Berlin time.", "Always say", "Understood", kind="rule")]
+    [asked] = sleeper.night().changes
+    assert (asked.did, len(asked.places)) == ("asked", 1)
+    sources = next(data for kind, data in sleeper.asked if kind == "sentences")["sentences"][0]["sources"]
+    assert [each["who"] for each in sources] == ["person"]
+
+
+def test_a_rule_with_a_number_only_the_answer_has_does_not_count(sleeper):
+    sleeper.talk.said("Always say Berlin time.", "Understood, always Berlin time, and 24 hours.")
+    sleeper.things = [fact("Always say Berlin time, in 17 letters.", "Always say", "Understood", kind="rule")]
+    assert sleeper.night().changes == []
 
 
 @pytest.mark.parametrize(
