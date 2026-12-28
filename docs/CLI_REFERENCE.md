@@ -2059,7 +2059,7 @@ $ hz heinzel job-model [OPTIONS] {session_id}
 
 * `--job-id <str>`: The job; empty: one it doesn&#x27;t have yet.
 * `--thinking <quick|normal|thorough>`: Look at this simple choice for it.
-* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.
+* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.
 * `--effort <low|medium|high|xhigh|max>`: How hard it thinks in every run, low to max; goes with `model`, or alone.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -3112,7 +3112,7 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--job-id <str>`: The job this replaces; empty: a new one.
 * `--thinking <quick|normal|thorough>`: How hard it thinks in each run; empty: hz chooses by the job.
 * `--skill <str>`: The skill whose steps it goes by; empty: none. Left out: as before.
-* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.
+* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.
 * `--effort <low|medium|high|xhigh|max>`: How hard it thinks in every run, low to max; goes with `model`, or alone.
 * `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.

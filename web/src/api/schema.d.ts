@@ -35267,7 +35267,7 @@ export interface components {
             last: string;
             /**
              * Model
-             * @description The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.
+             * @description The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.
              */
             model?: string | null;
             /**
@@ -40308,7 +40308,7 @@ export interface operations {
                 job_id?: string;
                 /** @description Look at this simple choice for it. */
                 thinking?: ("quick" | "normal" | "thorough") | null;
-                /** @description The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. */
+                /** @description The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before. */
                 model?: string | null;
                 /** @description How hard it thinks in every run, low to max; goes with `model`, or alone. */
                 effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
