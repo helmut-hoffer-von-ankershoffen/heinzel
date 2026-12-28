@@ -1,7 +1,7 @@
 // The message box of a chat: the words have its whole width, and the plus, the gauge, the model and the round buttons
 // stand in one row under them. Measured in Chromium and WebKit at five widths, in light, dark and both sides of Paper:
-// at rest, while an answer runs (two round buttons) and with a picked connector, these two with a long model name. The
-// box grows by a line of text at a time and by nothing else, and a press beside the text puts the cursor into it.
+// at rest, with a picked connector, and while an answer runs (two round buttons) on a model with a long name. The box
+// grows by a line of text at a time and by nothing else, and a press beside the text puts the cursor into it.
 // Usage: node e2e/chat-box.mjs THEME_LIST_JSON [SCREENSHOT_DIR]
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -23,7 +23,7 @@ const LOOKS = [
   ["paper", "light"],
   ["paper", "dark"],
 ];
-const STATES = ["rest", "running", "connector"];
+const STATES = ["rest", "connector", "running"];
 const LINE = 22; // px: one line of the text in it
 const SENTENCE = "Schreib der Hausverwaltung bitte wegen der Heizung im Keller."; // 61 characters
 const MORE = ` ${SENTENCE} Sag dazu, dass sie seit Dienstag kalt ist und dass am Freitag niemand zu Hause sein wird.`;
@@ -34,11 +34,18 @@ const said = (seq, role, text, more) => ({
   ...more,
 });
 
-/** What hz answers. An answer that is asked for never comes: it runs as long as the page is open. */
-function answers(state) {
-  const title = state === "rest" ? "Sonnet 5.6" : "Sonnet 5.6 with a very long name of its own";
+/** What the next answer runs on, as hz says it. */
+function chatModel(title) {
   const next = { model: "claude-sonnet-5-6", title, effort: "medium", effort_title: "Medium" };
   const offer = { ...{ model: next.model, title, line: "Quick.", usable: true, why_not: "" }, usual_effort: "medium" };
+  return {
+    ...{ session_id: helmi, provider: "anthropic", company: "Anthropic", problem: null, limit: null },
+    ...{ chosen: null, next, usual: next, models: [{ ...offer, efforts: [{ effort: "medium", title: "Medium" }] }] },
+  };
+}
+
+/** What hz answers. An answer that is asked for never comes: it runs as long as the page is open. */
+function answers() {
   const messages = [said(1, "user", "Good morning."), said(2, "assistant", "Good morning. It is dry today.")];
   const costs = { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2, unknown_turns: 0 };
   const session = {
@@ -72,14 +79,18 @@ function answers(state) {
     "heinzel/latest-profile-proposal": null,
     "heinzel/connected-read-set-proposal": null,
     "heinzel/chat-context": {
-      ...{ session_id: helmi, model: next.model, limit: 200_000, used: 40_000, measured: true, counted: 40_000 },
+      ...{
+        session_id: helmi,
+        model: "claude-sonnet-5-6",
+        limit: 200_000,
+        used: 40_000,
+        measured: true,
+        counted: 40_000,
+      },
       ...{ counted_at: at, answering: false, parts: [talk], talk: 8200, talk_room: 13_700 },
       ...{ questions_left: 26, sums_up_at: null },
     },
-    "heinzel/chat-model": {
-      ...{ session_id: helmi, provider: "anthropic", company: "Anthropic", problem: null, limit: null },
-      ...{ chosen: null, next, usual: next, models: [{ ...offer, efforts: [{ effort: "medium", title: "Medium" }] }] },
-    },
+    "heinzel/chat-model": chatModel("Sonnet 5.6"),
     "heinzel/adding": {
       ...{ pictures: true, pictures_why: "", folders: true, folders_why: "", most_bytes: 20_000_000, most_files: 10 },
       ...{ accept: ["image/*"], endings: [".png"], goes_to: "Claude", machine: "Mac mini" },
@@ -126,12 +137,12 @@ async function byTab(page, field, count) {
   return met;
 }
 
-async function walk(browser, base, engine, [theme, mode], state) {
+async function walk(browser, base, engine, [theme, mode]) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: mode });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
-  const known = { ...answers(state), "system/theme/list": { ...themeList, selected: theme } };
+  const known = { ...answers(), "system/theme/list": { ...themeList, selected: theme } };
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -150,17 +161,31 @@ async function walk(browser, base, engine, [theme, mode], state) {
   await page.locator("[data-chat-field] [data-room-says]").waitFor({ state: "attached" });
   if (theme === "paper") await page.waitForFunction(() => document.documentElement.hasAttribute("data-paper-theme"));
   await page.evaluate(() => document.fonts.ready);
-  if (state === "running") {
-    await field.fill("And tomorrow?");
-    await field.press("Enter");
-    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+  const plus = page.getByRole("button", { name: "Add files, photos or connectors" });
+  for (const state of STATES) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    if (state === "connector") {
+      await plus.click();
+      await page.getByRole("menuitem", { name: /Connectors/ }).click();
+      await page.locator("[data-place-pick]").click();
+      await page.getByText("with PubMed").waitFor();
+    }
+    if (state === "running") {
+      await page.getByRole("button", { name: "Leave out PubMed" }).click();
+      known["heinzel/chat-model"] = chatModel("Sonnet 5.6 with a very long name of its own"); // read again with a message
+      await field.fill("And tomorrow?");
+      await field.press("Enter");
+      await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+      await page.getByRole("button", { name: /^Sonnet 5\.6 with a very long name/ }).waitFor();
+    }
+    await box(page, field, plus, [engine, theme, mode, state]);
   }
-  if (state === "connector") {
-    await page.getByRole("button", { name: "Add files, photos or connectors" }).click();
-    await page.getByRole("menuitem", { name: /Connectors/ }).click();
-    await page.locator("[data-place-pick]").click();
-    await page.getByText("with PubMed").waitFor();
-  }
+  assert.deepEqual(errors, [], `${engine} ${theme} ${mode}`);
+  await context.close();
+}
+
+/** The box in one state, at every width. */
+async function box(page, field, plus, [engine, theme, mode, state]) {
   const what = `${engine} ${theme} ${mode} ${state}`;
   const buttons = state === "running" ? 5 : 4;
   const picture = async (width, name) => {
@@ -203,7 +228,7 @@ async function walk(browser, base, engine, [theme, mode], state) {
   // A press beside the text, in the row under it: the cursor goes to the end of what is written; one who writes in the
   // middle stays there, and a button keeps its own press.
   await field.fill(SENTENCE);
-  await page.getByRole("button", { name: "Add files, photos or connectors" }).focus();
+  await plus.focus();
   const { gap } = await measured(page);
   const cursor = () =>
     field.evaluate((node) => (document.activeElement === node ? [node.selectionStart, node.selectionEnd] : null));
@@ -252,8 +277,6 @@ async function walk(browser, base, engine, [theme, mode], state) {
     return found.violations.map((one) => `${one.id}: ${one.nodes.map((node) => node.target.join(" ")).join("; ")}`);
   });
   assert.deepEqual(violations, [], `axe on ${what}`);
-  assert.deepEqual(errors, [], what);
-  await context.close();
 }
 
 const server = await journeyServer("chat-add", { configFile: "vite.config.ts" });
@@ -266,8 +289,7 @@ try {
     const browser = await type.launch({ headless: true });
     try {
       for (const look of LOOKS)
-        for (const state of STATES)
-          await walk(browser, base, engine, look, state).catch((error) => faults.push(error.stack ?? String(error)));
+        await walk(browser, base, engine, look).catch((error) => faults.push(error.stack ?? String(error)));
       done.push(engine);
     } finally {
       await browser.close();
