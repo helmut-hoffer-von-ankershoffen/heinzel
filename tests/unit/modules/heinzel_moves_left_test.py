@@ -164,7 +164,7 @@ def test_a_run_tells_its_end_first(helmi: Removal, monkeypatch):  # noqa: F811
         meanwhile.append(helmi.places())
 
     monkeypatch.setattr(JobRuns, "_report", report)
-    chats = SimpleNamespace(current=larch.user, access_problem=lambda _: "")
+    chats = SimpleNamespace(current=larch.user, _ends=None)
     with larch.user.local("cli"):
         runs = JobRuns(larch.kernel, larch.sessions, chats)
         run = JobRun(run_id="run-" + "1" * 40, job_id="job-noon", started_at=datetime.now(UTC), outcome="running")
