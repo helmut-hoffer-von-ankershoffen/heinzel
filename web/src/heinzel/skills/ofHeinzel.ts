@@ -53,9 +53,15 @@ export function waitingOf(skills: readonly SkillRow[], asks: readonly HeinzelAsk
 export const usableOf = (skills: readonly SkillRow[], sessionId: string): SkillRow[] =>
   skills.filter((skill) => skill.state === "on" && !userOf(skill, sessionId)?.off);
 
-/** The newest of these that a Heinzel wrote in the last days, in words; empty without one. */
+const NEWEST = {
+  new: ["skills.row.new", "skills.of.new"],
+  changed: ["skills.of.changedIt", "skills.of.changed"],
+} as const;
+
+/** The newest of these that a Heinzel wrote in the last days, in words; empty without one. A line with only one skill
+ * has named it already. */
 function latest(
-  key: "skills.of.new" | "skills.of.changed",
+  what: keyof typeof NEWEST,
   skills: readonly SkillRow[],
   versionOf: (skill: SkillRow) => Told | null,
   zone: string | undefined,
@@ -66,7 +72,9 @@ function latest(
       return version?.by.heinzel && fresh(version.at) ? [{ skill, at: version.at }] : [];
     })
     .sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
-  return first ? t(key, { when: dayWords(first.at, zone), skill: seen(first.skill.title) }) : "";
+  if (!first) return "";
+  const [alone, named] = NEWEST[what];
+  return t(skills.length === 1 ? alone : named, { when: dayWords(first.at, zone), skill: seen(first.skill.title) });
 }
 
 /** A version as far as hz tells it: an older one knows who wrote it and when, and no more. */
@@ -99,6 +107,6 @@ export function closedWords(
   const ending =
     waits > 0
       ? t(waits === 1 ? "skills.of.waits.one" : "skills.of.waits.more", { count: waits })
-      : latest("skills.of.new", usable, madeOf, zone) || latest("skills.of.changed", usable, changedOf, zone);
+      : latest("new", usable, madeOf, zone) || latest("changed", usable, changedOf, zone);
   return [says, ending].filter(Boolean).join(" · ");
 }

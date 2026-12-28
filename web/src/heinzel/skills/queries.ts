@@ -68,6 +68,18 @@ export const undoOf = (skill: SkillRow | Skill): Press => ({
   version: skill.now ? skill.version : undefined,
 });
 
+/** Whether there is a change left to take back, by the rule of `SkillShelf.undo`: what was taken back already does not
+ * count, and what comes before the first version is the trash, which has a button of its own. */
+export function canUndo(skill: SkillRow | Skill): boolean {
+  const known = "versions" in skill ? skill.versions : [skill.now, skill.made];
+  let at = skill.version;
+  for (;;) {
+    const undoes = known.find((one) => one?.number === at)?.undoes;
+    if (!undoes) return at > 1;
+    at = undoes - 1;
+  }
+}
+
 async function send(name: string, press: Press): Promise<Skill> {
   switch (press.do) {
     case "undo": {

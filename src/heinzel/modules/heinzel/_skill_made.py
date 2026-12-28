@@ -4,11 +4,18 @@ A version keeps where the person said what it rests on, never their words. The a
 of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_tools",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 import contextlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._crew_tools import own_words
 from heinzel.modules.heinzel._session_crud import history_cursor_before
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
@@ -33,7 +40,10 @@ class Places:
         """A version without its text, with the way into the chat it came from; no way where there is none."""
         session, seq = self._place(kept)
         cursor = self._cursor(session, seq) if seq else None
-        return kept.seen().model_copy(update={"session": session if cursor else "", "cursor": cursor})
+        if cursor is None:
+            return kept.seen()
+        yours = bool(own_words(self._events(session)[seq - 1], "yours"))
+        return kept.seen().model_copy(update={"session": session, "cursor": cursor, "yours": yours})
 
     def _place(self, kept: "Kept") -> tuple[str, int]:
         """The first message of the person it rests on, else the one it answered, else the report of the run."""

@@ -53,6 +53,7 @@ const version = (number: number, what: string) => ({
   yes: false,
   session: "",
   cursor: null,
+  yours: false,
 });
 
 const skill = (more: Partial<Skill> = {}): Skill => ({
@@ -73,7 +74,8 @@ const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
 /** A version as an hz that notes the maker tells it; without a Heinzel its person wrote it. */
 const told = (number: number, heinzel: string | null, name: string, days: number): SkillVersion => ({
   ...{ number, what: number === 1 ? "made" : "changed", why: "", undoes: null, after_reading: false },
-  ...{ by: { heinzel, name, turn: "", through: [] }, at: ago(days), how: "", yes: false, session: "", cursor: null },
+  ...{ by: { heinzel, name, turn: "", through: [] }, at: ago(days), how: "", yes: false },
+  ...{ session: "", cursor: null, yours: false },
 });
 
 const list = (...skills: SkillRow[]): List => ({ skills, folder: "/made-up/Skills", problems: [], learns: "on" });
@@ -166,8 +168,10 @@ it("says on its page who made a skill, whose idea each version was and where it 
     how: "own" as const,
     session: pip,
     cursor: "m4",
+    yours: true,
   };
-  const now = told(2, null, "", 1);
+  // A place where the person said nothing is not told as said.
+  const now = { ...told(2, null, "", 1), session: pip, cursor: "m9" };
   const { calls, router, container } = open("/heinzel/skill/water-the-plants", {
     "/api/heinzel/skill": skill({ made, now, by: now.by, at: now.at, versions: [now, made] }),
     "/api/heinzel/skill-undo": { status: 409, body: { error: "Another version counts by now" } },
@@ -181,6 +185,7 @@ it("says on its page who made a skill, whose idea each version was and where it 
   const [press] = posted(calls, "/heinzel/skill-undo");
   expect(await press?.json()).toEqual({ name: "water-the-plants", version: 2 });
   expect(screen.getAllByRole("button", { name: /^Where it was said/ })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Where it came from: Version 2" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Where it was said: Version 1" }));
   expect(router.state.location.search).toBe(`?chat=${pip}`);
   expect(router.state.location.state).toMatchObject({ conversationJump: { sessionId: pip, cursor: "m4" } });
@@ -265,6 +270,24 @@ it("lets one that lies in the folder in only with a yes to its text", async () =
   expect(await press?.json()).toEqual({ name: "water-the-plants", saw: "p1" });
 });
 
+it("has no undo on its page once only the first version is left", async () => {
+  // 4 was taken back, and 3 had taken back 2: before them there is only the first.
+  const versions = [
+    { ...version(5, "undone"), undoes: 4 },
+    version(4, "changed"),
+    { ...version(3, "undone"), undoes: 2 },
+    version(2, "changed"),
+    version(1, "made"),
+  ];
+  open("/heinzel/skill/water-the-plants", { "/api/heinzel/skill": skill({ version: 5, versions }) });
+  expect(await screen.findByRole("button", { name: "Put in the trash" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo the last change" })).toBeNull();
+  cleanup();
+  const again = versions.slice(1);
+  open("/heinzel/skill/water-the-plants", { "/api/heinzel/skill": skill({ version: 4, versions: again }) });
+  expect(await screen.findByRole("button", { name: "Undo the last change" })).toBeVisible();
+});
+
 it("asks for a skill with all of it on the card, and says what it asks for", async () => {
   const wanted = {
     did: "new" as const,
@@ -296,6 +319,21 @@ it("asks for a skill with all of it on the card, and says what it asks for", asy
   expect(
     await screen.findByText("Done. You find it inside Pip, under Customize, and on the page Skills."),
   ).toBeVisible();
+});
+
+it("says after a yes to the trash that it is there, and not where to find it", async () => {
+  let now = heinzelJobs({ asks: [card("retire", "bake")] });
+  mockApi({
+    "/api/heinzel/jobs": () => now,
+    "/api/heinzel/answer-ask": () => {
+      now = heinzelJobs();
+      return now;
+    },
+  });
+  renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
+  expect(await screen.findByText("Done. It is in the trash for 30 days.")).toBeVisible();
+  expect(screen.queryByText(/You find it/)).toBeNull();
 });
 
 // The skills of one Heinzel, behind their line in "Inside NAME".
@@ -380,10 +418,12 @@ describe("the closed line of a Heinzel's skills", () => {
       [],
     ],
     [
-      "Pip can use 1 skill: Pack · changed yesterday: Pack",
+      "Pip can use 1 skill: Pack · changed yesterday",
       [of("Pack", [told(1, pip, "Pip", 30), told(2, other, "Nele", 1)])],
       [],
     ],
+    // The only one is named once.
+    ["Pip can use 1 skill: Bake · new yesterday", [mine("Bake", 1)], []],
     // Only for a week, and only what a Heinzel wrote.
     ["Pip can use 1 skill: Bake", [mine("Bake", 7.1)], []],
     ["Pip can use 1 skill: Bake", [of("Bake", [told(1, null, "", 1)])], []],
@@ -523,7 +563,7 @@ describe("the open skills of a Heinzel", () => {
   });
 
   it("leads to the place in the chat where it was said, in this one or in another Heinzel's", async () => {
-    const at = (session: string, cursor: string) => ({ session, cursor });
+    const at = (session: string, cursor: string) => ({ session, cursor, yours: true });
     const { router, left } = line(
       list(
         of("Bake", [{ ...told(1, pip, "Pip", 30), ...at(pip, "m4") }, told(2, null, "", 20)]),
@@ -540,6 +580,74 @@ describe("the open skills of a Heinzel", () => {
     await userEvent.click(screen.getByRole("button", { name: "In Nele's chat" }));
     expect(router.state.location.state).toMatchObject({ conversationJump: { sessionId: other, cursor: "m7" } });
     expect(left).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not say that the person said it where hz has only the answer or the report of a run", async () => {
+    const place = { session: pip, cursor: "m4", yours: false };
+    const { router } = line(list(of("Bake", [{ ...told(1, pip, "Pip", 30), ...place }])));
+    await unfold("Bake");
+    expect(screen.queryByText(/said/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Where it came from" }));
+    expect(router.state.location.state).toMatchObject({ conversationJump: { sessionId: pip, cursor: "m4" } });
+  });
+
+  it("has no undo once only the first version is left, and keeps the keyboard in the row", async () => {
+    const [first, second] = [told(1, pip, "Pip", 30), told(2, pip, "Pip", 20)];
+    const third = { ...told(3, null, "", 0), what: "undone", undoes: 2 };
+    let versions = [first, second];
+    line({
+      "/api/heinzel/skills": () => list(of("Bake", versions)),
+      "/api/heinzel/skill-undo": () => {
+        versions = [first, second, third];
+        return skill({ name: "bake", version: 3, now: third, made: first, versions: [third, second, first] });
+      },
+    });
+    await unfold("Bake");
+    await userEvent.click(screen.getByRole("button", { name: "Undo the last change" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo the last change" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Bake/ })).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Put in the trash" })).toBeVisible();
+    cleanup();
+    line(list(of("Bake", versions)));
+    await unfold("Bake");
+    expect(screen.queryByRole("button", { name: "Undo the last change" })).toBeNull();
+  });
+
+  it("says so when an undo ends in the trash, with the way back, and keeps the keyboard in the row", async () => {
+    // 4 was taken back, and 3 had taken back 2: the list tells only the first and the newest.
+    const versions = [told(1, pip, "Pip", 30), { ...told(5, null, "", 0), what: "undone", undoes: 4 }];
+    let there = true;
+    line({
+      "/api/heinzel/skills": () => (there ? list(of("Bake", versions)) : list()),
+      "/api/heinzel/skill-undo": () => {
+        there = false;
+        return skill({ name: "bake", state: "retired", version: 5 });
+      },
+    });
+    await unfold("Bake");
+    await userEvent.click(screen.getByRole("button", { name: "Undo the last change" }));
+    expect(await screen.findByText("In the trash.")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Pip has no skill yet" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Bring it back" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Bake/ })).toHaveFocus());
+  });
+
+  it("keeps the way back where the person's own folder has one of the same name", async () => {
+    const own = row({ name: "bake", title: "Bake", comes_with: "personal", at: null });
+    let there = true;
+    line({
+      // hz's own one hides the other while it counts.
+      "/api/heinzel/skills": () => list(there ? mine("Bake") : own),
+      "/api/heinzel/skill-retire": () => {
+        there = false;
+        return skill({ name: "bake", state: "retired" });
+      },
+    });
+    await unfold("Bake");
+    await userEvent.click(screen.getByRole("button", { name: "Put in the trash" }));
+    expect(await screen.findByText(/From your own skill folder/)).toBeVisible();
+    expect(screen.getByText("In the trash.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Bring it back" })).toBeVisible();
   });
 
   it("takes back the version on the screen, and shows why hz refused", async () => {

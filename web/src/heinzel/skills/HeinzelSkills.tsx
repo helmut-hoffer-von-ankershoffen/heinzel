@@ -77,7 +77,7 @@ export function HeinzelSkills({
   };
   const waiting = waitingOf(skills, asks);
   const on = skills.filter(({ state }) => state === "on");
-  const names = new Set(on.map((skill) => skill.name));
+  const names = new Set(on.filter((skill) => !skill.comes_with).map((skill) => skill.name));
   const away = Object.values(kept).flatMap(({ skill }) => (names.has(skill.name) ? [] : [skill]));
   const shown = [...on, ...away].sort(byChange);
   return (

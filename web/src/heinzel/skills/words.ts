@@ -41,6 +41,10 @@ export const didWords = (what: string): string => {
 /** Who wrote something: a Heinzel by its name, or you. */
 export const writer = (by: Skill["by"]): string => (by.heinzel ? by.name : t("skills.you"));
 
+/** What leads to the place a version came from: said by the person, or only where it came up, as in a run. */
+export const placeWords = ({ yours }: Partial<SkillVersion>, said: "skills.said.here" | "skills.said.page"): string =>
+  t(yours ? said : "skills.said.from");
+
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 

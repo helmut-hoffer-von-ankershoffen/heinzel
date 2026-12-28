@@ -53,7 +53,9 @@ const doneWith = (ask: HeinzelAsk) =>
           : ask.wake
             ? "own.ask.done"
             : ask.skill
-              ? "skills.ask.done"
+              ? ask.skill.did === "retire"
+                ? "skills.ask.gone"
+                : "skills.ask.done"
               : "jobs.may.done";
 
 /** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */

@@ -28765,6 +28765,12 @@ export interface components {
              * @default false
              */
             yes: boolean;
+            /**
+             * Yours
+             * @description Whether you wrote what stands at that place; else it is an answer, a report or another's words.
+             * @default false
+             */
+            yours: boolean;
         };
         /**
          * SkillView

@@ -34397,6 +34397,12 @@
             "description": "Whether it counts because you said yes on a card.",
             "title": "Yes",
             "type": "boolean"
+          },
+          "yours": {
+            "default": false,
+            "description": "Whether you wrote what stands at that place; else it is an answer, a report or another's words.",
+            "title": "Yours",
+            "type": "boolean"
           }
         },
         "required": [

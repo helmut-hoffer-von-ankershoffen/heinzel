@@ -14,8 +14,16 @@ import { useCalendarZone } from "@/layout/agenda";
 import { cn } from "@/lib/utils";
 import type { Leave } from "./HeinzelSkills";
 import { changedOf, fresh, type Group, madeOf, makerOf, type Told, userOf } from "./ofHeinzel";
-import { type SkillRow, type SkillUser, type SkillVersion, undoOf, usePressSkill } from "./queries";
-import { comesWords, dayWords, ideaWords, writer } from "./words";
+import {
+  canUndo,
+  type Press,
+  type SkillRow,
+  type SkillUser,
+  type SkillVersion,
+  undoOf,
+  usePressSkill,
+} from "./queries";
+import { comesWords, dayWords, ideaWords, placeWords, writer } from "./words";
 
 /** At most two facts under its name: whose it is where the heading doesn't say it, then what is most worth knowing. */
 function factsOf(skill: SkillRow, group: Group, user: SkillUser | undefined, name: string, zone: string | undefined) {
@@ -61,17 +69,17 @@ function Story({ told, changed, brought }: { told: Told; changed: boolean; broug
   );
 }
 
-/** The way to the words it rests on; only where hz knows the place. */
+/** The way to what it rests on; only where hz knows the place. */
 function Said({ version, sessionId, leave }: { version: SkillVersion; sessionId: string; leave: Leave }) {
   const { session = "", cursor, by } = version;
   const openAt = useOpenChatAt(session);
   if (!session || !cursor) return null;
   const words =
     session === sessionId
-      ? t("skills.said.here")
+      ? placeWords(version, "skills.said.here")
       : session === by.heinzel && by.name
         ? t("skills.said.other", { name: seen(by.name) })
-        : t("skills.said.page");
+        : placeWords(version, "skills.said.page");
   return (
     <Button type="button" variant="ghost" className="-ml-3 min-h-11" onClick={leave(() => openAt(cursor))}>
       <MessageSquare aria-hidden />
@@ -99,6 +107,9 @@ type Props = {
   onChange: () => void;
 };
 
+/** The presses after which its row may stand elsewhere, or lose the pressed button. */
+type Move = Extract<Press, { do: "retire" | "bring-back" | "undo" }>;
+
 /** Why hz refused the last press, where that press is. */
 const Refused = ({ press }: { press: ReturnType<typeof usePressSkill> }) =>
   press.isError && <p role="alert">{reasonOf(press.error)}</p>;
@@ -112,17 +123,17 @@ function Opened({
   onRead,
   onChange,
   press,
-  onRetire,
-  onBack,
+  onMove,
 }: Omit<Props, "group" | "onGone"> & {
   press: ReturnType<typeof usePressSkill>;
-  onRetire: () => void;
-  onBack: () => void;
+  onMove: (press: Move) => void;
 }) {
   const user = userOf(skill, sessionId);
   const [made, changed] = [madeOf(skill), changedOf(skill)];
   const said = [skill.now, skill.made].find((version) => version?.cursor);
   const busy = press.isPending;
+  // The answer to a press is there before the list is read again.
+  const newest = press.data && press.data.version >= skill.version ? press.data : skill;
   if (skill.comes_with) return <p>{seen(skill.description)}</p>;
   return (
     <>
@@ -134,7 +145,7 @@ function Opened({
       {gone ? (
         <div className="flex flex-wrap items-center gap-3">
           <p role="status">{t("skills.open.gone")}</p>
-          <Button type="button" className="min-h-11" disabled={busy} onClick={onBack}>
+          <Button type="button" className="min-h-11" disabled={busy} onClick={() => onMove({ do: "bring-back" })}>
             <Undo2 aria-hidden />
             {t("skills.bringBack")}
           </Button>
@@ -150,18 +161,13 @@ function Opened({
               <MessageCircle aria-hidden />
               {t("skills.open.change")}
             </Button>
-            {skill.version > 1 && (
-              <Button
-                type="button"
-                className="min-h-11"
-                disabled={busy}
-                onClick={() => press.mutate({ name: skill.name, press: undoOf(skill) })}
-              >
+            {canUndo(newest) && (
+              <Button type="button" className="min-h-11" disabled={busy} onClick={() => onMove(undoOf(skill))}>
                 <Undo2 aria-hidden />
                 {t("skills.undo")}
               </Button>
             )}
-            <Button type="button" className="min-h-11" disabled={busy} onClick={onRetire}>
+            <Button type="button" className="min-h-11" disabled={busy} onClick={() => onMove({ do: "retire" })}>
               <Trash2 aria-hidden />
               {t("skills.retire")}
             </Button>
@@ -185,12 +191,13 @@ export function OneSkill({ group, onGone, ...props }: Props) {
   const off = user?.off ?? false;
   const switched = press.isError && press.variables.press.do === "switch";
   /** The pressed button goes away with it: the keyboard stays in this row. */
-  const move = (what: "retire" | "bring-back") =>
+  const move = (what: Move) =>
     press.mutate(
-      { name: skill.name, press: { do: what } },
+      { name: skill.name, press: what },
       {
-        onSuccess: () => {
-          onGone(what === "retire");
+        onSuccess: ({ state }) => {
+          // An undo can end there too: before the first version there is none.
+          onGone(state === "retired");
           keepFocus(title.current);
         },
       },
@@ -237,7 +244,7 @@ export function OneSkill({ group, onGone, ...props }: Props) {
         </div>
       )}
       <div id={id} hidden={!open} className="flex flex-col items-start gap-3 px-3 pt-1 pb-4 [overflow-wrap:anywhere]">
-        {open && <Opened {...props} press={press} onRetire={() => move("retire")} onBack={() => move("bring-back")} />}
+        {open && <Opened {...props} press={press} onMove={move} />}
       </div>
     </li>
   );

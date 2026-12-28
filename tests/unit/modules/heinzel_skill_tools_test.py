@@ -348,6 +348,21 @@ def test_a_run_only_suggests(chats, shelf):
     assert "Water all of it" in ask.skill.text
 
 
+def test_only_the_place_of_a_message_of_the_person_is_told_as_theirs(chats, shelf):
+    helmi = chats.new("Helmi")
+    chats.say(helmi, REMEMBER, NEW)
+    made = shown(chats.crud, shelf, shelf.named("water-the-plants")).made
+    assert (made.session, made.cursor is not None, made.yours) == (helmi, True, True)
+    # A run has only its own report, or what hz told it: the person said nothing there.
+    life = Life(chats.kernel)
+    life.steps = [DRY]
+    life.run(_job(skill="water-the-plants"))
+    [ask] = open_skill_asks(life.crud, life.session)
+    assert answer_skill(chats.kernel, life.crud, life.session, ask.ask_id, ask.digest, yes=True)
+    now = shown(life.crud, shelf, shelf.named("water-the-plants")).now
+    assert (now.number, now.session, now.cursor is not None, now.yours) == (2, life.session, True, False)
+
+
 def test_a_job_gets_its_skill_in_the_talk(chats, shelf):
     helmi = chats.new("Helmi")
     shelf.make(NoteBy(), "water-the-plants", ABOUT, STEPS)
