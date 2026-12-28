@@ -31,6 +31,7 @@ that are gone, here and in the notices' ledger.
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._picture_text",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_pace",

@@ -69,14 +69,12 @@ def test_the_answer_has_every_picture_with_its_source_and_they_stay(house, web):
 
 def test_whoever_sees_no_pictures_gets_the_words_and_the_link(house):
     says(house, "Show me a robin.", "asked", pictures("Robin"))
-    message = answer_of(house)
-    assert "picture:f-" in message.text
-    for read in (
-        for_its_reader(house.crud, house.session, [message])[0],
-        for_an_agent(house.crud, house.session, [message])[0],
-    ):
-        assert "picture:f-" not in read.text
-        assert f"({PAGES}/File:Robin.jpg)" in read.text
+    events, asked = journal(house), (house.crud, house.session)
+    reply = [each for each in events if each.kind == "message.replied"][-1:]
+    assert "picture:f-" in answer_of(house).text
+    for read in (for_its_reader(*asked, events, reply), for_an_agent(*asked, events, reply)):
+        assert "picture:f-" not in read[0].text
+        assert f"({PAGES}/File:Robin.jpg)" in read[0].text
 
 
 def test_what_can_not_be_had_is_told_in_a_few_words(house, web):

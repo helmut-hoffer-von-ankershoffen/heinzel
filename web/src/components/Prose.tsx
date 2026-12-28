@@ -472,6 +472,14 @@ function AnswerLinkToBe({ href = "", children }: { href?: string; children?: Rea
   );
 }
 
+/** The line below a picture in an answer: the site it is from, as a link in the text. */
+export const PictureSource = ({ href, label, children }: { href: string; label: string; children: string }) => (
+  <Outside href={href} label={label} className="underline hover:text-foreground">
+    {children}
+    <Leaves />
+  </Outside>
+);
+
 /** What an answer draws in place of a fenced block that names it, such as `chart`; `null`: it is only text after all. */
 export type Fences = Readonly<Record<string, (props: { text: string; state: ProseState }) => ReactNode>>;
 

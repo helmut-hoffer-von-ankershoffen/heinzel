@@ -1,10 +1,10 @@
 // A picture from the web in an answer, as hz keeps it with the chat (ADR 0257). It comes from hz alone: the browser never
 // asks the site it is from. Its place is as large as the picture will be before it is there, so nothing below it moves.
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
 import { type CSSProperties, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { PictureSource } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -107,15 +107,8 @@ export function Picture({
 
 export function From({ source }: { source: URL }) {
   return (
-    <a
-      href={source.href}
-      target="_blank"
-      rel="noreferrer noopener"
-      aria-label={t("answer.picture.from", { site: siteOf(source) })}
-      className="underline hover:text-foreground"
-    >
+    <PictureSource href={source.href} label={t("answer.picture.from", { site: siteOf(source) })}>
       {siteOf(source)}
-      <ExternalLink aria-hidden className="ml-0.5 inline size-3 align-baseline" />
-    </a>
+    </PictureSource>
   );
 }

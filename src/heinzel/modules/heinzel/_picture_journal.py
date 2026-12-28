@@ -6,6 +6,11 @@ no answer goes after 30 days. So they are there after a reload, on another devic
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._thing_models",
+]
+
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path

@@ -12,6 +12,8 @@ from heinzel.spec._outside_files import ID
 
 MOST: Final = 20
 """How many pictures one answer shows."""
+MOST_OF_ONE: Final = 6
+"""And how many of them are of one thing."""
 
 
 class WebPicture(BaseModel):
@@ -33,4 +35,4 @@ class PictureView(WebPicture):
     bytes: int = Field(ge=0, description="How large it is.")
 
 
-__all__ = ["MOST", "PictureView", "WebPicture"]
+__all__ = ["MOST", "MOST_OF_ONE", "PictureView", "WebPicture"]

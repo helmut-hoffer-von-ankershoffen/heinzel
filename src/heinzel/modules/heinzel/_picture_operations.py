@@ -8,7 +8,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._picture_journal",
+    "heinzel.modules.heinzel._picture_models",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._thing_models",
 ]
 
 import base64

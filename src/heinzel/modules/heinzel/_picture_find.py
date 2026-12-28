@@ -43,7 +43,6 @@ EDGE: Final = 1_280
 """The longer side of the picture hz keeps, in pixels: large enough for a tap, and about 200 KB."""
 SECONDS: Final = 25.0
 """After so long hz begins no new look; the answer goes on with what came."""
-MOST_OF_ONE: Final = 6
 AT_ONCE: Final = 6
 _PAGE: Final = Room(3 * 1024 * 1024, 12.0)
 _PICTURE: Final = Room(
@@ -394,4 +393,4 @@ def _drawn(wanted: Wanted, candidate: Candidate, raw: bytes) -> Picture | str:
     return Picture(wanted, drawn.jpeg, drawn.width, drawn.height, candidate)
 
 
-__all__ = ["EDGE", "MOST_OF_ONE", "Candidate", "Finder", "Get", "Missing", "Picture", "Wanted", "kind_of", "plain"]
+__all__ = ["EDGE", "Candidate", "Finder", "Get", "Missing", "Picture", "Wanted", "kind_of", "plain"]
