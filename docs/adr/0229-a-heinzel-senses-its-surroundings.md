@@ -43,12 +43,11 @@ Chosen option: **a sheet kept ready, told by its differences**.
    on connected Macs; its person's name, role and team, and the device they write from; the part of the day, the weather,
    the degrees and the town when a plugin tells them; the net, the power and the limit of its day.
 2. Its person's email address isn't told, nor any address: the town is the closest it gets.
-3. **That it is a Heinzelmännchen** stands first among its rules, in at most 90 words, in English or German by how the
-   talk began. A plugin can add the world its person's work belongs to (`@module.world`, at most 120 words).
-   Behind the old tale stands the true origin, for every Heinzel of everybody: that it is the AI version of those
-   helpers, who created hz and what else that person created (`_who_made_it.py`, at most 90 words). A job, which has no
-   use for the whole tale, hears this part, too. A Heinzel whose person has that name in their own settings hears that
-   it talks with its creator; that gives no right.
+3. **That it is a Heinzelmännchen** stands first among its rules, in English or German by how the talk began: one story
+   of at most 170 words, for every Heinzel of everybody, from the old tale of Cologne to its AI version of today, who
+   created hz and what else that person created (`_who_it_is.py`). Jobs hear it, too. A Heinzel whose person has that
+   name in their own settings hears that it talks with its creator (`_who_made_it.py`); that gives no right. A plugin
+   can add the world its person's work belongs to (`@module.world`, at most 120 words).
 
 **When it hears of it**
 

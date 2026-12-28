@@ -11,7 +11,7 @@ from heinzel.modules.heinzel import _senses
 from heinzel.modules.heinzel._answer_words import ANSWERING
 from heinzel.modules.heinzel._senses import WORLD, Sheet, worlds_told
 from heinzel.modules.heinzel._who_it_is import WHO, rules_of
-from heinzel.modules.heinzel._who_made_it import CREATOR, CREATOR_HERE, ORIGIN, origin_told
+from heinzel.modules.heinzel._who_made_it import CREATOR, CREATOR_HERE, creator_here
 from tests.unit.modules.long_turn_test import desk, size  # noqa: F401
 from tests.unit.modules.turn_summary_test import talk  # noqa: F401
 from tests.unit.modules.turn_talk_test import lines
@@ -25,13 +25,22 @@ BIRCHWOOD = World(
 )
 
 
+MADE = ("(hz)", "(sm)", "(hm)", "Hard Felt", "Latent Heinzels", "Heinzelmännchen")
+
+
 @pytest.mark.parametrize("language", list(WHO))
-def test_it_knows_the_tale_in_at_most_ninety_words_and_keeps_it_to_itself(language: str) -> None:
+def test_it_knows_its_whole_story_in_at_most_170_words_and_keeps_it_to_itself(language: str) -> None:
     said = WHO[language]
-    assert len(said.split()) <= 90
-    assert "Heinzelmännchen" in said
-    assert ("unasked" if language == "English" else "ungefragt") in said
-    assert (" AI" if language == "English" else " KI") in said
+    assert len(said.split()) <= 170
+    city, back, unasked, ai = (
+        ("Cologne", "Today they are back, as AI", "unasked", "you are an AI")
+        if language == "English"
+        else ("Köln", "Heute sind sie zurück, als KI", "ungefragt", "du eine KI bist")
+    )
+    # one story: the helpers of old, their AI version, who created it, and what it says of itself
+    order = [said.index(each) for each in (city, back, CREATOR, unasked, ai)]
+    assert order == sorted(order)
+    assert all(made in said for made in MADE)
 
 
 @pytest.mark.parametrize(
@@ -51,26 +60,18 @@ def of_person(name: str | None) -> SimpleNamespace:
 
 
 @pytest.mark.parametrize("language", ["English", "German", "French", ""])
-def test_everybodys_heinzel_knows_who_created_it_and_what_else(language: str) -> None:
-    for person in ("Ada Lovelace", None):
-        said = origin_told(of_person(person), language)
-        assert said == ORIGIN.get(language, ORIGIN["English"]) == origin_told(None, language)
-        assert len(said.split()) <= 90
-        assert "Cologne" in said or "Köln" in said
-        for made in (CREATOR, "(hz)", "(sm)", "(hm)", "Hard Felt", "Latent Heinzels", "Heinzelmännchen"):
-            assert made in said
-
-
-@pytest.mark.parametrize("language", list(ORIGIN))
-def test_the_creator_is_known_by_the_name_in_their_own_settings(language: str) -> None:
+def test_the_creator_is_known_by_the_name_in_their_own_settings_and_nobody_else(language: str) -> None:
     for name in (CREATOR, f"  {CREATOR.upper()} "):
-        assert origin_told(of_person(name), language) == ORIGIN[language] + CREATOR_HERE[language]
+        assert creator_here(of_person(name), language) == CREATOR_HERE.get(language, CREATOR_HERE["English"])
+    for name in ("Ada Lovelace", None):
+        assert creator_here(of_person(name), language) == ""
+    assert creator_here(None, language) == ""
 
 
 @pytest.mark.usefixtures("no_disk_waits")
-def test_every_talk_hears_the_origin_among_its_rules(talk: SimpleNamespace) -> None:  # noqa: F811
+def test_every_talk_hears_the_story_among_its_rules(talk: SimpleNamespace) -> None:  # noqa: F811
     talk.turn(1)
-    assert WHO["English"] + ANSWERING + ORIGIN["English"] in str(talk.asked[-1].instructions)
+    assert WHO["English"] + ANSWERING in str(talk.asked[-1].instructions)
 
 
 @pytest.mark.parametrize(
