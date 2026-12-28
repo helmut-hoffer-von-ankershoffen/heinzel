@@ -50,7 +50,9 @@ Chosen option: **a task with a record and a run of its own**.
    over an owner-only socket to the hz that runs. Over HTTP the same tools stand beside the others. A token that only
    reads may find and look. A tool refuses an argument it does not know. Half of the places on the socket are kept for
    calls that do not wait. An agent with only a shell has `hz heinzel task-give`, `task-say` and `task-wait`, which go
-   the same way; `task-wait` ends when the task is over or wants something, and carries on over a restart of hz.
+   the same way; `task-wait` ends when the task is over or wants something, and carries on over a restart of hz. A
+   task goes to a Heinzel by its name. A program that knows the id of its chat may give that instead, for two Heinzels
+   may have the same name; no agent is told an id.
 
 **Who asks**
 

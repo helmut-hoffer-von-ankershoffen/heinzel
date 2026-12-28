@@ -406,6 +406,9 @@ hz heinzel task-wait <task-id> --named "Claude Code" --program claude-code --jso
 hz heinzel task-say <task-id> "The one in front of the house" --named "Claude Code" --program claude-code --json
 ```
 
+If two of your Heinzels have the same name, `--to` also takes the id of a chat, which stands in its address
+(`?chat=hz-...`).
+
 `task-wait` ends with 0 when the task is done, with 1 when it failed, was declined or stopped, with 2 when it asks the agent
 something or needs you, and with 75 when its time is over (`--most`, in seconds).
 

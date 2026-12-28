@@ -167,6 +167,8 @@ class OutsideDesk:
         if not living:
             msg = "There is no Heinzel here yet; the person makes the first one in hz"
             raise HeinzelError(msg)
+        if (by_id := next((each for each in living if each.session == asked.to), None)) is not None:
+            return by_id.session, others.heard_name(by_id)  # two of them may have the same name
         if wanted := _plain(asked.to):
             named = [each for each in living if _plain(others.heard_name(each)) == wanted]
             if len(named) == 1:
