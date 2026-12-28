@@ -186,6 +186,10 @@ _BY_ITSELF: Final = (
 """Not among the words of the tool where the person wants no skill made by itself, nor in a run."""
 
 
+_THE_WORK: Final = "Now the work itself: if this message is about something you made, give it anew, whole and right."
+"""After an idea of its own, for the person wrote about their work and not about a skill."""
+
+
 def _in_a_talk() -> dict[str, JsonValue]:
     """What only a talk with the person can say about a skill."""
     return {
@@ -194,7 +198,8 @@ def _in_a_talk() -> dict[str, JsonValue]:
             "items": {"type": "string", "maxLength": _PIECE},
             "minItems": 1,
             "maxItems": 3,
-            "description": "For an idea of your own: what they said that it rests on, letter for letter.",
+            "description": "For an idea of your own: what they said that it rests on, letter for letter. If they "
+            "said the steps or the corrections in several messages, a piece from each of up to three.",
         },
         "on_my_own": {
             "type": "string",
@@ -746,7 +751,8 @@ class SkillKit:
         self.did[known.id] = (before if before in _NEW and did in {"change", "renamed"} else line, known)
         kind = "undone" if undoes else "change" if did == "renamed" else did
         says = self.turn.says_undo if self.turn.wrote(Did(known, kind, was), how) else self.turn.says
-        return f"Done, and it counts at once. {' '.join(self.said())} {says}".strip()
+        own = f" {_THE_WORK}" if how == "own" else ""
+        return f"Done, and it counts at once. {' '.join(self.said())} {says}{own}".strip()
 
     def _line(self, which: str, known: Known | None = None) -> str:
         says = _LINES.get(self.turn.language(), _LINES[""])
