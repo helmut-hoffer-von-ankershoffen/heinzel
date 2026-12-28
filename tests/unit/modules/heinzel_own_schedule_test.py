@@ -14,8 +14,9 @@ from heinzel import CallIdentity, HeinzelError, JobInactive, NothingDue
 from heinzel.kernel import DaemonAttestation
 from heinzel.modules.heinzel import _job_runs, _own_standing, _two_places, _web_fetch
 from heinzel.modules.heinzel._about_itself import about_itself
+from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._job_models import JobRun, JobWhen
-from heinzel.modules.heinzel._job_records import RESTORED, RETIRED
+from heinzel.modules.heinzel._job_records import REMOVED, RESTORED, RETIRED
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import A_DAY, MAX_OWN, OwnEntry, OwnPause, OwnWhen
@@ -203,6 +204,32 @@ def test_a_job_saved_for_an_outside_agent_is_not_told_where_the_person_is(house,
         house.job()
     house.runs.now(house.session, "blog", wait=True)
     assert ("Lisbon" in house.prompts[-1]) is not outside
+
+
+def test_a_job_made_anew_under_its_old_title_has_no_mark_of_the_one_before(house):
+    """A run of the one before keeps the mark it began with."""
+
+    def marked() -> bool:
+        return set_from_outside(house.crud, house.session, "blog")
+
+    with asking(Asker(outside=True)):
+        house.job()
+    turn = interactive_turn_id(house.runs.now(house.session, "blog", wait=True).run_id)
+    house.journal.change(house.session, "blog", REMOVED)
+    assert marked()  # nothing stands anew: a run that removed its own job still goes on
+    house.job(task="Something else.")
+    assert not marked()
+    assert led_from_outside(house.crud, house.session, turn)
+
+
+def test_an_undo_of_the_removal_brings_the_mark_back(house):
+    with asking(Asker(outside=True)):
+        house.job()
+    house.journal.change(house.session, "blog", REMOVED)
+    undo = Changes(house.crud, house.session)
+    undo.undo(undo.seen().changes[0].change_id, [])
+    assert [each.job.job_id for each in house.journal.jobs(house.session)] == ["blog"]
+    assert set_from_outside(house.crud, house.session, "blog")
 
 
 def test_it_wakes_a_heinzel_that_has_no_job(house):

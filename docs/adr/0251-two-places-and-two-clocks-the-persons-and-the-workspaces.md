@@ -84,6 +84,7 @@ Chosen option: **both places, each from its own device, the person's bound to th
     a command that it had started for somebody outside or that read something from outside. What goes back to such an
     agent gets the mark where messages are written, not where each kind of them is made. A job or a time of its own that
     a Heinzel sets or changes in such a turn keeps the mark too, whoever changes it later, and its runs hear no place.
+    Only one that was removed and made anew begins without it; an Undo that brings old words back brings it back too.
     What waits on a card and the person approves is theirs and has no mark, unless the job had it before.
 
 **Times**
