@@ -140,8 +140,9 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
   const [save, undo, take] = [useSaveProfile(), useUndoProfile(), useTakeFile()];
   const dirty = draft.text.trim() !== draft.began.trim();
   if (!dirty && draft.version !== now.version) setDraft(from(now));
-  const elsewhere = dirty && draft.version !== now.version;
   const busy = save.isPending || undo.isPending || take.isPending;
+  // While a press of this page is on its way, the new version is its own.
+  const elsewhere = dirty && !busy && draft.version !== now.version;
   const letters = lettersOf(draft.text);
   const over = letters - now.most;
   // Words nobody has saved yet hold off the reload an automatic update needs, and ask before another page opens.
@@ -159,8 +160,9 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
     setDraft((one) => ({ ...one, text, over: version }));
     field.current?.focus();
   };
+  /** What was typed while the press was on its way stays, over the text as it is now. */
   const settled = (words: MessageKey) => (then: ProfileView) => {
-    setDraft(from(then));
+    setDraft((one) => (one.text === draft.text ? from(then) : { ...from(then), text: one.text }));
     setSaid(words);
   };
   const send = () => save.mutate({ text: draft.text, version: draft.over }, { onSuccess: settled("mine.saved") });

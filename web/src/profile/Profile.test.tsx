@@ -31,7 +31,12 @@ const line = (heinzel: string, name: string, words: string, marked = false) => (
   ...{ heinzel, name, words, line: `- ${words}`, marked },
 });
 
-type Shown = { now?: object; lines?: object[]; files?: object[]; save?: (body: { text: string }) => object };
+type Shown = {
+  now?: object;
+  lines?: object[];
+  files?: object[];
+  save?: (body: { text: string }) => object | Promise<object>;
+};
 
 function shown({ now = view(), lines = [], files = [], save }: Shown = {}) {
   let stands = now;
@@ -46,7 +51,7 @@ function shown({ now = view(), lines = [], files = [], save }: Shown = {}) {
     "/api/heinzel/person-profile-found": { files },
     "/api/heinzel/person-profile-save": async (request: Request) => {
       const body = await request.clone().json();
-      return take(save?.(body) ?? view(body.text));
+      return take((await save?.(body)) ?? view(body.text));
     },
     "/api/heinzel/person-profile-undo": () => take(view("Before.", { undo: false })),
     "/api/heinzel/person-profile-move": () => {
@@ -87,6 +92,23 @@ describe("what I want of every Heinzel", () => {
     await waitFor(() => expect(text).toHaveValue("Before."));
     expect(await sent("undo")).toEqual({ version: "v-14" });
     expect(screen.getByText("It is as it was before.")).toBeVisible();
+  });
+
+  it("keeps what is typed while a save is on its way, and calls its own save nobody else's change", async () => {
+    const user = userEvent.setup();
+    let arrive = () => {};
+    const way = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    shown({ now: view("Short."), save: ({ text }) => way.then(() => view(text)) });
+    const text = await field();
+    await user.type(text, " Kind.");
+    await user.click(button("Save"));
+    await user.type(text, " Warm.");
+    arrive();
+    await waitFor(() => expect(button("Save")).toBeEnabled());
+    expect(text).toHaveValue("Short. Kind. Warm.");
+    expect(screen.queryByText(/changed meanwhile/)).toBeNull();
   });
 
   it("begins with three headings to press, which are gone once they are there", async () => {
