@@ -2,6 +2,7 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import Customize from "@/chat/inside/customize/Customize";
 import { renderPage, sessionId, snapshot } from "@/test/heinzelPage";
 import { heinzelJobs, job, reads, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -252,5 +253,25 @@ describe("what a Heinzel works with", () => {
     shown({ billing: "plan", alerts: ["New in #mood"], row });
     expect(await screen.findByRole("button", { name: says })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1);
+  });
+
+  it("is given the way out by the tab, and its row by the address", async () => {
+    shown();
+    cleanup();
+    const left = vi.fn();
+    const leave = (go: () => void) => () => {
+      left();
+      go();
+    };
+    renderPage(
+      <Customize
+        {...{ sessionId, snapshot, leave, name: "Helmi", size: "beside", newest: "", retired: false, toAll: null }}
+        {...{ summary: undefined, known: null, chatSeen: true, row: "skills", openRow: () => {} }}
+      />,
+    );
+    const open = { name: "Helmi has no skill yet", expanded: true };
+    expect(await screen.findByRole("button", open)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Make one in the chat" }));
+    expect(left).toHaveBeenCalledTimes(1);
   });
 });

@@ -249,12 +249,14 @@ async function alerts(options) {
   await close();
 }
 
-/** Its skills are one line, with a switch for each behind it. */
+/** Its skills are one line that an address opens; behind it each unfolds in place, apart from its switch. */
 async function skills(options) {
-  const { page, press, sound, close } = await opened(options, "mind");
-  await press(page.getByRole("button", { name: "Helmi can use 3 skills" }));
+  const { page, press, sound, close } = await opened(options, "mind", `${PAGE}?open=skills`);
+  await page.getByRole("button", { name: "Helmi can use 3 skills and wrote 3 of them", expanded: true }).waitFor();
   await page.getByRole("switch", { name: "Guests" }).waitFor();
-  await page.getByText("Last used yesterday at 17:21").waitFor();
+  await press(page.getByRole("button", { name: /^Bread.*used once, yesterday$/ }));
+  await page.getByText("Reason: You showed me how. Helmi's own idea.").waitFor();
+  await page.getByRole("button", { name: "Where you said it" }).waitFor();
   await sound("skills");
   await close();
 }
