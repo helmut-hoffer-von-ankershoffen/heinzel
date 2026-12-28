@@ -14,7 +14,16 @@ import pytest
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, Settings, __version__
-from heinzel.modules.system.place import PlaceService, PlaceSettings, _asked, _online, _unlisted, render, render_town
+from heinzel.modules.system.place import (
+    PlaceService,
+    PlaceSettings,
+    _asked,
+    _kept,
+    _online,
+    _unlisted,
+    render,
+    render_town,
+)
 from heinzel.modules.system.place._answer import CREDIT, OnlineTown, looks_like_a_name, may_be_asked
 from heinzel.modules.system.place._online import NoAnswerError
 from heinzel.modules.system.place._towns import Towns
@@ -28,6 +37,7 @@ pytestmark = pytest.mark.unit
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
 LISBON, WILD, NEXT_DOOR, FARTHER = (38.72, -9.14), (39.85, -7.40), (39.86, -7.41), (39.90, -7.40)
 PHONE = Asker("phone", screen="iphone-app", zone="Europe/Lisbon")
+MAC = Asker("mac", screen="mac-app", zone="Europe/Lisbon")
 TOWNS = "# made up\nLisbon\tLisbon\tPortugal\t38.72\t-9.14\t500000\t\nPorto\tPorto\tPortugal\t41.15\t-8.61\t230000\t"
 SERVICE = "https://photon.komoot.io"
 
@@ -255,6 +265,36 @@ def test_what_changed_while_a_question_waited_for_its_turn_stops_it(
     monkeypatch.setattr(_unlisted.time, "sleep", sleep)
     with asking(PHONE):
         service.both()
+    assert online.asked == []
+
+
+@pytest.mark.parametrize("undo", [_know_off, _forget])
+@pytest.mark.parametrize("whose", ["the person's", "the workspace's"])
+def test_a_place_that_could_not_be_taken_out_of_its_file_is_not_asked_about_either(
+    make, online: Map, monkeypatch: pytest.MonkeyPatch, undo, whose: str
+) -> None:
+    real = _kept.write
+
+    def full(file, said) -> None:
+        if file == make.places:
+            raise OSError
+        real(file, said)
+
+    def sleep(_seconds: float) -> None:
+        with monkeypatch.context() as disk, asking(MAC):
+            disk.setattr(_kept, "write", full)
+            with pytest.raises(HeinzelError, match="may still lie there"):
+                undo(make, make())
+
+    monkeypatch.setattr(_unlisted.time, "sleep", sleep)
+    with asking(MAC):
+        if whose == "the workspace's":
+            assert make().tell_workspace(Fix(latitude=WILD[0], longitude=WILD[1], at=NOW))
+        else:
+            assert make().tell(MAC, "device:1", "given", Fix(latitude=WILD[0], longitude=WILD[1], at=NOW))
+        make().both()
+    assert "39.85" in make.places.read_text()
+    assert "last_point" in make.memory.read_text()  # it was about to ask
     assert online.asked == []
 
 
