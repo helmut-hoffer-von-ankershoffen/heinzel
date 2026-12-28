@@ -205,6 +205,26 @@ def test_a_candidate_lists_only_what_the_candidate_before_it_did_not_and_links_t
     )
 
 
+def test_the_lists_of_earlier_versions_are_not_told_as_new():
+    """The cut carries what is new in each earlier version, also sentences the earlier section did not have yet."""
+    lists = """### What is new
+
+- You see it at once.
+
+Changes: aaaaaaa
+
+#### 0.3.0rc9 2026-11-03
+
+- An older sentence, written by hand later.
+
+"""
+    changelog = CANDIDATES.replace("Faster.\n\n", f"Faster.\n\n{lists}", 1)
+    notes = candidate_notes("v0.3.0rc10", changelog)
+    assert "- You see it at once." in notes
+    assert "- Two ([#2](u)" in notes
+    assert "older sentence" not in notes
+
+
 @pytest.mark.parametrize("version", ["v0.3.0", "0.3.0rc2", "v0.2.0"])
 def test_a_final_and_the_first_candidate_keep_the_complete_notes(version):
     assert candidate_notes(version) == release_notes.section(CANDIDATES, version)

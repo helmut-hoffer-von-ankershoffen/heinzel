@@ -4,7 +4,7 @@ import { ListChecks, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FooterItem } from "./FooterItem";
-import { FOOTER_MORE, FOOTER_RELOCATED, FooterLayout, FooterMore, FooterPart, FooterWord } from "./FooterLayout";
+import { FOOTER_MORE, FOOTER_RELOCATED, FooterLayout, FooterMore, FooterPart } from "./FooterLayout";
 import { PaneAction } from "./PaneActions";
 
 function Counter({ mounted }: { mounted: () => void }) {
@@ -59,10 +59,6 @@ function measuredFooter(initialWidth: number, daemon?: ReactNode, update?: React
         ? width
         : (sizes[this.getAttribute("data-footer-content") ?? this.getAttribute("data-footer-part") ?? ""] ?? 0);
     if (this.hasAttribute("data-footer-content") && !this.childElementCount) value = 0;
-    const word = this.matches("[data-footer-word]") ? this : this.querySelector("[data-footer-word]");
-    if (word === this) value = 100;
-    else if (word && this.hasAttribute("data-footer-content") && word.parentElement?.style.width !== "0px")
-      value += 100;
     return new DOMRect(0, 0, value, 24);
   });
   const drivers = new Set<() => void>();
@@ -160,116 +156,32 @@ describe("measured footer controls", () => {
     expect(screen.getByRole("button", { name: "More status items" })).toBeInTheDocument();
   });
 
-  it("keeps fitting controls in a narrow parent without a word", async () => {
-    const { container, observed } = measuredFooter(375);
+  it("keeps fitting controls in a narrow parent", async () => {
+    const { observed } = measuredFooter(375);
     await screen.findByRole("button", { name: "Version" });
     await waitFor(() => expect(screen.queryByRole("button", { name: "More status items" })).not.toBeInTheDocument());
     for (const name of ["Version", "Daemon", "Update", "Health", "Clock"])
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More status items" })).not.toBeInTheDocument();
-    expect(container.querySelector("[data-footer-word]")).toBeNull();
     expect(observed.size).toBeGreaterThan(0);
   });
 
-  it("gives the word beside an icon away before any control, and takes it back when there is room again", async () => {
-    const { container, resize } = measuredFooter(
-      340,
-      undefined,
-      <button type="button" aria-label="Suggest">
-        <FooterWord first>Suggest</FooterWord>
-      </button>,
-    );
-    const shown = () =>
-      container.querySelector<HTMLElement>("[data-footer-word]")?.parentElement?.style.width !== "0px";
-    const all = () => screen.queryByRole("button", { name: "More status items" }) === null;
-    await screen.findByRole("button", { name: "Suggest" });
-    expect([shown(), all()]).toEqual([true, true]);
-    await resize(300);
-    await waitFor(() => expect([shown(), all()]).toEqual([false, true]));
-    await resize(220);
-    await waitFor(() => expect([shown(), all()]).toEqual([false, false]));
-    await resize(340);
-    await waitFor(() => expect([shown(), all()]).toEqual([true, true]));
-  });
-
-  it("says the name beside an icon while there is room: first of what needs attention, and never moved by its pane", async () => {
+  it("shows only an icon, whatever room there is: its name is for a screen reader and in the pane", async () => {
     const user = userEvent.setup();
-    const { container, resize } = measuredFooter(
-      520,
-      <FooterItem label="Background service" state="warn" icon={ListChecks}>
-        <p>It stopped.</p>
-      </FooterItem>,
-      <FooterItem label="Updates are off here" state="off" icon={RefreshCw}>
-        <p>Nothing to do.</p>
-      </FooterItem>,
-    );
-    const words = () =>
-      [...container.querySelectorAll<HTMLElement>("[data-footer-word]")]
-        .filter((word) => word.parentElement?.style.width !== "0px")
-        .map((word) => word.textContent);
-    await waitFor(() => expect(words()).toEqual(["Background service", "Updates are off here"]));
-    await resize(400);
-    await waitFor(() => expect(words()).toEqual(["Background service"]));
-    // An open pane keeps its item in the bar; it does not take the word of another one away.
-    await user.click(screen.getByRole("button", { name: "Updates are off here, off" }));
-    await resize(400);
-    expect(words()).toEqual(["Background service"]);
-    await resize(330);
-    await waitFor(() => expect(words()).toEqual([]));
-    expect(screen.queryByRole("button", { name: "More status items" })).not.toBeInTheDocument();
-  });
-
-  it("has no words in a phone's bar, and hides nothing for one that still stands there", async () => {
-    const updates = (
-      <FooterItem label="Updates are off here" state="off" icon={RefreshCw}>
-        <p>Nothing to do.</p>
-      </FooterItem>
-    );
-    const { container, rerender, resize } = measuredFooter(340, undefined, updates);
-    const shown = () => container.querySelector<HTMLElement>("[data-footer-word]")?.parentElement?.style.width === "";
-    await waitFor(() => expect(shown()).toBe(true));
-    const hidden = new Set<string>();
-    const watch = new MutationObserver(() => {
-      for (const part of container.querySelectorAll<HTMLElement>('[data-footer-hidden="overflow"]'))
-        hidden.add(part.dataset.footerPart ?? "");
-    });
-    watch.observe(container, { subtree: true, attributes: true, attributeFilter: ["data-footer-hidden"] });
-    // The phone's wider gaps leave room for every icon, but not for the word that is there from before.
-    rerender(
-      <FooterLayout thumb style={{ columnGap: 20, padding: 0, borderWidth: 0 }}>
-        {["version", "daemon"].map((id) => (
-          <FooterPart key={id} id={id} pinned>
-            <button type="button">{id}</button>
-          </FooterPart>
-        ))}
-        <FooterPart key="update" id="update" priority={100}>
-          {updates}
-        </FooterPart>
-        {["health", "clock"].map((id) => (
-          <FooterPart key={id} id={id}>
-            <button type="button">{id}</button>
-          </FooterPart>
-        ))}
-        <FooterMore />
-      </FooterLayout>,
-    );
-    await resize(340);
-    await waitFor(() => expect(shown()).toBe(false));
-    watch.disconnect();
-    expect([...hidden]).toEqual([]);
-  });
-
-  it("shows what a voice command can say: a sign's own text and its word are two words", async () => {
     measuredFooter(
-      520,
-      undefined,
-      <FooterItem label="Heinzels" triggerLabel="3 Heinzels" word="Heinzels" state="off" content={<b>3</b>} />,
+      1600,
+      <FooterItem label="Background service" state="ok" icon={ListChecks}>
+        <p>It runs.</p>
+      </FooterItem>,
     );
-    const button = await screen.findByRole("button", { name: "3 Heinzels, off" });
-    expect(button).toHaveTextContent(/^3 Heinzels$/);
+    const button = await screen.findByRole("button", { name: "Background service, OK" });
+    expect(within(button).queryByText(/Background service/, { ignore: ".sr-only" })).not.toBeInTheDocument();
+    await user.hover(button);
+    const pane = await screen.findByRole("region", { name: "Background service" });
+    expect(within(pane).getByText("Background service")).toBeInTheDocument();
   });
 
-  it("says a name under More once, also of an item that had it beside its icon in the bar", async () => {
+  it("says the name of an icon under More once", async () => {
     const { resize } = measuredFooter(
       520,
       <FooterItem label="Background service" state="off" icon={ListChecks}>
@@ -285,7 +197,7 @@ describe("measured footer controls", () => {
     expect(more.getByText("Background service, off", { ignore: ".sr-only" })).toBeInTheDocument();
   });
 
-  it("lists an item under More as one row: its word is back, and the name of the others presses their only button", async () => {
+  it("lists an item under More as one row: its name stands beside its icon and presses its only button", async () => {
     const suggest = vi.fn();
     const daemon = vi.fn();
     const { container } = measuredFooter(
@@ -294,14 +206,13 @@ describe("measured footer controls", () => {
         <span className="sr-only">Daemon</span>
       </button>,
       <button type="button" aria-label="Suggest" onClick={suggest}>
-        <FooterWord first>Suggest</FooterWord>
+        <ListChecks aria-hidden />
       </button>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "More status items" }));
     const more = within(screen.getByRole("region", { name: "More status items" }));
-    const item = await more.findByRole("button", { name: "Suggest" });
-    expect(more.getAllByText("Suggest"), "no heading beside the word").toHaveLength(1);
-    expect(item.querySelector("[data-footer-word]")?.parentElement?.style.width).toBe("");
+    await more.findByRole("button", { name: "Suggest" });
+    expect(more.getAllByText("Suggest"), "said once in its row").toHaveLength(1);
     fireEvent.click(more.getByText("Suggest"));
     expect(suggest).toHaveBeenCalledTimes(1);
     fireEvent.click(more.getByText("Daemon", { ignore: ".sr-only" }));

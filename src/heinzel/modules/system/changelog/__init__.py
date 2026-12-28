@@ -5,6 +5,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._listed_releases",
     "heinzel.modules.system._models",
     "heinzel.modules.system._plain_notes",
+    "heinzel.modules.system._plain_words",
     "heinzel.modules.system._service",
 ]
 
@@ -12,6 +13,8 @@ import time
 import urllib.error
 from datetime import datetime
 from importlib.resources import files
+from itertools import groupby
+from operator import attrgetter
 from pathlib import Path
 from typing import Annotated, ClassVar
 
@@ -20,14 +23,16 @@ from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 from rich.console import Group, RenderableType
 from rich.rule import Rule
+from rich.style import Style
 from rich.text import Text
 
 from heinzel import HeinzelError, Kernel, Module, ModuleSettings, __version__
 from heinzel.kernel import Installation
 from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system._listed_releases import clean
-from heinzel.modules.system._models import PlainNotes, ReleaseNotes, ReleaseTime
-from heinzel.modules.system._plain_notes import leads_to, plain_notes, sentences
+from heinzel.modules.system._models import Change, PlainNotes, ReleaseNotes, ReleaseTime
+from heinzel.modules.system._plain_notes import leads_to, notes_of, plain_notes
+from heinzel.modules.system._plain_words import NONE
 from heinzel.modules.system._service import RELEASE_TIMEOUT, GitHubReleases, github_releases, release_time
 from heinzel.services.install._channels import shown_version
 
@@ -152,8 +157,16 @@ def _read_changelog() -> str:
     return source_tree.read_text(encoding="utf-8") if source_tree.is_file() else ""
 
 
+def _render_change(change: Change) -> Text:
+    line = Text(f"- {change.place}: {change.title}" if change.place else f"- {change.title}")
+    if change.number is not None:
+        line.append(" ")
+        line.append(f"#{change.number}", style=Style(dim=True, link=change.url))
+    return line
+
+
 def render_news(result: list[PlainNotes]) -> RenderableType:
-    """Each version with its day and its sentences; a test version says first what it is."""
+    """Each version with its day, its sentences and its changes; a test version says first what it is."""
     if not result:
         return Text(f"hz {__version__} is the latest release; nothing newer to show.")
     parts: list[RenderableType] = []
@@ -162,7 +175,12 @@ def render_news(result: list[PlainNotes]) -> RenderableType:
     for notes in result:
         title = shown_version(f"hz {notes.version}") + (f" ({notes.day.isoformat()})" if notes.day else "")
         parts.append(Rule(Text(title, style="bold"), align="left"))
-        parts += [Text(f"- {line}") for line in notes.sentences] or [Text("Small repairs, nothing you need to know.")]
+        parts += [Text(f"- {line}") for line in notes.sentences]
+        for kind, changes in groupby(notes.changes, key=attrgetter("kind")):
+            parts.append(Text(kind or "Changes", style="bold"))
+            parts += [_render_change(change) for change in changes]
+        if not notes.sentences and not notes.changes:
+            parts.append(Text(NONE))
     parts.append(Text("Everything, for programmers: hz system changelog", style="dim"))
     return Group(*parts)
 
@@ -179,13 +197,14 @@ def news(
 ) -> list[PlainNotes]:
     """Show what is new in your version and the ones before it, in at most eight plain sentences each.
 
-    They are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.
-    What only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.
+    The changes of each follow below them. Sentences and titles are those the pull requests were merged with, not a
+    summary: nothing is asked and nothing is made up. A test version has all of its own number before it.
+    `hz system changelog` is the file itself, with every commit.
     """
     if not newer:
         return plain_notes(_read_changelog(), __version__)
     return [
-        PlainNotes(version=release.version, day=release.date, sentences=sentences(release.notes))
+        notes_of(release.version, release.date, release.notes)
         for release in _newer(github_releases(installation, kernel), settings.github_token)
     ]
 
