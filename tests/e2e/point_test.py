@@ -25,7 +25,7 @@ DONE = ("webkit", "phone", "light")
 
 @pytest.fixture
 def env(tmp_path: Path) -> dict[str, str]:
-    """Made-up configuration in temporary directories, with the tracker plugin and the preview on."""
+    """Made-up configuration in temporary directories, with the tracker plugin, which nobody chose yet."""
     metadata = tmp_path / "plugins/heinzel_acme_tracker-1.0.0.dist-info"
     metadata.mkdir(parents=True)
     (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: heinzel-acme-tracker\nVersion: 1.0.0\n")
@@ -46,8 +46,6 @@ def env(tmp_path: Path) -> dict[str, str]:
         "HZ_ORG__TIMEZONE": "Europe/Berlin",
         "HZ_ORG__NAME": "Mira Example",
         "HZ_ORG__EMAIL": "mira@example.com",
-        "HZ_FEATURES": "point_at_it",
-        "HZ_SUGGEST__TRACKER": "acme-tracker",
         "ACME_TRACKER_DIR": str(tmp_path / "tracker"),
     }
 

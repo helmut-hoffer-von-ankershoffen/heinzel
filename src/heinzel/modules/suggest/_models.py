@@ -104,13 +104,28 @@ class SuggestionList(BaseModel):
     )
 
 
+class TrackerChoice(BaseModel):
+    """A tracker that can take suggestions, for the person to choose."""
+
+    name: str = Field(description="Its name in `suggest.tracker`, e.g. `issues`.")
+    label: str = Field(description="The name people see; it says so when the person's work is in it.")
+
+
 class Readiness(BaseModel):
     """Whether a suggestion can be sent now."""
 
-    ready: bool = Field(description="The preview is on and the tracker you chose takes new issues.")
+    ready: bool = Field(description="It is switched on and the tracker you chose takes new issues.")
     reason: str | None = Field(default=None, description="What is missing; none when it is ready.")
     settings: str | None = Field(
-        default=None, description="The page of Settings that puts it right, e.g. `suggest`; none if no page does."
+        default=None,
+        description="The page of Settings that puts it right, e.g. `suggest`; none if no page does or it is switched "
+        "off. With one, the app offers Suggest a change all the same and asks who gets it.",
+    )
+    choices: list[TrackerChoice] = Field(
+        default_factory=list, description="While it is not ready: the trackers to choose from, none of them chosen."
+    )
+    unusable: str | None = Field(
+        default=None, description="Why the tracker chosen before can't take it, in one sentence; none if none was."
     )
     tracker: str | None = Field(default=None, description="Who takes it, by the name people see, e.g. `Issues`.")
     adapter: str | None = Field(

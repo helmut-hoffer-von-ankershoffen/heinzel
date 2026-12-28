@@ -45,6 +45,7 @@ USER_ONLY = {
     "update_channel": ("'beta'", "beta", "'main'"),
     "update_check": ("false", False, "true"),
     "native_widgets": ("false", False, "true"),
+    "point_at_it": ("false", False, "true"),
     "work_sessions": ("false", False, "true"),
 }
 

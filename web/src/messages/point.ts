@@ -2,6 +2,13 @@
 export const point = {
   "point.start": "Suggest a change",
   "point.starting": "Suggest a change is opening…",
+  "point.ask": "Who gets your suggestions?",
+  "point.ask.once":
+    "You choose once. Each suggestion becomes an issue there, with your words and a picture. Nothing is sent before you press Send.",
+  "point.ask.later": "To change it later, open Settings, System.",
+  "point.ask.none":
+    "Nothing installed here takes suggestions yet: add a plugin that keeps issues, then press Suggest a change again.",
+  "point.ask.plugins": "Open Plugins",
   "point.pick": "Pick what should be different",
   "point.pick.mouse": "Click what should be different.",
   "point.pick.touch": "Tap what should be different.",

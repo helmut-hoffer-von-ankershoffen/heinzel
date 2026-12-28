@@ -29606,6 +29606,14 @@
             "description": "The same by its name in `suggest.tracker`, for Send to say where the page said it goes.",
             "title": "Adapter"
           },
+          "choices": {
+            "description": "While it is not ready: the trackers to choose from, none of them chosen.",
+            "items": {
+              "$ref": "#/components/schemas/TrackerChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
           "project": {
             "anyOf": [
               {
@@ -29619,7 +29627,7 @@
             "title": "Project"
           },
           "ready": {
-            "description": "The preview is on and the tracker you chose takes new issues.",
+            "description": "It is switched on and the tracker you chose takes new issues.",
             "title": "Ready",
             "type": "boolean"
           },
@@ -29644,7 +29652,7 @@
                 "type": "null"
               }
             ],
-            "description": "The page of Settings that puts it right, e.g. `suggest`; none if no page does.",
+            "description": "The page of Settings that puts it right, e.g. `suggest`; none if no page does or it is switched off. With one, the app offers Suggest a change all the same and asks who gets it.",
             "title": "Settings"
           },
           "tracker": {
@@ -29658,6 +29666,18 @@
             ],
             "description": "Who takes it, by the name people see, e.g. `Issues`.",
             "title": "Tracker"
+          },
+          "unusable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tracker chosen before can't take it, in one sentence; none if none was.",
+            "title": "Unusable"
           }
         },
         "required": [
@@ -39335,6 +39355,27 @@
           "writes"
         ],
         "title": "TopicsOf",
+        "type": "object"
+      },
+      "TrackerChoice": {
+        "description": "A tracker that can take suggestions, for the person to choose.",
+        "properties": {
+          "label": {
+            "description": "The name people see; it says so when the person's work is in it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name in `suggest.tracker`, e.g. `issues`.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "TrackerChoice",
         "type": "object"
       },
       "TurnLevel": {
@@ -60022,7 +60063,7 @@
     },
     "/suggest/send": {
       "post": {
-        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text\n        or the picture can't be used, or the tracker refused the issue.",
+        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If it is switched off, no tracker is chosen, it would go elsewhere than the page said, the text\n        or the picture can't be used, or the tracker refused the issue.",
         "operationId": "suggest_send",
         "requestBody": {
           "content": {

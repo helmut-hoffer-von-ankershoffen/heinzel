@@ -163,7 +163,13 @@ export const PAGES: Page[] = [
     icon: Bot,
     heading: "customize",
     // What a Heinzel can do unless one switches it off: `SWITCHES` in src/heinzel/spec/_feature_flags.py.
-    owns: ["hz.heinzel_things", "hz.heinzel_hands", "hz.heinzel_hands_network", "hz.native_widgets", "hz.work_sessions"],
+    owns: [
+      "hz.heinzel_things",
+      "hz.heinzel_hands",
+      "hz.heinzel_hands_network",
+      "hz.native_widgets",
+      "hz.work_sessions",
+    ],
     keywords:
       "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen switch off",
   },
@@ -283,8 +289,8 @@ export const PAGES: Page[] = [
     title: "System",
     icon: Cpu,
     heading: "computer",
-    owns: ["system", "suggest"],
-    keywords: "directory",
+    owns: ["system", "suggest", "hz.point_at_it"],
+    keywords: "directory suggest a change wish bug idea feedback point tracker issues",
   },
 ];
 
