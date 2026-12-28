@@ -77,6 +77,7 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   why: "You asked me twice this week what stands in your calendar. I can look before you wake up.",
   access: reads("calendar"),
   skill: null,
+  profile: null,
   heinzel: null,
   digest: "a".repeat(64),
   asked_at: "2026-03-04T19:00:00Z",

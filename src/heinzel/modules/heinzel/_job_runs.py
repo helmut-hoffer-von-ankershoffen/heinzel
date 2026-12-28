@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._mood_profile",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -81,6 +82,7 @@ from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._mood_profile import told_in_profile
 from heinzel.modules.heinzel._one_day import comes_at, own_moments
 from heinzel.modules.heinzel._own_journal import OwnJournal
+from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -333,7 +335,8 @@ class JobRuns:
         self, job: HeinzelJob, role: str, run: JobRun, before: datetime | None, sample: str, mails: str
     ) -> str:
         """What the Heinzel hears of this run."""
-        return said_to(job, role, run, before, name_of_person(self._kernel), sample, mails)
+        profile = profile_line(self._kernel) or ""
+        return said_to(job, role, run, before, name_of_person(self._kernel), sample, mails, profile)
 
     async def _turn(  # noqa: PLR0913, PLR0917 - the run and what it has so far
         self,

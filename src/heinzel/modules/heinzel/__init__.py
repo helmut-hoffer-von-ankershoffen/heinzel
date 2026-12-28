@@ -73,6 +73,7 @@ from heinzel.modules.heinzel._own_operations import register_own_operations
 from heinzel.modules.heinzel._place_operations import register_place_operations
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
 from heinzel.modules.heinzel._point_list import register_point_operations
+from heinzel.modules.heinzel._profile_operations import register_profile_operations
 from heinzel.modules.heinzel._promises import ContractPromises
 from heinzel.modules.heinzel._results import (
     CheckReport,
@@ -234,6 +235,7 @@ register_crew_net_operations(module)
 register_inside_operations(module)
 register_note_operations(module)
 register_note_changes(module)
+register_profile_operations(module)
 register_skill_operations(module)
 register_folder_operations(module)
 register_command_operations(module)

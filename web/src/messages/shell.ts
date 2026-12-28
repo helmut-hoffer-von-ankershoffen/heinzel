@@ -48,7 +48,7 @@ export const shell = {
   "nav.assetTypes": "Types",
   "nav.assets": "Inventory",
   "nav.doctor": "Doctor",
-  "nav.profile": "Profile",
+  "nav.profile": "My profile",
   "nav.collapse": "Collapse navigation",
   "nav.expand": "Expand navigation",
   "nav.resize": "Resize navigation",

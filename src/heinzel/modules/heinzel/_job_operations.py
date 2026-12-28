@@ -26,6 +26,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_models",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_reach",
+    "heinzel.modules.heinzel._profile_ask",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_tools",
@@ -76,6 +77,7 @@ from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_reach import service_runs
+from heinzel.modules.heinzel._profile_ask import answer_profile, open_profile_asks
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._skill_ask import answer_skill, open_skill_asks
@@ -176,9 +178,9 @@ def _view(
 
 
 def _asked_beside(crud: SessionCrud, session: str) -> list[HeinzelAsk]:
-    """The questions with a record of their own kind: about its schedule, the day of its jobs, its talk, and skills."""
+    """The questions with a record of their own kind, such as about its schedule, a skill, or its person's profile."""
     beside = [ask for each in (open_day_ask, open_talk_ask) if (ask := each(crud, session)) is not None]
-    return [*open_own_asks(crud, session), *beside, *open_skill_asks(crud, session)]
+    return [*open_own_asks(crud, session), *beside, *open_skill_asks(crud, session), *open_profile_asks(crud, session)]
 
 
 def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
@@ -453,6 +455,7 @@ def _register_access(module: Module) -> None:
         if not (
             any(each(service, session_id, ask_id, digest, yes=yes) for each in beside)
             or answer_skill(kernel, service, session_id, ask_id, digest, yes=yes)
+            or answer_profile(kernel, service, session_id, ask_id, digest, yes=yes)
         ):
             done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
         _jobs_changed.tell(kernel.settings.state_dir)  # a yes may also have changed a job's times, or the day's limit

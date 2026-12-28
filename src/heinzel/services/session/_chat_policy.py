@@ -54,6 +54,7 @@ from heinzel.services.session._data_looked import note_things
 from heinzel.services.session._guessed import called_with, guesses
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
+from heinzel.services.session._stays_private import keep_the_profile
 from heinzel.services.session._tool_passing import nobody_to_ask, of_run, offered, sealed, unmistakable
 from heinzel.services.session._tool_schemas import schema_of
 from heinzel.services.session._whom import NOBODY, goes_to_nobody
@@ -254,6 +255,7 @@ class ChatTool:
             ChatToolError: If the browser input is not marked `direct`; it never waits for a yes outside a commit.
         """
         keep_in(self.rights, contained=contained(self.item.operation))
+        keep_the_profile(self.rights, arguments, contained=contained(self.item.operation))
         note_stranger(self.rights, "page")  # a page may say anything, also in the answer to a click
         if not self.kernel.resolve(BrowserBridge).available:
             # This process has no desktop (a turn's private pipe, a terminal): the one that has it runs the call,
@@ -291,6 +293,7 @@ class ChatTool:
     def _read(self, user: CurrentUser, arguments: Mapping[str, Any]) -> str:
         operation = self.item.operation
         keep_in(self.rights, contained=contained(operation))
+        keep_the_profile(self.rights, arguments, contained=contained(operation))
         if not self.item.record.origin.builtin:
             note_stranger(self.rights, "plugin")  # it hands over what a service holds, and others write there
         kinds, requires = self._data()
@@ -371,6 +374,7 @@ class ChatTool:
             note("proposed")
             return text
         keep_in(self.rights, contained=contained(self.item.operation))
+        keep_the_profile(self.rights, arguments, contained=contained(self.item.operation))
         self._budget(caller, note)
         try:
             # A non-human identity that may read private data but never write it, and never the web session of
@@ -527,6 +531,7 @@ class FoundTool:
             raise ChatToolError(msg)
         if self.found.read_only:
             keep_in(self.rights, contained=False)  # its arguments go out to another program
+            keep_the_profile(self.rights, jsonable, contained=False)
         # The audit names the call and a digest of its arguments, never their text or the server's output.
         digest = arguments_digest(jsonable, self._salt())
         decision = "ran" if self.found.read_only else "proposed"

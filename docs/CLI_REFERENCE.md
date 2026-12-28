@@ -996,6 +996,11 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `own-schedule`: Show when a Heinzel wakes itself and with...
 * `pause-job`: Pause a job; it runs at none of its times...
 * `pause-own-entry`: Pause one entry of a Heinzel&#x27;s own...
+* `person-profile`: Show what you want of every Heinzel: your...
+* `person-profile-found`: Say whether Claude Code or Codex has a...
+* `person-profile-lines`: List what your Heinzels noted about you,...
+* `person-profile-save`: Write your profile; every Heinzel goes by...
+* `person-profile-undo`: Take the last change of your profile back.
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
 * `press-device-card`: Press a button of one of these widgets: it...
@@ -2636,6 +2641,92 @@ $ hz heinzel pause-own-entry [OPTIONS] {session_id} {entry_id}
 
 * `--until <str>`: When it goes on by itself, like 2027-01-04T08:00; empty: when you say so.
 * `--why <str>`: Why, in a few words.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile`
+
+Show what you want of every Heinzel: your taste, your tone, what to leave out.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-found`
+
+Say whether Claude Code or Codex has a file of what you want of it, without reading one.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-found [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-lines`
+
+List what your Heinzels noted about you, each on its own page.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-lines [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-save`
+
+Write your profile; every Heinzel goes by it from its next answer on.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-save [OPTIONS] {text}
+```
+
+**Arguments**:
+
+* `text <str>`: The whole text in Markdown; empty for none.  [required]
+
+**Options**:
+
+* `--version <str>`: The `version` you saw, empty for none; refused if it changed.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel person-profile-undo`
+
+Take the last change of your profile back.
+
+**Usage**:
+
+```console
+$ hz heinzel person-profile-undo [OPTIONS]
+```
+
+**Options**:
+
+* `--version <str>`: The `version` you saw, empty for none; refused if it changed.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

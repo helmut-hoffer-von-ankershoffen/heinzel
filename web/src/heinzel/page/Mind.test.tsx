@@ -135,3 +135,12 @@ it("turns a link from file to file into one the app opens, and leaves every othe
     "[v](/heinzel/note/n-1) [b](Old%20bike.md) [w](https://a.example/x.md)",
   );
 });
+
+it("says that only this Heinzel hears what it knows, and leads to what all of them hear", async () => {
+  shown(page());
+  await userEvent.click(await screen.findByRole("button", { name: /^What Helmi knows about you/ }));
+  expect(screen.getByText(/^Only Helmi hears this\./)).toBeVisible();
+  expect(screen.getByRole("link", { name: "your profile" })).toHaveAttribute("href", "/profile");
+  await userEvent.click(screen.getByRole("button", { name: /^Who Helmi works with/ }));
+  expect(screen.getAllByText(/^Only Helmi hears this\./)).toHaveLength(1);
+});

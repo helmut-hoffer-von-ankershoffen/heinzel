@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue
 
+from heinzel.modules.heinzel._note_index import PERSON
 from heinzel.modules.heinzel._note_kit import WHOLE, passage
 from heinzel.modules.heinzel._note_models import PAGE
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, section_of
@@ -108,6 +109,7 @@ def _with_neighbours(look: "Look", notes: "list[Indexed]") -> "list[Indexed]":
     if not notes:
         return []
     beside = [near.note for near in (*look.links_to(notes[0]), *look.linked_from(notes[0])) if near.note is not None]
+    beside = [note for note in beside if note.about != PERSON]  # a turn that may hear that has it already
     return list({note.id: note for note in (notes[0], *beside[:3], *notes[1:])}.values())
 
 
