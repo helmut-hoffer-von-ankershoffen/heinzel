@@ -19,6 +19,7 @@ import { MadeCards } from "@/heinzel/made/MadeCards";
 import { t } from "@/i18n";
 import { expiredSignIn, SignInFor } from "@/layout/SignInProblem";
 import type { ShellContext } from "@/layout/shellContext";
+import { holdCardPlace } from "@/lib/cardPlace";
 import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
 import { TodayNotifications } from "@/notifications/TodayNotifications";
@@ -134,6 +135,7 @@ export function Home() {
               focused={focused === card.id}
               ask={ask}
               onDismiss={() => {
+                holdCardPlace();
                 today.dismiss(card.id);
                 setGone((before) => [...before, card.id]);
               }}

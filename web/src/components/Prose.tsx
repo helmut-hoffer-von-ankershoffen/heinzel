@@ -316,11 +316,24 @@ function ShotDialog({
   );
 }
 
-const Outside = ({ href, children }: { href: string; children?: ReactNode }) => (
-  <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline">
+type OutsideProps = { href: string; label?: string; className?: string; children?: ReactNode };
+const Outside = ({ href, label, className = "text-primary underline", children }: OutsideProps) => (
+  <a href={href} target="_blank" rel="noreferrer noopener" aria-label={label} className={className}>
     {children}
   </a>
 );
+
+/** The one link of a list's row, out of the app: the number at the end of a line of the changelog. `label` names it. */
+export function RowLink({ href, label, children }: { href: string; label: string; children: string }) {
+  if (!OUTSIDE.test(href) || speaks(href)) return children;
+  return (
+    <span data-row-actions="">
+      <Outside href={href} label={label} className="whitespace-nowrap text-primary">
+        {children}
+      </Outside>
+    </span>
+  );
+}
 
 const SETTINGS = /^\/\?settings=([\w-]+)$/;
 /** A page of the app; Settings opens over the page the link is on, so that a chat stays where it is. */
