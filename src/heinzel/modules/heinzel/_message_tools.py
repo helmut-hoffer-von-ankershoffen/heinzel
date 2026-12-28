@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._message_journal",
+    "heinzel.modules.heinzel._message_road",
     "heinzel.modules.heinzel._message_told",
     "heinzel.modules.heinzel._message_wakes",
     "heinzel.modules.heinzel._profile_out",

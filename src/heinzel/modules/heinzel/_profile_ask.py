@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._note_book",
+    "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._session_bodies",
