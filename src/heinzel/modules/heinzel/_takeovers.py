@@ -49,7 +49,7 @@ from heinzel.modules.heinzel._takeover_models import (
     TakenOver,
     TakeoverPlan,
 )
-from heinzel.modules.heinzel._takeover_needs import LIMITS, Looking
+from heinzel.modules.heinzel._takeover_needs import Looking
 from heinzel.modules.heinzel._takeover_times import times_of
 from heinzel.services.core import _jobs_changed
 from heinzel.services.core._durable_state import load
@@ -60,6 +60,10 @@ _FILE: Final = "claude-takeovers.json"
 _MOST_TOLD: Final = 20
 _RUNS: Final = 3
 _NONE: Final = "0" * 64
+_UNREAD: Final = "unread"
+_TRY_AGAIN: Final = "hz can't read the Heinzel that took this one over now, so it makes no second one; try again later"
+_CANT_SEE: Final = "hz can't see the old task in Claude Desktop now. Look there whether it is on."
+_CANT_READ: Final = "hz can't read the Heinzel that took this over now, so look there whether it still does it."
 
 
 class Kept(BaseModel):
@@ -77,6 +81,8 @@ class Kept(BaseModel):
     tries: int = 0
     off: bool = False
     """The person said that the old one is off, where hz can't see it."""
+    away: bool = False
+    """The person has put a described one away after a Heinzel had done it; only that Heinzel brings it back."""
 
 
 class Book(BaseModel):
@@ -110,9 +116,9 @@ class Takeovers:
             problems=found.problems,
         )
 
-    @staticmethod
-    def _tasks(found: Found, book: Book) -> list[ClaudeTask]:
-        return [*found.tasks, *(kept.told for kept in book.tasks.values() if kept.told is not None)]
+    def _tasks(self, found: Found, book: Book) -> list[ClaudeTask]:
+        told = (kept for kept in book.tasks.values() if not kept.away or self._doing(kept))
+        return [*found.tasks, *(kept.told for kept in told if kept.told is not None)]
 
     def _task(self, key: str) -> ClaudeTask:
         """The task as it is now.
@@ -142,11 +148,11 @@ class Takeovers:
             state=("moved" if off else "trial") if doing else "proposed" if kept.by else "found",
             proposed_by=kept.by,
             session_id=kept.session if doing else None,
-            heinzel=self._called(kept.session) if doing else "",
+            heinzel=self._called(kept) if doing else "",
             job_id=kept.job if doing else "",
             paused=doing == "paused",
             changed=bool(doing) and kept.seen != _seen(task),
-            problem=task.problem,
+            problem=" ".join(filter(None, [task.problem, _CANT_READ if doing == _UNREAD else ""])),
         )
 
     def _gone(self, key: str, kept: Kept, found: Found) -> ScheduledTask | None:
@@ -161,28 +167,40 @@ class Takeovers:
             on=not found.whole,
             state="moved" if found.whole else "trial",
             session_id=kept.session,
-            heinzel=self._called(kept.session),
+            heinzel=self._called(kept),
             job_id=kept.job,
             paused=doing == "paused",
-            problem=""
-            if found.whole
-            else "hz can't see the old task in Claude Desktop now. Look there whether it is on.",
+            problem=" ".join(filter(None, ["" if found.whole else _CANT_SEE, _CANT_READ if doing == _UNREAD else ""])),
         )
 
     def _doing(self, kept: Kept) -> str:
-        """`on` or `paused` while the job is there; empty when no Heinzel does it."""
+        """`on` or `paused` while the job is there, `unread` when hz can't tell; empty when no Heinzel does it."""
         if not kept.session:
             return ""
-        with contextlib.suppress(HeinzelError, OSError):
+        try:
+            there = getattr(self._crud.repository, "reserved_session_ids", None)  # an older hz in memory can't say
+            if there is not None and kept.session not in there():
+                return ""  # it is deleted, and will not come back
             now = JobJournal(self._crud).standing(kept.session)
-            job = next((each for each in now.jobs if each.job.job_id == kept.job), None)
-            return "" if job is None or now.retired else "paused" if job.paused else "on"
-        return ""
+        except (HeinzelError, OSError):
+            return _UNREAD
+        job = next((each for each in now.jobs if each.job.job_id == kept.job), None)
+        return "" if job is None or now.retired else "paused" if job.paused else "on"
 
-    def _called(self, session: str) -> str:
+    def _free(self, kept: Kept) -> None:
+        """Whether a Heinzel can still take it over.
+
+        Raises:
+            HeinzelError: If one does it, or hz can't tell: a second one would do everything twice.
+        """
+        if doing := self._doing(kept):
+            msg = _TRY_AGAIN if doing == _UNREAD else "A Heinzel does this one already"
+            raise HeinzelError(msg)
+
+    def _called(self, kept: Kept) -> str:
         with contextlib.suppress(HeinzelError, OSError):
-            return self._crud.snapshot(session).name
-        return ""
+            return self._crud.snapshot(kept.session).name
+        return kept.title  # the name it was given
 
     # The plan ---------------------------------------------------------------------------------------------------------
 
@@ -220,7 +238,7 @@ class Takeovers:
             access=needs.access(),
             skill=skill,
             heinzel=task.title,
-            limits=[*LIMITS],
+            limits=needs.limits(),
             problem=problem,
             digest=_NONE,
         )
@@ -239,9 +257,7 @@ class Takeovers:
         task = self._task(key)
         with self._writing() as book:
             kept = book.tasks.get(key, Kept())
-            if self._doing(kept):
-                msg = "A Heinzel does this one already"
-                raise HeinzelError(msg)
+            self._free(kept)
             book.tasks[key] = kept.model_copy(update={"title": task.title, "by": by})
         self._tell(key)
         return self._now(key)
@@ -259,10 +275,8 @@ class Takeovers:
                 msg = f"{_MOST_TOLD} described tasks wait already; the person puts some away first"
                 raise HeinzelError(msg)
             kept = book.tasks.get(task.key, Kept())
-            if self._doing(kept):
-                msg = "A Heinzel does this one already"
-                raise HeinzelError(msg)
-            book.tasks[task.key] = kept.model_copy(update={"title": task.title, "by": by, "told": task})
+            self._free(kept)
+            book.tasks[task.key] = kept.model_copy(update={"title": task.title, "by": by, "told": task, "away": False})
         self._tell(task.key)
         return self._now(task.key)
 
@@ -272,10 +286,10 @@ class Takeovers:
             kept = book.tasks.get(key)
             if kept is None or self._doing(kept):
                 return
-            if kept.told is not None:
+            if kept.told is not None and not kept.tries:
                 del book.tasks[key]
-            else:
-                book.tasks[key] = kept.model_copy(update={"by": ""})
+            else:  # its count stays: described again, it gets a Heinzel of its own and not the retired one
+                book.tasks[key] = kept.model_copy(update={"by": "", "away": kept.told is not None})
 
     def is_off(self, key: str) -> ScheduledTask:
         """The person says that the old one is off, where hz can't see it.
@@ -311,9 +325,7 @@ class Takeovers:
             raise HeinzelError(msg)
         with self._writing() as book:
             kept = book.tasks.get(key, Kept())
-            if self._doing(kept):
-                msg = "A Heinzel does this one already"
-                raise HeinzelError(msg)
+            self._free(kept)
             tries = kept.tries + 1  # one that broke off left it as it was, and is finished under the same id
             session = self._make(plan, plan.job, f"takeover-{key}-{tries}")
             told = {"title": plan.task.title, "session": session, "job": plan.job.job_id, "tries": tries}
@@ -342,7 +354,10 @@ class Takeovers:
     def compared(self, key: str) -> Compared:
         """The latest results of both."""
         row = self._now(key)
-        ours = JobJournal(self._crud).runs(row.session_id, row.job_id, _RUNS) if row.session_id else []
+        ours = list[JobRun]()
+        if row.session_id:
+            with contextlib.suppress(HeinzelError, OSError):  # the row says that hz can't read it
+                ours = JobJournal(self._crud).runs(row.session_id, row.job_id, _RUNS)
         theirs = [] if row.source == "told" else self._claude.runs(key, _RUNS)
         why = (
             "hz can't see this task's results; look in Claude."

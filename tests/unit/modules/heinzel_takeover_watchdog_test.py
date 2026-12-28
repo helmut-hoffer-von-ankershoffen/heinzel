@@ -6,13 +6,15 @@ the plan to what a run then does, for the person presses on the plan's word.
 
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel import CatchUp
-from heinzel.modules.heinzel import _job_runs, _web_fetch
+from heinzel.modules.heinzel import _job_runs, _search_standing, _search_ways, _web_fetch
 from heinzel.modules.heinzel._job_runs import job_lets
 from heinzel.modules.heinzel._page_fetch import Brought
+from heinzel.modules.heinzel._search import turn_search
 from heinzel.modules.heinzel._shared_space import FILES, shared_folder
 from heinzel.modules.heinzel._takeover_needs import LONGEST
 from tests.unit.modules.heinzel_takeover_test import LARCH, mac  # noqa: F401 - a fixture
@@ -78,6 +80,20 @@ def test_a_page_is_opened_and_the_next_run_hears_what_was_there(mac, monkeypatch
     assert needs["memory", "a memory from run to run"]
     assert "What you reported last time" in mac.prompts[-1]
     assert "the larch is ill" in mac.prompts[-1]
+
+
+def test_a_run_is_offered_a_search_only_if_the_plan_says_so_also_where_a_chat_can_search(mac, monkeypatch):  # noqa: F811
+    async def search_for(_kernel, crud, _execute, meter, _answers, rights, job=None, asks=None):
+        way = SimpleNamespace(goes_to="Larch Search")
+        return turn_search([way], _search_ways.JournalNotes(crud, meter.session, meter.turn), rights, job, asks)
+
+    monkeypatch.setattr(_search_ways, "search_for", search_for)
+    monkeypatch.setattr(_search_standing, "own_ai", lambda *_: "Larch AI")
+    mac.claude.add(prompt="Search the web for news of the larch.", tools=("WebSearch", "WebFetch"))
+    needs = mac.needs()
+    mac.take()
+    assert "web_fetch" in mac.offered
+    assert needs == {("web", "web pages"): True, ("search", "searching the web"): "web_search" in mac.offered}
 
 
 @on_a_mac

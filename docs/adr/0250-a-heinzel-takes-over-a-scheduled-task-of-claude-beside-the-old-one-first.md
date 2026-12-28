@@ -47,17 +47,19 @@ Chosen option: **a job made from a plan and run beside the old one**, because a 
 6. **Agents propose**, over MCP on this Mac or at a terminal: a task hz found, or one they describe because hz can't see
    it. The person gets one notice. No agent takes over, sees the results, or says that the old one is off.
 
-A run has commands in the shared folder, public pages, a web search, a notice, and a missed time made up for once after
-sleep. It ends after 5 minutes. Its memory is a file in the shared folder, or its last report where it only opened pages.
-It has no other folder, no internet for a command, and no alert over other windows (ADR 0245). Nobody watches a run, so
-ADR 0224 keeps folder and internet closed, and this ADR changes nothing there.
+A run has commands in the shared folder, public pages, a notice, and a missed time made up for once after sleep. It ends
+after 5 minutes. Its memory is a file in the shared folder, or its last report where it only opened pages. It has no web
+search, also where a chat has one, no other folder, no internet for a command, and no alert over other windows (ADR
+0245). Once it has read mail or a calendar, it opens no page and asks no place, and the next run hears nothing of that;
+the plan says both. Nobody watches a run, so ADR 0224 keeps folder and internet closed, and this ADR changes nothing
+there.
 
 ### Consequences
 
 - Good, because nothing stops until the person stops it.
 - Bad, because during the trial a task that changes something does it twice; the plan says so.
-- Bad, because a watchdog over a project folder or with `curl` can't be taken over whole. Whether a press may open a
-  folder for a job is a question for ADR 0224.
+- Bad, because a watchdog over a project folder, with `curl` or with a web search can't be taken over whole. Whether a
+  press may open a folder for a job is a question for ADR 0224.
 - Bad, because Claude may change its files; then hz finds nothing, and an agent can still describe a task.
 
 ### Confirmation

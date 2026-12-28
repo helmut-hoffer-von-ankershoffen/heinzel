@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reads",
-    "heinzel.modules.heinzel._search_standing",
     "heinzel.modules.heinzel._shared_space",
 ]
 
@@ -27,7 +26,6 @@ from heinzel.modules.heinzel._job_models import Access, DataWord, May, MayRead
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_places import looked_up, places
 from heinzel.modules.heinzel._job_reads import readable
-from heinzel.modules.heinzel._search_standing import own_ai, standing
 from heinzel.modules.heinzel._shared_space import FILES, shared_folder
 from heinzel.modules.heinzel._takeover_models import ClaudeTask, Need, NeedKind
 from heinzel.services.core._outside import is_public
@@ -87,6 +85,7 @@ _MEMORY: Final = re.compile(
 _MOST: Final = 12
 _MOST_MAY: Final = 8
 """So many things fit into one yes (`Access`)."""
+_FULL: Final = "One Heinzel uses eight things at most. Make two of it."
 
 
 @dataclass(slots=True)
@@ -101,18 +100,31 @@ class Needs:
         if all((each.kind, each.what) != (kind, what[:300]) for each in self.lines):
             self.lines.append(Need(kind=kind, what=what[:300], has=has, says=says[:600]))
 
+    def gives(self, may: May) -> bool:
+        """Put `may` into the yes; False when that is full, and then it is not in it."""
+        there = {_named(each) for each in self.may}
+        if _named(may) not in there and len(there) >= _MOST_MAY:
+            return False
+        self.may.append(may)
+        return True
+
+    def limits(self) -> list[str]:
+        """What holds for every run, and for one that reads the person's data and looks elsewhere as well."""
+        data = [each.what for each in self.lines if each.kind == "data" and each.has]
+        if not data or not any(each.kind in {"web", "connector"} and each.has for each in self.lines):
+            return [*LIMITS]
+        return [*LIMITS, f"Once a run has read {' or '.join(data)}, it opens no page and asks no other place."]
+
     def access(self) -> Access:
         """All of `may`, each kind and each place once."""
-        return Access(
-            may=list({getattr(each, "data", "") or getattr(each, "place", ""): each for each in self.may}.values())
-        )
+        return Access(may=list({_named(each): each for each in self.may}.values()))
 
 
 class Looking:
     """One look at a task, against what is here now."""
 
     def __init__(self, kernel: Kernel, crud: "SessionCrud", task: ClaudeTask) -> None:
-        self._kernel, self._crud, self._task, self._found = kernel, crud, task, Needs()
+        self._kernel, self._task, self._found = kernel, task, Needs()
         self._able = Commands.able(kernel, crud)
         self._tools = {each.name for each in task.tools}
 
@@ -155,9 +167,19 @@ class Looking:
         named = [path for each in _PATH.findall(self._task.prompt)[:_MOST] if (path := _folder_of(each))]
         wanted = [*self._task.folders, *named]
         for path in dict.fromkeys(wanted):
-            self._folder(Path(path).expanduser(), change=change)
+            self._named_folder(path, change=change)
         if not wanted and self._tools & (_LOOKS | _WRITES):
             self._folder(None, change=change)
+
+    def _named_folder(self, path: str, *, change: bool) -> None:
+        """An agent may describe any text as a folder, such as one of a person who is not on this Mac."""
+        try:
+            place = Path(path).expanduser()
+            place.resolve()
+        except (OSError, RuntimeError, ValueError):
+            self._found.add("folder", path, "This is no folder hz can find on this Mac.", has=False)
+            return
+        self._folder(place, change=change)
 
     def _folder(self, path: Path | None, *, change: bool) -> None:
         """A run reaches the shared folder and no other, also none that its person gave the Heinzel (ADR 0224)."""
@@ -185,13 +207,9 @@ class Looking:
         if "WebFetch" in self._tools and not hosts:
             self._found.add("web", "web pages", "It opens public pages. It is signed in nowhere.", has=True)
         if "WebSearch" in self._tools or _SEARCH.search(self._task.prompt):
-            can = self._searches()
-            says = "" if can else "Your Heinzels can't search the web now. Add a search in Settings, under Connectors."
-            self._found.add("search", "searching the web", says, has=can)
-
-    def _searches(self) -> bool:
-        now = standing(self._kernel, self._crud)
-        return bool(own_ai(self._kernel)) or bool(now.service and now.key != "missing" and now.left)
+            # `JobTurn.searches`: also where a chat can search, a run of a job is offered no search.
+            says = "In a job a Heinzel can't search the web. It opens public pages: write their addresses in the task."
+            self._found.add("search", "searching the web", says, has=False)
 
     def _connectors(self) -> None:
         here = {each.place: each for each in places(self._kernel)}
@@ -202,24 +220,22 @@ class Looking:
             elif (place := next((each for each in here if _flat(each) == f"mcp-{_flat(server)}"), None)) is not None:
                 self._place(place, here[place].name)
             elif (data := next((kind for mark, kind in _DATA if mark in _flat(server)), None)) in can and data:
-                self._found.may.append(MayRead(data=data))
-                self._found.add("data", _DATA_WORDS[data], "It reads this through hz's own connection.", has=True)
+                has = self._found.gives(MayRead(data=data))
+                says = "It reads this through hz's own connection." if has else _FULL
+                self._found.add("data", _DATA_WORDS[data], says, has=has)
             else:
                 says = "This connector is at Claude only. Connect it in hz, under Settings, then look again."
                 self._found.add("connector", server[:120], says, has=False)
 
     def _place(self, place: str, name: str) -> None:
-        if len(self._found.may) >= _MOST_MAY:
-            self._found.add("connector", name, "One Heinzel uses eight things at most. Make two of it.", has=False)
-            return
         try:
             [may] = looked_up(self._kernel, Access(may=[MayTools(place=place)]), Access()).may
         except HeinzelError as exc:
             self._found.add("connector", name, f"{exc}.", has=False)
             return
-        self._found.may.append(may)
-        says = "It looks things up there by itself. It changes nothing there by itself."
-        self._found.add("connector", name, says, has=True)
+        has = self._found.gives(may)
+        says = "It looks things up there by itself. It changes nothing there by itself." if has else _FULL
+        self._found.add("connector", name, says, has=has)
 
     def _told(self) -> None:
         prompt = self._task.prompt
@@ -237,8 +253,11 @@ class Looking:
 
     def _memory(self) -> None:
         """Its last report where that was about pages alone, else a file; one made after a page is closed to a run."""
-        web = any(each.kind in {"web", "search"} for each in self._found.lines)
-        if web and self._tools & _COMMANDS:
+        there = {each.kind for each in self._found.lines if each.has}
+        web = "web" in there
+        if there & {"data", "connector"}:
+            has, says = False, "The next run hears when the last one was, and nothing of what it read there."
+        elif web and self._tools & _COMMANDS:
             has, says = (
                 False,
                 (
@@ -253,6 +272,11 @@ class Looking:
         else:
             has, says = False, "It would keep a file for that with commands, and these are off on this Mac."
         self._found.add("memory", "a memory from run to run", says, has=has)
+
+
+def _named(may: May) -> str:
+    """What a yes names once: a kind of data, or a place."""
+    return getattr(may, "data", "") or getattr(may, "place", "")
 
 
 def _program(rule: str) -> str:
@@ -282,8 +306,8 @@ def _folder_of(path: str) -> str:
     place = Path(path.rstrip(".:!")).expanduser()
     try:
         return str(place) if place.is_dir() else str(place.parent) if place.is_file() else ""
-    except OSError:
+    except (OSError, ValueError):
         return ""
 
 
-__all__ = ["LIMITS", "Looking", "Needs"]
+__all__ = ["Looking", "Needs"]

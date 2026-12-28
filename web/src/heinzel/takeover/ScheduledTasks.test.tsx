@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { posted, renderPage, sessionId } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
 import { ScheduledTasks } from "./ScheduledTasks";
@@ -42,6 +42,8 @@ const plan = {
   digest: "d".repeat(64),
 };
 
+afterEach(() => vi.useRealTimers());
+
 it("shows what a task needs, takes it over with one press, and compares both", async () => {
   let row = larch;
   const { calls } = mockApi({
@@ -74,6 +76,30 @@ it("shows what a task needs, takes it over with one press, and compares both", a
   expect(screen.getByText(/switch the old one off in Claude Desktop yourself/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "I switched the old one off" })).toBeNull();
   await expectAccessible(document.body);
+});
+
+it.each([
+  ["looks again soon while the first run goes on", { text: "", went: "It is running now.", seconds: null }, 3],
+  ["seldom once it has failed, for each look costs hz a lot", { text: "", went: "It broke.", seconds: 4 }, 0],
+])("%s", async (_, run, again) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { calls } = mockApi({
+    "/api/heinzel/claude-tasks": { tasks: [trial], problems: [] },
+    "/api/heinzel/compare-takeover": {
+      task: trial,
+      heinzel: [{ at: "2026-03-04T19:00:00Z", ...run }],
+      claude: [],
+      problem: "It has no run hz can find.",
+    },
+  });
+  renderPage(<ScheduledTasks />);
+  fireEvent.click(await screen.findByRole("button", { name: "Compare: Larch watchdog" }));
+  expect(await screen.findByText(new RegExp(run.went))).toBeVisible();
+  const looks = () => calls.filter((each) => each.url.includes("compare-takeover")).length;
+  const before = looks();
+  await vi.advanceTimersByTimeAsync(10_000);
+  if (again) expect(looks() - before).toBeGreaterThanOrEqual(again - 1);
+  else expect(looks()).toBe(before);
 });
 
 it("puts an agent's suggestion away", async () => {

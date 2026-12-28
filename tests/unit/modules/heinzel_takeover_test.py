@@ -8,6 +8,7 @@ import json
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
@@ -32,6 +33,11 @@ from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 LARCH = "Look at https://larch.org/status. If it does not say OK, send me a notification."
+
+
+def told(**more) -> ClaudeTask:
+    """One that an agent describes."""
+    return ClaudeTask(key="0" * 16, source="told", title="Far away", prompt="Say hello.", cron="0 8 * * *", **more)
 
 
 class Claude:
@@ -181,7 +187,6 @@ def mac(make_kernel, tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
     monkeypatch.setattr(_commands, "users_feature_enabled", lambda _name: True)
     monkeypatch.setattr(_commands.fence, "missing", lambda: "")
-    monkeypatch.setattr(_takeover_needs, "own_ai", lambda _kernel: "")
     kernel = make_kernel(builtins=True)
     made = Mac(kernel, claude, monkeypatch)
     with made.user.local("cli"):
@@ -283,6 +288,37 @@ def test_the_plan_names_what_a_heinzel_has_and_first_what_is_missing(mac):
     assert "press in the app" in said
 
 
+def test_a_ninth_thing_is_said_to_be_too_much_also_when_it_is_the_persons_data(mac, monkeypatch):
+    names = [f"birch{number}" for number in range(8)]
+    here = [SimpleNamespace(place=f"mcp:{name}", name=name) for name in names]
+    monkeypatch.setattr(_takeover_needs, "places", lambda _kernel: here)
+    monkeypatch.setattr(_takeover_needs, "looked_up", lambda _kernel, access, _had: access)
+    monkeypatch.setattr(_takeover_needs, "readable", lambda _kernel: frozenset({"mail"}))
+    mac.claude.add(tools=[*(f"mcp__{name}__look" for name in names), "mcp__gmail__read"])
+    needs, plan = mac.needs(), mac.them.plan(mac.key())
+    assert len(plan.access.may) == 8
+    assert [what for (kind, what), has in needs.items() if kind in {"data", "connector"} and not has] == ["your mail"]
+    assert "eight things at most" in mac.says("data")
+
+
+@pytest.mark.parametrize("folder", ["~nobody-is-called-so/x", "/larches/a\0b"])
+def test_a_folder_that_can_not_be_one_is_missing_and_breaks_nothing(mac, folder):
+    mac.them.offer(told(folders=[folder]), "Birch")
+    assert mac.needs("Far away") == {("folder", folder): False}
+
+
+def test_who_reads_mail_as_well_is_told_that_the_rest_is_closed_after_it(mac, monkeypatch):
+    monkeypatch.setattr(_takeover_needs, "readable", lambda _kernel: frozenset({"mail", "calendar"}))
+    mac.claude.add("pages", f"{LARCH} Say what is new since the last run.")
+    mac.claude.add("mail", "Look at my mail.", tools=("mcp__gmail__read",))
+    both = ("mcp__gmail__read", "mcp__calendar__list")
+    mac.claude.add("both", f"{LARCH} Say what is new since the last run.", tools=both)
+    line = "Once a run has read your calendar or your mail, it opens no page and asks no other place."
+    assert [line in mac.them.plan(mac.key(title)).limits for title in ("Pages", "Mail", "Both")] == [False, False, True]
+    memory = "memory", "a memory from run to run"
+    assert (mac.needs("Pages")[memory], mac.needs("Both")[memory]) == (True, False)
+
+
 def test_without_commands_the_plan_says_so_for_commands_and_files(mac, monkeypatch):
     monkeypatch.setattr(_commands, "users_feature_enabled", lambda _name: False)
     mac.claude.add("garden", "Remember the last run.", tools=("Bash", "Read"))
@@ -322,7 +358,7 @@ def test_an_agent_suggests_and_only_the_person_puts_it_away(mac, monkeypatch):
 
 
 def test_an_agent_describes_a_task_hz_cannot_see(mac):
-    task = ClaudeTask(key="0" * 16, source="told", title="Far away", prompt="Say hello.", cron="0 8 * * *")
+    task = told()
     row = mac.them.offer(task, "Birch")
     assert mac.them.offer(task, "Birch").key == row.key
     assert [each.title for each in mac.them.all().tasks] == ["Far away"]
@@ -333,6 +369,28 @@ def test_an_agent_describes_a_task_hz_cannot_see(mac):
     assert mac.them.is_off(row.key).state == "moved"
     with pytest.raises(HeinzelError, match="does this one already"):
         mac.them.offer(task, "Birch")
+
+
+def test_a_described_task_put_away_after_its_heinzel_retired_gets_a_new_one(mac):
+    row = mac.them.offer(told(), "Birch")
+    first = mac.take("Far away")
+    mac.crud.retire(first.session_id, "enough")
+    mac.them.put_away(row.key)
+    assert mac.them.all().tasks == []
+    mac.them.offer(told(), "Birch")
+    second = mac.take("Far away")
+    assert (second.task.state, second.session_id == first.session_id) == ("trial", False)
+
+
+def test_a_described_task_comes_back_with_its_heinzel(mac):
+    row = mac.them.offer(told(), "Birch")
+    first = mac.take("Far away")
+    mac.crud.retire(first.session_id, "enough")
+    mac.them.put_away(row.key)
+    mac.crud.retire(first.session_id, "again", retired=False)
+    assert (mac.row("Far away").state, mac.row("Far away").session_id) == ("trial", first.session_id)
+    with pytest.raises(HeinzelError, match="does this one already"):
+        mac.them.offer(told(), "Birch")
 
 
 def test_twenty_described_tasks_wait_at_most(mac, monkeypatch):
@@ -403,6 +461,34 @@ def test_a_task_is_free_again_once_its_heinzel_is_retired(mac):
     mac.crud.retire(taken.session_id, "enough")
     assert mac.row().state == "found"
     assert mac.take().session_id != taken.session_id
+
+
+@pytest.mark.parametrize("error", [HeinzelError("it needs repair"), PermissionError("no")])
+def test_a_heinzel_that_can_not_be_read_now_still_counts_and_gets_no_second(mac, monkeypatch, error):
+    mac.claude.add()
+    first, plan = mac.take(), mac.them.plan(mac.key())
+
+    def broken(_self, _session):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_takeovers.JobJournal, "_events", broken)
+        row = mac.row()
+        assert (row.state, row.session_id, "can't read the Heinzel" in row.problem) == ("trial", first.session_id, True)
+        assert mac.them.compared(row.key).heinzel == []
+        with pytest.raises(HeinzelError, match="makes no second one"):
+            mac.them.take(row.key, plan.digest, mac.runs)
+        with pytest.raises(HeinzelError, match="makes no second one"):
+            mac.them.propose(row.key, "Birch")
+    assert (mac.row().state, mac.row().problem) == ("trial", "")
+    assert len(mac.crud.repository.heads()) == 1
+
+
+def test_a_task_is_free_again_once_its_heinzel_is_deleted(mac, monkeypatch):
+    mac.claude.add()
+    mac.take()
+    monkeypatch.setattr(type(mac.crud.repository), "reserved_session_ids", lambda _self: ())
+    assert (mac.row().state, mac.row().problem) == ("found", "")
 
 
 def test_a_long_prompt_becomes_a_skill_the_job_goes_by(mac):

@@ -143,13 +143,20 @@ function Results({ title, results, none }: { title: string; results: Result[]; n
   );
 }
 
+/** Milliseconds to the next look: soon while the Heinzel's first run goes on, for 5 minutes at most, as a run may take.
+ * Each look can cost hz a walk through all of Claude's session files, so a run that has ended is looked at seldom. */
+function nextLook(found: Compared | undefined, looks: number): number {
+  const newest = found?.heinzel[0];
+  const ended = newest !== undefined && newest.seconds !== null;
+  return ended || looks > 100 ? 60_000 : 3_000;
+}
+
 function Compare({ task }: { task: Task }) {
   const both = useQuery({
     queryKey: keys.heinzel.takeover.compared(task.key),
     queryFn: async () =>
       (await unwrap(api.GET("/heinzel/compare-takeover", { params: { query: { key: task.key } } }))) as Compared,
-    // The first run goes on for a moment after the press.
-    refetchInterval: ({ state }) => (state.data?.heinzel[0]?.text ? 20_000 : 3_000),
+    refetchInterval: ({ state }) => nextLook(state.data, state.dataUpdateCount),
     retry: false,
   });
   return (
