@@ -43,7 +43,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._web_tools",
     "heinzel.modules.heinzel._who_it_is",
-    "heinzel.modules.heinzel._who_made_it",
 ]
 
 import contextlib
@@ -68,7 +67,7 @@ from heinzel.modules.heinzel._artifact_told import pages_here
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._call_groups import group_of
 from heinzel.modules.heinzel._came_through import came_through
-from heinzel.modules.heinzel._chat_rules import PROPOSES
+from heinzel.modules.heinzel._chat_rules import said_in_a_chat
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_heard import note_connected, passed_on
@@ -122,12 +121,11 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_records import TurnRecords
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
-from heinzel.modules.heinzel._turn_talk import HOW, Prompt, in_front, moment_said
+from heinzel.modules.heinzel._turn_talk import Prompt, in_front, moment_said
 from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import steps_of
 from heinzel.modules.heinzel._web_tools import WebTools
-from heinzel.modules.heinzel._who_it_is import WHO, began_in, rules_of
-from heinzel.modules.heinzel._who_made_it import creator_here
+from heinzel.modules.heinzel._who_it_is import WHO
 
 require_own_files()  # this file is loaded for the first turn of a process, before anything of it is recorded
 
@@ -511,10 +509,7 @@ class InteractiveTurn(TurnRecords):
                 job.instructions + " " + WHO["English"]
                 if job is not None
                 else (toolbox.instructions + " " if toolbox is not None else "")
-                + f"{HOW}{PROPOSES}"
-                + rules_of(self._crud, session_id, events)
-                + creator_here(playbook_kernel, began_in(self._crud, session_id, events))
-                + anew(CREW_SAYS)
+                + said_in_a_chat(playbook_kernel, self._crud, session_id, events, anew(CREW_SAYS))
                 + getattr(job_tools, "says", "")
                 + through_use_tool(own.offered)
             )
