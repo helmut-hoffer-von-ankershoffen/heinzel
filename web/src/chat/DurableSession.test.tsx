@@ -2658,6 +2658,46 @@ it("opens a match in another Heinzel's chat without confirming any action", asyn
   ]);
 });
 
+// A search leads to a message by its number; a Heinzel's life by a cursor, whose page begins with that message.
+it.each([
+  ["place", { place: 154 }],
+  ["cursor", { cursor: "c154" }],
+])("opens the chat at the message a %s leads to, and marks it", async (kind, leads) => {
+  const old = [
+    { id: "old", seq: 154, role: "user", text: "Watered the plants" },
+    { id: "reply", seq: 155, role: "assistant", text: "They needed it." },
+  ];
+  const { calls } = mockApi({
+    ...shell,
+    "/api/heinzel/session": (request: Request) => {
+      const asked = new URL(request.url).searchParams;
+      if (asked.get("place") === "154") return { ...snapshot, place: 154, messages: old };
+      return asked.get("cursor") === "c154" ? { ...snapshot, messages: old } : snapshot;
+    },
+  });
+  sessionStorage.setItem("hz.token", "test-token");
+  const router = createMemoryRouter(routes, {
+    initialEntries: [
+      {
+        pathname: "/heinzel",
+        search: `?chat=${sessionId}`,
+        state: { conversationJump: { sessionId, ...leads } },
+      },
+    ],
+  });
+  render(
+    <Providers client={queryClient()}>
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+  const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
+  expect((await panel.findByText("Search result")).parentElement).toHaveTextContent("Watered the plants");
+  expect(panel.getAllByText("Search result")).toHaveLength(1);
+  expect(document.getElementById("message-154")).toHaveFocus();
+  expect(calls.some((request) => new URL(request.url).searchParams.has(kind))).toBe(true);
+  expect(router.state.location.state).toBeNull();
+});
+
 it("keeps search closed until the side panel asks for it and ignores cursor text in the browser URL", async () => {
   const { calls } = mockApi({ ...shell, "/api/heinzel/session": () => snapshot });
   renderAt(`/heinzel?chat=${sessionId}&history=unexpected-cursor`);
