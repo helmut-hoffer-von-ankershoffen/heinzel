@@ -74,8 +74,9 @@ protocol SharedKeyStore: Sendable {
 
 /// This Mac's login keychain, where hz keeps the key.
 protocol SharedKeyLogin: Sendable {
-    /// When the entry was last written; nil without one. macOS asks nothing for this.
-    func written(_ place: SharedKeyPlace) -> Date?
+    /// When the entry was last written; nil only where there is none, an error where macOS doesn't say. It asks nothing
+    /// for this.
+    func written(_ place: SharedKeyPlace) throws -> Date?
     /// The key itself: macOS asks for the login password first, because hz wrote the entry and not this app.
     func key(_ place: SharedKeyPlace) throws -> Data
 }
@@ -87,6 +88,8 @@ enum SharedKeyProblem: String, Error, Equatable, Sendable {
     case cloud
     /// macOS's question was answered with no.
     case refused
+    /// macOS doesn't say whether a key is in the login keychain: nothing is concluded from that.
+    case keychain
     /// There is no key on this Mac to hand on: type it here once.
     case type
     /// hz keeps this Mac's keys outside the login keychain: there the app can't tell whose key it is, nor remove it.
@@ -145,6 +148,8 @@ final class SharedKeys {
     private var places: [String: (place: SharedKeyPlace, at: Date)] = [:]
     private var press = SharedKeyPress()
     private var settling = false
+    /// This Mac's lines that iCloud Keychain didn't take yet, by AI: they count here, and each look tries them again.
+    private var unlisted: [String: SharedKeyCopy] = [:]
 
     init(store: any SharedKeyStore, login: any SharedKeyLogin, machine: Machine, now: @escaping () -> Date = { .now },
          run: @escaping Run) {
@@ -196,8 +201,8 @@ final class SharedKeys {
     func facts(option: String) async throws -> Facts {
         let place = try await place(option)
         await settle(option: option)
-        let shelf = try Shelf(store.all(.facts), option: option)
-        let written = place.keychain ? login.written(place) : nil
+        let shelf = try shelf(option)
+        let written = place.keychain ? try login.written(place) : nil
         let mine = shelf.copies[machine.id]
         let offer = shelf.current.map { offer in
             let used = mine?.key == offer.key && mine?.state == .uses
@@ -234,7 +239,7 @@ final class SharedKeys {
             // Copied from a page, it may have a break in it: hz takes that out too, and every Mac gets the same key.
             key = Data(typed.filter { !$0.isWhitespace }.utf8)
         } else {
-            guard login.written(place) != nil else { throw SharedKeyProblem.type }
+            guard try login.written(place) != nil else { throw SharedKeyProblem.type }
             let login = login
             key = try await Task.detached { try login.key(place) }.value
         }
@@ -242,15 +247,16 @@ final class SharedKeys {
         guard !key.isEmpty, key.count <= 4096 else { throw SharedKeyProblem.type }
         let offer = SharedKeyOffer(key: UUID(), option: option, mac: machine.id, from: machine.name, at: now())
         let account = Shelf.keyAccount(option, offer.key)
-        let before = try Shelf(store.all(.facts), option: option)
+        let before = try shelf(option)
+        let written = try login.written(place)
         do {
             try store.write(account, key, .keys)
-            try write(copy(of: offer.key, option: option, written: login.written(place)))
+            try write(copy(of: offer.key, option: option, written: written))
             try store.write(Shelf.offerAccount(option), encoded(offer), .facts)
         } catch {
             // Nothing half done: without the offer no other Mac sees the key, and it doesn't stay behind either.
             try? store.remove(account, .keys)
-            if let mine = before.copies[machine.id] { try? write(mine) } else {
+            if let mine = before.copies[machine.id] { keep(mine) } else {
                 try? store.remove(Shelf.copyAccount(option, machine.id), .facts)
             }
             throw SharedKeyProblem.cloud
@@ -263,30 +269,32 @@ final class SharedKeys {
         guard press.take(id, .take, option: option, at: now()) else { throw SharedKeyProblem.press }
         let place = try await place(option)
         guard place.keychain else { throw SharedKeyProblem.elsewhere }
-        let shelf = try Shelf(store.all(.facts), option: option)
+        let shelf = try shelf(option)
         guard let offer = shelf.current else { throw SharedKeyProblem.ended }
         guard var key = try store.read(Shelf.keyAccount(option, offer.key), .keys) else { throw SharedKeyProblem.arriving }
         defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
         // The other Macs learn of the copy before it is there, so that none is ever missing on their list.
-        let before = login.written(place)
+        let before = try login.written(place)
         try write(copy(of: offer.key, option: option, written: nil))
         let set = await run(["system", "credential", "set", place.name, "--service", place.service], key)
-        let written = login.written(place)
-        // The keychain itself says whether the key is there: hz may keep it and then end badly, or too late.
+        // The keychain itself says whether the key is there: hz may keep it and then end badly, or too late. Where it
+        // doesn't say, the line above stays, and the next look finds out.
+        let written = try login.written(place)
         guard set?.status == 0 || (written != nil && written != before) else {
-            if let mine = shelf.copies[machine.id] { try? write(mine) } else {
+            if let mine = shelf.copies[machine.id] { keep(mine) } else {
                 try? store.remove(Shelf.copyAccount(option, machine.id), .facts)
             }
             throw SharedKeyProblem.hz
         }
-        try write(copy(of: offer.key, option: option, written: written))
+        // The key is there and in the list: only when it was written may still be missing in iCloud Keychain.
+        keep(copy(of: offer.key, option: option, written: written))
         await settle(option: option) // taken back while it was being taken
     }
 
     /// Takes the key back from the other Macs. This one keeps it as its own key; `everywhere` removes it here too.
     func takeBack(option: String, everywhere: Bool, press id: UUID?) async throws {
         guard press.take(id, everywhere ? .everywhere : .back, option: option, at: now()) else { throw SharedKeyProblem.press }
-        let shelf = try Shelf(store.all(.facts), option: option)
+        let shelf = try shelf(option)
         // Every key a Mac still works with, also an older one than the one offered now.
         var keys = Set(shelf.copies.values.filter { $0.state == .uses }.map(\.key))
         if let offer = shelf.offer { keys.insert(offer.key) }
@@ -299,21 +307,22 @@ final class SharedKeys {
             try write(own)
         }
         do {
-            for key in keys where shelf.ends[key] == nil {
+            // This Mac's own key last: until that one is ended, the page has the switch to take the rest back.
+            for key in keys.sorted(by: { $0 != mine?.key && $1 == mine?.key }) where shelf.ends[key] == nil {
                 try store.write(Shelf.endAccount(option, key),
                                 encoded(SharedKeyEnd(key: key, option: option, from: machine.name, at: now())), .facts)
             }
         } catch {
             // This Mac's key is still shared then: its line says so again, and the page offers to take it back.
-            if !everywhere, let mine, let left = try? Shelf(store.all(.facts), option: option), left.ends[mine.key] == nil {
-                try? write(mine)
-            }
+            if !everywhere, let mine, let left = try? self.shelf(option), left.ends[mine.key] == nil { keep(mine) }
             throw error
         }
         try dropKeys(option) { _ in true }
         try store.remove(Shelf.offerAccount(option), .facts)
         guard everywhere else { return }
         try await removeHere(option: option)
+        // hz keeps its keys elsewhere by now and removed the one there: the shared one still waits in the login keychain.
+        guard try await place(option).keychain else { return }
         mine?.state = .gone
         mine?.written = nil
         mine?.at = now()
@@ -333,7 +342,8 @@ final class SharedKeys {
 
     /// Also says what became of this Mac's copy meanwhile, as when another key was typed or it was removed in a terminal.
     private func settle(option: String) async {
-        guard let shelf = try? Shelf(store.all(.facts), option: option) else { return }
+        if let line = unlisted[option] { keep(line) }
+        guard let shelf = try? shelf(option) else { return }
         if !shelf.ends.isEmpty {
             // Taking it back may have failed before the key itself was gone from iCloud Keychain.
             let ended = Set(shelf.ends.keys.map { Shelf.keyAccount(option, $0) })
@@ -341,13 +351,19 @@ final class SharedKeys {
         }
         guard var mine = shelf.copies[machine.id],
               mine.state == .uses, let place = try? await place(option) else { return }
-        let written = login.written(place)
+        let written: Date?
+        do { written = try login.written(place) } catch { return } // macOS doesn't say: looked at again next time
+        if mine.written == nil, let written, (-2..<Self.takeLasts).contains(written.timeIntervalSince(mine.at)) {
+            // The take was cut short after hz kept the key. From now on a key typed here is told from the shared one.
+            mine.written = written
+            keep(mine)
+        }
         if written == nil {
             mine.state = .gone
-        } else if let before = mine.written, written != before {
-            mine.state = .own // not the shared key: it stays, whatever becomes of that one
-        } else if mine.written == nil, let written, written.addingTimeInterval(2) < mine.at {
-            mine.state = .own // the app ended before hz kept the shared key: this entry was there already
+        } else if written != mine.written {
+            // Not the shared key: typed here since, or there already when a take was cut short before hz kept it. It
+            // stays, whatever becomes of the shared one.
+            mine.state = .own
         } else if shelf.ends[mine.key] != nil {
             guard place.keychain else { return } // hz looks elsewhere now and would remove another key: this one waits
             do { try await removeHere(option: option) } catch { return } // tried again at the next look
@@ -355,20 +371,24 @@ final class SharedKeys {
         } else { return }
         mine.at = now()
         mine.written = nil
-        try? write(mine)
+        keep(mine)
     }
 
     private func removeHere(option: String) async throws {
         let place = try await place(option)
         let removed = await run(["system", "credential", "remove", place.name, "--service", place.service], nil)
         // The keychain itself says whether it is gone: hz fails when it was removed a moment before.
-        guard place.keychain ? login.written(place) == nil : removed?.status == 0 else { throw SharedKeyProblem.hz }
+        guard place.keychain ? try login.written(place) == nil : removed?.status == 0 else { throw SharedKeyProblem.hz }
     }
 
     // MARK: helpers
 
     /// For how long hz's answer holds: an update of a plugin may name another credential.
     private static let placeLasts: TimeInterval = 300
+
+    /// How long after its press a take can still write the key: hz gets a minute for it (`LocalService.command`). An entry
+    /// written later than that is another key.
+    private static let takeLasts: TimeInterval = 90
 
     /// Which credential the option has, from this Mac's own hz.
     private func place(_ option: String) async throws -> SharedKeyPlace {
@@ -388,6 +408,19 @@ final class SharedKeys {
 
     private func write(_ copy: SharedKeyCopy) throws {
         try store.write(Shelf.copyAccount(copy.option, copy.mac), encoded(copy), .facts)
+        unlisted[copy.option] = nil
+    }
+
+    /// Writes this Mac's line now, or at the next look that iCloud Keychain takes it.
+    private func keep(_ copy: SharedKeyCopy) {
+        do { try write(copy) } catch { unlisted[copy.option] = copy }
+    }
+
+    /// The facts of one AI, with what this Mac knows of its own copy.
+    private func shelf(_ option: String) throws -> Shelf {
+        var shelf = try Shelf(store.all(.facts), option: option)
+        if let line = unlisted[option] { shelf.copies[machine.id] = line }
+        return shelf
     }
 
     private func encoded(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
@@ -518,13 +551,21 @@ struct SharedKeyLoginKeychain: SharedKeyLogin {
          kSecAttrAccount as String: place.name, kSecMatchLimit as String: kSecMatchLimitOne]
     }
 
-    func written(_ place: SharedKeyPlace) -> Date? {
+    func written(_ place: SharedKeyPlace) throws -> Date? {
         var query = query(place)
         query[kSecReturnAttributes as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let item = result as? [String: Any] else { return nil }
-        return item[kSecAttrModificationDate as String] as? Date
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return try Self.written(status, result as? [String: Any])
+    }
+
+    /// What macOS's answer says: only "not found" means that there is no entry, as a key counts as removed by it.
+    static func written(_ status: OSStatus, _ item: [String: Any]?) throws -> Date? {
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let date = item?[kSecAttrModificationDate as String] as? Date else {
+            throw SharedKeyProblem.keychain
+        }
+        return date
     }
 
     func key(_ place: SharedKeyPlace) throws -> Data {
