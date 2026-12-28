@@ -301,7 +301,8 @@ export function ChatField({
       >
         <AddedRow sessionId={sessionId} tiles={tiles} note={note} onUnderstood={tell} onEmptied={toField} />
         {first && (
-          <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-1.5 pt-1.5">
+          // Where it and the words don't both fit, it scrolls. It reaches 6 px over the words, for a finger on its button.
+          <div className="-mb-1.5 flex min-h-0 flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto px-1.5 py-1.5">
             <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-accent py-0.5 pr-0.5 pl-2.5 text-accent-foreground text-sm">
               <Blocks aria-hidden="true" className="size-4 shrink-0" />
               <span className="truncate">{t("add.con.with", { name: first.name })}</span>

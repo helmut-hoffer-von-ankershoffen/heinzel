@@ -89,15 +89,16 @@ export function SessionField({ chat }: { chat: DurableChat }) {
       ) : (
         <form
           ref={composerForm}
-          className="chat-panel-composer flex min-h-0 flex-col gap-2 overflow-y-auto p-3"
+          className="chat-panel-composer flex min-h-0 flex-col overflow-y-auto p-3"
           onSubmit={(event) => {
             event.preventDefault();
             sendDraft();
           }}
         >
           {/* It may come while somebody writes, with the keyboard open: where both don't fit, this gets shorter and
-              scrolls, never the field below it. The margin leaves its buttons' focus rings whole. */}
-          <div className="-m-1 min-h-0 shrink-[999] space-y-2 overflow-y-auto p-1 empty:hidden">
+              scrolls, never the field below it. The space to the field is in it and goes with it. The margin leaves its
+              buttons' focus rings whole. */}
+          <div className="-mx-1 -mt-1 min-h-0 shrink-[999] space-y-2 overflow-y-auto px-1 pt-1 after:block after:h-2 empty:hidden">
             {wrongAi && there && <p role="status" className="text-sm">{`${heinzelName}: ${wrongAi.says}`}</p>}
             {wrongAi && !there && (
               <WrongAiLine
@@ -191,12 +192,12 @@ export function SessionField({ chat }: { chat: DurableChat }) {
             }}
           />
           {meanwhile.failed && (
-            <p role="alert" className="text-sm">
+            <p role="alert" className="mt-2 text-sm">
               {t("durable.failed")}
             </p>
           )}
           {stopFailed && (
-            <p role="alert" className="text-sm">
+            <p role="alert" className="mt-2 text-sm">
               {t("chat.stopFailed")}
             </p>
           )}

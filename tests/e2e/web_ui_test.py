@@ -1416,7 +1416,7 @@ def test_writing_in_the_chat_in_landscape_shows_the_field_and_the_last_lines(env
     """With the keyboard open on a phone in landscape the bars go; in Safari and in the iPhone app, at two sizes.
 
     What comes above the field only then, as a sentence about the AI, a picture, a running command or the checklist,
-    never pushes it under the keyboard.
+    never pushes it under the keyboard, also with a connector picked for the message.
     """
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "low-writing.mjs", engine=engine, args=(engine,))
@@ -1429,7 +1429,7 @@ def test_writing_in_the_chat_in_landscape_shows_the_field_and_the_last_lines(env
         ]
         + [
             {"width": width, "height": height, "kind": f"{kind} {what}"}
-            for what in ("late", "full")
+            for what in ("late", "connector", "full")
             for width, height in ((844, 390), (667, 375))
             for kind in ("safari", "app")
         ],
