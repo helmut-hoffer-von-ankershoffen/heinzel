@@ -96,7 +96,7 @@ try {
     await openRecords(page);
     await page.getByRole("button", { name: "Open calendar", exact: true }).first().click();
     pressed = page.getByRole("tabpanel", { name: "Calendar" }).getByRole("button", { name: "Close calendar" });
-    await scrollSettled(pressed);
+    await scrollSettled(pressed, { scrollend: false });
   }
   if (fractionalScroll || partialScroll) {
     const clipping = partialScroll ? 5 : 0.25;
