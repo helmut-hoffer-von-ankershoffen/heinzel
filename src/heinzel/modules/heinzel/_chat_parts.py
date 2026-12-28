@@ -1,7 +1,8 @@
 """What belongs to a chat, and who takes it away when its person deletes it for good (ADR 0148).
 
 One list for all of hz: whoever keeps something of a chat outside its record adds a line here. A test goes through every
-module that writes to the disk and fails for one that is neither here nor says why it keeps nothing of a chat.
+module that writes to the disk in the folders where hz handles chats, and fails for one that is neither here nor says
+why it keeps nothing of a chat.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """

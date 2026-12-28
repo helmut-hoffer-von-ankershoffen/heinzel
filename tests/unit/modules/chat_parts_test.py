@@ -1,4 +1,6 @@
-"""Every module that writes to the disk says what it keeps of a chat (ADR 0148).
+"""Every module that writes to the disk where hz handles chats says what it keeps of one (ADR 0148).
+
+It looks in the folders of `WHERE` and nowhere else: a store of another part of hz has to be thought of by hand.
 
 Whoever adds a store meets this test: either the store gets a line in `_chat_parts.PARTS`, so that it goes with a chat
 that is deleted for good, or it says here why nothing of a chat is in it.

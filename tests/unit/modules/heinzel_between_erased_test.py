@@ -58,6 +58,28 @@ def test_it_goes_there_too_and_nothing_else_does(two: Two):  # noqa: F811
     assert two.cable.doors.count("message") == sent  # once and only once
 
 
+def test_a_press_that_met_an_index_in_use_still_reaches_the_other_side(two: Two, monkeypatch):  # noqa: F811
+    beans = write(two.larch, "Beans")
+    two.connect()
+
+    def in_use(_):
+        msg = "The index of the notes is in use; try again"
+        raise HeinzelError(msg)
+
+    with two.larch.user.local("cli"):
+        NoteBook(two.larch.kernel).delete(Whose(NoteBy()), beans)
+        with monkeypatch.context() as patched:
+            patched.setattr(NoteIndex, "wipe", in_use)
+            with pytest.raises(HeinzelError, match="in use"):
+                drop(two.larch.kernel, beans)
+    two.rounds()
+    assert len(copies(two.birch, two.larch)) == 1  # in the trash there
+    with two.larch.user.local("cli"):
+        drop(two.larch.kernel, beans)
+    two.rounds()
+    assert copies(two.birch, two.larch) == []
+
+
 def test_it_waits_for_a_workspace_that_is_off_as_long_as_it_takes(two: Two):  # noqa: F811
     beans = write(two.larch, "Beans")
     two.connect()

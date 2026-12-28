@@ -199,6 +199,7 @@ export function DeleteForGood({
         {t("gone.what", { name })} {jobs.length > 0 && `${t("gone.jobs", { jobs: jobs.join(", ") })} `}
         {files > 0 && `${files === 1 ? t("gone.file") : t("gone.files", { count: files })} `}
         {t("gone.page", { name })}
+        {goes.isError && ` ${t("gone.cantTell")}`}
       </p>
       <p>{t("gone.stays", { name })}</p>
       <p className="font-medium">{t("gone.noWay")}</p>

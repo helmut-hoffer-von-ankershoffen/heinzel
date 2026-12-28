@@ -761,7 +761,7 @@ class SessionWriter:
         (which recreates an empty folder) and removing it once more. A writer that waited for this lock refuses.
 
         Raises:
-            HeinzelError: If the writer is no longer active.
+            HeinzelError: If the writer is no longer active, or the index can't be rewritten now.
             OSError: If the private storage cannot be changed.
         """
         self._require_active()
@@ -769,12 +769,16 @@ class SessionWriter:
         _purge(self.root, hidden)
         os.rename(self.session, hidden, src_dir_fd=self.root, dst_dir_fd=self.root)
         os.fsync(self.root)
-        with self.store._index(self.root) as index:  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 - scoped writer
-            for table in ("sessions", "events", "event_lines"):
-                index.execute(f"DELETE FROM {table} WHERE session = ?", (self.session,))  # noqa: S608 - fixed names
-            index.commit()
-            # Rewrite the file so no page written before secure deletion still holds this session's lines.
-            index.execute("VACUUM")
+        try:
+            with self.store._index(self.root) as index:  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 - scoped writer
+                for table in ("sessions", "events", "event_lines"):
+                    index.execute(f"DELETE FROM {table} WHERE session = ?", (self.session,))  # noqa: S608 - fixed names
+                index.commit()
+                # Rewrite the file so no page written before secure deletion still holds this session's lines.
+                index.execute("VACUUM")
+        except sqlite3.Error as exc:  # rewriting needs as much room again
+            msg = "Its record can't be removed yet; check the free space on this computer"
+            raise HeinzelError(msg) from exc
         _purge_quarantined_indexes(self.root)
         _purge(self.root, hidden)
         self.active = False

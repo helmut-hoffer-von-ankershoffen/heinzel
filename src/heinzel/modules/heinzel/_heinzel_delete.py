@@ -10,12 +10,14 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_operations",
+    "heinzel.modules.heinzel._note_erase",
     "heinzel.modules.heinzel._session_repository",
     "heinzel.modules.heinzel._thing_journal",
     "heinzel.modules.heinzel._turn_stop",
 ]
 
 import logging
+import sqlite3
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -30,6 +32,7 @@ from heinzel.modules.heinzel._helper_record import ask_to_stop as ask_helper_to_
 from heinzel.modules.heinzel._helper_record import working
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_operations import Identity, owner_only
+from heinzel.modules.heinzel._note_erase import erase_rest
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId, SessionList
 from heinzel.modules.heinzel._session_repository import SESSION_NAMESPACES
@@ -45,6 +48,8 @@ _ENDED: Final = frozenset({"message.replied", "interactive.abandoned"})
 STOPPING: Final = 30.0
 """So many seconds an answer or a run has to end after it was stopped; a change that has begun ends first."""
 _LOOK: Final = 0.1
+_FAULTS: Final = (HeinzelError, OSError, sqlite3.Error)
+"""What a part raises that can't go now, such as an index on a full disk."""
 
 
 class UnclearChat(BaseModel):
@@ -155,10 +160,11 @@ class HeinzelDeletion:
         Raises:
             HeinzelError: If it did not begin; then nothing was deleted.
             OSError: If it did not begin because of the disk.
+            Error: The same, from an index.
         """
         try:
             return self.delete(session_id)
-        except (HeinzelError, OSError) as exc:
+        except _FAULTS as exc:
             if self.crud.repository.deletion_state(session_id) != "deleting":
                 raise
             why = str(exc) if isinstance(exc, HeinzelError) else "The disk refused to remove a part of it."
@@ -248,14 +254,15 @@ class HeinzelDeletion:
         Raises:
             HeinzelError: If the deletion was never started, a part cannot be removed yet or a module is off.
             OSError: If the disk refuses one.
+            Error: The same, from an index.
         """
         repository = self.crud.repository
         if repository.deletion_state(session_id) == "deleting":
-            fault: HeinzelError | OSError | None = None
+            fault: Exception | None = None
             for part in _chat_parts.PARTS:
                 try:
                     part.forget(self, session_id)
-                except (HeinzelError, OSError) as exc:
+                except _FAULTS as exc:
                     fault = fault or exc
                     log_event(_EVENTS, "heinzel.delete.part_stays", level=logging.WARNING, session=session_id)
             if fault is not None:
@@ -274,7 +281,7 @@ class HeinzelDeletion:
         for ask in _chat_parts.ELSEWHERE:
             try:
                 copies.append(ask(self, began))
-            except (HeinzelError, OSError):  # it is deleted all the same; that nobody has a copy would be a guess
+            except _FAULTS:  # it is deleted all the same; that nobody has a copy would be a guess
                 unknown = True
         return HeinzelDeleted(
             session_id=session_id,
@@ -329,15 +336,23 @@ class HeinzelDeletion:
         return self.crud.listing()
 
     def sweep(self) -> None:
-        """Delete what a removal of chats left when hz ended in the middle; what can't go now goes a minute later."""
+        """Delete what a removal of chats or notes left in the middle; what can't go now goes a minute later."""
         try:
             if self.chats is not None:
                 self.chats.sweep()
-        except (HeinzelError, OSError):
+        except _FAULTS:
             log_event(_EVENTS, "heinzel.delete.sweep_failed", level=logging.WARNING)
+        try:
+            if self.kernel is not None:
+                erase_rest(self.kernel)
+        except _FAULTS:
+            log_event(_EVENTS, "heinzel.delete.notes_stay", level=logging.WARNING)
 
     def finish_pending(self, *, now: float | None = None) -> None:
-        """Finish deletions a crash or a busy plugin left; each retries with backoff, from a minute to an hour."""
+        """Finish deletions a crash or a busy plugin left; each retries with backoff, from a minute to an hour.
+
+        No fault of one reaches the caller: the list of all Heinzels comes through here.
+        """
         moment = time.monotonic() if now is None else now
         for session_id in self.crud.repository.pending_deletions():
             due, delay = _RETRY.get(session_id, (0.0, 0.0))
@@ -346,7 +361,7 @@ class HeinzelDeletion:
             try:
                 self.finish(session_id)
                 done = True
-            except (HeinzelError, OSError):
+            except Exception:  # noqa: BLE001 - see above; the next try comes by itself
                 log_event(_EVENTS, "heinzel.delete.resume_failed", level=logging.WARNING, session=session_id)
                 done = False
             if done:

@@ -116,7 +116,9 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
    survives a crash at any point:
    - The session store renames a folder to a hidden `.removed-<id>` name its index ignores, deletes its index rows,
      runs `VACUUM`, then deletes the renamed folder; each step is a no-op when done, and `VACUUM` runs on every
-     attempt, not once.
+     attempt, not once. When there is too little room for that, the deletion is unfinished like any other and goes on
+     once there is; no fault of one deletion keeps the list of the other Heinzels from showing.
+   - A note whose file is gone but not yet its versions or its words in the index is finished by the job below.
    - The runner moves each chat folder, under its lock, out of the chat root into `chat-removed/`, where no reader
      looks, then deletes it; every attempt sweeps `chat-removed/` first. A damaged chat
      that doesn't say whose it is may be another Heinzel's, and the person agreed to lose only this one: it stays, the

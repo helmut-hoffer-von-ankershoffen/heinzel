@@ -1,13 +1,15 @@
 """Deleting a Heinzel for good: what goes, what stays, refusals and resume (ADR 0148)."""
 
 import contextvars
+import sqlite3
 import threading
 import time
 from datetime import UTC, datetime
 
 import pytest
 
-from heinzel import CurrentUser, HeinzelError, SessionStore, Settings, Status
+from heinzel import CallIdentity, CurrentUser, HeinzelError, SessionStore, Settings, Status
+from heinzel.kernel._lets import OperationLet
 from heinzel.modules.heinzel import _chat_parts, _heinzel_delete
 from heinzel.modules.heinzel._chat_parts import Copies, Part
 from heinzel.modules.heinzel._cross_history import CrossHistoryRequest, search_owner_history
@@ -341,6 +343,49 @@ def test_only_the_app_has_it_and_only_for_its_person(make_kernel):
     assert final <= {item.name for item in exposed(kernel, "web")}
 
 
+class _NotAskedError(Exception):
+    """The deletion was reached."""
+
+
+class _Reached:
+    """Stands for the deletion: whoever gets to it has passed every question before."""
+
+    def __getattr__(self, name: str):
+        raise _NotAskedError(name)
+
+
+FINAL = (
+    ("delete-for-good", "cannot_be_undone", {}),
+    ("delete-unclear-chat", "may_be_of_another", {"chat": "0123456789abcdef"}),
+)
+
+
+def _final(kernel, name: str) -> OperationLet:
+    [let] = [let for record, let in kernel.lets(OperationLet) if (record.qualname, let.name) == ("heinzel", name)]
+    return let
+
+
+@pytest.mark.parametrize(("name", "yes", "more"), FINAL)
+def test_no_agent_deletes_and_nobody_without_the_yes(make_kernel, name, yes, more):
+    kernel = make_kernel(builtins=True)
+    let, user = _final(kernel, name), kernel.resolve(CurrentUser)
+    assert let.agents == "never"
+    asked = {"session_id": "hz-01JC0000000000000000000000", **more}
+    everything = frozenset({"private:read", "private:write"})
+
+    def call(way: str, *, said: bool) -> None:
+        with user.using(CallIdentity(user.owner(), way, "someone", "hz", everything)):
+            let.func(user, _Reached(), **asked, **{yes: said})
+
+    for way in ("mcp-stdio", "mcp-http", "daemon", "heinzel", "local-agent", "token"):
+        with pytest.raises(HeinzelError, match="Only you delete"):
+            call(way, said=True)
+    with pytest.raises(HeinzelError, match="Say that you know"):
+        call("web-session", said=False)
+    with pytest.raises(_NotAskedError):  # the way that is open, so that the others are closed for their own reason
+        call("web-session", said=True)
+
+
 def test_a_damaged_chat_nobody_can_tell_is_named_and_goes_only_by_a_press(crud, deletion, chats):
     chats.broken = ["0123456789abcdef", "fedcba9876543210"]
     session = crud.new_chat("create-un", "Un").session_id
@@ -415,6 +460,66 @@ def test_a_failing_resume_is_logged_and_retried(crud, deletion, monkeypatch, cap
     assert repository.deletion_state(session) == "deleting"
     deletion.finish_pending(now=60.0)
     assert repository.deletion_state(session) == "deleted"
+
+
+class _NoRoom(sqlite3.Connection):
+    """An index on a disk that is full: it can be read, but not written anew."""
+
+    def execute(self, sql, *more):
+        if sql == "VACUUM":
+            msg = "database or disk is full"
+            raise sqlite3.OperationalError(msg)
+        return super().execute(sql, *more)
+
+
+def test_a_full_disk_leaves_it_unfinished_and_never_hides_the_others(crud, deletion, monkeypatch):
+    kept = crud.new_chat("create-keep", "Keep").session_id
+    session, real = _retired(crud, "create-fu", "Fu"), sqlite3.connect
+    with monkeypatch.context() as patched:
+        patched.setattr("heinzel.services.session._index_kept.take", lambda *_: None)  # each opens one of its own
+        patched.setattr(sqlite3, "connect", lambda *args, **more: real(*args, **more, factory=_NoRoom))
+        said = deletion.delete_or_go_on(session)
+        assert said.deleted_at is None
+        assert "free space" in said.unfinished
+        for _ in range(2):
+            assert [each.session_id for each in deletion.listing().sessions] == [kept]
+        due, delay = _heinzel_delete._RETRY[session]
+        assert (due > 0, delay) == (True, 60.0)  # one try, and the second look waits
+        assert crud.repository.deletion_state(session) == "deleting"
+
+    deletion.finish_pending(now=due)
+
+    assert crud.repository.deletion_state(session) == "deleted"
+    assert b"blue door" not in b"".join(path.read_bytes() for path in _owner_root(crud).rglob("*") if path.is_file())
+
+
+@pytest.mark.parametrize("fault", [sqlite3.OperationalError("disk I/O error"), RuntimeError("a mistake of hz")])
+def test_no_fault_of_one_deletion_reaches_the_list(crud, deletion, monkeypatch, fault):
+    kept = crud.new_chat("create-keep", "Keep").session_id
+    session = _retired(crud, "create-ga", "Ga")
+    crud.repository.mark_deleting(session)
+
+    def breaks(_it: object, _chat: str) -> None:
+        raise fault
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_chat_parts, "PARTS", (Part("its page", breaks),))
+        assert [each.session_id for each in deletion.listing().sessions] == [kept]
+        assert _heinzel_delete._RETRY[session][1] == 60.0
+    assert deletion.finish(session).deleted_at == AT
+
+
+def test_an_index_that_fails_in_a_part_keeps_no_other_part_and_is_no_raw_fault(crud, deletion, monkeypatch):
+    session, went = crud.new_chat("create-gb", "Gb").session_id, list[str]()
+
+    def breaks(_it: object, _chat: str) -> None:
+        msg = "disk I/O error"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.setattr(_chat_parts, "PARTS", (Part("one", breaks), Part("two", lambda _it, chat: went.append(chat))))
+    said = deletion.delete_or_go_on(session)
+    assert (said.deleted_at, said.unfinished) == (None, "The disk refused to remove a part of it.")
+    assert went == [session]
 
 
 def test_finish_refuses_a_heinzel_that_is_not_being_deleted(crud, deletion):

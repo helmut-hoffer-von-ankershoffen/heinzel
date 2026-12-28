@@ -109,15 +109,46 @@ def erase(kernel: "Kernel", notes: Iterable[str]) -> int:
         twins = [path for path in own if path not in files and _id_in(book, path) in begun]
         for path in (*files, *twins, *trash):
             _remove(book, path)
-        for each in begun:
-            book.versions.drop(each)
-            if book.versions.all(each):
-                msg = "The older versions of a note can't be deleted now; try again"
-                raise HeinzelError(msg)
-        book.index.wipe()
-        now = datetime.now(UTC)
-        _keep(book, _Erased(done={**kept.done, **dict.fromkeys(begun, now)}))
+        _end(book, kept, begun)
     return len(begun)
+
+
+def erase_rest(kernel: "Kernel") -> int:
+    """Finish what an earlier call left of notes whose files are gone; how many went.
+
+    Nobody else can: the person sees such a note nowhere any more, and until it is done no other workspace hears of it.
+    One that still has a file here waits for its person, who may have brought it back.
+
+    Raises:
+        HeinzelError: If something can't be read or removed now; the next call goes on.
+    """
+    book = NoteBook(kernel)
+    if not _erased(book).begun:
+        return 0
+    with book.writing():
+        kept = _erased(book)
+        own = _files(book.folder.root / book.folder.own) + _files(book.folder.root / TRASH / book.folder.own)
+        there = {_id_in(book, file.relative_to(book.folder.root).as_posix()) for file in own}
+        rest = [each for each in kept.begun if each not in there]
+        if rest:
+            _end(book, kept, rest)
+    return len(rest)
+
+
+def _end(book: NoteBook, kept: _Erased, notes: list[str]) -> None:
+    """Once their files are gone: their versions, their words in the index, and then the line that they are deleted.
+
+    Raises:
+        HeinzelError: If something can't be removed now.
+    """
+    for each in notes:
+        book.versions.drop(each)
+        if book.versions.all(each):
+            msg = "The older versions of a note can't be deleted now; try again"
+            raise HeinzelError(msg)
+    book.index.wipe()
+    begun = [each for each in kept.begun if each not in notes]
+    _keep(book, _Erased(begun=begun, done={**kept.done, **dict.fromkeys(notes, datetime.now(UTC))}))
 
 
 def drop(kernel: "Kernel", note: str) -> None:
@@ -133,7 +164,8 @@ def drop(kernel: "Kernel", note: str) -> None:
     if any(_id_in(book, file.relative_to(book.folder.root).as_posix()) == note for file in _files(own)):
         book.drop(note)
         return
-    if not any(gone.note.note == note for _, gone in book.trash()):
+    # A press before may have taken the file and no more: then this one goes on.
+    if note not in _erased(book).begun and not any(gone.note.note == note for _, gone in book.trash()):
         msg = "This note is not in the trash"
         raise HeinzelError(msg)
     erase(kernel, [note])
@@ -228,4 +260,4 @@ def _keep(book: NoteBook, erased_: _Erased) -> None:
     private_write(book.own / "erased.json", erased_.model_dump_json())
 
 
-__all__ = ["DIARY", "drop", "erase", "erase_copies", "erase_heinzel", "erased", "notes_of"]
+__all__ = ["DIARY", "drop", "erase", "erase_copies", "erase_heinzel", "erase_rest", "erased", "notes_of"]

@@ -1,13 +1,25 @@
 """Deleting notes for good: nothing of them stays, nothing else goes, and a crash halfway is finished (ADR 0218)."""
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 
 import pytest
 
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _note_erase
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._note_book import NoteBook
-from heinzel.modules.heinzel._note_erase import DIARY, erase, erase_copies, erase_heinzel, erased, notes_of
+from heinzel.modules.heinzel._note_erase import (
+    DIARY,
+    drop,
+    erase,
+    erase_copies,
+    erase_heinzel,
+    erase_rest,
+    erased,
+    notes_of,
+)
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, Profiles
 from heinzel.modules.heinzel._note_text import words_of
@@ -116,6 +128,58 @@ def test_versions_that_can_not_be_deleted_are_said_and_tried_again(kernel, book,
     assert erased(kernel) == {}
     assert erase(kernel, []) == 1
     assert left(book) == []
+
+
+def dropped_while_the_index_is_read(kernel, book, monkeypatch) -> str:
+    """A note of the trash whose person pressed Delete for good while somebody read the index for too long."""
+    note = book.make(ME, "Beans", f"In May, with {SECRET}.").note
+    monkeypatch.setattr("heinzel.modules.heinzel._note_index._WAIT", 0.1)
+    with closing(sqlite3.connect(book.own / "index.sqlite", isolation_level=None)) as reader:
+        reader.execute("BEGIN")
+        assert reader.execute("SELECT count(*) FROM notes").fetchone()[0]
+        book.delete(ME, note)  # the reader still has it before it
+        with pytest.raises(HeinzelError, match="index of the notes is in use"):
+            drop(kernel, note)
+    assert book.trash() == []
+    assert erased(kernel) == {}
+    return note
+
+
+def test_an_index_in_use_is_said_and_the_next_press_goes_on(kernel, book, monkeypatch):
+    note = dropped_while_the_index_is_read(kernel, book, monkeypatch)
+    drop(kernel, note)
+    assert set(erased(kernel)) == {note}
+    assert left(book) == []
+    with pytest.raises(HeinzelError, match="not in the trash"):
+        drop(kernel, note)
+
+
+def test_what_a_press_left_is_finished_without_another_one(kernel, book, monkeypatch):
+    note = dropped_while_the_index_is_read(kernel, book, monkeypatch)
+    kernel.resolve(HeinzelDeletion).sweep()
+    assert set(erased(kernel)) == {note}
+    assert left(book) == []
+    assert erase_rest(kernel) == 0
+
+
+def test_a_note_that_still_has_its_file_waits_for_its_person(kernel, book, monkeypatch):
+    note = book.make(ME, "Beans", "In May.").note
+    book.delete(ME, note)
+
+    def refuses(*_):
+        msg = "A note can't be deleted now"
+        raise HeinzelError(msg)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_note_erase, "_remove", refuses)
+        with pytest.raises(HeinzelError, match="can't be deleted now"):
+            drop(kernel, note)
+    assert erase_rest(kernel) == 0
+    assert len(book.trash()) == 1
+    book.bring_back(ME, note)
+    assert erase_rest(kernel) == 0
+    with book.looking() as look:
+        assert look.by_id(note) is not None
 
 
 def test_a_list_that_can_not_be_read_deletes_nothing(kernel, book):

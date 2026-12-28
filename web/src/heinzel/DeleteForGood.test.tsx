@@ -51,6 +51,18 @@ it("names the Heinzel, its jobs and its files, what stays, and that there is no 
   expect(said.getByRole("button", { name: "Keep Helmi" })).toHaveFocus();
 });
 
+it("says that jobs and files go when hz can't tell which", async () => {
+  ask({
+    "/api/heinzel/deletion-preview": () =>
+      new Response(JSON.stringify({ error: "The record is damaged" }), { status: 400 }),
+  });
+  const said = await dialog();
+  expect(
+    await said.findByText(/Its jobs and the files in this chat go too\. hz can't tell now which they are\./),
+  ).toBeVisible();
+  expect(said.getByRole("button", { name: "Delete for good" })).toBeEnabled();
+});
+
 it("deletes with one press and forgets what this browser kept of the chat", async () => {
   sessionStorage.setItem(`hz.composer.${id}`, "a draft");
   localStorage.setItem("hz.chat.heinzel", id);
