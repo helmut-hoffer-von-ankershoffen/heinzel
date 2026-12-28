@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
     "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._first_word",
     "heinzel.modules.heinzel._go_on",
     "heinzel.modules.heinzel._helper_tools",
     "heinzel.modules.heinzel._job_turn",
