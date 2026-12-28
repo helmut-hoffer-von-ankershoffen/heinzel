@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const [supplied, engine, phoneName, phoneId, desktopName, desktopId, shots] = process.argv.slice(2);
 if (!supplied || !desktopId || !shots)
@@ -33,11 +34,7 @@ async function deleteOne(name, sessionId, from, layout, press) {
     const target = new URL(supplied);
     if (from === "page") target.pathname = `/heinzel/${sessionId}`;
     else target.search = `?chat=${sessionId}`;
-    await page.goto(target.href);
-    await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-    const setup = page.getByRole("dialog");
-    await setup.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-    if (await setup.isVisible().catch(() => false)) await setup.getByRole("button", { name: "Close setup" }).click();
+    await openAppWithSetupClosed(page, target);
     if (from === "page") {
       const pageTab = page.getByRole("tab", { name: "Page", exact: true });
       if (await pageTab.isVisible().catch(() => false)) await pageTab.click();
