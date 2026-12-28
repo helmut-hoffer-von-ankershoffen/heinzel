@@ -28,6 +28,7 @@ const tax = {
   notes: "",
   moves: null,
   why: "Thursday morning is free.",
+  guests_told: 0,
 };
 const week = {
   timezone: "Europe/Berlin",
@@ -67,6 +68,7 @@ it("shows a suggestion under its day as something that is not in the calendar, a
   expect(list).toHaveTextContent("10:00");
   expect(list).toHaveTextContent("12:00");
   expect(list).toHaveTextContent("Thursday morning is free.");
+  expect(list).not.toHaveTextContent("get a mail");
   expect(list.closest("section")).toHaveTextContent("Thu 5 Nov");
   expect(list.querySelector("[data-suggestion]")).toHaveClass("border-dotted");
   await expectAccessible(container);
@@ -92,6 +94,7 @@ it("takes back what was done in the calendar below the answer in which it was do
     at: tax.start,
     line: "“Tax papers” is in your calendar",
     state: "done",
+    undo: "",
   };
   const other = { ...hand, hand_id: "hand-aaaaaaaaaaaa", turn: "t0", line: "“Gym” was moved" };
   const { calls } = draw(<TurnHands sessionId="s-larch" turnId="t1" />, {
@@ -103,4 +106,19 @@ it("takes back what was done in the calendar below the answer in which it was do
   await userEvent.click(press);
   expect(await screen.findByRole("status")).toBeInTheDocument();
   expect(posted(calls, "/api/heinzel/hand-undo")).toHaveLength(1);
+});
+
+it("says before a press that guests get a mail", async () => {
+  draw(<CalendarPanel onClose={vi.fn()} />, {
+    "/api/org/calendar": () => week,
+    "/api/heinzel/calendar-suggestions": () => ({ suggestions: [{ ...tax, moves: "e7", guests_told: 2 }] }),
+  });
+  const take = await screen.findByRole("button", { name: "Take it: Tax papers" });
+  expect(take).toHaveAccessibleDescription("Guests who get a mail when you take it: 2");
+  const undo = "Undo sends its guests a mail, too.";
+  const hand = { hand_id: tax.hand_id, turn: "t1", at: tax.start, line: "Tea", state: "done", undo };
+  draw(<TurnHands sessionId="s-larch" turnId="t1" />, {
+    "/api/heinzel/hands": () => ({ session_id: "s-larch", hands: [hand] }),
+  });
+  expect(await screen.findByRole("button", { name: "Undo: Tea" })).toHaveAccessibleDescription(undo);
 });

@@ -45,6 +45,7 @@ class HandSuggestion(BaseModel):
     event: str | None = Field(default=None, description="The entry it would move; none for a new one.")
     seen: Kept | None = None
     why: str = Field(default="", max_length=300)
+    guests_told: int = Field(default=0, description="How many guests get a mail when it is taken.")
 
 
 class Hand(BaseModel):
@@ -58,6 +59,11 @@ class Hand(BaseModel):
     file: FileDone | None = None
     suggested: HandSuggestion | None = None
     state: Literal["done", "undone", "waits", "taken", "refused"] = "done"
+
+    @property
+    def undo(self) -> str:
+        """What Undo does to others."""
+        return self.done.undo if self.done is not None and self.state == "done" else ""
 
 
 class HandsJournal:

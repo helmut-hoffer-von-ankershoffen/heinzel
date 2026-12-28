@@ -40,6 +40,9 @@ THEIRS: Final = (
     "Nothing was done: this entry belongs to somebody else, who alone can move or cancel it. Your person can answer "
     "the invitation on its page in the calendar."
 )
+TOLD_IT_IS_OFF: Final = (
+    "Undo brings the entry back. Its guests were told that it is off: they may get a new invitation, or you tell them."
+)
 _REPEATS: Final = re.compile(
     r"FREQ=(?:DAILY|WEEKLY|MONTHLY|YEARLY)(?:;(?:INTERVAL=\d{1,3}|COUNT=\d{1,3}|UNTIL=\d{8}(?:T\d{6}Z)?|BYDAY=[-+0-9A-Z,]+"
     r"|BYMONTHDAY=[-0-9,]+|BYMONTH=[0-9,]+|WKST=[A-Z]{2}))*"
@@ -78,6 +81,13 @@ class Done(BaseModel):
     after: Kept | None = None
     whole_series: bool = False
     told: int = Field(default=0, description="How many guests got a mail.")
+
+    @property
+    def undo(self) -> str:
+        """What Undo does to others, said before it is pressed; empty when nobody else is in it."""
+        if not self.told:
+            return ""
+        return TOLD_IT_IS_OFF if self.did == "cancel" else "Undo sends its guests a mail, too."
 
 
 class Entry(BaseModel):
@@ -307,11 +317,13 @@ class CalendarDesk:
         Raises:
             HeinzelError: If the calendar refuses it.
         """
+        # A card keeps a time with its offset alone, and a series needs the zone by its name to outlive summer time.
+        home = self.zone()
         draft = _made(
             EventDraft,
             title=entry.title,
-            start=entry.start,
-            end=entry.end,
+            start=entry.start.astimezone(home),
+            end=entry.end.astimezone(home),
             all_day=entry.all_day,
             attendees=list(entry.guests),
             location=entry.place or None,
@@ -474,4 +486,16 @@ def entry_of(  # noqa: PLR0913 - what a Heinzel says of an entry
         raise HeinzelError(msg) from None
 
 
-__all__ = ["CalendarDesk", "Done", "Entry", "Kept", "entry_of", "guests_of", "kept", "moment", "span", "when_said"]
+__all__ = [
+    "TOLD_IT_IS_OFF",
+    "CalendarDesk",
+    "Done",
+    "Entry",
+    "Kept",
+    "entry_of",
+    "guests_of",
+    "kept",
+    "moment",
+    "span",
+    "when_said",
+]

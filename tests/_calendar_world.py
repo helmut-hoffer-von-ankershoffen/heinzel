@@ -128,6 +128,9 @@ class CalendarWorld:
 
     def create_event(self, event: EventDraft, *, repeat: str | None = None) -> Event:
         self._here()
+        if repeat and not event.all_day and not getattr(event.start.tzinfo, "key", None):
+            msg = "A series needs a time zone with a name, such as Europe/Berlin, so that it survives summer time."
+            raise HeinzelError(msg)  # as Google's adapter says it
         self.calls.append("create")
         guests = [Invitee(email=each, response="pending") for each in event.attendees]
         made = Event(

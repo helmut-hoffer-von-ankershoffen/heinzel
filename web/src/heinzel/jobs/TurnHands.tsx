@@ -2,7 +2,7 @@
 // (ADR 0248).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Undo2 } from "lucide-react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
@@ -30,6 +30,7 @@ const useHands = (sessionId: string) =>
 function UndoHand({ sessionId, hand, several }: { sessionId: string; hand: Hand; several: boolean }) {
   const client = useQueryClient();
   const done = useRef<HTMLParagraphElement>(null);
+  const says = useId();
   const undo = useMutation({
     mutationFn: async () => {
       const body = { session_id: sessionId, hand_id: hand.hand_id };
@@ -58,11 +59,17 @@ function UndoHand({ sessionId, hand, several }: { sessionId: string; hand: Hand;
           className="self-start"
           disabled={undo.isPending}
           aria-label={t("changes.undoLabel", { line: seen(hand.line) })}
+          aria-describedby={hand.undo ? says : undefined}
           onClick={() => undo.mutate()}
         >
           <Undo2 aria-hidden />
           {t(undo.isPending ? "changes.undoing" : "changes.undo")}
         </Button>
+      )}
+      {hand.state === "done" && hand.undo && (
+        <p id={says} className="text-xs text-muted-foreground">
+          {hand.undo}
+        </p>
       )}
       {undo.isError && (
         <p role="alert" className="text-sm">

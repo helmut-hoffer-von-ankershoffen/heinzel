@@ -26,6 +26,9 @@ _GERMAN: Final = {
     "Moved to another folder: [{title}]({url}).": "In einen anderen Ordner verschoben: [{title}]({url}).",
     "In the trash: “{title}”.": "Im Papierkorb: „{title}“.",
     "Taken back: {line}": "Zurückgenommen: {line}",
+    "Its guests get a mail about that, so press Undo below that answer: {line}": (
+        "Die Gäste bekommen eine Mail darüber, also drücke Rückgängig unter dieser Antwort: {line}"
+    ),
     "It repeats.": "Der Termin wiederholt sich.",
     "Every one of the series.": "Das gilt für die ganze Serie.",
     "One more entry is at that time.": "Zur selben Zeit steht noch ein Termin.",

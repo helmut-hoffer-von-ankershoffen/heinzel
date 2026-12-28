@@ -10741,6 +10741,12 @@ export interface components {
              */
             end: string;
             /**
+             * Guests Told
+             * @description How many guests get a mail when it is taken.
+             * @default 0
+             */
+            guests_told: number;
+            /**
              * Hand Id
              * @description The suggestion.
              */
@@ -17560,6 +17566,12 @@ export interface components {
              * @description The turn it was done in.
              */
             turn: string;
+            /**
+             * Undo
+             * @description What Undo does to others, such as its guests; empty when nothing.
+             * @default
+             */
+            undo: string;
         };
         /** @enum {string} */
         Handed: "note" | "heinzel";

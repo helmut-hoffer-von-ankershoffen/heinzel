@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast, override
 from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._calendar_hands import CalendarDesk, Entry, entry_of, span, when_said
+from heinzel.modules.heinzel._calendar_hands import TOLD_IT_IS_OFF, CalendarDesk, Entry, entry_of, span, when_said
 from heinzel.modules.heinzel._calendar_operations import Beside, Did, Named
 from heinzel.modules.heinzel._hands_journal import HandsJournal, HandSuggestion
 from heinzel.modules.heinzel._hands_kit import TOLD, HandsKit, HandTurn, has, log
@@ -69,7 +69,7 @@ _SUGGESTED: Final = (
 )
 _NOT_READ: Final = "No calendar could be read, so nothing is known. Say so; your person sees in hz's calendar why."
 _CLOCKS: Final = re.compile(r"\d{1,2}")
-_LINK: Final = "Undo of a cancelled entry with guests puts in a new one and invites them again."
+_MAILS: Final = "Its guests get a mail about that, so press Undo below that answer: {line}"
 
 
 class _Args(BaseModel):
@@ -352,7 +352,11 @@ class CalendarKit(HandsKit):
                 msg = "Nothing was done: a suggestion for an entry needs its new `start`."
                 raise HeinzelError(msg)
             entry = Entry(title=stands.title, start=start, end=end, all_day=whole, place=stands.location)
-            return self._suggest(HandSuggestion(entry=entry, event=found.event, seen=stands, why=wish.why[:300]))
+            return self._suggest(
+                HandSuggestion(
+                    entry=entry, event=found.event, seen=stands, why=wish.why[:300], guests_told=found.guests
+                )
+            )
         guests = sorted({*stands.guests, *wish.add_guests}) if wish.add_guests else None
         notes = wish.notes
         if wish.add_files:
@@ -394,7 +398,7 @@ class CalendarKit(HandsKit):
             "expected_state": found.stands.model_dump(mode="json"),
             "guests_told": found.guests,
             "whole_series": wish.whole_series and found.series,
-            "undo": _LINK if found.guests else "",
+            "undo": TOLD_IT_IS_OFF if found.guests else "",
             "expected_request_id": self.turn.turn,
         }
         if found.guests or not self._at_once([wish.entry], None):
@@ -410,7 +414,11 @@ class CalendarKit(HandsKit):
             msg = "Nothing was done: there is nothing of yours to take back."
             raise HeinzelError(msg)
         done, problems = 0, list[str]()
+        language = self.turn.language()
         for hand in there if wish.what == "all" else there[:1]:
+            if hand.done is not None and hand.undo:  # nobody else hears of it without a press
+                problems.append(said(language, _MAILS, line=line_of(hand.done, language)))
+                continue
             try:
                 back = "files-take-back" if hand.file is not None else "calendar-take-back"
                 self._write(back, {"session_id": self.turn.session, "hand_id": hand.hand_id})
@@ -422,7 +430,6 @@ class CalendarKit(HandsKit):
                 self.quote([each.title for each in (hand.done.before, hand.done.after) if each is not None])
             if hand.file is not None and hand.file.did != "make":
                 self.quote([each.title for each in (hand.file.before, hand.file.after) if each is not None])
-            language = self.turn.language()
             line = (
                 line_of(hand.done, language)
                 if hand.done is not None
@@ -430,7 +437,7 @@ class CalendarKit(HandsKit):
                 if hand.file is not None
                 else hand.line
             )
-            self.lines.append(said(self.turn.language(), "Taken back: {line}", line=line))
+            self.lines.append(said(language, "Taken back: {line}", line=line))
         # What was taken back, and why something was not, may quote a title: the person reads it, the model counts.
         self._is_private()
         self.lines += problems

@@ -3760,6 +3760,12 @@
             "title": "End",
             "type": "string"
           },
+          "guests_told": {
+            "default": 0,
+            "description": "How many guests get a mail when it is taken.",
+            "title": "Guests Told",
+            "type": "integer"
+          },
           "hand_id": {
             "description": "The suggestion.",
             "title": "Hand Id",
@@ -15422,6 +15428,12 @@
           "turn": {
             "description": "The turn it was done in.",
             "title": "Turn",
+            "type": "string"
+          },
+          "undo": {
+            "default": "",
+            "description": "What Undo does to others, such as its guests; empty when nothing.",
+            "title": "Undo",
             "type": "string"
           }
         },

@@ -4,6 +4,7 @@ export const calendar = {
   "calendar.suggestion.move": "{name} suggests moving it here. Nothing has moved yet.",
   "calendar.suggestion.list": "Suggestions for this day",
   "calendar.suggestion.elsewhere": "Suggested for {date}: {title}",
+  "calendar.suggestion.mails": "Guests who get a mail when you take it: {count}",
   "calendar.suggestion.take": "Take it",
   "calendar.suggestion.taking": "Putting it in…",
   "calendar.suggestion.takeLabel": "Take it: {title}",

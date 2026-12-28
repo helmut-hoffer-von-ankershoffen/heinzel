@@ -90,6 +90,7 @@ class HandShown(BaseModel):
     state: Literal["done", "undone", "waits", "taken", "refused"] = Field(
         description="Done or taken back; a suggestion waits, was taken or was refused."
     )
+    undo: str = Field(default="", description="What Undo does to others, such as its guests; empty when nothing.")
 
 
 class Hands(BaseModel):
@@ -113,6 +114,7 @@ class CalendarSuggestion(BaseModel):
     notes: str = Field(default="", description="Its notes.")
     moves: str | None = Field(default=None, description="The entry it would move; none for a new one.")
     why: str = Field(default="", description="Why it suggests it.")
+    guests_told: int = Field(default=0, description="How many guests get a mail when it is taken.")
 
 
 class CalendarSuggestions(BaseModel):
@@ -401,8 +403,11 @@ def _as_shown(when: str, start: AwareDatetime, end: AwareDatetime, *, all_day: b
 
 
 def _shown(crud: SessionCrud, session: str) -> Hands:
-    said = set(HandShown.model_fields)
-    found = [HandShown.model_validate(each.model_dump(include=said)) for each in HandsJournal(crud).of(session)[:100]]
+    there = HandsJournal(crud).of(session)[:100]
+    found = [
+        HandShown(hand_id=each.hand_id, turn=each.turn, at=each.at, line=each.line, state=each.state, undo=each.undo)
+        for each in there
+    ]
     return Hands(session_id=session, hands=found)
 
 
@@ -429,6 +434,7 @@ def _waiting(crud: SessionCrud) -> list[CalendarSuggestion]:
                     notes=entry.notes,
                     moves=hand.suggested.event,
                     why=hand.suggested.why,
+                    guests_told=hand.suggested.guests_told,
                 )
             )
     return sorted(found, key=lambda each: each.start)

@@ -181,7 +181,7 @@ def test_a_card_that_waited_too_long_changes_nothing(allowed):
     assert done.status == "failed"
     assert "changed since" in done.result
     assert allowed.world.titled("Lunch with Nele")
-    assert "invites them again" in done.arguments["undo"]
+    assert "may get a new invitation" in done.arguments["undo"]
 
 
 def test_somebody_elses_entry_is_left_alone(allowed):
@@ -316,3 +316,45 @@ def test_a_series_is_put_as_one(allowed):
     assert allowed.world.titled("Choir")[0].series
     allowed.do("Choir every now and then.", put("Choir", 0, "20:00", repeat="sometimes"))
     assert "is a rule such as" in allowed.heard_back
+
+
+def test_a_series_with_guests_keeps_its_zone_over_the_card(allowed):
+    step = put("Choir", 0, "19:00", guests=["nele@example.com"], repeat="FREQ=WEEKLY;COUNT=6")
+    allowed.do("Choir with Nele every Monday at 19.", step)
+    done = allowed.confirm()
+    assert done.status == "done", done.result
+    assert allowed.world.titled("Choir")[0].start == at(0, "19:00")
+
+
+def test_a_sentence_in_the_chat_takes_nothing_back_that_mails_somebody(allowed):
+    allowed.do("Invite Nele to tea on Friday at 5.", put("Tea", 4, "17:00", guests=["nele@example.com"]))
+    allowed.confirm()
+    allowed.do("Tax papers on Monday at 16.", put("Tax papers", 0, "16:00"))
+    said = allowed.do("Take all of that back.", ("take_back", {"what": "all"}))
+    assert allowed.world.mails == [("invited", "nele@example.com")]
+    assert allowed.world.titled("Tea")
+    assert not allowed.world.titled("Tax papers")
+    assert "Its guests get a mail about that, so press Undo below that answer: In your calendar: “Tea”" in said
+    assert "1 could not be taken back" in allowed.heard_back
+    assert "Tea" not in allowed.heard_back
+
+
+def test_undo_says_beforehand_that_guests_get_a_mail(allowed):
+    allowed.do("Invite Nele to tea on Friday at 5.", put("Tea", 4, "17:00", guests=["nele@example.com"]))
+    allowed.confirm()
+    allowed.do("Tax papers on Monday at 16.", put("Tax papers", 0, "16:00"))
+    papers, tea = allowed.run("hands", session_id=allowed.helmi).hands
+    assert (papers.undo, tea.undo) == ("", "Undo sends its guests a mail, too.")
+    allowed.run("hand-undo", session_id=allowed.helmi, hand_id=tea.hand_id)
+    assert allowed.world.mails[-1] == ("off", "nele@example.com")
+
+
+def test_a_suggestion_to_move_says_how_many_guests_get_a_mail(allowed):
+    step = {"entry": "lunch with Nele", "start": local(3, "13:00"), "only_suggest": True}
+    allowed.do("Suggest a later time for lunch with Nele.", ("calendar_change", step))
+    allowed.do("Suggest a time for the tax papers.", put("Tax papers", 4, "16:00", only_suggest=True))
+    lunch, papers = allowed.run("calendar-suggestions").suggestions
+    assert (lunch.title, lunch.guests_told, papers.guests_told) == ("Lunch with Nele", 1, 0)
+    assert not allowed.world.mails
+    allowed.run("calendar-suggestion-answer", session_id=allowed.helmi, hand_id=lunch.hand_id, take=True)
+    assert allowed.world.mails == [("told", "nele@example.com")]

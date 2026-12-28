@@ -75,8 +75,11 @@ entry marked as free take no time. When a calendar could not be read, hz names i
 
 **One record for each thing done,** with how it stood before and after. Undo puts back what was changed, and refuses
 with a sentence when the entry was changed since by somebody else. A cancelled entry comes back as itself where the
-connector can do that (`restore_event`), otherwise as a new entry with the same content. If guests were in it, the
-card says before the press that they would have to be invited again.
+connector can do that (`restore_event`), otherwise as a new entry with the same content.
+
+**Guests hear nothing the person was not told of.** The card that cancels says before the press that guests were told
+it is off, and that somebody has to tell them again. Undo that sends guests a mail says so beside its button, and a
+sentence in the chat does not press it. A suggestion to move an entry says how many guests get a mail when it is taken.
 
 **A series is one thing or one day of it.** The tools change the day that was named unless the person says all of
 them. A series keeps its clock time over summer time. One that names its weekdays is not moved to another day as a
