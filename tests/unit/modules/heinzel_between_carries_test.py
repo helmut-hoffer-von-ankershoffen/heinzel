@@ -158,6 +158,16 @@ def test_what_somebody_put_among_the_copies_goes_when_the_notes_change(two: Two)
     assert gone.read_text() == "Not of larch\n"
 
 
+def test_what_somebody_changed_in_a_copy_lasts_until_the_notes_change(two: Two):  # noqa: F811
+    two.larch.note("Nele.md", "Nuts\n")
+    two.connect()
+    (two.birch.root / "larch" / "Nele.md").write_text("Nuts and pears\n")
+    two.larch.note("Garden.md", "Beans\n")
+    two.rounds()
+    assert two.birch.copy_of(two.larch, "Nele.md") == "Nuts\n"
+    assert (two.larch.root / "larch" / "Nele.md").read_text() == "Nuts\n"
+
+
 def test_a_first_fetch_that_was_cut_off_goes_on_where_it_was(two: Two, monkeypatch):  # noqa: F811
     for number in range(120):
         two.larch.note(f"Note {number}.md", f"Number {number}\n")

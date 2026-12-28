@@ -1,8 +1,8 @@
 """What another workspace can ask of this one, and nothing else (ADR 0219).
 
-Six doors, each by its name. What is asked is read only after its signature fits a connection the person made, its time
-is now and its nonce is new. An answer is signed too. What isn't signed gets one and the same refusal, whatever is wrong
-with it: which connections there are is nobody's business.
+Seven doors, each by its name. What is asked is read only after its signature fits a connection the person made, its
+time is now and its nonce is new. An answer is signed too. What isn't signed gets one and the same refusal, whatever is
+wrong with it: which connections there are is nobody's business.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -57,6 +57,7 @@ from heinzel.modules.heinzel._between_models import (
     Wire,
 )
 from heinzel.modules.heinzel._between_store import Connection, Store
+from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._this_workspace import as_folder
 from heinzel.spec._between import DoorAnswer
 
@@ -116,6 +117,15 @@ class Inside(Protocol):
 
     def take(self, connection: Connection, record: Record) -> Taken:
         """Keep a record, once for each id."""
+        ...
+
+    @property
+    def takes_heinzels(self) -> bool:
+        """Whether a Heinzel can move here at all."""
+        ...
+
+    def move(self, connection: Connection, asked: MoveAsk) -> MoveWord:
+        """What this workspace says about a Heinzel that moves."""
         ...
 
     def visited(self, connection: Connection, notes: str | None) -> None:
@@ -190,7 +200,7 @@ class _Log:
 
 
 class Doors:
-    """The six doors."""
+    """The seven doors."""
 
     def __init__(self, store: Store, keys: Keys, inside: Inside, clock: Callable[[], float] = time.time) -> None:
         """Keep what they check with."""
@@ -201,6 +211,7 @@ class Doors:
             "message": self._message,
             "notes": self._notes,
             "note": self._note,
+            "move": self._move,
             "cut": self._cut,
         }
 
@@ -290,6 +301,7 @@ class Doors:
             nameless=self._inside.nameless(now),
             notes=self._inside.all_notes(now),
             hz=__version__,
+            moves=now.shares == "everything" and self._inside.takes_heinzels,
         )
 
     def _message(self, connection: Connection, body: bytes) -> Taken:
@@ -313,6 +325,10 @@ class Doors:
             found.append(NoteText(sha256=note.sha256, text=text))
             room -= size
         return NoteTexts(notes=found)
+
+    def _move(self, connection: Connection, body: bytes) -> MoveWord:
+        """A Heinzel moves to here or from here; only between two that share everything."""
+        return self._inside.move(connection, MoveAsk.model_validate_json(body))
 
     def _cut(self, connection: Connection, body: bytes) -> Nothing:
         Nothing.model_validate_json(body)

@@ -33,6 +33,7 @@ import { AsksLine } from "./page/AsksLine";
 import { Head } from "./page/Head";
 import { Lines } from "./page/Lines";
 import { Mind } from "./page/Mind";
+import { MoveSection } from "./page/MoveSection";
 import { NotHere } from "./page/NotHere";
 import { OlderSection } from "./page/OlderSection";
 import { ReviewsSection } from "./page/ReviewsSection";
@@ -118,6 +119,7 @@ export function HeinzelPage() {
         <Head key={`head:${id}`} snapshot={data} jobs={jobs} activity={undefined} mood={null} heading={heading}>
           <LifecycleSection key={`lifecycle:${id}`} snapshot={data} />
         </Head>
+        <MoveSection key={`move:${id}`} heinzel={id} name={data.name} />
         {jobs && <Timetable key={`times:${id}`} sessionId={id} name={data.name} jobs={jobs} retired />}
         {inside}
         <OlderSection snapshot={data} />
@@ -182,6 +184,7 @@ export function HeinzelPage() {
       {inside}
       <Mind key={`mind:${id}`} sessionId={id} name={data.name} back={heading} />
       <Lines key={`lines:${id}`} snapshot={data} jobs={jobs} />
+      <MoveSection key={`move:${id}`} heinzel={id} name={data.name} />
       <OlderSection snapshot={data} />
       <ReviewsSection key={`reviews:${id}`} snapshot={data} busy={chatBusy} />
     </div>

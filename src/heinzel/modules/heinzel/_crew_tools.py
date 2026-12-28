@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._move_tool",
     "heinzel.modules.heinzel._new_look",
     "heinzel.modules.heinzel._new_self",
     "heinzel.modules.heinzel._plain_order",
@@ -66,12 +67,13 @@ from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
 from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
+from heinzel.modules.heinzel._move_tool import MOVE, Where, goes, move, move_schemas
 from heinzel.modules.heinzel._new_look import HATS, SHIRTS
 from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._plain_order import PlainOrder
-from heinzel.modules.heinzel._said_changes import SAID, one_press, without_repeating, would
+from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, without_repeating, would
 from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
@@ -174,6 +176,8 @@ class CrewTools(NoteTools):
         """hz's line for each thing taken back that a `Stand` does not show, such as a part of its schedule."""
         self._made = list[str]()
         """What the model hears of each Heinzel made at once, in the order they were made."""
+        self._goes = list[str]()
+        """What hz says of those that move because of this answer."""
         if self._todo is not None:
             self._notes_of.todo = or_none(self._todo.heard)
         self.recorded = dict[str, str]()
@@ -208,12 +212,16 @@ class CrewTools(NoteTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        return super().names - _GONE | NEW | ({TODO} if self._todo is not None else frozenset[str]())
+        can_move = {MOVE} if move_schemas(self._kernel) else frozenset[str]()
+        return super().names - _GONE | NEW | can_move | ({TODO} if self._todo is not None else frozenset[str]())
 
     @override
     def knows(self, name: str) -> bool:
-        """Whether it is one of `names`, or one of before: a chat that goes on over an update may still name it."""
-        return super().knows(name) or name.replace(":", "_") in _GONE
+        """Whether it is one of `names`, or one of before: a chat that goes on over an update may still name it.
+
+        So may one that saw the way to move before the other workspace went off; it then hears why it can't.
+        """
+        return super().knows(name) or name.replace(":", "_") in _GONE | {MOVE}
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
@@ -223,6 +231,7 @@ class CrewTools(NoteTools):
             *looking(),
             change_schema(properties(before["heinzel_change"])),
             make_schema(properties(before["heinzel_propose"])),
+            *move_schemas(self._kernel),
             *(each for name, each in before.items() if name not in _GONE | NEW),
             *([self._todo.schema()] if self._todo is not None else []),
         ]
@@ -238,8 +247,8 @@ class CrewTools(NoteTools):
             case "heinzel_read" | "job_list":
                 whom = Whom.model_validate(arguments)
                 return self._read_one(whom.name, whom.when)
-            case "heinzel_change":
-                return self._carded(self._change_one, arguments)
+            case "heinzel_change" | "heinzel_move":
+                return self._carded(self._move_one if name == "heinzel_move" else self._change_one, arguments)
             case "heinzel_make" | "heinzel_propose":
                 one = name == "heinzel_propose"
                 return self._make_all([arguments] if one else _New.model_validate(arguments).heinzels)
@@ -248,10 +257,23 @@ class CrewTools(NoteTools):
             case _:
                 return super()._do(name, arguments)
 
+    def _move_one(self, arguments: dict[str, JsonValue]) -> str:
+        """Send one to another workspace of the person, at their word."""
+        where = Where.model_validate(arguments)
+        who, there = move(self._kernel, self._crew, self._session, where, theirs=self._at_once())
+        line = goes(self._name(), who, there)
+        self._goes.append(line)
+        return f"Done. {line} {SAID_FOR_GOOD}"
+
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about anybody."""
-        said = [*(line for told in self._did.values() for line in told.lines), *self._tagged.values(), *self._back]
+        said = [
+            *(line for told in self._did.values() for line in told.lines),
+            *self._tagged.values(),
+            *self._back,
+            *self._goes,
+        ]
         return "\n\n".join(filter(None, [*said, super().with_changes(_left_to_say(text, said))]))
 
     def _away(self, name: str) -> dict[str, Any] | None:

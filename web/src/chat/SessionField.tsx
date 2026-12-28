@@ -9,6 +9,7 @@ import { AtWork } from "@/crew/AtWork";
 import { TodoLine } from "@/crew/TodoLine";
 import { t } from "@/i18n";
 import { typed } from "@/sound/store";
+import { RetiredWords } from "@/workspaces/RetiredWords";
 
 /** The foot of a chat: the field and its button, or the line of a retired Heinzel. */
 export function SessionField({ chat }: { chat: DurableChat }) {
@@ -77,9 +78,7 @@ export function SessionField({ chat }: { chat: DurableChat }) {
       {query.data?.state === "retired" ? (
         // A retired Heinzel takes no message: one line says so, and its page is where it comes back.
         <div className="flex flex-wrap items-center gap-2 p-3 text-sm">
-          <p role="status" className="flex-1">
-            {t("durable.retired")}
-          </p>
+          <RetiredWords heinzel={sessionId} />
           <Button
             type="button"
             variant="outline"

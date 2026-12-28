@@ -40,6 +40,7 @@ GIVES_UP: Final = timedelta(days=14)
 NEW: Final = timedelta(minutes=10)
 """So long what was written into a topic elsewhere is news for whoever follows it here."""
 NOBODY: Final = "Nobody here can be written to under this name"
+ELSEWHERE: Final = "This Heinzel lives in another workspace now; connect to that one to write to it"
 UNREADABLE: Final = "This message can't be read here; update hz on both sides"
 Name = Annotated[str, Field(max_length=200)]
 
@@ -264,7 +265,8 @@ class MessageCargo:
         own = connection.shares == "everything"
         said_there = text.kind == "message" and bool(text.topics)
         if not readers and not (said_there and own):
-            return Taken(id=message_id, fate="refused", why=NOBODY)
+            away = own and any(self._between.moved_away(each.heinzel) for each in text.to)
+            return Taken(id=message_id, fate="refused", why=ELSEWHERE if away else NOBODY)
 
         def there(one: One) -> Address:
             name = clean_text(one.name)[:80]

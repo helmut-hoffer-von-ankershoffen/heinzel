@@ -1,5 +1,6 @@
 """Private per-principal session namespaces and the durable creation reservation catalog."""
 
+import hashlib
 import os
 import secrets
 import stat
@@ -102,6 +103,25 @@ class PersonalSessionRepository:
                 "creation.reserved", key=request_id, data={"session_id": session_id, "payload_hash": payload_hash}
             )
             return session_id
+
+    def take_in(self, session_id: str, request_id: str) -> None:
+        """Let a Heinzel that another workspace made belong to this owner, by the id it has; again changes nothing.
+
+        Raises:
+            HeinzelError: If the id is none, or the catalog is damaged.
+        """
+        _SESSION.validate_python(session_id)
+        _REQUEST.validate_python(request_id)
+        catalog = self._store("catalog")
+        with catalog.writer("creations", wait=True) as writer:
+            try:
+                events = _verified(catalog.read("creations")).events
+            except FileNotFoundError:
+                events = []
+            if not any(e.kind == "creation.reserved" and e.data.get("session_id") == session_id for e in events):
+                digest = hashlib.sha256(request_id.encode()).hexdigest()
+                data: dict[str, JsonValue] = {"session_id": session_id, "payload_hash": digest}
+                writer.append("creation.reserved", key=request_id, data=data)
 
     def reserved(self, request_id: str) -> str | None:
         """The session this creation request has reserved, without reserving one."""

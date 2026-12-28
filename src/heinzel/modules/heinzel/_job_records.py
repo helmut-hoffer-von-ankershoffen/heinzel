@@ -3,7 +3,10 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._turn_activity",
+]
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -12,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._message_run import MessageJobRun
+from heinzel.modules.heinzel._move_marks import MOVED, by_a_move
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
@@ -99,9 +103,10 @@ def apply(facts: Facts, event: SessionEvent) -> None:
     if event.kind == ROLE:
         facts.role = event
     elif event.kind == RETIRED:
-        facts.paused |= set(facts.jobs)  # after a restore the person starts them again
-        facts.until.clear()
-    elif event.kind == TAKEN:
+        if not by_a_move(event):
+            facts.paused |= set(facts.jobs)  # after a restore the person starts them again
+            facts.until.clear()
+    elif event.kind in {TAKEN, MOVED}:
         facts.access = None
     elif event.kind in QUESTIONS and event.key:
         _asked(facts, event.key, event)

@@ -21,6 +21,8 @@ export const keys = {
     usage: (period: string) => ["ai", "usage", period] as const,
   },
   heinzel: {
+    /** Everything about every Heinzel: for a press after which none of it may be as it was. */
+    all: ["heinzel"],
     agentContractReview: (session: string, request: Part) =>
       ["heinzel", "agent-contract-review", session, request] as const,
     agentProposal: (session: string) => ["heinzel", "agent-proposal", session] as const,
@@ -206,6 +208,7 @@ export const keys = {
     session: (session: string, ...page: string[]) => ["heinzel", "session", session, ...page] as const,
     sessions: ["heinzel", "sessions"],
     neighbours: ["heinzel", "neighbours"],
+    move: (session: string) => ["heinzel", "move", session] as const,
     workspaces: ["heinzel", "workspaces"],
     show: (name: string) => ["heinzel", "show", name] as const,
     toolActivity: {

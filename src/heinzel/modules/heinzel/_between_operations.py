@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_messages",
     "heinzel.modules.heinzel._message_road",
     "heinzel.modules.heinzel._message_wakes",
+    "heinzel.modules.heinzel._move_between",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
 ]
@@ -41,6 +42,7 @@ from heinzel.modules.heinzel._between_models import (
 )
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_wakes import MessageWakes
+from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
 from heinzel.spec._between import WorkspaceDoors
@@ -83,6 +85,10 @@ def _pressed(current: CurrentUser) -> None:
         raise HeinzelError(msg)
 
 
+only_yours, pressed = _yours, _pressed
+"""The same two checks, for the operations beside these."""
+
+
 def _web_of(kernel: Kernel) -> LocalWebRuntime | None:
     return kernel.resolve(LocalWebRuntime) if kernel.provides(LocalWebRuntime) else None
 
@@ -112,6 +118,7 @@ def register_between_operations(module: Module) -> None:
             notes=lambda: shared_folder(kernel.settings) / NOTES,
             web=lambda: _web_of(kernel),
             crew=NotesCrew(kernel),
+            moves=kernel.resolve(Moves),
         )
 
     def doors(service: Between) -> WorkspaceDoors:
@@ -120,6 +127,7 @@ def register_between_operations(module: Module) -> None:
     def road(service: Between) -> MessageRoad:
         return BetweenRoad(service)
 
+    module.service(Moves, Moves)
     module.service(Between, between)
     module.service(WorkspaceDoors, doors)
     module.service(MessageRoad, road)
@@ -245,4 +253,4 @@ def _connected(module: Module) -> None:
         service.hand_over(connection, kind, what, on=on)
 
 
-__all__ = ["register_between_operations"]
+__all__ = ["only_yours", "pressed", "register_between_operations"]

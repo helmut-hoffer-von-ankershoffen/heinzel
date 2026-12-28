@@ -39,6 +39,14 @@ class SessionRepository(Protocol):
         """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
         ...
 
+    def take_in(self, session_id: str, request_id: str) -> None:
+        """Let a Heinzel that another workspace made belong to this owner, by the id it has; again changes nothing."""
+        ...
+
+    def reserved_session_ids(self) -> tuple[str, ...]:
+        """Every Heinzel this owner has or had, by id."""
+        ...
+
     def budget_read(self, session_id: str) -> SessionRead:
         """Read the authenticated owner's shared budget ledger after checking session ownership."""
         ...

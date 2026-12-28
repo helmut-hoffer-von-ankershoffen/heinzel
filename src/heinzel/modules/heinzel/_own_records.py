@@ -5,6 +5,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._move_marks",
 ]
 
 from collections.abc import Iterable
@@ -14,6 +15,7 @@ from typing import Final
 
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._job_records import ENDED, RETIRED, STARTED
+from heinzel.modules.heinzel._move_marks import by_a_move
 
 OWN_SAVED: Final = "own.saved"
 """An entry, new or changed, with its pause; the newest one of its id counts."""
@@ -82,8 +84,9 @@ def own_facts(events: Iterable[SessionEvent]) -> OwnFacts:
 def _apply(facts: OwnFacts, event: SessionEvent) -> None:
     entry = event.data.get("entry_id")
     if event.kind == RETIRED:
-        for each in facts.entries.values():
-            each.stopped = True
+        if not by_a_move(event):
+            for each in facts.entries.values():
+                each.stopped = True
     elif event.kind == STARTED:
         _began(facts, event)
     elif event.kind == ENDED and event.key in facts.began and event.data.get("outcome") == "skipped":

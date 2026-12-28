@@ -50,6 +50,7 @@ _WORDS: Mapping[str, str] = {
     "heinzel:change": "Change a Heinzel",
     "heinzel:list": "Look who is there",
     "heinzel:make": "Make new Heinzels",
+    "heinzel:move": "Move a Heinzel to another workspace",
     "heinzel:propose": "Suggest a new Heinzel",
     "heinzel:read": "Look at one Heinzel",
     "hz:helper": "Ask a sub-Heinzel",

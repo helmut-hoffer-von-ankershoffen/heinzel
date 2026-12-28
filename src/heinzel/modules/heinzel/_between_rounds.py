@@ -7,6 +7,10 @@ done, so everything here can be done twice without harm.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._move_models",
+]
+
 import contextlib
 import fcntl
 import json
@@ -42,6 +46,8 @@ from heinzel.modules.heinzel._between_models import (
 )
 from heinzel.modules.heinzel._between_notes import Copies, digest, usable
 from heinzel.modules.heinzel._between_store import Connection, Store
+from heinzel.modules.heinzel._move_between import Moving
+from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.services.core._private_control import private_directory
 
 _EVENTS = get_logger("heinzel.between")
@@ -51,6 +57,10 @@ LOOKS: Final = 2.0
 """Seconds between two looks whether another process of hz has something to send."""
 GLANCES: Final = 0.2
 """The same where the system can't tell hz of it: one look at the time of one file, and nothing else."""
+_UNKNOWN: Final = frozenset({HTTPStatus.UNAUTHORIZED, HTTPStatus.NOT_FOUND})
+"""What the doors say to a connection they don't know; the second one where nothing is connected at all."""
+SURE: Final = 300.0
+"""Seconds of nothing but that answer until the person hears of it: hz may be starting there, or it may be back soon."""
 NOTES: Final = 5.0
 """Seconds between two looks whether somebody changed a note by hand: an editor nudges nobody."""
 AT_REST: Final = 30.0
@@ -127,7 +137,7 @@ class Asking:
         if not answer_fits(
             connection.peer_key, answer.signature, connection.id, door, asked.nonce, answer.status, answer.body
         ):
-            raise NotThereError
+            raise NotKnownThereError if answer.status in _UNKNOWN else NotThereError
         self._store.heard(connection.id, self._clock())
         if answer.status == HTTPStatus.UNPROCESSABLE_ENTITY:
             raise UnreadableError(connection.name, answer.body)
@@ -137,6 +147,10 @@ class Asking:
             return kind.model_validate_json(answer.body)
         except ValidationError:
             raise UnreadableError(connection.name, answer.body) from None
+
+
+class NotKnownThereError(NotThereError):
+    """Somebody answers there who doesn't know this connection. No signature says so: it is a hint, and ends nothing."""
 
 
 class UnreadableError(SaidNoError):
@@ -181,9 +195,16 @@ class Visits:
         *,
         notes: Callable[[Connection], str | None],
         copies: Callable[[Connection], Copies],
+        moves: Moving | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        """`notes`: all notes this side shares with a connection in one hash; `copies`: where that one's notes go."""
+        """`notes`: all notes this side shares with a connection in one hash; `copies`: where that one's notes go.
+
+        `moves`: goes on with the Heinzels that move there or come from there.
+        """
+        self._moves = moves
+        self.take_heinzels = set[str]()
+        """The workspaces that said a Heinzel can move there."""
         self._store, self._asking, self._cargo, self._clock = store, asking, cargo, clock
         self._digest, self._copies = notes, copies
         self._announced = dict[str, str]()
@@ -192,6 +213,8 @@ class Visits:
         """What this one said last that its own are."""
         self.problems = dict[str, str]()
         """What is wrong with a workspace that answers, for the person."""
+        self._unknown = dict[str, float]()
+        """Since when nothing but strangers answers where a workspace was."""
 
     @contextlib.contextmanager
     def _alone(self, connection: str) -> Generator[None]:
@@ -221,14 +244,26 @@ class Visits:
                 if (greeted := self._greet(now) if hello else now) is None:
                     return True
                 there = True
+                self._unknown.pop(connection, None)
                 self._hand_over(greeted)
+                self._move(greeted)
                 self._fetch(greeted)
-            except NotThereError:
+            except NotThereError as nobody:
                 self.problems.pop(connection, None)
+                if not now.joined or not isinstance(nobody, NotKnownThereError):
+                    self._unknown.pop(connection, None)
+                elif self._clock() - self._unknown.setdefault(connection, self._clock()) >= SURE:
+                    self.problems[connection] = (
+                        f"Where {now.name} was, somebody answers who doesn't know this connection. If it was cut "
+                        "there, cut it here too and connect the two again"
+                    )
                 self._store.silent(connection, self._clock())
                 self._cargo.delayed(now, f"{now.name} is not there now; it goes there when it is back")
+                if self._moves is not None:
+                    self._moves.silent(now)
                 return False
             except SaidNoError as no:
+                self._unknown.pop(connection, None)
                 if not there:  # with one that only refuses a note or a message the rest goes on
                     self._store.silent(connection, self._clock())
                 why = str(no) if isinstance(no, UnreadableError) else f"{now.name} says: {no}"
@@ -249,10 +284,28 @@ class Visits:
         if not now.joined:
             self._store.change(now.id, "asked", state="joined", until=None)
         self._store.people(now.id, who.people, self._clock(), who.nameless)
+        (self.take_heinzels.add if who.moves else self.take_heinzels.discard)(now.id)
         greeted = self._store.connection(now.id)
         if greeted is not None and who.notes is not None:
             self._announced[now.id] = who.notes
         return greeted
+
+    def _move(self, connection: Connection) -> None:
+        """Go on with who moves. If something came of it, greet the other side again, so that it goes on, too."""
+        if self._moves is None:
+            return
+
+        def ask(asked: MoveAsk) -> MoveWord:
+            if asked.step == "offer" and connection.id not in self.take_heinzels:
+                return MoveWord(word="never", why=f"Update hz on {connection.name}; no Heinzel can move there yet")
+            return self._asking.ask(connection, "move", asked, MoveWord)
+
+        if self._moves.visit(connection, ask):
+            self._greet(connection)
+
+    def moving(self, connection: str) -> bool:
+        """Whether a Heinzel is on its way to there or from there: then hz looks after it every few seconds."""
+        return self._moves is not None and self._moves.on_the_way(connection)
 
     def announce(self, connection: str, notes: str | None) -> None:
         """That workspace said by itself what its notes are now."""
@@ -429,7 +482,13 @@ class Rounds:
             # At its start hz greets everybody: whoever tried in vain meanwhile hears that it is back.
             due = each.id not in self._last or (now - last >= EVERY if each.there else now >= each.next_try)
             # Somebody waits for an answer now: also one that was off a moment ago is asked at once.
-            if nudged != self._seen or due or (looks and each.joined and each.there and self._visits.changed(each)):
+            going = each.joined and each.there and self._visits.moving(each.id)
+            if (
+                nudged != self._seen
+                or due
+                or going
+                or (looks and each.joined and each.there and self._visits.changed(each))
+            ):
                 self._one(each, hello=True)
             elif each.id in heard and each.joined:
                 # Without the list of who lives there, the press there came just now: it is asked for once.

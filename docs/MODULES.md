@@ -337,6 +337,11 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
+| Show where a Heinzel lives and how far its move is. | — | — | — | `GET /api/heinzel/heinzel-move` |  |  |
+| Let a Heinzel move to another of your workspaces, with its chats, jobs and notes. | — | — | — | `POST /api/heinzel/heinzel-move-start` | yes |  |
+| Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet. | — | — | — | `POST /api/heinzel/heinzel-move-stop` | yes |  |
+| Say that a Heinzel does not live in the other workspace, after the connection was cut half way. | — | — | — | `POST /api/heinzel/heinzel-move-take-back` | yes |  |
+| Give a Heinzel that moved here again what it was allowed where it lived before. | — | — | — | `POST /api/heinzel/heinzel-move-allow` | yes |  |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 

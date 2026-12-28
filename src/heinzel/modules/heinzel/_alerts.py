@@ -43,6 +43,7 @@ from heinzel.modules.heinzel._alert_models import (
 )
 from heinzel.modules.heinzel._change_models import THE_PERSON, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._move_marks import MOVED
 from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -85,9 +86,11 @@ def _inside(text: str) -> str:
 
 
 def standing_rights(events: Iterable[SessionEvent]) -> dict[str, SessionEvent]:
-    """The newest record of each right that stands, the oldest first."""
+    """The newest record of each right that stands, the oldest first; none is left once the Heinzel moved."""
     found = dict[str, SessionEvent]()
     for event in events:
+        if event.kind == MOVED:
+            found.clear()
         of = event.data.get("right_id")
         if not isinstance(of, str):
             continue

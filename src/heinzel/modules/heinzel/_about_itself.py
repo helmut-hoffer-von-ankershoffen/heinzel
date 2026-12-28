@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_view",
@@ -35,6 +36,7 @@ from heinzel.modules.heinzel._crew import taken_back_elsewhere
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._move_marks import lives_on
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._own_view import own_times
@@ -158,7 +160,8 @@ def about_itself(crud: SessionCrud, session: str, room: int = ROOM, *, hears_all
     others = Others(JobJournal(crud), session, hears_all=hears_all).as_heard()
     own = _own(crud, session, hears_all=hears_all)
     left = room // 4 - _size(_SAID) - _SPARE - (_size(_TAKEN) if taken else 0) - _size(name)
-    said: dict[str, Any] = {"your_name": name}
+    said: dict[str, Any] = {"your_name": name} | (home := lives_on(events))
+    left -= _size(home)
     taken, rest = _that_fit(taken, min(left, MOST))
     left -= min(left, MOST) - rest
     if now.role:

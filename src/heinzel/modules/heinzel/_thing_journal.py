@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._thing_folder",
 ]
@@ -32,6 +33,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel import _thing_text as reading
+from heinzel.modules.heinzel._move_marks import MOVED
 from heinzel.modules.heinzel._point_models import Pointed, places_of
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._thing_folder import to_give
@@ -150,6 +152,12 @@ class ThingJournal:
                         found[each] = found[each].model_copy(update={_STAYS[event.kind]: True})
             elif event.kind == GONE:
                 found.pop(file, None)
+            elif event.kind == MOVED:  # a folder was given on another computer, even if one here is called the same
+                closed = {"given": False, "sent": False, "change": False}
+                found = {
+                    key: each.model_copy(update=closed) if each.kind == "folder" else each
+                    for key, each in found.items()
+                }
         now = now or datetime.now(UTC)
         return sorted((each for each in found.values() if (end := goes_at(each)) is None or end > now), key=_when)[::-1]
 

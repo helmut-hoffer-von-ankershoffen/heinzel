@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -21,6 +22,10 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._this_workspace import name_workspace
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._move_between import Moves
+    from heinzel.modules.heinzel._move_operations import Removals
 
 ALL = frozenset({"private:read", "private:write"})
 START = 1_766_743_200.0
@@ -145,6 +150,8 @@ class Side:
         self.root = kernel.settings.data_dir / "Heinzel" / "Notes"
         (self.root / name).mkdir(parents=True)
         self.runtime: LocalWebRuntime | None = LocalWebRuntime(8957, frozenset({address}))
+        self.moves: Moves | None = None
+        self.removals: Removals | None = None
         self.start()
 
     def start(self) -> None:
@@ -160,6 +167,7 @@ class Side:
             crew=self.crew,
             erasing=NotesErasing(self.kernel),
             carrier=self.cable,
+            moves=self.moves,
             clock=self.clock,
         )
         self.cable.at[self.address] = self.between
