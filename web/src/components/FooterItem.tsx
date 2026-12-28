@@ -1,6 +1,6 @@
-// One item of the footer: an icon, in the colour and shape of its state, with its name beside it while the bar has room,
-// or a short text; what it says in a pane above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with this, so
-// plugin items get it for free: they declare `tone` as data and the renderer does the rest.
+// One item of the footer: only an icon, in the colour and shape of its state, or a short text; what it is called and
+// says in a pane above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with
+// this, so plugin items get it for free: they declare `tone` as data and the renderer does the rest.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type About, AboutNumbers } from "@/components/AboutNumbers";
@@ -11,11 +11,8 @@ import { placePopover, popoverHeight } from "@/lib/placement";
 import { usePreviewPane } from "@/lib/previewPane";
 import { cn } from "@/lib/utils";
 import { watchViewport } from "@/lib/viewport";
-import { FOOTER_RELOCATED, FooterWord, useFooterVisibility, useOpenFooterOverflow } from "./FooterLayout";
+import { FOOTER_RELOCATED, useFooterVisibility, useOpenFooterOverflow } from "./FooterLayout";
 import { actionStructureProblems, PaneActions, PaneLeave, PaneTitle } from "./PaneActions";
-
-/** The longest name that stands beside an icon, in characters: a whole sentence is for the pane. */
-const LONGEST_WORD = 32;
 
 /** How long an open pane still holds its place after a release: a finger's click follows it a moment later. */
 const CLICK_MS = 300;
@@ -49,7 +46,6 @@ export function FooterItem({
   icon: Icon,
   text,
   content,
-  word,
   children,
   align = "right",
   className,
@@ -78,8 +74,6 @@ export function FooterItem({
   text?: string;
   /** A compact custom trigger; the button keeps its accessible label. */
   content?: ReactNode;
-  /** Its name beside a custom trigger, while the bar has room; an icon has its label there. */
-  word?: string;
   /** The pane's body: detail lines, links, buttons. */
   children?: ReactNode | ((close: () => void) => ReactNode);
   align?: "left" | "right";
@@ -145,7 +139,6 @@ export function FooterItem({
     }
   }, [visible]);
   const open = preview.open && !quiet;
-  const name = word ?? (Icon ? label : undefined);
   // In development and tests, an open pane that breaks the structure fails loudly, on each render and late change.
   const structured = useRef(!freeform);
   structured.current = !freeform;
@@ -294,7 +287,6 @@ export function FooterItem({
         ) : (
           content
         )}
-        {name && [...name].length <= LONGEST_WORD && <FooterWord>{name}</FooterWord>}
       </button>
       {open &&
         createPortal(

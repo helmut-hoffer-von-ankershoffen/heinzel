@@ -5507,8 +5507,9 @@ export interface paths {
          * Show what is new in your version and the ones before it, in at most eight plain sentences each.
          * @description Show what is new in your version and the ones before it, in at most eight plain sentences each.
          *
-         *     They are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.
-         *     What only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.
+         *     The changes of each follow below them. Sentences and titles are those the pull requests were merged with, not a
+         *     summary: nothing is asked and nothing is made up. A test version has all of its own number before it.
+         *     `hz system changelog` is the file itself, with every commit.
          */
         get: operations["system_changelog_news"];
         put?: never;
@@ -11297,6 +11298,37 @@ export interface components {
              * @description When the last of them ends, in epoch seconds.
              */
             until: number;
+        };
+        /**
+         * Change
+         * @description One change of a version, as it was merged.
+         */
+        Change: {
+            /**
+             * Kind
+             * @description What it is, by the changelog's heading, such as Features or Bug fixes.
+             */
+            kind: string;
+            /**
+             * Number
+             * @description The number of its pull request; none if it had none.
+             */
+            number?: number | null;
+            /**
+             * Place
+             * @description The part of hz it is about; none if it names none.
+             */
+            place?: string | null;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Url
+             * @description The page of that pull request, on github.com.
+             */
+            url?: string | null;
         };
         /**
          * ChangePart
@@ -22993,9 +23025,14 @@ export interface components {
         };
         /**
          * PlainNotes
-         * @description What one version brings, in sentences a person understands.
+         * @description What one version brings: sentences a person understands, then its changes.
          */
         PlainNotes: {
+            /**
+             * Changes
+             * @description Every change it brought, of any kind, in the changelog's order; empty when it brought none, or when its changelog doesn't say which.
+             */
+            changes?: components["schemas"]["Change"][];
             /**
              * Day
              * @description The day it was released; none if it isn't recorded.
@@ -23003,7 +23040,7 @@ export interface components {
             day?: string | null;
             /**
              * Sentences
-             * @description What a person can do now and what works again, at most eight plain sentences; empty when its notes say nothing a person would notice.
+             * @description What a person can do now and what works again, at most eight plain sentences; empty when nobody wrote one, or when they are the titles of its changes.
              */
             sentences?: string[];
             /**
@@ -35758,6 +35795,7 @@ export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
 export type SchemaChain = components['schemas']['Chain'];
+export type SchemaChange = components['schemas']['Change'];
 export type SchemaChangePart = components['schemas']['ChangePart'];
 export type SchemaChangeRef = components['schemas']['ChangeRef'];
 export type SchemaChanged = components['schemas']['Changed'];
