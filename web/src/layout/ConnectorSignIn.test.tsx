@@ -449,3 +449,31 @@ it("takes a secret no sign-in can fetch in a password field, sends it once and f
   expect(await sent?.json()).toEqual({ name: "Example", secret: "button-token", value: "pasted-value" });
   client.clear();
 });
+
+it("says why a pasted secret was not kept, in hz's own words, and keeps it to be mended", async () => {
+  const said = "This is another value: the one asked for here begins with btn-";
+  let answer: unknown = { status: 400, body: { error: said } };
+  mockApi({
+    "/api/system/connector/access": {
+      name: "Example",
+      title: "Example",
+      status: {
+        signed_in: true,
+        grants: [],
+        tool: "ready",
+        secrets: [{ name: "button-token", title: "Token for buttons", hint: "", begins: "btn-", stored: false }],
+      },
+    },
+    "/api/system/connector/store-secret": () => answer,
+  });
+  const { client } = setup();
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText(/Token for buttons/), "usr-value");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(said);
+  expect(screen.getByLabelText(/Token for buttons/)).toHaveValue("usr-value");
+  answer = { status: 502, body: "" };
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Could not save it. Try again."));
+  client.clear();
+});

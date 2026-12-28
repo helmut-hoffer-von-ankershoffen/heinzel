@@ -27313,6 +27313,12 @@ export interface components {
          */
         SignInSecret: {
             /**
+             * Begins
+             * @description How each such value begins, e.g. `xoxp-`, so a wrong one is refused; empty if unknown.
+             * @default
+             */
+            begins: string;
+            /**
              * Hint
              * @description Where to find it at the vendor, in a sentence; empty if obvious.
              * @default

@@ -121,9 +121,12 @@ class SignInSecret(BaseModel):
     name: str = Field(description="The declared credential it is stored as, e.g. `app-token`.")
     title: str = Field(description="A short label for people, e.g. `Token for button clicks`.")
     hint: str = Field(default="", description="Where to find it at the vendor, in a sentence; empty if obvious.")
+    begins: str = Field(
+        default="", description="How each such value begins, e.g. `xoxp-`, so a wrong one is refused; empty if unknown."
+    )
     stored: bool = Field(description="Whether a value is already kept.")
 
-    @field_validator("title", "hint")
+    @field_validator("title", "hint", "begins")
     @classmethod
     def _words(cls, value: str) -> str:
         return _plain(value)

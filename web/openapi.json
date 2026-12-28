@@ -32418,6 +32418,12 @@
       "SignInSecret": {
         "description": "A secret the person copies from the vendor into Heinzel, because no sign-in can fetch it (ADR 0136).\n\nIt names one of the connector's own declared credentials. The value goes from the app's password field to the\ncredential store and is never read back.",
         "properties": {
+          "begins": {
+            "default": "",
+            "description": "How each such value begins, e.g. `xoxp-`, so a wrong one is refused; empty if unknown.",
+            "title": "Begins",
+            "type": "string"
+          },
           "hint": {
             "default": "",
             "description": "Where to find it at the vendor, in a sentence; empty if obvious.",

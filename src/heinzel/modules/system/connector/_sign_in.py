@@ -163,10 +163,11 @@ class SignIns(SignInsNow):
         Only a secret the provider asks for can be written, and only a credential its own distribution declares.
 
         Raises:
-            HeinzelError: If the sign-in asks for no such secret, the value is blank, or the store refuses it.
+            HeinzelError: If the sign-in asks for no such secret, the value is blank or begins as no such value does,
+                or the store refuses it. The message never holds the value.
         """
         let = self._let(name)
-        asked = {s.name for s in self._status(let, live=False).secrets}
+        asked = {s.name: s for s in self._status(let, live=False).secrets}
         owner = next(r.origin.distribution for r, found in self._kernel.lets(SignInLet) if found is let)
         declared = [
             credential
@@ -178,6 +179,9 @@ class SignIns(SignInsNow):
             raise HeinzelError(msg)
         if not (value := value.strip()):
             msg = "Nothing was entered."
+            raise HeinzelError(msg)
+        if not value.startswith(begins := asked[secret].begins):
+            msg = f"This is another value: the one asked for here begins with {begins}"
             raise HeinzelError(msg)
         credentials.set(declared[0], value)
 

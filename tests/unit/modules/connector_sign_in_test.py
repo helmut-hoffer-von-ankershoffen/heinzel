@@ -520,15 +520,15 @@ class Kept:
 
 
 def asks_for_a_token(self, *, live: bool) -> SignInStatus:
-    secret = SignInSecret(name="button-token", title="Token for buttons", stored=False)
+    secret = SignInSecret(name="button-token", title="Token for buttons", begins="btn-", stored=False)
     return SignInStatus(signed_in=True, secrets=[secret], live=live)
 
 
 def test_a_pasted_secret_the_sign_in_asks_for_goes_only_to_the_credential_store(sign_ins, monkeypatch, caplog):
     monkeypatch.setattr(Fake, "status", asks_for_a_token)
     kept = Kept()
-    sign_ins.store("notes", "button-token", "  pasted-value \n", kept)
-    assert kept.values == [("button-token", "pasted-value")]
+    sign_ins.store("notes", "button-token", "  btn-pasted-value \n", kept)
+    assert kept.values == [("button-token", "btn-pasted-value")]
     assert "pasted-value" not in caplog.text
 
 
@@ -538,6 +538,7 @@ def test_a_pasted_secret_the_sign_in_asks_for_goes_only_to_the_credential_store(
         ("other-token", "v", "asks for no secret"),
         ("unheard-of", "v", "asks for no secret"),
         ("button-token", "   ", "Nothing was entered."),
+        ("button-token", "usr-pasted-value", "the one asked for here begins with btn-$"),
     ],
 )
 def test_nothing_else_can_be_written_through_a_sign_in(sign_ins, monkeypatch, secret, value, message):

@@ -2,7 +2,7 @@ import { useIsMutating, useMutation, useMutationState, useQueryClient } from "@t
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { askAfresh } from "@/api/afresh";
-import { api, authorityMiddleware, type SchemaSignInSecret, unwrap } from "@/api/client";
+import { ApiError, api, authorityMiddleware, type SchemaSignInSecret, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
@@ -386,9 +386,11 @@ function SignInSecretField({
   const client = useQueryClient();
   const [value, setValue] = useState("");
   // Not a query mutation: its cache would keep the typed value.
-  const [state, setState] = useState<"idle" | "saving" | "failed">("idle");
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState("");
   const save = async () => {
-    setState("saving");
+    setSaving(true);
+    setFailed("");
     try {
       await unwrap(
         api.POST("/system/connector/store-secret", {
@@ -397,10 +399,12 @@ function SignInSecretField({
         }),
       );
       setValue("");
-      setState("idle");
       void client.invalidateQueries({ queryKey: keys.system.connector.accesses });
-    } catch {
-      setState("failed");
+    } catch (error) {
+      const said = error instanceof ApiError && !/^HTTP \d+$/.test(error.message);
+      setFailed(said ? error.message : t("signIn.secretFailed"));
+    } finally {
+      setSaving(false);
     }
   };
   return (
@@ -424,11 +428,11 @@ function SignInSecretField({
         />
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="outline" className="min-h-11" disabled={!value.trim() || state === "saving"}>
+        <Button type="submit" variant="outline" className="min-h-11" disabled={!value.trim() || saving}>
           {t("signIn.secretSave")}
         </Button>
         {secret.stored && <span className="text-muted-foreground">{t("signIn.secretStored")}</span>}
-        {state === "failed" && <span role="alert">{t("signIn.secretFailed")}</span>}
+        {failed && <span role="alert">{failed}</span>}
       </div>
     </form>
   );
