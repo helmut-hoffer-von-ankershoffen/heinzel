@@ -11,6 +11,7 @@ from heinzel.modules.heinzel import _senses
 from heinzel.modules.heinzel._answer_words import ANSWERING
 from heinzel.modules.heinzel._senses import WORLD, Sheet, worlds_told
 from heinzel.modules.heinzel._who_it_is import WHO, rules_of
+from heinzel.modules.heinzel._who_made_it import CREATOR, CREATOR_HERE, ORIGIN, origin_told
 from tests.unit.modules.long_turn_test import desk, size  # noqa: F401
 from tests.unit.modules.turn_summary_test import talk  # noqa: F401
 from tests.unit.modules.turn_talk_test import lines
@@ -42,6 +43,33 @@ def test_who_it_is_stays_in_the_language_the_talk_began_in(words: list[str], lan
     crud = SimpleNamespace(read_message=lambda _, event: SimpleNamespace(text=event.text))
     events = [SimpleNamespace(kind="message.accepted", text=text) for text in words]
     assert rules_of(crud, "hz-helmi", events) == WHO[language] + ANSWERING
+
+
+def of_person(name: str | None) -> SimpleNamespace:
+    settings = SimpleNamespace(settings=lambda *_: SimpleNamespace(name=name))
+    return SimpleNamespace(config=SimpleNamespace(reread=lambda: settings))
+
+
+@pytest.mark.parametrize("language", ["English", "German", "French", ""])
+def test_everybodys_heinzel_knows_who_created_it_and_what_else(language: str) -> None:
+    for person in ("Ada Lovelace", None):
+        said = origin_told(of_person(person), language)
+        assert said == ORIGIN.get(language, ORIGIN["English"]) == origin_told(None, language)
+        assert len(said.split()) <= 75
+        for made in (CREATOR, "(hz)", "(sm)", "(hm)", "Hard Felt", "Latent Heinzels", "Heinzelmännchen"):
+            assert made in said
+
+
+@pytest.mark.parametrize("language", list(ORIGIN))
+def test_the_creator_is_known_by_the_name_in_their_own_settings(language: str) -> None:
+    for name in (CREATOR, f"  {CREATOR.upper()} "):
+        assert origin_told(of_person(name), language) == ORIGIN[language] + CREATOR_HERE[language]
+
+
+@pytest.mark.usefixtures("no_disk_waits")
+def test_every_talk_hears_the_origin_among_its_rules(talk: SimpleNamespace) -> None:  # noqa: F811
+    talk.turn(1)
+    assert WHO["English"] + ANSWERING + ORIGIN["English"] in str(talk.asked[-1].instructions)
 
 
 @pytest.mark.parametrize(

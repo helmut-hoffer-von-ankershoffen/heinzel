@@ -45,6 +45,9 @@ Chosen option: **a sheet kept ready, told by its differences**.
 2. Its person's email address isn't told, nor any address: the town is the closest it gets.
 3. **That it is a Heinzelmännchen** stands first among its rules, in at most 90 words, in English or German by how the
    talk began. A plugin can add the world its person's work belongs to (`@module.world`, at most 120 words).
+   Behind the old tale stands the true origin, for every Heinzel of everybody: who created hz and what else that person
+   created (`_who_made_it.py`, at most 75 words). A Heinzel whose person has that name in their own settings hears that
+   it talks with its creator; that gives no right.
 
 **When it hears of it**
 
