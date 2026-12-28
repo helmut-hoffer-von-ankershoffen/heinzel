@@ -56,7 +56,14 @@ export function NowParts({ room, actions, pays, answering, onTimes, children, ..
     <>
       <Block title={t("inside.mind", { name })}>
         {room.room ? (
-          <RoomView sessionId={sessionId} name={name} room={room.room} actions={actions} pays={pays} />
+          <RoomView
+            sessionId={sessionId}
+            name={name}
+            room={room.room}
+            actions={actions}
+            pays={pays}
+            newest={part.newest}
+          />
         ) : (
           <NotYet read={room.read} failed={t("inside.mind.unread")} />
         )}

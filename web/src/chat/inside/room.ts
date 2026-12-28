@@ -87,10 +87,13 @@ export function oneNumber(read: Room): Room & { exact: boolean } {
   return { ...room, used: counted, parts, exact: true };
 }
 
-/** What all that is only fetched when needed would take; a plus where hz doesn't know the size of some of it. */
+/**
+ * What all that is only fetched when needed would take; a plus where hz doesn't know the size of some of it, and nothing
+ * where it knows none.
+ */
 export function waitingSize({ waiting, waiting_more: more }: Pick<Room, "waiting" | "waiting_more">): string {
   const sizes = waiting.flatMap(({ waits }) => waits ?? []);
-  if (sizes.length === 0) return "?";
+  if (sizes.length === 0) return "";
   const all = kilo(sizes.reduce((sum, size) => sum + size, 0));
   return sizes.length < waiting.length || more > 0 ? `${all}+` : all;
 }

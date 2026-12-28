@@ -23,7 +23,14 @@ function Open({ of, sessionId, name, messages }: Readonly<Props>) {
       <div className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain px-4 pt-3 pb-4">
         <h2 className="text-ui font-medium">{title}</h2>
         {of.room && (
-          <RoomView sessionId={sessionId} name={name} room={of.room} actions={actions} pays={whoPays(messages)} />
+          <RoomView
+            sessionId={sessionId}
+            name={name}
+            room={of.room}
+            actions={actions}
+            pays={whoPays(messages)}
+            newest={messages.at(-1)?.id}
+          />
         )}
       </div>
     </Frame>
