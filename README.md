@@ -84,7 +84,7 @@ curl -LsSf https://heinzel.team/install.sh | sh
 
 It reuses uv or runs [Astral's official installer](https://docs.astral.sh/uv/getting-started/installation/)
 ([read the script](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/install.sh) first if you
-like). Through the pipe it can't ask you anything: it installs, then stops and tells you to run `uvx heinzel@latest`. Open a new terminal window for that; it asks its questions and opens Heinzel.
+like), then starts the same launcher.
 
 The first start asks up to four questions, where Enter means yes, and then opens the Mac app or your browser. No
 administrator access or separate Python is needed. Background services, updates and channels: the

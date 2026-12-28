@@ -48,7 +48,9 @@ should choose the product rather than coordinate its distributions.
   after a current launcher is installed. This follows [uv's documented tool version behavior](https://docs.astral.sh/uv/concepts/tools/).
 - An optional POSIX `curl`/`wget` installer supports macOS and Linux. It reuses existing uv or installs uv through
   Astral's official HTTPS installer, then invokes the same versionless launcher. It needs no administrator access
-  or preinstalled Python. Windows may work independently but is unsupported. The script is served with the docs;
+  or preinstalled Python. Windows may work independently but is unsupported. In a pipe it gives the launcher the
+  terminal, where there is one, so the setup can ask. Without a terminal, a profile that still lacks answers ends the
+  script well, with the command to run next; the launcher itself still fails then. The script is served with the docs;
   README, PyPI and Pages share its command and link to its inspectable source.
 - The installer resolves GitHub's governed latest release to a canonical stable `app-v` tag without the anonymous REST API.
   Every redirect is checked before following it. It fetches that immutable tag's profile and requires its existing

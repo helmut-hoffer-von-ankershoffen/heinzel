@@ -145,3 +145,59 @@ def test_yes_installs_services_and_app_but_does_not_open_without_a_terminal(monk
     bootstrap.main()
     assert calls == ["app", True, 3]
     assert "Heinzelmännchen is running" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("problem", [KeyboardInterrupt(), OSError("no uv")])
+@pytest.mark.parametrize("from_script", [True, False])
+def test_after_the_install_script_the_named_command_is_found_in_the_same_window(
+    monkeypatch, capsys, tmp_path, problem, from_script
+):
+    """The script may just have installed uv: the window it runs in has the old PATH and finds no `uvx`."""
+
+    def stop(*_a):
+        raise problem
+
+    folder = tmp_path / "new uv"
+    folder.mkdir()
+    (folder / "uvx").touch()
+    monkeypatch.setattr(bootstrap.sys, "argv", ["heinzel"])
+    monkeypatch.setattr(bootstrap, "_start", stop)
+    monkeypatch.delenv("HEINZEL_INSTALL_SCRIPT", raising=False)
+    if from_script:
+        monkeypatch.setenv("HEINZEL_INSTALL_SCRIPT", str(folder / "uv"))
+    with pytest.raises(SystemExit) as ended:
+        bootstrap.main()
+    assert ended.value.code == (130 if isinstance(problem, KeyboardInterrupt) else 1)
+    said = capsys.readouterr().err
+    assert (f"'{folder}/uvx' " if from_script else "uvx ") in said
+    assert (str(folder) in said) is from_script
+
+
+@pytest.mark.parametrize("mark", ["", "1", "/", "no/such/uv"])
+def test_a_mark_that_names_no_uv_leaves_the_command_as_it_is(mark):
+    assert words.with_start_command(words.INTERRUPTED, mark) == words.with_start_command(words.INTERRUPTED)
+
+
+@pytest.mark.parametrize(("mark", "code"), [("uv", None), ("", 1), ("1", 1), (None, 1)])
+def test_only_the_install_script_ends_well_with_the_questions_still_open(monkeypatch, capsys, tmp_path, mark, code):
+    """`uvx heinzel@latest` by itself fails without a terminal, whatever else the variable holds: nothing runs."""
+
+    def questions_left(*_a):
+        msg = "Setup is incomplete."
+        raise bootstrap.words.SetupIncompleteError(msg)
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "uv").touch()
+    monkeypatch.setattr(bootstrap.sys, "argv", ["heinzel"])
+    monkeypatch.setattr(bootstrap, "_start", questions_left)
+    monkeypatch.delenv("HEINZEL_INSTALL_SCRIPT", raising=False)
+    if mark is not None:
+        monkeypatch.setenv("HEINZEL_INSTALL_SCRIPT", mark)
+    if code is None:
+        bootstrap.main()
+        assert capsys.readouterr().err == words.SETUP_LEFT + "\n"
+        return
+    with pytest.raises(SystemExit) as ended:
+        bootstrap.main()
+    assert ended.value.code == code
+    assert "Heinzel could not start." in capsys.readouterr().err
