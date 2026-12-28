@@ -14,6 +14,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_a_card",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._crew_tools",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_models",

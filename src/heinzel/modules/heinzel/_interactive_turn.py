@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_told",
     "heinzel.modules.heinzel._budget_reservation",
     "heinzel.modules.heinzel._call_groups",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._claude_subscription_model",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._crew_tools",

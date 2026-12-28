@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._key_limit",

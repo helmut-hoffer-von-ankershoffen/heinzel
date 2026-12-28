@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._message_road",
     "heinzel.modules.heinzel._message_wakes",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._shared_space",
 ]
 
