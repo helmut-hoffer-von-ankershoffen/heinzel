@@ -372,6 +372,13 @@ def register_code_operations(module: Module) -> None:
             HeinzelError: If something is not as the card says, or it can't be sent.
         """
         _person_only(current)
+        from heinzel.modules.heinzel._command_operations import _hands  # noqa: PLC0415 - only for a press
+
+        try:
+            _hands(kernel, service, current, session_id, starts=True)  # switched off since the card was made: no
+        except HeinzelError as exc:
+            msg = f"{str(exc).rstrip('.')}. Once commands are on again, ask your Heinzel for this anew"
+            raise HeinzelError(msg) from None
         found = copy_named(kernel.settings, service, session_id, work)
         said = _sent(found, to, commit)
         return f"{said} {_opened(found, to, title, text)}" if pull_request else said
