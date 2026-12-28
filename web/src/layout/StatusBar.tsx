@@ -25,10 +25,10 @@ import { clock } from "./agendaModel";
 import { CalendarGlyph } from "./CalendarGlyph";
 import { CalendarFooterBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
+import { ChangelogVersions } from "./ChangelogVersions";
 import { openText } from "./calendarModel";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
-import { Sentences } from "./InfoDialog";
 import { PluginsPending } from "./PluginsPending";
 
 function useNow(): Date {
@@ -73,7 +73,11 @@ function useDesktopVersion() {
   });
 }
 
-/** The installed version, its mascot, concise tagline and what is new in it. */
+/** As high as the window leaves it. On a very low one the whole pane scrolls, rather than this to nothing. */
+const CHANGELOG =
+  "mt-2 max-h-96 min-h-32 overflow-y-auto overscroll-contain pr-1 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+
+/** The installed version, its mascot and concise tagline, and under them the changelog, which scrolls in itself. */
 function ReleaseNotes({ version }: { version: string }) {
   const news = useNews(false);
   const desktop = useDesktopVersion().data;
@@ -83,10 +87,12 @@ function ReleaseNotes({ version }: { version: string }) {
   const time = response?.version === version ? response : undefined;
   const publication = time?.source === "github";
   const when = time?.source ? releaseTime(publication ? time.published_at : null, time.day) : null;
-  const own = news.data?.find((notes) => notes.version === version);
   return (
-    <div className="px-1.5 pb-1" aria-busy={news.isPending}>
-      <section aria-label={t("status.about")} className="flex items-center justify-between gap-2">
+    <div className="flex min-h-0 flex-col px-1.5 pb-1" aria-busy={news.isPending}>
+      <section
+        aria-label={t("status.about")}
+        className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2"
+      >
         <span role="img" aria-label={t("app.name")} className="shrink-0">
           <HeinzelSwarm className="size-10" />
         </span>
@@ -117,10 +123,11 @@ function ReleaseNotes({ version }: { version: string }) {
           </div>
         </div>
       </section>
-      {own && (
-        <div className="mt-3 text-xs">
-          <Sentences lines={own.sentences ?? []} />
-        </div>
+      {news.data && (
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard must reach it
+        <section aria-label={t("changelog.title")} tabIndex={0} className={CHANGELOG}>
+          <ChangelogVersions versions={news.data} />
+        </section>
       )}
     </div>
   );
@@ -254,7 +261,7 @@ export function StatusBar({
                     </PaneAction>
                   </>
                 }
-                popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
+                popoverClassName="flex max-h-[inherit] flex-col w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
               >
                 <ReleaseNotes version={info.data.version} />
               </FooterItem>

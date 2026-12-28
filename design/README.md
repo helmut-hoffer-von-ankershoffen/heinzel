@@ -207,7 +207,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 | Today card | title row with [x] Dismiss, or thrown to a side; body; divider; [↗ Open] [💬] |
 | Operation dialog | title row with [x]; question; divider; right: [Cancel] [Install] |
 | Plugins list row | ghost [⏻] [🗑] (red); Remove opens a confirming dialog |
-| Version pane | About card; what is new in at most eight sentences; divider; [ℹ About Heinzelmännchen] [↗ GitHub release] |
+| Version pane | About card; the changelog, which scrolls in itself: each version with its sentences and changes, yours first; divider; [ℹ About Heinzelmännchen] [↗ GitHub release] |
 
 Bad: an underlined "Open chat" line; an underlined "Allow ..." under the action row; two rows of buttons; a refresh button between two status lines; "Ask about it"
 top-right on one card and bottom-left on the next; a wizard that puts Next before Back; a Remove that just removes.

@@ -502,7 +502,7 @@ def with_news(changelog: str, version: str, repo: Path, pull_of: PullOf) -> str:
         try:
             return pull_of(found["repo"], number) if found else ("", "")
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-            print(f"The text of #{number} can't be read, so nothing is said about it: {exc}", file=sys.stderr)
+            print(f"The text of #{number} can't be read, so no sentence of it counts: {exc}", file=sys.stderr)
             return "", ""
 
     try:

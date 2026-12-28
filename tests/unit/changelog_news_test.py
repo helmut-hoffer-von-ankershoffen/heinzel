@@ -33,7 +33,8 @@ combines = _load("changelog_combines")
 
 def entry(title: str, number: int, scope: str = "web", via: int | None = None) -> str:
     carried = f", via [#{via}]({URL}/pull/{via})" if via else ""
-    return f"- **{scope}:** {title} ([#{number}]({URL}/pull/{number}){carried}) ([099c871]({URL}/commit/099c871))"
+    commit = f"{via or number:07x}"  # what lands together shares its commit
+    return f"- **{scope}:** {title} ([#{number}]({URL}/pull/{number}){carried}) ([{commit}]({URL}/commit/{commit}))"
 
 
 def release(version: str, *groups: tuple[str, list[str]], intro: str = "") -> str:
@@ -107,12 +108,41 @@ def test_a_joined_pull_requests_sentences_count_once_and_its_members_own_first()
     ]
 
 
-def test_a_release_with_nothing_for_a_person_says_so_and_never_shows_titles_instead():
-    changelog = release("0.9.99rc2", ("✨ Features", [entry("The title of a change", 1)]))
-    for text in ("What is new: nothing.", "A text without the line."):
-        written = news.write(changelog, "0.9.99rc2", iter(()), reader({1: text}))
-        assert "\n### What is new\n\nSmall repairs, nothing you need to know.\n\n###" in written
-        assert own(written, "0.9.99rc2") == []
+def test_a_release_without_a_sentence_says_its_titles_and_never_small_repairs(monkeypatch):
+    """0.9.99rc90 again: one fix, whose text had no line."""
+    lost = entry("Replies, cards and uploads that stuck or were lost", 1596, "chat")
+    quiet = entry("Nobody notices this one", 1597)
+    changelog = release("0.9.99rc90", ("🐛 Bug fixes", [lost, quiet, entry("Bound a step", 1598, "ci")]))
+    texts = {1596: "A text without the line.", 1597: "What is new: nothing."}
+    monkeypatch.setattr(news, "by_hand", dict)
+    written = news.write(changelog, "0.9.99rc90", iter(()), reader(texts))
+    assert "\n### What is new\n\n- Replies, cards and uploads that stuck or were lost.\n\nChanges: 000063c, " in written
+    assert "Small repairs" not in written
+    # Said on purpose: no title instead, but the change itself is still named.
+    written = news.write(changelog, "0.9.99rc90", iter(()), reader(dict.fromkeys(texts, "What is new: nothing")))
+    assert "\n### What is new\n\nChanges: 000063c, 000063d, 000063e\n\n### 🐛 Bug fixes\n" in written
+    [notes] = plain_notes(written, "0.9.99rc90")
+    assert [change.number for change in notes.changes] == [1596, 1597, 1598]
+
+
+def test_only_a_release_without_any_entry_is_small_repairs():
+    written = news.write(release("0.9.99rc2"), "0.9.99rc2", iter(()), reader({}))
+    assert "\n### What is new\n\nSmall repairs, nothing you need to know.\n" in written
+
+
+def test_the_sentences_of_1596_written_by_hand_reach_the_next_versions_list():
+    entries = [entry("Replies, cards and uploads that stuck or were lost", 1596, "chat")]
+    # As it was published, with the words this must not say again.
+    small = f"### What is new\n\n{news.rule().NONE}"
+    published = release("0.9.99rc90", ("🐛 Bug fixes", entries), intro=small)
+    changelog = release("0.9.99rc91", ("🐛 Bug fixes", [*entries, entry("The clock is back", 1600)]))
+    written = news.write(
+        changelog, "0.9.99rc91", iter([("0.9.99rc90", news.section(published, "0.9.99rc90"))]), reader({})
+    )
+    before = plain_notes(written, "0.9.99rc91")[1]
+    assert before.version == "0.9.99rc90"
+    assert before.sentences == news.by_hand()[1596]
+    assert [change.number for change in before.changes] == [1596]
 
 
 @pytest.fixture
@@ -147,20 +177,28 @@ def test_every_version_since_the_last_final_one_is_carried_with_its_own_news(rep
     )
     assert [(notes.version, notes.sentences) for notes in plain_notes(written, "0.9.99rc11")] == [
         ("0.9.99rc11", ["The sun is out."]),
-        ("0.9.99rc10", ["Thing number 3 is there."]),
-        ("0.9.99rc2", ["Thing number 2 is there."]),
-        ("0.9.99rc1", ["Thing number 1 is there."]),
+        ("0.9.99rc10", []),
+        ("0.9.99rc2", []),
+        ("0.9.99rc1", []),
         ("0.9.98", ["The clock is back."]),
     ]
+    assert [[change.number for change in notes.changes] for notes in plain_notes(written, "0.9.99rc11")] == [
+        [4],
+        [3],
+        [2],
+        [1],
+        [],
+    ]
+    assert "#### 0.9.99rc10 - 2026-12-25\n\n- Thing number 3 is there.\n\nChanges: 0000003\n" in written
     assert news.write(written, "0.9.99rc11", iter(()), reader({})) == written, "a second run changes nothing"
     monkeypatch.setattr(news, "by_hand", lambda: {2: [], 3: ["The third thing works."]})
     written = news.write(changelog, "0.9.99rc11", news.published(repo, "0.9.99rc11"), reader({}))
-    assert "#### 0.9.99rc2 - 2026-12-25\n\nSmall repairs, nothing you need to know.\n\n#### 0.9.99rc1" in written
+    assert "#### 0.9.99rc2 - 2026-12-25\n\nChanges: 0000002\n\n#### 0.9.99rc1" in written
     assert [notes.sentences for notes in plain_notes(written, "0.9.99rc11")][:4] == [
         [],
         ["The third thing works."],
         [],
-        ["Thing number 1 is there."],
+        [],
     ]
 
 
@@ -168,10 +206,10 @@ def test_a_final_version_tells_everything_since_the_final_one_before_it(repo):
     lines = [entry(f"Thing number {n} is there", n) for n in range(1, 4)]
     changelog = release("0.9.99", ("✨ Features", lines), intro="Version 0.9.99, cut from main at 1c0a1d107.")
     changelog += release("0.9.98", intro="The clock is back.")
-    texts = {n: f"What is new: Thing number {n} is there." for n in range(1, 4)}
+    texts = {n: f"What is new: You can see thing number {n}." for n in range(1, 4)}
     written = news.write(changelog, "0.9.99", news.published(repo, "0.9.99"), reader(texts))
     assert "#### " not in written
-    assert own(written, "0.9.99") == [f"Thing number {n} is there." for n in (3, 2, 1)]
+    assert own(written, "0.9.99") == [f"You can see thing number {n}." for n in (3, 2, 1)]
 
 
 def test_a_run_on_github_only_says_what_is_missing(monkeypatch, capsys):
@@ -198,7 +236,7 @@ def test_the_cut_writes_the_list_and_never_stops_because_of_it(repo, monkeypatch
     monkeypatch.setattr(combines, "gh_pull", lambda: offline)
     assert combines.main([str(changelog), "--version", "0.9.99rc10", "--repo", str(repo)]) == 0
     assert own(changelog.read_text(encoding="utf-8"), "0.9.99rc10") == []
-    assert "nothing is said about it" in capsys.readouterr().err
+    assert "no sentence of it counts" in capsys.readouterr().err
 
     changelog.write_text(plain, encoding="utf-8")
     assert combines.main([str(changelog), "--version", "0.9.99rc10", "--repo", str(repo / "missing")]) == 0

@@ -61,12 +61,15 @@ def own_section(changelog: str, version: Version) -> str | None:
 def own_news(notes: str, before: str) -> str:
     """The entries of a candidate's `notes` that the version `before` it did not have, under their headings.
 
-    A candidate's section repeats everything since the last final release, under a summary of all that.
+    A candidate's section repeats everything since the last final release, under a summary of all that, and carries the
+    lists of the versions before it, each under `####`: those stand with their own versions.
     """
-    known, news, heading = set(before.splitlines()), list[str](), ""
+    known, news, heading, carried = set(before.splitlines()), list[str](), "", False
     for line in notes.splitlines():
         if line.startswith("#"):
-            heading = line
+            heading, carried = line, line.startswith("#### ")
+        elif carried:
+            continue
         elif line.startswith("- ") and line not in known:
             news += ["", heading, "", line] if heading else [line]
             heading = ""
