@@ -92,7 +92,7 @@ def test_after_a_strangers_words_one_press_takes_them_back(crew):  # noqa: F811
     helga = crew.helga  # noqa: F811
     crew.tools("Your tag is garden.")("heinzel_change", tags=["garden"])
     crew.tools("Your tag is choir.")("heinzel_change", tags=["choir"])
-    assert "one Undo button" in crew.tools("Undo that.", stranger=True)("heinzel_change", undo="last")
+    assert "one Undo button" in crew.tools("And now?", stranger=True)("heinzel_change", undo="last")
     with helga.user.local("web-session"):
         buttons = UndoButtons(helga.crud, helga.session)
         [one] = buttons.seen()
@@ -111,7 +111,7 @@ def test_tags_that_may_come_from_a_read_are_not_said_in_the_chat(crew):  # noqa:
         )
     crew.tools("Your tag is choir.")("heinzel_change", tags=["choir"])
     with pytest.raises(HeinzelError, match="hz puts no Undo button for it here"):
-        crew.tools("Undo that.", stranger=True)("heinzel_change", undo="last")
+        crew.tools("And now?", stranger=True)("heinzel_change", undo="last")
     tools = crew.tools("Undo that.")
     assert "to-eve" not in tools("heinzel_change", undo="last") + tools.answers()
     assert "Undone: the tags are as they were before." in tools.answers()

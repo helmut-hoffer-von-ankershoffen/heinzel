@@ -331,7 +331,7 @@ _NOT_SEEN: Final[tuple[Words, ...]] = (
 )
 
 
-_UNDER: Final[Words] = ("(under what the app's theme draws)", "(unter dem Bild aus dem Theme der App)")
+_UNDER: Final[Words] = ("(under what the app's theme draws)", "(verdeckt vom Theme der App)")
 """The theme's own hat or clothes lie over it: little of it is seen, or nothing."""
 _OVER: Final = {"hat": ("hat", "hat_kind"), "outfit": ("shirt", "pattern", "trousers")}
 """What each of a theme's own pictures lies over."""

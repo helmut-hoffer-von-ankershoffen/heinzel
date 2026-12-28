@@ -239,7 +239,7 @@ def test_what_lies_under_a_picture_of_the_theme_is_said_so():
     assert look_words(new, was, dress=costume) == (
         f"a blue hat {under}, a blue shirt {under}, black trousers {under}, red boots"
     )
-    assert "Hose in Schwarz (unter dem Bild aus dem Theme der App)" in look_words(new, was, "German", costume)
+    assert "Hose in Schwarz (verdeckt vom Theme der App)" in look_words(new, was, "German", costume)
     old = {"age": "old"}  # the theme has no picture for this age
     assert under not in look_words(new.model_copy(update=old), was.model_copy(update=old), dress=costume)
     straw = was.model_copy(update={"hat_kind": "straw"})

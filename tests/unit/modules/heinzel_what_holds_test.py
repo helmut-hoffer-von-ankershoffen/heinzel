@@ -215,3 +215,8 @@ def test_only_itself_hears_how_it_is_set_and_not_with_a_time(crew):  # noqa: F81
     tools = crew.tools("How is Anton set?")
     assert "set_for_you" not in json.loads(tools("heinzel_read", name="Anton"))
     assert "set_for_you" not in tools("heinzel_read", when="today")
+
+
+def test_no_tags_and_no_own_times_are_said_too(crew):  # noqa: F811
+    said = json.loads(crew.tools("Which tags do you have?")("heinzel_read"))
+    assert (said["tags"], said["wakes_itself"]) == ("none", "none")
