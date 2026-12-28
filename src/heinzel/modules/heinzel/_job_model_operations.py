@@ -41,7 +41,8 @@ ModelName = Annotated[
     str | None,
     Field(
         max_length=200,
-        description="The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
+        description="The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. "
+        "Without `effort` it thinks at its usual one, also where another was chosen before.",
     ),
 ]
 JobEffort = Annotated[

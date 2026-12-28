@@ -16,6 +16,7 @@ from heinzel.modules.heinzel._job_named import names_effort, names_model
 from heinzel.modules.heinzel._job_records import SAVED
 from heinzel.modules.heinzel._levels import HeinzelIntelligence
 from heinzel.modules.heinzel._model_names import RanOn, remember
+from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._talk_model import Wanted
 from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401
@@ -274,7 +275,106 @@ def test_what_the_heinzel_adds_to_the_persons_word_is_left_out(nele):  # noqa: F
     said(nele, "Mach das hier mit Opus.", model="opus", effort="high")
     assert chosen(nele) == ("opus", None)
     said(nele, "Denk da bitte mit hohem Aufwand nach.", model="fable", effort="high")
-    assert chosen(nele) == (None, "high")
+    assert chosen(nele) == ("opus", "high")
+
+
+@pytest.mark.parametrize("given", [{"effort": "high"}, OPUS_HIGH])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Use high effort for this job.",
+        "Denk da bitte mit hohem Aufwand nach.",
+        "This job should think with high effort, please",
+    ],
+)
+def test_more_effort_keeps_the_model_that_was_chosen(nele, message, given):  # noqa: F811
+    saves(nele, model="opus")
+    _, line = said(nele, message, **given)
+    assert (chosen(nele), runs(nele), nele("jobs").asks) == (("opus", "high"), ("opus", "high"), [])
+    assert "Opus, high" in line  # it names both, in the language of the message
+
+
+@pytest.mark.parametrize("given", [{"effort": "high"}, {"model": "fable", "effort": "high"}])
+@pytest.mark.parametrize("message", ["Make it better", "Use high effort for this job."])
+def test_more_effort_on_the_dearest_is_a_card_that_keeps_it(nele, message, given):  # noqa: F811
+    saves(nele, model="fable", effort="medium")
+    said(nele, message, **given)
+    [ask] = nele("jobs").asks
+    assert chosen(nele) == ("fable", "medium")
+    nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
+    assert chosen(nele) == ("fable", "high")
+
+
+def test_less_effort_on_the_dearest_keeps_it_and_counts_at_once(nele):  # noqa: F811
+    saves(nele, model="fable", effort="high")
+    said(nele, "That is more than it needs.", effort="low")
+    assert (chosen(nele), nele("jobs").asks) == (("fable", "low"), [])
+
+
+def test_an_effort_only_the_person_chooses_stays_theirs_on_a_kept_model(nele):  # noqa: F811
+    saves(nele, model="fable", effort="medium")
+    with pytest.raises(HeinzelError, match="Only your person chooses an effort above High"):
+        said(nele, "Make it better", effort="max")
+    assert (chosen(nele), nele("jobs").asks) == (("fable", "medium"), [])
+
+
+@pytest.mark.parametrize("given", [{"effort": "max"}, {"model": "fable", "effort": "max"}])
+def test_an_effort_joins_the_model_on_the_card_that_waits(nele, given):  # noqa: F811
+    said(nele, "Take Fable for this one", model="fable")
+    said(nele, "and max effort please", **given)
+    [ask] = nele("jobs").asks
+    on = ask.other.job.runs_on
+    assert (chosen(nele), on.model, on.effort) == (None, "fable", "max")
+
+
+def test_a_model_that_only_waits_on_a_card_never_counts_with_an_effort(nele):  # noqa: F811
+    said(nele, "This one is too shallow.", model="opus")
+    said(nele, "Use high effort for this job.", effort="high")
+    [ask] = nele("jobs").asks
+    on = ask.other.job.runs_on
+    assert (chosen(nele), on.model, on.effort) == (None, "opus", "high")
+    said(nele, "Do this one with Opus, high effort.", **OPUS_HIGH)
+    assert chosen(nele) == ("opus", "high")
+
+
+def test_the_dearest_on_a_card_never_counts_with_an_effort_that_costs_less(nele):  # noqa: F811
+    saves(nele, model="opus", effort="max")
+    said(nele, "Fable at low effort will do.", model="fable", effort="low")
+    said(nele, "Use medium effort for this job.", effort="medium")
+    [ask] = nele("jobs").asks
+    on = ask.other.job.runs_on
+    assert (chosen(nele), on.model, on.effort) == (("opus", "max"), "fable", "medium")
+
+
+def test_a_model_chosen_for_another_ai_is_not_kept(nele):  # noqa: F811
+    other = JobModel(model="opus", access="somewhere-else", title="Opus")
+    with nele.user.local("web-session"):
+        JobJournal(nele.crud).save(nele.session, nele.job().model_copy(update={"runs_on": other}))
+    said(nele, "Use high effort for this job.", effort="high")
+    assert (chosen(nele), runs(nele)) == ((None, "high"), ("haiku", "high"))
+
+
+def test_another_model_named_instead_takes_the_card_back(nele):  # noqa: F811
+    said(nele, "Take Fable for this one", model="fable")
+    said(nele, "No, use Opus instead", model="opus")
+    assert (chosen(nele), nele("jobs").asks) == (("opus", None), [])
+
+
+def test_what_else_the_card_asks_for_goes_on_waiting(nele):  # noqa: F811
+    said(nele, "Take Fable for this one", model="fable")
+    with nele.user.local("cli"):
+        others = Others(JobJournal(nele.crud), nele.session)
+        others.propose("", "", {"title": "Early brief"}, None, None, after_reading=False, itself=True)
+    said(nele, "No, use Opus instead", model="opus")
+    [ask] = nele("jobs").asks
+    assert (chosen(nele), ask.other.job.title, ask.other.job.runs_on.model) == (("opus", None), "Early brief", "opus")
+
+
+def test_the_heinzels_own_cheaper_choice_leaves_the_persons_card(nele):  # noqa: F811
+    saves(nele, **OPUS_HIGH)
+    said(nele, "Take Fable for this one", model="fable")
+    said(nele, "That is more than it needs.", model="haiku", effort="low")
+    assert (chosen(nele), len(nele("jobs").asks)) == (("haiku", "low"), 1)
 
 
 def test_after_a_strangers_words_even_the_persons_own_wait_on_a_card(nele):  # noqa: F811

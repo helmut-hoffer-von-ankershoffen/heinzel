@@ -47147,7 +47147,7 @@
                 "type": "null"
               }
             ],
-            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
+            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.",
             "title": "Model"
           },
           "not_after": {
@@ -54517,7 +54517,7 @@
             }
           },
           {
-            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
+            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.",
             "in": "query",
             "name": "model",
             "required": false,
@@ -54530,7 +54530,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
+              "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. Without `effort` it thinks at its usual one, also where another was chosen before.",
               "title": "Model"
             }
           },

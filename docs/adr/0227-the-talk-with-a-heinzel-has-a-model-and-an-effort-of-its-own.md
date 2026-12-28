@@ -64,6 +64,8 @@ watches.
     children. So a model counts only behind a word that takes it, and an effort beside "effort" or behind the model.
     What is quoted, stands behind a colon, is a question, says no or is about this one answer counts for nothing. In
     doubt it is a card. There is an Undo, as for every change (ADR 0198).
+    An effort named alone keeps the model chosen for the job, or the one on the card that waits. A model named alone
+    thinks at its usual effort. A model the person names instead takes the waiting card about another one back.
 11. **By itself a Heinzel suggests.** What costs no more than now counts at once, more is a card. A model beyond the
     levels and an effort above High it can't even suggest, unless the person spoke of it, and then it is always a card:
     no reading of a message is sure enough for the dearest in every run. After words of somebody else each of them is a

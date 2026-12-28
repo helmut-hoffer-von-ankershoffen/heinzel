@@ -6,11 +6,15 @@ chooses always wait on a card, and there is none unless the person spoke of them
 enough to let the dearest run in every run from now on. Once somebody else's words are in the chat, each of them waits
 on a card.
 
+Where only the effort is named, the job keeps the model somebody chose for it, or the one on the card that waits: more
+effort must never turn into a smaller model without a word.
+
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_choice",
+    "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_named",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._user_chat",
@@ -24,6 +28,7 @@ from heinzel import HeinzelError
 from heinzel.kernel import Effort
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_choice import JobChoices
+from heinzel.modules.heinzel._job_fields import different
 from heinzel.modules.heinzel._job_model import JobModel, in_words, one_of_both, words_in
 from heinzel.modules.heinzel._job_named import mentions, names_effort, names_model
 from heinzel.modules.heinzel._said_changes import one_press
@@ -38,6 +43,7 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._crew_words import Stand
     from heinzel.modules.heinzel._job_choice import Weighed
     from heinzel.modules.heinzel._job_journal import JobJournal
+    from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob
     from heinzel.modules.heinzel._other_heinzels import Living
 
 NAME: Final = "job_model"
@@ -102,7 +108,8 @@ class JobModelTool:
                 "name": NAME,
                 "description": "Which model does one job and how hard it thinks there, in every run from now on: for "
                 "“do this one with Opus, high effort” or “Haiku is enough for the weather”. The job has to be there "
-                "already; for a new one make it first. What your person named counts at once; what you find better "
+                "already; for a new one make it first. An effort alone keeps the model chosen for the job; a model "
+                "alone thinks at its usual effort. What your person named counts at once; what you find better "
                 "yourself and costs more stands on a card, and so do the dearest models and an effort above high. "
                 "For quick, normal and thorough, or for hz to choose again, use `thinking` of heinzel_change; for "
                 "your answers here, think_change. With no model and no effort it says what the job runs on and what "
@@ -131,28 +138,33 @@ class JobModelTool:
         chat = self._kernel.resolve(UserChatService)
         choices = JobChoices(chat, self._journal.crud, one.session, self._journal.access(one.session))
         now = choices.runs(job)
-        if (chosen := self._their_words(choices, choices.chosen(asked.model, asked.effort))) is None:
+        if (new := self._their_words(choices, choices.chosen(asked.model, asked.effort))) is None:
             there = "; ".join(f"{each.label} ({', '.join(each.efforts) or 'no effort'})" for each in choices.offers)
             runs = f"It runs on {now.title}, {now.effort_title or 'its usual effort'}. " if now is not None else ""
             return f"{runs}There are: {there or 'no others'}."
+        new, chosen = self._with_its_model(choices, new, one, job)
         fields: dict[str, Any] = one_of_both({"runs_on": chosen})
         after = job.model_copy(update=fields)
         if after == job:
             msg = f"That is so already: it runs on {in_words(chosen)}"
             raise HeinzelError(msg)
-        dear = choices.by_hand_only(chosen)
-        if dear and not self._spoken_of(choices, chosen):
+        if (only := choices.by_hand_only(new)) and not self._spoken_of(choices, new):
             msg = (
-                f"Only your person chooses {dear} for a job: in their own words here, or on the page of the job. By "
+                f"Only your person chooses {only} for a job: in their own words here, or on the page of the job. By "
                 "yourself take no more than high, and none of the dearest models. Say so if it matters to them"
             )
             raise HeinzelError(msg)
         weighed = choices.weigh(now, choices.runs(after))
-        at_once = not dear and (not weighed.more or self._named(choices, chosen))
-        if self._message and not self._heard() and at_once:
+        # A model that only waits on a card is nobody's choice yet, so it is judged like a new one.
+        fresh = new if _model_of(job.runs_on, choices) == chosen.model else chosen
+        dear = choices.by_hand_only(fresh) or (weighed.more and choices.by_hand_only(chosen))
+        named = self._named(choices, fresh)
+        if self._message and not self._heard() and not dear and (named or not weighed.more):
             before = self._crew.stand(one.session)
             author = Author("heinzel", asked.why, self._turn)
             self._journal.update(one.session, job.job_id, fields, author, saw=job)
+            if named:
+                self._take_back(asked, one, job.job_id, fields)
             return f"{self._done(one.session, before)}{_cost(weighed)}"
         return self._on_a_card(asked, one, fields, weighed)
 
@@ -173,6 +185,50 @@ class JobModelTool:
         if model is effort:
             return chosen
         return choices.chosen(chosen.model, None) if model else choices.chosen(None, chosen.effort)
+
+    def _with_its_model(
+        self, choices: JobChoices, new: JobModel, one: "Living", job: "HeinzelJob"
+    ) -> tuple[JobModel, JobModel]:
+        """What is new, and all of the choice: an effort goes with the model on the waiting card, else the job's own.
+
+        Raises:
+            HeinzelError: If that model doesn't take the effort, or is not offered any more.
+        """
+        if new.effort is None:
+            return new, new
+        waits = self._waiting(one, job.job_id)
+        kept = _model_of(waits[1].runs_on, choices) if waits is not None else None
+        kept = kept or _model_of(job.runs_on, choices)
+        if kept is None or new.model not in {None, kept}:
+            return new, new
+        whole = choices.chosen(kept, new.effort) or new
+        return new.model_copy(update={"model": None, "title": ""}), whole
+
+    def _waiting(self, one: "Living", job_id: str) -> "tuple[HeinzelAsk, HeinzelJob] | None":
+        """The card of this chat with other words for this job, and the job as it would be."""
+        for ask in self._journal.standing(self._session).asks:
+            other = ask.other
+            if (
+                other is not None
+                and other.job is not None
+                and (other.session_id, other.job_id) == (one.session, job_id)
+            ):
+                return ask, other.job
+        return None
+
+    def _take_back(self, asked: _Asked, one: "Living", job_id: str, fields: dict[str, Any]) -> None:
+        """Take another model off the card that waits, for the person has just named this one instead."""
+        now = next(each.job for each in self._journal.jobs(one.session) if each.job.job_id == job_id)
+        if (waits := self._waiting(one, job_id)) is None or waits[1].runs_on in {None, now.runs_on}:
+            return
+        ask, wanted = waits
+        if ask.other is not None and ask.other.state is None and set(different(now, wanted)) <= {"runs_on", "thinking"}:
+            self._journal.answer(self._session, ask.ask_id, ask.digest, yes=False)
+            return
+        itself = one.session == self._session  # what else the card asks for goes on waiting
+        self._crew.others.propose(
+            asked.name, job_id, fields, None, None, after_reading=ask.after_reading, itself=itself
+        )
 
     @staticmethod
     def _words(choices: JobChoices, chosen: JobModel) -> frozenset[str]:
@@ -204,6 +260,11 @@ class JobModelTool:
         whose = "your job" if itself else f"the job of {asked.name}"
         would = f"From its next run on {whose} would run on {in_words(fields['runs_on'])}"
         return f"This stands on a card right below your answer. {one_press(would)}{_cost(weighed)}"
+
+
+def _model_of(chosen: JobModel | None, choices: JobChoices) -> str | None:
+    """The model of a choice that counts on the AI the Heinzel has now."""
+    return chosen.model if chosen is not None and chosen.access in {None, choices.access} else None
 
 
 def _cost(weighed: "Weighed") -> str:
