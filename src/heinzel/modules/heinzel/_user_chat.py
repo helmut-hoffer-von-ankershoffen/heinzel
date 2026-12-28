@@ -451,7 +451,7 @@ class UserChatService(TurnAccess):
         await once_free(self._crud.repository, session, work)
         message = await InteractiveTurn(
             self._crud,
-            await search_in(self, meter, Answers(model, unchanged, plugin, hooks), rights, user_proposals and not job),
+            await search_in(self, meter, Answers(model, unchanged, plugin, hooks), rights, job or user_proposals),
         ).run(
             session,
             request,

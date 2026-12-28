@@ -49,6 +49,8 @@ from heinzel.modules.heinzel import (
     _model_ready,
     _never_answered,
     _one_day,
+    _outside_agents,
+    _outside_runs,
     _own_files,
     _render,
     _session_crud,
@@ -481,6 +483,14 @@ WHOLE = (
     Shown(
         _unanswered.require_somebody_answers,
         "unit/modules/heinzel_unanswered_test.py::test_a_message_from_an_outside_agent_is_refused_and_nothing_is_kept",
+    ),
+    Shown(
+        _outside_agents.OutsideAgents.require_let_in,
+        "unit/modules/heinzel_outside_ask_test.py::test_an_agent_that_was_sent_away_does_nothing_until_it_is_let_in_again",
+    ),
+    Shown(
+        _outside_runs.OutsideTasks._require_still,
+        "unit/modules/heinzel_outside_test.py::test_a_task_goes_on_only_while_it_is_wanted_and_nothing_is_taken_back",
     ),
     Shown(
         _claude_verifier.ClaudeVerifier.verify,
