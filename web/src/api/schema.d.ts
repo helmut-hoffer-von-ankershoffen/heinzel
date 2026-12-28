@@ -23255,7 +23255,10 @@ export interface components {
          * @description The outside agents that work with your Heinzels.
          */
         OutsideAgentList: {
-            /** Agents */
+            /**
+             * Agents
+             * @description Each agent that was here, with what it may hear.
+             */
             agents: components["schemas"]["OutsideAgent"][];
             /**
              * On

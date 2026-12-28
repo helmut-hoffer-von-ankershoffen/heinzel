@@ -25272,6 +25272,7 @@
         "description": "The outside agents that work with your Heinzels.",
         "properties": {
           "agents": {
+            "description": "Each agent that was here, with what it may hear.",
             "items": {
               "$ref": "#/components/schemas/OutsideAgent"
             },
