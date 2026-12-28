@@ -316,6 +316,7 @@ class Others:
             wanted = changed_in(ask.was or now, other.job)
             try:
                 wanted = self._keeping_the_model(one.session, now, wanted)
+                getattr(self._crud, "for_this_ai", lambda *_: None)(one.session, wanted.get("runs_on"))  # or older hz
             except HeinzelError as exc:
                 said["problem"] = f"{str(exc).removesuffix('.')}. So nothing would change."
             said |= {"was": now, "other": other.model_copy(update={"job": now.model_copy(update=wanted)})}

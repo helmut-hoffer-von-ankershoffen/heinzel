@@ -281,6 +281,39 @@ def test_a_card_seen_before_what_it_would_do_changed_can_not_be_pressed(nele, mo
     assert (nele.job().runs_on, nele("jobs").asks) == (ask.other.job.runs_on, [])
 
 
+@pytest.mark.parametrize(
+    ("now", "words"),
+    [(None, THEIR_MAX), (LOW_ALONE, THEIR_MAX), (OPUS, THEIR_MAX), (None, THEIR_FABLE_MAX)],
+    ids=["no-choice", "an-effort", "a-model", "fable-max"],
+)
+def test_a_card_written_for_another_ai_says_so_and_can_not_be_pressed(nele, monkeypatch, now, words):  # noqa: F811
+    with monkeypatch.context() as before:
+        another_ai(before)
+        has(nele, now)
+        said(nele, words[0], **words[2])
+        [seen] = nele("jobs").asks
+        assert seen.problem is None
+    job = nele.job()
+    [ask] = nele("jobs").asks
+    assert ask.problem == "This was asked for another AI than this Heinzel has now. So nothing would change."
+    for view in (seen, ask):
+        with pytest.raises(HeinzelError, match="for another AI than this Heinzel has now"):
+            nele("answer-ask", ask_id=view.ask_id, digest=view.digest, yes=True)
+    assert (nele.job(), len(nele("jobs").asks)) == (job, 1)
+
+
+def test_a_card_says_why_where_no_heinzel_can_work_on_the_ai_now(nele, monkeypatch):  # noqa: F811
+    said(nele, THEIR_FABLE_MAX[0], **THEIR_FABLE_MAX[2])
+
+    def none_now(_self, _session):
+        msg = "Heinzels can't work through this AI."
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(UserChatService, "access_of", none_now)
+    [ask] = nele("jobs").asks
+    assert ask.problem == "Heinzels can't work through this AI. So nothing would change."
+
+
 def test_a_card_for_an_effort_that_the_model_chosen_after_it_refuses_says_so(nele, monkeypatch):  # noqa: F811
     said(nele, THEIR_MAX[0], **THEIR_MAX[2])
     has(nele, OPUS)
