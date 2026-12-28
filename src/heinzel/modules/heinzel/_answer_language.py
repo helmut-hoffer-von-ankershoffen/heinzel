@@ -48,7 +48,7 @@ _MORE: Final = {
         r"\b(?:du|dich|dir|dein|deine|wir|ihr|sie|er|wie|warum|wer|wo|was|welche|welcher|welches|kann|kannst|könntest|"
         r"soll|sollte|wird|werden|hat|hast|habe|haben|bin|bist|war|in|am|bei|nach|über|einem|einer|kein|keine|hallo|"
         r"danke|ja|nein|auch|noch|schon|dann|aber|oder|wenn|dass|gib|viel|viele|schreib|lies|finde|schick|nenne|hilf|bis|"
-        r"steht|stehen|liegt|liegen|zeige|unser|unsere|unseren|unserer)\b|\w*[äöüß]\w*"
+        r"steht|stehen|liegt|liegen|zeige|unser|unsere|unseren|unserer|gute|guten|morgen|moin|servus)\b|\w*[äöüß]\w*"
     ),
 }
 """More of them, for a short question such as “How are you?”."""
