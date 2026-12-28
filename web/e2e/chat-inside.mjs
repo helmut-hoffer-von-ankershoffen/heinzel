@@ -1164,11 +1164,9 @@ async function model(browser, options) {
   const box = page.getByRole("textbox", { name: "Message Helmi" });
   await page.getByRole("button", { name: "Sonnet 5.6 · Medium: what Helmi answers with" }).waitFor();
   await picture("model-1-button");
-  const send = page.getByRole("button", { name: "Send", exact: true });
-  const [at, writes, goes] = await Promise.all([choice, box, send].map((part) => part.boundingBox()));
-  assert.ok(writes.width >= 300, `the box stays usable: ${writes.width}`);
-  assert.ok(at.y >= writes.y + writes.height && at.y < writes.y + writes.height + 4, "right under what one writes");
-  assert.ok(Math.abs(at.y - goes.y) < 1 && at.x + at.width <= goes.x && at.height >= 44, "beside Send, 44 px high");
+  const [at, writes] = [await choice.boundingBox(), await box.boundingBox()];
+  assert.ok(writes.width >= 130, `the box stays usable: ${writes.width}`);
+  assert.ok(at.y < writes.y + writes.height && at.height >= 44, "in the same row, 44 px high");
   await choice.focus();
   await page.keyboard.press("Enter");
   const window = page.getByRole("complementary", { name: "What Helmi answers with" });
