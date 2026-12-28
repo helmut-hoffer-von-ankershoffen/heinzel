@@ -64,9 +64,10 @@ Larch is where the person sits, birch is where the Heinzel lives.
    - **Words from larch stay words from larch.** They stand in the talk, so a later answer could carry them out when the
      person writes something harmless at birch. While such a message, or an answer to one, is in what the model hears,
      each of these wishes waits on a card, unless the message typed at birch names the wish itself: "Make a Heinzel that
-     ..." does, "Good morning" does not. All that would be different has to be named, in one plain order in English or
-     German; whatever hz does not understand is one press more. A command then has the network or a given folder only
-     with a press, and an address that was typed at larch opens like any other address. One file
+     ..." does, "Good morning" does not. The thing has to be what the order is about: "Make a list of my tasks" names no
+     job, and "Make a Heinzel picture" no Heinzel. All that would be different has to be named, in one plain order in
+     English or German; whatever hz does not understand is one press more. A command then has the network or a given
+     folder only with a press, and an address that was typed at larch opens like any other address. One file
      (`_came_through.py`) says whose words count, and whoever reads the history asks it. The mark goes along when such an
      answer writes to another Heinzel, and it goes when the person goes back in the talk to before those words.
    - What still counts at once is what a chat is for: notes, its checklist, files in the shared folder and in folders
@@ -107,6 +108,9 @@ Larch is where the person sits, birch is where the Heinzel lives.
 - Good: a wish from larch begins no turn with commands. It makes no Heinzel, job or time without a press at birch, and a
   Heinzel that is woken by a message of another one has no commands. Such a message does not count as begun by the person,
   so what its reader changes for it waits on a card too.
+- Bad: of two workspaces that name the same Heinzel the first keeps it, so one that is connected can name a Heinzel of a
+  third before that one is connected. It then stands in the list under the name of the first, and is missing under its
+  own home until the first is cut or names it no more. What is written to it goes to the home the list shows.
 - Bad: a wish of the person that is written at larch takes one more press than at home, and the press is at birch.
 - Bad: there is no limit of its own on how many messages come from larch or what their answers cost. The limits of birch
   hold, for each day and Heinzel, and a press at larch can't raise them.

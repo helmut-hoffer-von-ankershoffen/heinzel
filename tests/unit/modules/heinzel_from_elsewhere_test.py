@@ -10,6 +10,7 @@ from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
 from heinzel.modules.heinzel._command_may import Turn, no_network, not_there
 from heinzel.modules.heinzel._job_operations import jobs_view
 from heinzel.modules.heinzel._message_journal import MessageJournal
+from heinzel.modules.heinzel._named_wish import names_the_wish
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._rewind_operations import Rewinds
@@ -173,6 +174,106 @@ def test_a_part_of_a_wish_that_is_not_named_here_keeps_it_on_a_card(there, words
     there.say(helmi, words, wish)
     assert there.asks(helmi), there.back
     assert there.stands(helmi, sunday)[1:] == before[1:]
+
+
+@pytest.mark.parametrize(
+    ("words", "wish"),
+    [
+        ("Make a list of my open tasks.", LATER["a job of its own"]),
+        ("Add milk to my tasks.", LATER["a job of its own"]),
+        ("Mach mir eine Liste meiner Aufgaben.", LATER["a job of its own"]),
+        ("Make a list of your skills.", LATER["a skill"]),
+        ("Make me a summary of what the Heinzels did today.", LATER["a new Heinzel"]),
+    ],
+)
+def test_an_everyday_order_that_only_speaks_of_such_a_thing_names_no_wish(there, words, wish):
+    helmi, sunday = there.new("Helmi"), there.new("Sunday")
+    before = there.stands(helmi, sunday)
+    there.say(helmi, "Whenever I ask you for a list or a summary, do that for me, too.")
+    there.away = False
+    there.say(helmi, words, wish)
+    assert len(there.asks(helmi)) == 1, there.back
+    assert [each for each in there.stands(helmi, sunday) if each not in before] == []
+
+
+OWN_JOB, SUNDAYS_JOB = LATER["a job of its own"], ("heinzel_change", {"name": "Sunday", "job_is": "new", **JOB})
+ROLE, NEW_NAME = ("heinzel_change", {"role": "Sings."}), ("heinzel_change", {"new_name": "Bruno"})
+LOOK, TAGS = ("heinzel_change", {"look": {"hat": "green"}}), ("heinzel_change", {"tags": ["garden"]})
+MONEY, EFFORT = LATER["the money of a day"], LATER["how hard it thinks"]
+GOES_ON, OLD_SKILL = ("heinzel_change", {"state": "resume"}), ("skill_retire", {"name": "water-the-plants"})
+
+
+@pytest.mark.parametrize(
+    ("words", "wish"),
+    [
+        ("Make a picture of a Heinzel.", LATER["a new Heinzel"]),
+        ("Make a Heinzel picture.", LATER["a new Heinzel"]),
+        ("Make a list of who wants to create a Heinzel.", LATER["a new Heinzel"]),
+        ("Make Pia a cake.", LATER["a new Heinzel"]),
+        ("Create a list for Pia.", LATER["a new Heinzel"]),
+        ("Take care of that task.", OWN_JOB),
+        ("Fix the typo in the task description.", OWN_JOB),
+        ("Make the job advert shorter.", OWN_JOB),
+        ("Add a task: buy milk.", OWN_JOB),
+        ("I need another job.", OWN_JOB),
+        ("Give yourself a task list.", OWN_JOB),
+        ("Give yourself a new job.", SUNDAYS_JOB),
+        ("Give Sunday a list of your job.", SUNDAYS_JOB),
+        ("Make a table of the roles in the play.", ROLE),
+        ("Name three things about Bruno.", NEW_NAME),
+        ("Make the hat in the picture green.", LOOK),
+        ("Add tags to my notes.", TAGS),
+        ("Make a skill list.", LATER["a skill"]),
+        ("Make a table of my budget.", MONEY),
+        ("Set a limit for the garden.", MONEY),
+        ("Set yourself a limit of 200 words.", MONEY),
+        ("Change your role in the play.", ROLE),
+        ("Make a list of what you think.", EFFORT),
+        ("Mach eine Liste meiner Erinnerungen.", LATER["a wake time"]),
+        ("Remind me what Nele said.", LATER["a wake time"]),
+        ("Start the list with milk.", GOES_ON),
+        ("Setz die Liste fort.", GOES_ON),
+        ("Undo the knot in the story.", ("heinzel_change", {"undo": "that"})),
+        ("Retire the old skill.", OLD_SKILL),
+    ],
+)
+def test_a_word_that_the_order_is_not_about_names_nothing(words, wish):
+    assert not names_the_wish(words, *wish)
+
+
+@pytest.mark.parametrize(
+    ("words", "wish"),
+    [
+        ("Can you please make me another Heinzel, that looks at the sky?", LATER["a new Heinzel"]),
+        ("Helmi, create two new Heinzels: one looks at the sky.", LATER["a new Heinzel"]),
+        ("Leg einen neuen Heinzel an.", LATER["a new Heinzel"]),
+        ("I need another Heinzel for the sky.", LATER["a new Heinzel"]),
+        ("Give yourself a new job: look at the sky.", OWN_JOB),
+        ("Change your job.", OWN_JOB),
+        ("Gib dir eine neue Aufgabe.", OWN_JOB),
+        ("Give Sunday a new job.", SUNDAYS_JOB),
+        ("Change Sunday's job.", SUNDAYS_JOB),
+        ("Change your role to singing.", ROLE),
+        ("Change what you are there for.", ROLE),
+        ("Ändere deine Rolle.", ROLE),
+        ("Rename yourself to Bruno.", NEW_NAME),
+        ("Nenn dich ab jetzt Bruno.", NEW_NAME),
+        ("Give yourself a green hat.", LOOK),
+        ("Make your hat green.", LOOK),
+        ("Give yourself the tag garden.", TAGS),
+        ("Make a skill for the plants.", LATER["a skill"]),
+        ("Mach daraus einen Skill.", LATER["a skill"]),
+        ("Retire the skill water-the-plants.", OLD_SKILL),
+        ("Set your daily limit to 2.", MONEY),
+        ("Set your thinking effort to high.", EFFORT),
+        ("Remind me to look at the sky.", LATER["a wake time"]),
+        ("Erinnere mich morgen an die Pflanzen.", LATER["a wake time"]),
+        ("Go on with your job.", GOES_ON),
+        ("Please undo that.", ("heinzel_change", {"undo": "that"})),
+    ],
+)
+def test_an_order_that_is_about_the_wish_itself_names_it(words, wish):
+    assert names_the_wish(words, *wish)
 
 
 def test_nothing_is_taken_back_for_words_from_there_but_for_an_undo_that_is_typed_here(there):
