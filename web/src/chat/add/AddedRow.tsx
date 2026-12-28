@@ -174,38 +174,41 @@ export function AddedRow({
       <p role="status" className="sr-only">
         {heardOf(tiles)}
       </p>
-      {count && <p className="px-3 pt-2 text-muted-foreground text-xs">{count}</p>}
       {tiles.length > 0 && (
-        <ul
-          ref={list}
-          aria-label={t("add.row")}
-          className="flex snap-x scroll-px-2 gap-2 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-1"
-        >
-          {shown.map((tile, index) => (
-            <TileCard
-              key={tile.key}
-              tile={tile}
-              onLook={() => {
-                opener.current = document.activeElement as HTMLElement | null;
-                setLooked(tile.thing ?? null);
-              }}
-              onTakeOut={() => {
-                void import("./carry").then(({ takeOut }) => takeOut(sessionId, tile));
-                const rest = list.current?.children[index === shown.length - 1 ? index - 1 : index + 1];
-                const after = rest?.querySelector<HTMLElement>("button:last-of-type");
-                if (after) after.focus({ preventScroll: true });
-                else onEmptied();
-              }}
-            />
-          ))}
-        </ul>
-      )}
-      {tiles.length > 0 && note && (
-        <div className="flex items-center gap-2 pr-1 pl-4 text-xs text-muted-foreground">
-          <p className="min-w-0 flex-1">{note}</p>
-          <PaneAction ghost icon={X} onClick={onUnderstood}>
-            {t("add.understood")}
-          </PaneAction>
+        // Where they and the words don't both fit, as with a keyboard open in landscape, these scroll.
+        <div className="min-h-0 overflow-y-auto">
+          {count && <p className="px-3 pt-2 text-muted-foreground text-xs">{count}</p>}
+          <ul
+            ref={list}
+            aria-label={t("add.row")}
+            className="flex snap-x scroll-px-2 gap-2 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-1"
+          >
+            {shown.map((tile, index) => (
+              <TileCard
+                key={tile.key}
+                tile={tile}
+                onLook={() => {
+                  opener.current = document.activeElement as HTMLElement | null;
+                  setLooked(tile.thing ?? null);
+                }}
+                onTakeOut={() => {
+                  void import("./carry").then(({ takeOut }) => takeOut(sessionId, tile));
+                  const rest = list.current?.children[index === shown.length - 1 ? index - 1 : index + 1];
+                  const after = rest?.querySelector<HTMLElement>("button:last-of-type");
+                  if (after) after.focus({ preventScroll: true });
+                  else onEmptied();
+                }}
+              />
+            ))}
+          </ul>
+          {note && (
+            <div className="flex items-center gap-2 pr-1 pl-4 text-xs text-muted-foreground">
+              <p className="min-w-0 flex-1">{note}</p>
+              <PaneAction ghost icon={X} onClick={onUnderstood}>
+                {t("add.understood")}
+              </PaneAction>
+            </div>
+          )}
         </div>
       )}
       {looked && (
