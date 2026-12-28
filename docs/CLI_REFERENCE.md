@@ -935,6 +935,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `artifacts`: List what your Heinzels made for you, such...
 * `ask-access`: Ask for what a Heinzel may use in its...
 * `associate-artifact`: Associate a Google file locally; no...
+* `bundle-check`: Check whether a folder is as the Open...
 * `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
 * `change-artifact`: Move, resize, rename or hide something a...
 * `changes`: Show what changed about a Heinzel and its...
@@ -1377,6 +1378,26 @@ $ hz heinzel associate-artifact [OPTIONS] {session_id} {request_id} {kind} {ref}
 * `request_id <str>`: [required]
 * `kind <document|spreadsheet|presentation>`: The claimed Google file type; not verified with the provider.  [required]
 * `ref <str>`: Canonical Google editor URL.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel bundle-check`
+
+Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing.
+
+**Usage**:
+
+```console
+$ hz heinzel bundle-check [OPTIONS] {folder}
+```
+
+**Arguments**:
+
+* `folder <str>`: Its whole path; or `Notes`, or `Files/…` for one in there.  [required]
 
 **Options**:
 

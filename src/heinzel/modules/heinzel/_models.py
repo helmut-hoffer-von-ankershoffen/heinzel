@@ -619,9 +619,19 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-live": True},
     )
 
+    note_lists: bool = Field(
+        default=True,
+        title="Lists in the folder of your notes",
+        description="A list of your notes and a log of what changed on which day, as files beside the notes, so that "
+        "other programs find their way in the folder. What you write in them yourself stays. Switched off, hz takes "
+        "its part out again when a note changes next.",
+        json_schema_extra={"x-live": True},
+    )
+
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
             "shared_folder",
+            "note_lists",
             "user_dir",
             "schedule_team",
             "max_usd",

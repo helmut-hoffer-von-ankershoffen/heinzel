@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._note_tags",
     "heinzel.modules.heinzel._note_text",
+    "heinzel.modules.heinzel._okf_head",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._topic_alert",
     "heinzel.modules.heinzel._topics",
@@ -19,7 +20,7 @@ __lazy_modules__ = [
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
@@ -29,6 +30,7 @@ from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE, PAGE, YOU, NoteMark, TagJoin, Whose, Written
 from heinzel.modules.heinzel._note_tags import Tags
 from heinzel.modules.heinzel._note_text import flat, plain, root_of, same_thing, tags_of, words_of
+from heinzel.modules.heinzel._okf_head import moment_of
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD
 from heinzel.modules.heinzel._topic_alert import alert_line
 from heinzel.modules.heinzel._topics import Topics
@@ -379,6 +381,35 @@ class NoteKit:
 
     # Read -------------------------------------------------------------------------------------------------------------
 
+    def picked(self, names: Sequence[str], tag: str, most: int) -> "list[Open]":
+        """The notes with these ids or titles and those with the tag, whole; the turn hears them as if it read each.
+
+        Raises:
+            HeinzelError: If one is not there, is the page of a Heinzel or can't be heard, or there are too many.
+        """
+        with self.book.looking() as look:
+            found = {(one := self.book.open(look, name)).note.id: one for name in names}
+            if tag.strip():
+                for hit in look.search(tag="-".join(tag.casefold().strip().lstrip("#").split()), pages=False)[1]:
+                    found.setdefault(hit.note.id, self.book.opened(hit.note))
+        if len(found) > most:
+            msg = f"These are {len(found)} notes; take {most} at most at once"
+            raise HeinzelError(msg)
+        for each in found.values():
+            if each.note.about:
+                msg = f"“{each.note.title}” is the page of a Heinzel, which stays among the notes"
+                raise HeinzelError(msg)
+            self.hear(each.note.mark, each.note.title)
+        return [*found.values()]
+
+    def hear(self, mark: NoteMark, title: str) -> None:
+        """Let the turn know what it is about to hear.
+
+        Raises:
+            HeinzelError: If it can't hear that.
+        """
+        self._hear(mark, title)
+
     def _hear(self, mark: NoteMark, title: str) -> None:
         """Let the turn know what it is about to hear.
 
@@ -431,7 +462,7 @@ class NoteKit:
                 begin=(asked.page - 1) * SHOWN,
                 limit=SHOWN,
             )
-            said: dict[str, JsonValue] = {"found": found, "notes": [self._shown(hit, words) for hit in hits]}
+            said: dict[str, JsonValue] = {"found": found, "notes": [self._shown(look, hit, words) for hit in hits]}
             page = "" if found and (words or tag or near) else self._own_page(look)
             if not found:
                 said["there_are"] = (
@@ -468,14 +499,14 @@ class NoteKit:
             f"note_read {page.note} shows it{empties}"
         )
 
-    def _shown(self, hit: "Hit", words: Sequence[str]) -> dict[str, JsonValue]:
+    def _shown(self, look: "Look", hit: "Hit", words: Sequence[str]) -> dict[str, JsonValue]:
         note = hit.note
         steps: dict[str, JsonValue] = {"steps": hit.steps} if hit.steps else {}
         if note.mark:
             why = "may hold a stranger's words" if note.mark.strangers else "may repeat your person's private data"
             fits: dict[str, JsonValue] = {"fits": list[JsonValue](sorted(hit.words))} if hit.words else {}
             return {"note": note.note, "not_shown": f"{why}; note_read shows it", **self._where(note), **fits, **steps}
-        opened = self.book.opened(note)
+        opened, steps = self.book.opened(note), steps | holds(note, look.instead(note))
         if whole := len(opened.text) <= WHOLE:
             self._seen[note.note] = opened.version
         text = opened.text if whole else passage(opened.text, words) or note.begins
@@ -510,6 +541,7 @@ class NoteKit:
         if parts == 1:
             self._seen[note.note] = opened.version
         said = self._named(note) | {"text": opened.text[(part - 1) * PART : part * PART]}
+        said |= holds(note, look.instead(note))
         if parts > 1:
             said["part"] = f"{part} of {parts}"
         to: list[JsonValue] = [
@@ -762,6 +794,21 @@ class NoteKit:
 def who(notes: "Iterable[Indexed]") -> list[str]:
     """Who wrote these notes last, each once."""
     return list(dict.fromkeys(note.by.name or YOU for note in notes))
+
+
+def holds(note: "Indexed", instead: "Indexed | None" = None) -> dict[str, JsonValue]:
+    """What a Heinzel hears of how far a note holds; nothing while there is nothing to say."""
+    standing, said = note.standing, dict[str, JsonValue]()
+    if standing.status:
+        said["status"] = standing.status[:60]
+    if instead is not None:
+        said["instead"] = f"a marked note ({instead.note})" if instead.mark else f"{instead.title} ({instead.note})"
+    until = moment_of(standing.stale_after)
+    if standing.stale_after and until is None:
+        said["look_again"] = "on a day that can't be read, so don't take it for fresh"
+    elif until is not None and until <= datetime.now(UTC):
+        said["look_again"] = f"since {day(until)}: ask whether it still holds"
+    return said
 
 
 def day(at: datetime) -> str:

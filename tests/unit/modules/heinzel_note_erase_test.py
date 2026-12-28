@@ -8,6 +8,7 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _note_erase
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_erase import DIARY, erase, erase_copies, erase_heinzel, erased, notes_of
+from heinzel.modules.heinzel._note_folder import RESERVED
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, Profiles
 from heinzel.modules.heinzel._note_text import words_of
@@ -170,12 +171,14 @@ def test_the_own_folder_by_another_spelling_is_refused(kernel, helmi, own, spell
 def test_every_file_with_the_id_goes(kernel, book, helmi):
     filled(kernel, book, helmi)
     for folder in (book.folder.root / book.folder.own, book.folder.root / ".trash" / book.folder.own):
-        for file in list(folder.glob("*.md")):
+        for file in [each for each in folder.glob("*.md") if each.name not in RESERVED]:
             file.with_name(f"{file.stem} copy.md").write_bytes(file.read_bytes())
     assert erase_heinzel(kernel, helmi) >= 3
     assert left(book) == []
     assert book.trash() == []
-    assert not list((book.folder.root / book.folder.own).glob("*.md"))
+    files = list((book.folder.root / book.folder.own).glob("*.md"))
+    assert {each.name for each in files} == RESERVED  # the lists, and nothing of a note is in them
+    assert not any("](" in each.read_text() for each in files)
 
 
 def test_a_copy_that_can_not_be_deleted_is_said(kernel, book, monkeypatch):

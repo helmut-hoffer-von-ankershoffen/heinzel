@@ -3590,6 +3590,185 @@
         "title": "BookmarkList",
         "type": "object"
       },
+      "BundleCheck": {
+        "description": "What hz found in a bundle of the Open Knowledge Format.",
+        "properties": {
+          "assets": {
+            "description": "Files that are no Markdown.",
+            "minimum": 0.0,
+            "title": "Assets",
+            "type": "integer"
+          },
+          "by_machines": {
+            "description": "Concepts only a program confirmed as they are now.",
+            "minimum": 0.0,
+            "title": "By Machines",
+            "type": "integer"
+          },
+          "by_people": {
+            "description": "Concepts a person confirmed as they are now.",
+            "minimum": 0.0,
+            "title": "By People",
+            "type": "integer"
+          },
+          "computations": {
+            "description": "Attested computations. hz runs none, so none of them is checked.",
+            "minimum": 0.0,
+            "title": "Computations",
+            "type": "integer"
+          },
+          "concepts": {
+            "description": "How many units of knowledge it holds.",
+            "minimum": 0.0,
+            "title": "Concepts",
+            "type": "integer"
+          },
+          "conformant": {
+            "description": "Whether it is as the format wants it; what is only to look at counts not.",
+            "title": "Conformant",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "What it is about, in its own words.",
+            "title": "Description",
+            "type": "string"
+          },
+          "findings": {
+            "description": "What is wrong first, then what to look at.",
+            "items": {
+              "$ref": "#/components/schemas/BundleFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "folder": {
+            "description": "The root of the bundle on this computer.",
+            "title": "Folder",
+            "type": "string"
+          },
+          "license": {
+            "description": "The license it names.",
+            "title": "License",
+            "type": "string"
+          },
+          "more": {
+            "description": "How many findings are not named here.",
+            "minimum": 0.0,
+            "title": "More",
+            "type": "integer"
+          },
+          "not_read": {
+            "description": "Markdown files that were not read: in iCloud only, or too many.",
+            "minimum": 0.0,
+            "title": "Not Read",
+            "type": "integer"
+          },
+          "others": {
+            "description": "Markdown files that are no concept, such as a README.",
+            "minimum": 0.0,
+            "title": "Others",
+            "type": "integer"
+          },
+          "stale": {
+            "description": "Concepts whose day to look at them again has come, or can't be read.",
+            "minimum": 0.0,
+            "title": "Stale",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title; empty if it has none.",
+            "title": "Title",
+            "type": "string"
+          },
+          "types": {
+            "description": "Their types, the most used first.",
+            "items": {
+              "$ref": "#/components/schemas/BundleType"
+            },
+            "title": "Types",
+            "type": "array"
+          },
+          "version": {
+            "description": "The version of the format it names; empty if it names none.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "conformant",
+          "version",
+          "title",
+          "description",
+          "license",
+          "concepts",
+          "types",
+          "others",
+          "assets",
+          "by_people",
+          "by_machines",
+          "stale",
+          "computations",
+          "findings",
+          "more",
+          "not_read"
+        ],
+        "title": "BundleCheck",
+        "type": "object"
+      },
+      "BundleFinding": {
+        "description": "One thing to mend, or to know.",
+        "properties": {
+          "file": {
+            "description": "The file, from the root of the bundle on.",
+            "title": "File",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`wrong`: the format does not allow it. `look`: readers pass over it, but it says less than meant.",
+            "enum": [
+              "wrong",
+              "look"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "says": {
+            "description": "What it is, in a sentence.",
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "kind",
+          "says"
+        ],
+        "title": "BundleFinding",
+        "type": "object"
+      },
+      "BundleType": {
+        "description": "A type, and how many concepts have it.",
+        "properties": {
+          "concepts": {
+            "description": "How many have it.",
+            "minimum": 0.0,
+            "title": "Concepts",
+            "type": "integer"
+          },
+          "type": {
+            "description": "The `type` in the head of a concept.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "concepts"
+        ],
+        "title": "BundleType",
+        "type": "object"
+      },
       "CalendarAnswered": {
         "description": "The answer an invitation has now.",
         "properties": {
@@ -23014,6 +23193,10 @@
             "description": "Which older version `text` is; null for the note as it is.",
             "title": "Shown"
           },
+          "standing": {
+            "$ref": "#/components/schemas/NoteStanding",
+            "description": "How far it holds, and what it is made from."
+          },
           "text": {
             "description": "Its text in Markdown, without the head of the file.",
             "title": "Text",
@@ -23038,6 +23221,7 @@
           "version",
           "text",
           "head",
+          "standing",
           "links_to",
           "linked_from",
           "versions",
@@ -23084,6 +23268,40 @@
           }
         },
         "title": "NoteBy",
+        "type": "object"
+      },
+      "NoteCheck": {
+        "description": "Somebody confirmed a note.",
+        "properties": {
+          "at": {
+            "description": "When.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who, as the head of the file has it.",
+            "title": "By",
+            "type": "string"
+          },
+          "current": {
+            "description": "Whether the text is still the one they confirmed.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "person": {
+            "description": "Whether that is a person.",
+            "title": "Person",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "by",
+          "person",
+          "at",
+          "current"
+        ],
+        "title": "NoteCheck",
         "type": "object"
       },
       "NoteEdge": {
@@ -23528,6 +23746,119 @@
           "by_hz"
         ],
         "title": "NoteSection",
+        "type": "object"
+      },
+      "NoteSource": {
+        "description": "What a note is made from.",
+        "properties": {
+          "author": {
+            "default": "",
+            "description": "Who made it.",
+            "title": "Author",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "description": "How a footnote in the text names it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_modified": {
+            "default": "",
+            "description": "When it changed last, as it was written down.",
+            "title": "Last Modified",
+            "type": "string"
+          },
+          "resource": {
+            "description": "Its address, its file, or words for what can't be opened.",
+            "title": "Resource",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "What it is called.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "title": "NoteSource",
+        "type": "object"
+      },
+      "NoteStanding": {
+        "description": "How far a note holds, by what the head of its file says.",
+        "properties": {
+          "checks": {
+            "description": "Who confirmed it, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/NoteCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "fresh": {
+            "description": "Whether it is to be looked at again: `stale` since that day, `unclear` if the day can't be read.",
+            "enum": [
+              "",
+              "fresh",
+              "stale",
+              "unclear"
+            ],
+            "title": "Fresh",
+            "type": "string"
+          },
+          "instead": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The note that takes its place."
+          },
+          "sources": {
+            "description": "What it is made from.",
+            "items": {
+              "$ref": "#/components/schemas/NoteSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "stale_after": {
+            "description": "From when on somebody shall look at it again; empty if nobody said.",
+            "title": "Stale After",
+            "type": "string"
+          },
+          "status": {
+            "description": "`stable`, `draft`, `deprecated`, or a word hz does not know.",
+            "title": "Status",
+            "type": "string"
+          },
+          "tier": {
+            "description": "How far the text was confirmed as it is now.",
+            "enum": [
+              "unverified",
+              "machine-confirmed",
+              "human-reviewed"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "fresh",
+          "stale_after",
+          "instead",
+          "tier",
+          "checks",
+          "sources"
+        ],
+        "title": "NoteStanding",
         "type": "object"
       },
       "NoteTag": {
@@ -49895,6 +50226,51 @@
           }
         },
         "summary": "Associate a Google file locally; no access, provider ownership or permission is verified.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/bundle-check": {
+      "get": {
+        "description": "Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing.\n\nRaises:\n    HeinzelError: If the folder is not there, can't be read, or has no Markdown file.",
+        "operationId": "heinzel_bundle_check",
+        "parameters": [
+          {
+            "description": "Its whole path; or `Notes`, or `Files/…` for one in there.",
+            "in": "query",
+            "name": "folder",
+            "required": true,
+            "schema": {
+              "description": "Its whole path; or `Notes`, or `Files/…` for one in there.",
+              "title": "Folder",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing.",
         "tags": [
           "heinzel"
         ]

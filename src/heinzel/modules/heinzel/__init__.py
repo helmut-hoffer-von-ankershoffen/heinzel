@@ -67,6 +67,7 @@ from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
 from heinzel.modules.heinzel._native_operations import register_native_operations
 from heinzel.modules.heinzel._native_preview import register_native_preview
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
+from heinzel.modules.heinzel._okf_operations import register_bundle_operations
 from heinzel.modules.heinzel._own_operations import register_own_operations
 from heinzel.modules.heinzel._place_operations import register_place_operations
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
@@ -232,6 +233,7 @@ register_crew_net_operations(module)
 register_inside_operations(module)
 register_note_operations(module)
 register_note_changes(module)
+register_bundle_operations(module)
 register_skill_operations(module)
 register_folder_operations(module)
 register_command_operations(module)

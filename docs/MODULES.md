@@ -228,6 +228,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Write one part of the page of a Heinzel; the other parts stay as they are. | `hz heinzel note-section-save` | — | — | `POST /api/heinzel/note-section-save` | yes |  |
 | Make two tags one, in all notes and pages of this workspace at once. | `hz heinzel note-tag-join` | — | — | `POST /api/heinzel/note-tag-join` | yes |  |
 | Bring two tags back that were made one. | `hz heinzel note-tag-undo` | — | — | `POST /api/heinzel/note-tag-undo` | yes |  |
+| Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing. | `hz heinzel bundle-check` | — | — | `GET /api/heinzel/bundle-check` |  |  |
 | List the skills of your Heinzels: what each is for, who uses it, when, and how it went. | `hz heinzel skills` | — | — | `GET /api/heinzel/skills` |  |  |
 | Show one skill: its steps, its files, its versions and when it was used. | `hz heinzel skill` | — | — | `GET /api/heinzel/skill` |  |  |
 | Write a skill, or the next version of one. | `hz heinzel skill-save` | — | — | `POST /api/heinzel/skill-save` | yes |  |

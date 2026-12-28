@@ -888,6 +888,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/bundle-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing.
+         * @description Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing.
+         *
+         *     Raises:
+         *         HeinzelError: If the folder is not there, can't be read, or has no Markdown file.
+         */
+        get: operations["heinzel_bundle_check"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/calendar-heinzel-choose": {
         parameters: {
             query?: never;
@@ -10696,6 +10719,135 @@ export interface components {
              * @description Ids of removed entries `restore` can still bring back, latest first.
              */
             restorable?: string[];
+        };
+        /**
+         * BundleCheck
+         * @description What hz found in a bundle of the Open Knowledge Format.
+         */
+        BundleCheck: {
+            /**
+             * Assets
+             * @description Files that are no Markdown.
+             */
+            assets: number;
+            /**
+             * By Machines
+             * @description Concepts only a program confirmed as they are now.
+             */
+            by_machines: number;
+            /**
+             * By People
+             * @description Concepts a person confirmed as they are now.
+             */
+            by_people: number;
+            /**
+             * Computations
+             * @description Attested computations. hz runs none, so none of them is checked.
+             */
+            computations: number;
+            /**
+             * Concepts
+             * @description How many units of knowledge it holds.
+             */
+            concepts: number;
+            /**
+             * Conformant
+             * @description Whether it is as the format wants it; what is only to look at counts not.
+             */
+            conformant: boolean;
+            /**
+             * Description
+             * @description What it is about, in its own words.
+             */
+            description: string;
+            /**
+             * Findings
+             * @description What is wrong first, then what to look at.
+             */
+            findings: components["schemas"]["BundleFinding"][];
+            /**
+             * Folder
+             * @description The root of the bundle on this computer.
+             */
+            folder: string;
+            /**
+             * License
+             * @description The license it names.
+             */
+            license: string;
+            /**
+             * More
+             * @description How many findings are not named here.
+             */
+            more: number;
+            /**
+             * Not Read
+             * @description Markdown files that were not read: in iCloud only, or too many.
+             */
+            not_read: number;
+            /**
+             * Others
+             * @description Markdown files that are no concept, such as a README.
+             */
+            others: number;
+            /**
+             * Stale
+             * @description Concepts whose day to look at them again has come, or can't be read.
+             */
+            stale: number;
+            /**
+             * Title
+             * @description Its title; empty if it has none.
+             */
+            title: string;
+            /**
+             * Types
+             * @description Their types, the most used first.
+             */
+            types: components["schemas"]["BundleType"][];
+            /**
+             * Version
+             * @description The version of the format it names; empty if it names none.
+             */
+            version: string;
+        };
+        /**
+         * BundleFinding
+         * @description One thing to mend, or to know.
+         */
+        BundleFinding: {
+            /**
+             * File
+             * @description The file, from the root of the bundle on.
+             */
+            file: string;
+            /**
+             * Kind
+             * @description `wrong`: the format does not allow it. `look`: readers pass over it, but it says less than meant.
+             * @enum {string}
+             */
+            kind: "wrong" | "look";
+            /**
+             * Says
+             * @description What it is, in a sentence.
+             */
+            says: string;
+        };
+        /**
+         * BundleType
+         * @description A type, and how many concepts have it.
+         */
+        BundleType: {
+            /**
+             * Concepts
+             * @description How many have it.
+             */
+            concepts: number;
+            /**
+             * Type
+             * @description The `type` in the head of a concept.
+             */
+            type: string;
         };
         /**
          * CalendarAnswered
@@ -21839,6 +21991,8 @@ export interface components {
              * @description Which older version `text` is; null for the note as it is.
              */
             shown?: number | null;
+            /** @description How far it holds, and what it is made from. */
+            standing: components["schemas"]["NoteStanding"];
             /**
              * Text
              * @description Its text in Markdown, without the head of the file.
@@ -21882,6 +22036,33 @@ export interface components {
              * @default
              */
             turn: string;
+        };
+        /**
+         * NoteCheck
+         * @description Somebody confirmed a note.
+         */
+        NoteCheck: {
+            /**
+             * At
+             * Format: date-time
+             * @description When.
+             */
+            at: string;
+            /**
+             * By
+             * @description Who, as the head of the file has it.
+             */
+            by: string;
+            /**
+             * Current
+             * @description Whether the text is still the one they confirmed.
+             */
+            current: boolean;
+            /**
+             * Person
+             * @description Whether that is a person.
+             */
+            person: boolean;
         };
         /**
          * NoteEdge
@@ -22183,6 +22364,81 @@ export interface components {
              * @description What stands below it, in Markdown.
              */
             text: string;
+        };
+        /**
+         * NoteSource
+         * @description What a note is made from.
+         */
+        NoteSource: {
+            /**
+             * Author
+             * @description Who made it.
+             * @default
+             */
+            author: string;
+            /**
+             * Id
+             * @description How a footnote in the text names it.
+             * @default
+             */
+            id: string;
+            /**
+             * Last Modified
+             * @description When it changed last, as it was written down.
+             * @default
+             */
+            last_modified: string;
+            /**
+             * Resource
+             * @description Its address, its file, or words for what can't be opened.
+             */
+            resource: string;
+            /**
+             * Title
+             * @description What it is called.
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * NoteStanding
+         * @description How far a note holds, by what the head of its file says.
+         */
+        NoteStanding: {
+            /**
+             * Checks
+             * @description Who confirmed it, the newest first.
+             */
+            checks: components["schemas"]["NoteCheck"][];
+            /**
+             * Fresh
+             * @description Whether it is to be looked at again: `stale` since that day, `unclear` if the day can't be read.
+             * @enum {string}
+             */
+            fresh: "" | "fresh" | "stale" | "unclear";
+            /** @description The note that takes its place. */
+            instead: components["schemas"]["NoteLink"] | null;
+            /**
+             * Sources
+             * @description What it is made from.
+             */
+            sources: components["schemas"]["NoteSource"][];
+            /**
+             * Stale After
+             * @description From when on somebody shall look at it again; empty if nobody said.
+             */
+            stale_after: string;
+            /**
+             * Status
+             * @description `stable`, `draft`, `deprecated`, or a word hz does not know.
+             */
+            status: string;
+            /**
+             * Tier
+             * @description How far the text was confirmed as it is now.
+             * @enum {string}
+             */
+            tier: "unverified" | "machine-confirmed" | "human-reviewed";
         };
         /**
          * NoteTag
@@ -36398,6 +36654,9 @@ export type SchemaBackgroundSettings = components['schemas']['BackgroundSettings
 export type SchemaBindingResult = components['schemas']['BindingResult'];
 export type SchemaBookmark = components['schemas']['Bookmark'];
 export type SchemaBookmarkList = components['schemas']['BookmarkList'];
+export type SchemaBundleCheck = components['schemas']['BundleCheck'];
+export type SchemaBundleFinding = components['schemas']['BundleFinding'];
+export type SchemaBundleType = components['schemas']['BundleType'];
 export type SchemaCalendarAnswered = components['schemas']['CalendarAnswered'];
 export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
@@ -36715,6 +36974,7 @@ export type SchemaNode = components['schemas']['Node'];
 export type SchemaNodeMetadata = components['schemas']['NodeMetadata'];
 export type SchemaNote = components['schemas']['Note'];
 export type SchemaNoteBy = components['schemas']['NoteBy'];
+export type SchemaNoteCheck = components['schemas']['NoteCheck'];
 export type SchemaNoteEdge = components['schemas']['NoteEdge'];
 export type SchemaNoteGraph = components['schemas']['NoteGraph'];
 export type SchemaNoteLink = components['schemas']['NoteLink'];
@@ -36724,6 +36984,8 @@ export type SchemaNoteNode = components['schemas']['NoteNode'];
 export type SchemaNotePlace = components['schemas']['NotePlace'];
 export type SchemaNoteRow = components['schemas']['NoteRow'];
 export type SchemaNoteSection = components['schemas']['NoteSection'];
+export type SchemaNoteSource = components['schemas']['NoteSource'];
+export type SchemaNoteStanding = components['schemas']['NoteStanding'];
 export type SchemaNoteTag = components['schemas']['NoteTag'];
 export type SchemaNoteVersion = components['schemas']['NoteVersion'];
 export type SchemaNotes = components['schemas']['Notes'];
@@ -38454,6 +38716,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonalArtifact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_bundle_check: {
+        parameters: {
+            query: {
+                /** @description Its whole path; or `Notes`, or `Files/…` for one in there. */
+                folder: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleCheck"];
                 };
             };
             /** @description Validation Error */

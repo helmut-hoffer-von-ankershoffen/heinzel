@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
     "heinzel.modules.heinzel._note_text",
+    "heinzel.modules.heinzel._okf_links",
 ]
 
 import contextlib
@@ -28,8 +29,8 @@ from typing import Final, cast
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._note_folder import ENDING, NoteFolder, Seen
-from heinzel.modules.heinzel._note_head import by_hand, said_beside, taken_off
-from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
+from heinzel.modules.heinzel._note_head import by_hand, said_beside, standing_in, taken_off
+from heinzel.modules.heinzel._note_models import STANDS, NoteBy, NoteMark, Standing
 from heinzel.modules.heinzel._note_text import (
     around,
     flat,
@@ -41,9 +42,10 @@ from heinzel.modules.heinzel._note_text import (
     stem,
     words_of,
 )
+from heinzel.modules.heinzel._okf_links import leads
 from heinzel.services.core._private_control import private_write
 
-_VERSION: Final = 4
+_VERSION: Final = 5
 """Another number makes every index anew."""
 _WAIT: Final = 20.0
 """So many seconds a look waits for somebody else who has the index."""
@@ -53,7 +55,7 @@ CREATE TABLE notes(
   note TEXT NOT NULL, workspace TEXT NOT NULL, folder TEXT NOT NULL, title TEXT NOT NULL,
   key TEXT NOT NULL, at REAL NOT NULL, by TEXT NOT NULL, mark TEXT NOT NULL, tags TEXT NOT NULL,
   begins TEXT NOT NULL, unread INTEGER NOT NULL, length INTEGER NOT NULL, kind TEXT NOT NULL,
-  about TEXT NOT NULL);
+  about TEXT NOT NULL, standing TEXT NOT NULL);
 CREATE INDEX by_note ON notes(note);
 CREATE INDEX by_about ON notes(about);
 CREATE TABLE names(key TEXT NOT NULL, id INTEGER NOT NULL, other INTEGER NOT NULL);
@@ -96,6 +98,8 @@ class Indexed:
     kind: str
     about: str = ""
     """The Heinzel whose page it is."""
+    standing: Standing = STANDS
+    """How far it holds."""
 
     @property
     def folder(self) -> str:
@@ -160,6 +164,8 @@ class NoteIndex:
         only their own mark holds. It is asked at each look, for the answer changes while the files stay the same.
         """
         self._folder, self._file, self._trusted = folder, file, trusted
+        self.moved = False
+        """Whether a file of this workspace was different at a look, so that the lists beside the notes are old."""
 
     @contextlib.contextmanager
     def looking(self) -> Generator["Look"]:
@@ -276,6 +282,8 @@ class NoteIndex:
             for each in news:
                 self._add(db, each)
             _one_id_each(db, self._folder.own)
+        own = f"{self._folder.own}/"
+        self.moved |= any(path.startswith(own) for path in (*gone, *(each.path for each in news)))
 
     def _know_the_folder(self) -> None:
         """Remember which folder this is, and go on in it when the workspace got another name.
@@ -339,7 +347,8 @@ class NoteIndex:
         by = NoteBy() if written else head.by
         row = db.execute(
             "INSERT INTO notes(path, changed, size, note, workspace, folder, title, key, at, by, mark, tags, begins, "
-            "unread, length, kind, about) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "unread, length, kind, about, standing) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 seen.path,
                 seen.changed,
@@ -358,6 +367,7 @@ class NoteIndex:
                 len(text),
                 head.kind,
                 str(head.facts.get("profile") or ""),
+                standing_in(head, by_hand=written).model_dump_json(exclude_defaults=True),
             ),
         ).lastrowid
         db.executemany("INSERT INTO tags VALUES(?, ?)", [(tag, row) for tag in head.tags])
@@ -477,6 +487,7 @@ class Look:
             begins=held["begins"],
             kind=held["kind"],
             about=held["about"],
+            standing=Standing.model_validate_json(held["standing"]),
         )
 
     # One note ---------------------------------------------------------------------------------------------------------
@@ -484,6 +495,29 @@ class Look:
     def all(self) -> list[Indexed]:
         """Every note that can be read, the newest first."""
         return list(map(self._row, self._db.execute("SELECT * FROM notes WHERE NOT unread ORDER BY at DESC, path")))
+
+    def newest(self, most: int) -> tuple[list[Indexed], int]:
+        """The newest notes and pages of this workspace, `most` at most, and how many it has."""
+        held = "FROM notes WHERE workspace = ? AND NOT unread"
+        rows = self._db.execute(f"SELECT * {held} ORDER BY at DESC, path LIMIT ?", (self._own, most))
+        return list(map(self._row, rows)), self._db.execute(f"SELECT count(*) {held}", (self._own,)).fetchone()[0]
+
+    def at_path(self, path: str) -> Indexed | None:
+        """The note in this file, which counts from the folder of all notes on."""
+        row = self._db.execute("SELECT * FROM notes WHERE path = ? AND NOT unread", (path,)).fetchone()
+        return self._row(row) if row is not None else None
+
+    def instead(self, note: Indexed) -> Indexed | None:
+        """The note that takes the place of a retired one, however often that was done; None if none does."""
+        seen, now = {note.id}, note
+        while now.standing.status == "deprecated" and now.standing.superseded_by:
+            way = leads(now.standing.superseded_by, now.folder)
+            there = self.at_path(way.path) if way.kind == "inside" else None
+            if there is None or there.id in seen:
+                break
+            seen.add(there.id)
+            now = there
+        return now if now is not note else None
 
     def unread(self) -> list[str]:
         """The files that can't be read as a note."""

@@ -14,6 +14,7 @@ from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal, Settings
 from heinzel.modules.heinzel import _note_book, _note_index
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._note_book import Change, ChangedMeanwhileError, NoteBook, ThereAlreadyError
+from heinzel.modules.heinzel._note_folder import RESERVED
 from heinzel.modules.heinzel._note_index import FolderGoneError
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_text import words_of
@@ -71,7 +72,7 @@ def test_notes_and_trash_go_on_when_the_workspace_has_another_name(book, kernel,
     assert book.go_on(HELMI, kept, add="In June, too.").file == f"{name}/Beans.md"
     assert [each.note.title for _, each in book.trash()] == ["Old"]
     assert book.bring_back(ME, gone).file == f"{name}/Old.md"
-    assert [each.name for each in book.folder.root.iterdir() if not each.name.startswith(".")] == [name]
+    assert [each.name for each in book.folder.root.iterdir() if each.is_dir() and each.name[0] != "."] == [name]
 
 
 def test_a_folder_begun_by_an_early_hz_is_known_by_its_versions(book, kernel):
@@ -95,7 +96,7 @@ def test_an_early_folder_that_can_not_be_told_is_not_guessed(book, kernel):
     (kernel.settings.state_dir / "heinzel" / "workspace-name").write_text("birch\n")
     with pytest.raises(FolderGoneError):
         NoteBook(kernel).make(HELMI, "Roses", "In June.")
-    assert {each.name for each in book.folder.root.iterdir()} == {"larch", "oak"}
+    assert {each.name for each in book.folder.root.iterdir() if each.is_dir()} == {"larch", "oak"}
 
 
 def test_the_folder_of_another_workspace_is_not_taken_for_one_copy_in_it(book, kernel):
@@ -110,7 +111,7 @@ def test_the_folder_of_another_workspace_is_not_taken_for_one_copy_in_it(book, k
     (kernel.settings.state_dir / "heinzel" / "workspace-name").write_text("birch\n")
     with pytest.raises(FolderGoneError):
         NoteBook(kernel).make(HELMI, "Roses", "In June.")
-    assert [each.name for each in book.folder.root.iterdir()] == ["oak"]
+    assert [each.name for each in book.folder.root.iterdir() if each.is_dir()] == ["oak"]
     assert {each.name for each in oak.iterdir()} == {"Beans.md", "Apples.md", "Peas.md"}
 
 
@@ -185,7 +186,8 @@ def test_a_new_title_keeps_the_id_and_mends_the_links(book):
     assert text_of(book, "Visit") == "[Nele Berg](Nele%20Berg.md) and [she](Nele%20Berg.md) come."
     assert text_of(book, "Nele") == "My sister."  # the old name still leads to it
     book.go_on(HELMI, note, title="NELE BERG")
-    assert [path.name for path in sorted((book.folder.root / "larch").iterdir())] == ["NELE BERG.md", "Visit.md"]
+    files = {path.name for path in (book.folder.root / "larch").iterdir()}
+    assert files - RESERVED == {"NELE BERG.md", "Visit.md"}
 
 
 def test_undo_goes_back_step_by_step(book):

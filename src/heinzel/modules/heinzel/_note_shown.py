@@ -5,6 +5,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
+    "heinzel.modules.heinzel._note_index",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_text",
 ]
@@ -13,9 +14,11 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._note_head import by_hand, said_beside
+from heinzel.modules.heinzel._note_head import by_hand, facts_in, said_beside
+from heinzel.modules.heinzel._note_index import Leads
 from heinzel.modules.heinzel._note_models import (
     Note,
+    NoteCheck,
     NoteEdge,
     NoteGraph,
     NoteLink,
@@ -23,6 +26,8 @@ from heinzel.modules.heinzel._note_models import (
     NoteNode,
     NotePlace,
     NoteRow,
+    NoteSource,
+    NoteStanding,
     NoteTag,
     TagJoin,
 )
@@ -34,7 +39,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from heinzel.modules.heinzel._note_book import NoteBook, Open
-    from heinzel.modules.heinzel._note_index import Indexed, Leads, Look
+    from heinzel.modules.heinzel._note_index import Indexed, Look
 
 MISSING: Final = "missing:"
 """In front of the title of a note in the graph that nobody has written yet."""
@@ -150,12 +155,41 @@ def _whole(book: "NoteBook", look: "Look", opened: "Open", number: int | None, *
         version=opened.version,
         text=text,
         head=said_beside(opened.head),
+        standing=_standing(look, opened),
         links_to=[_link(each).model_copy(update={"deleted": _deleted(each, gone)}) for each in to],
         linked_from=[_link(each) for each in back],
         versions=[each.seen() for each in reversed(kept)],
         sections=in_parts(text) if note.about else [],
         can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text),
         shown=number,
+    )
+
+
+def _standing(look: "Look", opened: "Open") -> NoteStanding:
+    """How far a note holds, worked out by the rules of the format."""
+    note, head = opened.note, opened.head
+    facts = facts_in(head, note.at if by_hand(head, opened.text) else None)
+    current, instead = set(facts.current), look.instead(note)
+    checks = sorted(
+        ((at, each) for each in facts.checks if (at := each.moment)), key=lambda each: each[0], reverse=True
+    )
+    return NoteStanding(
+        status=facts.status,
+        fresh=facts.fresh(),
+        stale_after=facts.stale_after,
+        instead=_link(Leads(instead.title, instead, "")) if instead is not None else None,
+        tier=facts.tier,
+        checks=[NoteCheck(by=each.by, person=each.human, at=at, current=each in current) for at, each in checks],
+        sources=[
+            NoteSource(
+                resource=each.resource,
+                id=each.id,
+                title=each.title,
+                author=each.author,
+                last_modified=each.last_modified,
+            )
+            for each in facts.sources
+        ],
     )
 
 

@@ -142,6 +142,33 @@ the person corrects by hand is what the Heinzels read next.
     below “What I know about you”, in the same folder. That Heinzel hears it with each message, 500 characters at most;
     of a page with a mark it only hears that there is one. What was said stays in the chat it was said in.
 
+**Open to other programs: the Open Knowledge Format 0.3** (amended on 28 December 2026)
+
+25. **The folder of the notes is a bundle of that format.** `index.md` at the top names the version and the workspaces;
+    each workspace keeps `larch/index.md`, the list of its own notes, and `larch/log.md`, what changed by day. hz makes
+    its part of them from the index and writes only between two lines of its own; what a person adds stays letter for
+    letter. A note with a mark is counted there and never named, a deleted one neither. No workspace sends these files
+    to another one. The setting `note_lists` takes hz's part out again.
+26. **`index.md` and `log.md` are never notes**, in no folder. Nobody can give a note such a title; one that had it gets
+    a number behind it.
+27. **`verified` says `human:` only when the person wrote the note in the app or pressed “It is right”.** Who asks a
+    Heinzel to say so gets nothing but text. A later change of a Heinzel leaves the entry as what was, and it no longer
+    counts. An Undo confirms nothing.
+28. **`status`, `superseded_by`, `stale_after`, `sources` and footnotes** are kept, and shown on the page of the note
+    where they say something. Of a retired note a turn hears the one that took its place; of a stale one it hears that
+    somebody has to look at it again.
+29. **A Heinzel reads somebody else's bundle with `bundle_look`**: by its list, types, tags and links, with who
+    confirmed each concept and whether it is still fresh, worked out by the rules for readers. The tool is there only
+    when a folder the person gave, or one in `Files`, holds a bundle. What it reads marks the turn as any file there
+    does. A path that leads out of the bundle is never opened.
+30. **A Heinzel writes one with `bundle_write`**: of notes with a tag, or concept by concept, in a folder of its own in
+    `Files` or in one it may change. It goes through the same door as every file a Heinzel makes (ADR 0236), so
+    each version is kept and can be undone. Only the keys it names are changed. The answer of the tool says what the
+    check found.
+31. **hz runs no attested computation.** It shows what one lacks and says of all of them that they are not checked.
+32. **`hz heinzel bundle-check` is for the person alone**, for any folder hz opens for them. It is no MCP tool: with it an
+    agent could look into folders nobody gave it.
+
 ### Consequences
 
 - Good: the folder opens in Obsidian or any editor, can be copied, searched and kept without hz, and a correction needs
@@ -153,12 +180,16 @@ the person corrects by hand is what the Heinzels read next.
 - Bad: a chat that once heard a stranger marks everything it notes from then on, also what the person said themselves.
 - Bad: a mark that is once on a page stays on all of it, also on the sections that have nothing to do with it.
 - Bad: what a person changes with an editor is found at the next look, but tells nobody who follows its tag.
+- Good: any program that reads the Open Knowledge Format finds its way in the notes, and a Heinzel in what others made.
+- Bad: the lists are two more files in each folder, which an editor shows among the notes.
+- Bad: a bundle can hold a stranger's words without saying so. hz then takes it for a file its person gave.
 - Bad: names of files are titles, so the title of a note can be read by whoever sees the folder.
 
 ### Confirmation
 
 The unit tests of the notes hold each point, those about marks and about the limit of the line in whole turns with a
 scripted model. A notes folder outside the data folder of an hz that is only tried out fails a test of its own.
+Each rule the Open Knowledge Format has for readers has a test in `heinzel_okf_read_test.py`.
 
 Measured on 26 December 2026 with made-up notes of about 180 words and two links each, on a Mac with other work:
 
