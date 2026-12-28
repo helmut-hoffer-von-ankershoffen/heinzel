@@ -74,6 +74,8 @@ class Day:
     left_out: int = 0
     too_much: int = 0
     """Older messages that did not fit."""
+    since: int = 0
+    """The last place an earlier night has looked at."""
 
     @property
     def is_empty(self) -> bool:
@@ -83,6 +85,10 @@ class Day:
     def named(self, places: Iterable[int]) -> list[str]:
         """The names of these places in the transcript, for whoever reads them later."""
         return [entry.where for place in dict.fromkeys(places) if (entry := self.at(place)) is not None]
+
+    def new_places(self) -> set[str]:
+        """The places no earlier night has read. A “no” stands at the message before it, which one may have read."""
+        return {entry.where for entry in self.entries if int(entry.where.removeprefix("p") or 0) > self.since}
 
     def at(self, place: int) -> Entry | None:
         """What stands at this place, if the night has read it."""
@@ -138,7 +144,7 @@ def day_of(crud: "SessionCrud", session: str, events: Sequence[SessionEvent], si
         kept.append(entry)
     until = events[-1].seq if events else 0
     entries = tuple(replace(entry, place=number) for number, entry in enumerate(reversed(kept), start=1))
-    return Day(entries, until, left_out, len(found) - len(kept))
+    return Day(entries, until, left_out, len(found) - len(kept), since)
 
 
 def _not_theirs(line: Line) -> bool:
