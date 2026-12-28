@@ -135,6 +135,9 @@ function open(path: string, { plugins = [brave, larch], catalogue = [], standing
       places: [
         place("Helmi Notes", "Search and write notes.", "signed-in"),
         place("Nele Post", "Read and draft e-mail.", "sign-in"),
+        { ...place("Slack", "Reads and writes in your channels.", "in-claude"), source: "account" },
+        { ...place("Gmail", "Reads and writes your mail at Google.", "signed-in"), source: "account" },
+        place("Uber", "Shows rides and what they cost.", "not-possible"),
       ],
     },
     "/api/heinzel/web-search-standing": {
@@ -198,6 +201,15 @@ it("finds every other connector by name, by what it is about and by its sign-in,
   const box = within(await dialog());
   expect(await box.findByText("Helmi Notes")).toBeInTheDocument();
   expect(box.queryByText("Nele Post")).toBeNull();
+});
+
+it("finds what the Claude account has, and what needs another way", async () => {
+  const user = userEvent.setup();
+  open("/?settings=");
+  expect(await row(user, "slack", /^Slack Connect in Claude$/)).toBeInTheDocument();
+  expect(await row(user, "uber", /^Uber Needs another way$/)).toBeInTheDocument();
+  await user.click(await row(user, "gmail", /^Gmail Ready$/));
+  expect(await within(await dialog()).findByText("Gmail")).toBeInTheDocument();
 });
 
 it("finds an AI by its key, and opens its set-up with the cursor in the field", async () => {

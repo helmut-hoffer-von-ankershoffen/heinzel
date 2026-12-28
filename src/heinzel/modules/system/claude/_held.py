@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.claude._entry_keys",
     "heinzel.modules.system.claude._offers",
 ]
 
@@ -17,6 +18,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from heinzel.modules.system.claude._entry_keys import without_keys
 from heinzel.modules.system.claude._offers import tools_of
 
 if TYPE_CHECKING:
@@ -36,6 +38,12 @@ def stamped(shape: str, key: bytes) -> str:
 def is_same(spec: "Launch", same: "Seal | None") -> bool:
     """Whether `spec` is what the stamp in `same` stands for; without one, any is."""
     return same is None or hmac.compare_digest(stamped(spec.shape, same.key), same.stamp)
+
+
+def last_words(client: "Client", keys: tuple[str, ...]) -> str:
+    """The last a program wrote about itself, without its keys; empty from a client that knows none."""
+    said = getattr(client, "last_words", None)
+    return without_keys(said(), keys) if said is not None else ""
 
 
 @dataclass(slots=True)
@@ -84,4 +92,4 @@ class Connection:
             return any(each.mark == mark and each.only_looks for each in tools_of(server, "", rows, self.keys))
 
 
-__all__ = ["Connection", "is_same", "stamped"]
+__all__ = ["Connection", "is_same", "last_words", "stamped"]

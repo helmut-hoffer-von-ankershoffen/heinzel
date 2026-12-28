@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from heinzel import Check, Status
 from heinzel.modules.system.claude._account_list import Account, Connector
 from heinzel.modules.system.claude._account_servers import entry_of
 from heinzel.modules.system.claude._catalogue import canonical, offer_of
@@ -69,6 +70,23 @@ class ServerState:
     running: bool
     tools: int
     problem: str | None
+
+
+def checks_of(rows: list[ServerState]) -> list[Check]:
+    """Counts only, so doctor names no server: how many run, and how many can't be used."""
+    broken = sum(row.problem is not None for row in rows)
+    running = sum(row.running for row in rows)
+    if broken:
+        return [
+            Check(
+                name="claude servers",
+                status=Status.DEGRADED,
+                detail=f"{running} running; {broken} switched-on MCP server(s) can't be used by Heinzels",
+                fix="hz system claude list",
+                cause="Some of Claude's tools can't be used by Heinzels",
+            )
+        ]
+    return [Check(name="claude servers", status=Status.UP, detail=f"{running} running")]
 
 
 class OneLook(threading.local):
@@ -245,4 +263,4 @@ def spaces_of(servers: list[FoundServer]) -> tuple[dict[str, str], dict[str, str
     return names, refused
 
 
-__all__ = ["Everything", "everything", "spaces_of"]
+__all__ = ["Everything", "OneLook", "ServerState", "checks_of", "everything", "spaces_of"]

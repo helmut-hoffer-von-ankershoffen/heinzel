@@ -44,31 +44,26 @@ import contextlib
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Mapping
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 from typing import Any
 
 from pydantic import JsonValue
 
-from heinzel import Check, HeinzelError, Status
-from heinzel.kernel import Credentials, FoundMcpDiagnostic, FoundMcpServers, FoundMcpTool, clean_text
+from heinzel import Check, HeinzelError
+from heinzel.kernel import Credentials, FoundMcpDiagnostic, FoundMcpTool, clean_text
 from heinzel.kernel._logging import log_event, step
 from heinzel.modules.system.claude import _on_the_card
-from heinzel.modules.system.claude._account import AccountClient, AccountHouse
-from heinzel.modules.system.claude._account_servers import AccountServers
+from heinzel.modules.system.claude._account import AccountClient
 from heinzel.modules.system.claude._client import Client, HttpClient, StdioClient, call_tool, list_tools
 from heinzel.modules.system.claude._diary import Diary
-from heinzel.modules.system.claude._entry_keys import without_keys
-from heinzel.modules.system.claude._held import Connection, is_same, stamped
-from heinzel.modules.system.claude._known_lists import Known, KnownLists
+from heinzel.modules.system.claude._found_here import FoundHere
+from heinzel.modules.system.claude._held import Connection, is_same, last_words, stamped
+from heinzel.modules.system.claude._known_lists import Known
 from heinzel.modules.system.claude._launch import Launch, NotUsableError, launch, shape_of
-from heinzel.modules.system.claude._left import note_running, running_beside
 from heinzel.modules.system.claude._models import FoundServer
-from heinzel.modules.system.claude._offers import NAME_LIMIT, kept_of, marked_as_look, tools_of
-from heinzel.modules.system.claude._own_list import OwnList
+from heinzel.modules.system.claude._offers import NAME_LIMIT, kept_of, marked_as_look
 from heinzel.modules.system.claude._pauses import Pauses
 from heinzel.modules.system.claude._remote_sign_ins import SignInBook
 from heinzel.modules.system.claude._scan import Captured, Scanner
@@ -82,7 +77,7 @@ from heinzel.modules.system.claude._shared_line import (
     seal_of,
 )
 from heinzel.modules.system.claude._sign_in_notes import place_of
-from heinzel.modules.system.claude._sources import Everything, OneLook, ServerState, everything, spaces_of
+from heinzel.modules.system.claude._sources import ServerState, checks_of
 from heinzel.modules.system.claude._switch import SwitchStore, claude_home, switch_file
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._outcomes import SaidNo, UnknownOutcomeError
@@ -101,13 +96,7 @@ CLAUDE_CONNECTORS = "claude_connectors"
 GAVE_NONE = "The MCP server {name} gave no answer"
 
 
-def _last_words(client: Client, keys: tuple[str, ...]) -> str:
-    """The last a program wrote about itself, without its keys; empty from a client that knows none."""
-    said = getattr(client, "last_words", None)
-    return without_keys(said(), keys) if said is not None else ""
-
-
-class FoundConnections(FoundMcpServers):
+class FoundConnections(FoundHere):
     """The client side of every found, switched-on MCP server, for one home directory."""
 
     def __init__(
@@ -120,31 +109,19 @@ class FoundConnections(FoundMcpServers):
         environ: Mapping[str, str] | None = None,
     ) -> None:
         """Serve the servers found in `home`, switched by `store` (none: every server is off)."""
-        self.sign_ins: SignInBook | None = None
-        self.account: AccountServers | None = None
-        """The connectors of the person's Claude account; None where hz may not use them."""
-        self._home = home
-        self.store = store
-        self._note = partial(note_running, running_beside(store.path)) if store is not None else None
+        super().__init__(home, store)
         self._idle = idle
         self._clock = clock
-        self.now: Callable[[], float] = time.time
-        """Tells how old a list of tools is; `clock` measures pauses and idle time."""
-        self._folder = store.path.parent if store is not None else None
-        self.own = OwnList(self._folder)
         self.diary = Diary(self._folder / "diary.json" if self._folder is not None else None)
-        self._lists = KnownLists(self._folder / "lists" if self._folder is not None else None)
         self._environ = environ
         self._lock = threading.Lock()
         self._connections: dict[str, Connection] = {}
-        self._problems: dict[str, str] = {}
         self._pauses = Pauses(self._clock)
         self._renewing: set[str] = set()
         self._line: SharedLine | None = None
         self._wake = threading.Event()
         self._reaper: threading.Thread | None = None
         self._registered = False
-        self._look = OneLook()
 
     @classmethod
     def for_user(cls, credentials: Credentials) -> "FoundConnections":
@@ -155,51 +132,6 @@ class FoundConnections(FoundMcpServers):
         if users_feature_enabled(CLAUDE_CONNECTORS):
             found.use_account()
         return found
-
-    def use_account(self, **how: Any) -> None:  # noqa: ANN401 - what `AccountHouse` takes, for a test's own program
-        """Use the connectors of the person's Claude account from now on."""
-        house = AccountHouse(self._home, self._folder, note=self._note, now=self._time, **how)
-        house.on = self._connectors_on
-        self.account = AccountServers(house, self._lists)
-
-    def _time(self) -> float:
-        return self.now()
-
-    def _connectors_on(self) -> list[str]:
-        """The connectors that are switched on, as Claude Code calls them."""
-        servers, scanner = self._servers()
-        return [str(scanner.captured[each.id].entry["connector"]) for each in servers if each.source == "account"]
-
-    # --- what is switched on
-
-    def everything(self) -> Everything:
-        """Every server there is, on or off; without a readable switch file every one is off."""
-        store, account, signs = self.store, self.account, self.sign_ins
-
-        def waits(address: str) -> bool:
-            entry = signs.entry(address) if signs is not None else None
-            return entry is not None and (entry.over or (entry.wants and not entry.since))
-
-        def read() -> Everything:
-            state = store.read() if store is not None else None
-            return everything(self._home, self.own, state, account.account() if account is not None else None, waits)
-
-        return self._look.take(read)
-
-    def one_look(self) -> AbstractContextManager[None]:
-        """What is asked inside is answered from one reading of the files."""
-        return self._look.on(self.everything)
-
-    def _servers(self) -> tuple[list[FoundServer], Scanner]:
-        """The switched-on servers that are not hz itself, and the scanner with their raw entries."""
-        found = self.everything()
-        return [s for s in found.servers if s.enabled and s.status == "found"], found.scanner
-
-    def _namespaces(self, servers: list[FoundServer]) -> dict[str, str]:
-        """Each server's id to its name among the tools; why one has none stands with its problems."""
-        names, refused = spaces_of(servers)
-        self._problems.update(refused)
-        return names
 
     # --- FoundMcpServers
 
@@ -326,13 +258,6 @@ class FoundConnections(FoundMcpServers):
         server, _ = self._entry(namespace)
         return self._problems.get(server.id) if server is not None else None
 
-    def _entry(self, namespace: str) -> tuple[FoundServer | None, Captured | None]:
-        """The switched-on server of that name in tools, with its raw entry."""
-        servers, scanner = self._servers()
-        spaces = self._namespaces(servers)
-        server = next((server for server in servers if spaces.get(server.id) == namespace), None)
-        return server, scanner.captured.get(server.id) if server is not None else None
-
     def call(self, server: str, tool: str, arguments: dict[str, Any], *, same: Seal | None = None) -> str:
         """Call `tool` of the switched-on server `server`, starting it if it is not running.
 
@@ -383,30 +308,6 @@ class FoundConnections(FoundMcpServers):
         self._renew_if_old(found, spec, connection)
         return text
 
-    # --- what a connector's tool is for (ADR 0216)
-
-    def learn(self, tools: Sequence[FoundMcpTool]) -> None:
-        """Have it written down what these tools are for, where hz knows only their names; it may take a while."""
-        if self.account is None:
-            return
-        servers, scanner = self._servers()
-        for server in servers:
-            wanted = [tool.name for tool in tools if tool.server == server.id and tool.untold]
-            captured = scanner.captured.get(server.id)
-            if wanted and captured is not None:
-                self.account.learn(str(captured.entry["connector"]), shape_of(server, captured), wanted, self.now())
-
-    def told(self, tool: FoundMcpTool) -> FoundMcpTool:
-        """The same tool with what hz has learned of it since it was handed out."""
-        if not tool.untold:
-            return tool
-        server, captured = self._entry(tool.namespace)
-        known = self.known(server, captured) if server is not None else None
-        if server is None or known is None:
-            return tool
-        rows = [row for row in known.listing if row["name"] == tool.name]
-        return next(iter(tools_of(server, tool.namespace, rows)), tool)
-
     def _failed(self, server: FoundServer, connection: Connection, client: Client, exc: HeinzelError) -> None:
         """After a call that failed: a server that is gone is left alone for a while, any other goes on running."""
         if client.alive():
@@ -417,7 +318,7 @@ class FoundConnections(FoundMcpServers):
         with connection.lock:
             if connection.client is client:
                 self._stop_client(connection)
-        said = _last_words(client, connection.keys)
+        said = last_words(client, connection.keys)
         self._broke(server, connection.digest, str(exc), worked=True, said=said)
 
     # --- the web service's servers, for every process
@@ -607,20 +508,7 @@ class FoundConnections(FoundMcpServers):
 
     def checks(self) -> list[Check]:
         """Counts only, so doctor names no server: how many run, and how many can't be used."""
-        rows = self.status()
-        broken = sum(row.problem is not None for row in rows)
-        running = sum(row.running for row in rows)
-        if broken:
-            return [
-                Check(
-                    name="claude servers",
-                    status=Status.DEGRADED,
-                    detail=f"{running} running; {broken} switched-on MCP server(s) can't be used by Heinzels",
-                    fix="hz system claude list",
-                    cause="Some of Claude's tools can't be used by Heinzels",
-                )
-            ]
-        return [Check(name="claude servers", status=Status.UP, detail=f"{running} running")]
+        return checks_of(self.status())
 
     # --- internals
 
@@ -803,7 +691,7 @@ class FoundConnections(FoundMcpServers):
             if not running:
                 if (died := connection.client) is not None:  # on its own, while nobody asked it anything
                     self._stop_client(connection)
-                    said = _last_words(died, spec.keys)
+                    said = last_words(died, spec.keys)
                     self._broke(server, spec.digest, f"The MCP server {server.name} stopped", worked=True, said=said)
                 if (why := self._rests(server, spec)) is not None:
                     raise HeinzelError(why)
@@ -840,7 +728,7 @@ class FoundConnections(FoundMcpServers):
                 client.start()
             except HeinzelError as exc:
                 client.stop()
-                said = _last_words(client, spec.keys)
+                said = last_words(client, spec.keys)
                 self._broke(server, spec.digest, str(exc), worked=False, said=said)
                 raise
 

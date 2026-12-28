@@ -16,6 +16,7 @@ from heinzel.modules.system.claude._catalogue import CONNECT, OFFERS
 from heinzel.modules.system.claude._places import PlacesHere
 from heinzel.modules.system.claude._wake import wake
 from heinzel.spec._outcomes import nobody_knows
+from heinzel.testing import scaled
 from tests._fake_claude_code import connector, put, seen
 from tests.unit.modules.claude_places_test import asked, here, row  # noqa: F401 - a fixture
 from tests.unit.modules.claude_servers_stay_test import Desk, until
@@ -277,7 +278,7 @@ def test_a_chat_that_is_opened_has_claude_running_for_what_its_heinzel_used_last
     places.use_account()
     listed = len(seen(desk.home, "start"))
     for thread in wake(places._servers, frozenset({"Gmail", "Slack"})):
-        thread.join(30)
+        thread.join(scaled(30))
     started = seen(desk.home, "start")[listed:]
     assert len(started) == 1  # one session for both
     places._servers.call(tool(places, "mcp__Gmail__find").server, "find", {"q": "a"})
