@@ -531,6 +531,12 @@ function workspace(state) {
         ...{ load: "calm (1.2 on 10 cores)", heinzels: { here_with_you: 3 }, born: "2026-11-02, 09:12, 54 days ago" },
         ...{ made_by: "your person", your_person: { name: "Ada", role: "baker", writes_from: "the Mac app" } },
         used_today: { minutes_at_work: 3.2, tokens: 84_000 },
+        your_mac: {
+          ...{ running: "2 days 3 h, started Thu 2026-12-24 11:20", system: "macOS 27.2" },
+          processor: "62 °C on average over its cores, the hottest 71 °C",
+          ...{ graphics: "55 °C", fan: "1,360 rpm, 28% of its most (4,900 rpm)" },
+          heat: "macOS doesn't slow it for heat; at work an Apple chip is at 80 to 100 °C, a single core a bit above, and that is fine",
+        },
       },
       heard: empty
         ? []
@@ -821,6 +827,9 @@ async function full(browser, options) {
   const senses = page.getByRole("region", { name: "What Helmi senses" });
   await senses.getByText("afternoon, snow, 1 °C, Linden").waitFor();
   await senses.getByText("It last heard: rain, 5 °C.").waitFor();
+  await senses
+    .getByText("graphics: 55 °C; fan: 1,360 rpm, 28% of its most (4,900 rpm); macOS doesn't slow it")
+    .waitFor();
   assert.deepEqual(
     hz.now.asked.filter((path) => /chat-tools|chat-inside|crew-net|topics-of|\/done-/.test(path)),
     [],
