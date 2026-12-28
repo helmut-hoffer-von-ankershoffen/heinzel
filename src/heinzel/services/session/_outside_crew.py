@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 import contextlib
 import json
+import re
 import socket
 import threading
 from dataclasses import dataclass
@@ -193,12 +194,12 @@ def here(name: str, client: str = "") -> Agent:
 
 
 def called(name: str) -> str:
-    """The name on one line.
+    """The name on one line, without quotation marks: it stands between them in what hz says, and must not end them.
 
     Raises:
         HeinzelError: If nothing readable is left, or it is too long.
     """
-    plain = " ".join("".join(each if each.isprintable() else " " for each in name).split())
+    plain = " ".join("".join(each if each.isprintable() else " " for each in _QUOTES.sub("", name)).split())
     if not 0 < len(plain) <= _LONGEST:
         msg = f"Give the agent a name of 1 to {_LONGEST} letters, such as “Claude on the Pro”"
         raise HeinzelError(msg)
@@ -211,6 +212,11 @@ def program(client: str) -> str:
 
 
 _LONGEST: Final = 60
+_QUOTES: Final = re.compile(
+    '["\u00ab\u00bb\u02ba\u02dd\u02ee\u201c-\u201f\u2033\u2036\u2039\u203a\u275d\u275e\u300c-\u300f\u301d-\u301f\uff02]'
+    "|['`\u00b4\u02b9-\u02bd\u2018-\u201b\u2032\u2035\uff07]{2,}"
+)
+"""Every double quotation mark, and simple ones in a row, which look like one; an apostrophe stays."""
 
 
 def ask(state_dir: Path, name: str, tool: str, arguments: dict[str, Any], client: str = "") -> dict[str, JsonValue]:

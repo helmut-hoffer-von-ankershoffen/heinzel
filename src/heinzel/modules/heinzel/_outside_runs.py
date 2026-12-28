@@ -62,7 +62,7 @@ from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_ask import ask_for_hearing, note_wanted
 from heinzel.modules.heinzel._outside_journal import Known, OutsideJournal
-from heinzel.modules.heinzel._outside_places import ASKED, left_by, not_made, placed, pressed_at
+from heinzel.modules.heinzel._outside_places import ASKED, LOST, left_by, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_same import Suggested
 from heinzel.modules.heinzel._outside_switch import lets_in
 from heinzel.modules.heinzel._outside_turn import (
@@ -376,7 +376,7 @@ class OutsideTasks(JobRuns):
         new = [str(said.get("task") or said.get("text", "")) for line, said in words[heard:] if line.theirs]
         tools.came = quoted(task.agent_name, new)
         there = placed(self._kernel, session, task.cards)
-        decided = pressed(self._crud.repository.control_read(session).events, task.cards) | pressed_at(there)
+        decided = pressed(self._crud.repository.control_read(session).events, task.cards) | pressed_at(there.cards)
         who, now = _known_as(self._crud, session), datetime.now(UTC)
         return OutsideTurn(
             said_to(
@@ -386,7 +386,7 @@ class OutsideTasks(JobRuns):
                 talk,
                 now,
                 pressed_words([yes for yes, _ in decided.values()]),
-                [*not_made(there).values()],
+                [*not_made(there.cards).values(), *([LOST] if there.lost else [])],
             ),
             tools,
             kinds_of(access),

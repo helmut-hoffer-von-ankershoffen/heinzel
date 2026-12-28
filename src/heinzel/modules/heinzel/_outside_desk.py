@@ -42,7 +42,7 @@ from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_ask import KIND_OF, is_asked, kept_here, refused
 from heinzel.modules.heinzel._outside_journal import LONG_AGO, Known, OutsideJournal, task_id
-from heinzel.modules.heinzel._outside_places import not_made, placed, pressed_at
+from heinzel.modules.heinzel._outside_places import LOST, NOT_DONE, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
 from heinzel.modules.heinzel._outside_turn import NOT_SUGGESTED, SUGGESTED, question_of, step_words
 from heinzel.modules.heinzel._own_reach import service_runs
@@ -248,19 +248,19 @@ class OutsideDesk:
         words = [(line, journal.words(line)) for line in known.lines]
         events = self._crud.repository.control_read(known.heinzel).events
         there = placed(self._kernel, known.heinzel, known.cards)
-        asked, waits = str(words[0][1].get("task", "")), _waits(known, events, there)
-        decided = pressed(events, known.cards) | pressed_at(there)
+        asked, waits = str(words[0][1].get("task", "")), _waits(known, events, there.cards)
+        decided = pressed(events, known.cards) | pressed_at(there.cards)
         # What was said before the last run began, that run has heard.
         new = [yes for yes, at in decided.values() if known.runs and at > known.runs[-1].at]
-        ends = not_made(there, known.runs[-1].at) if known.runs else {}
-        state = known.state
-        if state == "done" and "failed" in ends and not waits:
+        ends = not_made(there.cards, known.runs[-1].at) if known.runs else {}
+        ended = known.runs[-1].ended if known.runs else None
+        state, lost = known.state, _of_the_last_run(ended, there.lost)
+        if state == "done" and not waits and (lost or ends.keys() & NOT_DONE):
             state = "failed"
         elif state == "done" and (waits or asks or never or False in new or "gone" in ends):
             state = "declined" if (never or not asks) and not waits else "needs-the-person"
         doing, did = _steps(known, events)
         report = next((str(said.get("text", "")) for line, said in reversed(words) if not line.theirs), "")
-        ended = known.runs[-1].ended if known.runs else None
         shows = ended is not None and known.state in {"done", "asks-you", "declined", "stopped"} and bool(report)
         return Task(
             task=known.key,
@@ -273,7 +273,7 @@ class OutsideDesk:
                     known.changed or known.given.ts,
                     *_decided(known, agents, agent),
                     *(at for _, at in decided.values()),
-                    *(card.decided for card in there if card.decided is not None),
+                    *(card.decided for card in there.cards if card.decided is not None),
                 ]
             ),
             doing=doing,
@@ -282,7 +282,7 @@ class OutsideDesk:
             waits_for=waits,
             result=Result(text=report, at=ended.ts) if shows and not held and ended is not None else None,
             held_back=_held(held, report, never=never, asks=asks) if held and shows else None,
-            why=_why(known) or self._behind(known) or ". ".join(filter(None, [_after(new), *ends.values()])) or None,
+            why=_why(known) or self._behind(known) or _ended(_after(new), *ends.values(), LOST if there.lost else None),
             talk=[
                 Said(
                     by=known.agent_name if line.theirs else known.name, text=str(said.get("text", "")), at=line.event.ts
@@ -312,15 +312,25 @@ class OutsideDesk:
 
 def _waits(known: Known, events: "Sequence[SessionEvent]", there: "Sequence[Card]") -> list[Waits]:
     """What of it the person still has to decide; `there`: its cards about connected places."""
-    waiting = set(open_cards(events)) if known.cards else set[str]()
-    waiting |= {card.card for card in there if card.state == "waits"}
-    return [Waits(what=_WAITS) for each in known.cards if each in waiting]
+    asked = set(open_cards(events)) & set(known.cards) if known.cards else set[str]()
+    return [Waits(what=_WAITS) for _ in range(len(asked) + sum(card.state == "waits" for card in there))]
 
 
 def _after(answers: "Sequence[bool]") -> str | None:
     """What the person said to its suggestions once its answer was written, which still says that they wait."""
     said = pressed_words(answers)
     return f"Its person {said} that it had suggested; its answer is from before that" if said else None
+
+
+def _of_the_last_run(ended: SessionEvent | None, cards: "Sequence[str]") -> list[str]:
+    """Those of `cards` the last run left; a run that went well after one was left counts for itself."""
+    left = ended.data.get("cards") if ended is not None else None
+    return [each for each in cards if isinstance(left, list) and each in left]
+
+
+def _ended(*said: str | None) -> str | None:
+    """What became of its changes since then, in one line."""
+    return ". ".join(filter(None, said)) or None
 
 
 def _steps(known: Known, events: "Sequence[SessionEvent]") -> tuple[str | None, list[Step]]:
