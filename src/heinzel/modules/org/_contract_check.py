@@ -4,6 +4,8 @@ It reads this week through the bound connector and counts, per field, the events
 withhold it on purpose, then lists problems. The connector's own tests can call `check_events` without a running hz.
 """
 
+__lazy_modules__ = ["heinzel.modules.org._agenda"]
+
 import re
 from collections.abc import Iterable
 from datetime import datetime, time, timedelta
