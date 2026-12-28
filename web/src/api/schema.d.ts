@@ -14385,7 +14385,7 @@ export interface components {
         };
         /**
          * DataClosed
-         * @description A question of this Heinzel that was never answered and can't be any more: you wrote something else.
+         * @description A question of this Heinzel that was never answered and can't be any more: the chat went on.
          */
         DataClosed: {
             /**
@@ -14493,7 +14493,7 @@ export interface components {
             allowed: components["schemas"]["DataRight"][];
             /**
              * Closed
-             * @description What it asked and you left by writing something else.
+             * @description What it asked and you left when the chat went on.
              */
             closed: components["schemas"]["DataClosed"][];
             /**

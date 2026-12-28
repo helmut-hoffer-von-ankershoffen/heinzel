@@ -66,7 +66,7 @@ class DataQuestion(BaseModel):
 
 
 class DataClosed(BaseModel):
-    """A question of this Heinzel that was never answered and can't be any more: you wrote something else."""
+    """A question of this Heinzel that was never answered and can't be any more: the chat went on."""
 
     id: str = Field(description="The question.")
     kind: DataKind = Field(description="The kind of data it asked to read.")
@@ -88,7 +88,7 @@ class DataRights(BaseModel):
     allowed: list[DataRight] = Field(description="What it may always read, until you take it back.")
     hours: list[DataHour] = Field(description="What it may read in this chat for an hour, until you take it back.")
     questions: list[DataQuestion] = Field(description="What it asks you now, in the chat.")
-    closed: list[DataClosed] = Field(description="What it asked and you left by writing something else.")
+    closed: list[DataClosed] = Field(description="What it asked and you left when the chat went on.")
     missed: list[DataMissed] = Field(description="What it went without while nobody was there, since your last word.")
     kept_in: datetime | None = Field(
         description="When it last went without a step outside hz while nobody was there, in UTC: it had read your data."
