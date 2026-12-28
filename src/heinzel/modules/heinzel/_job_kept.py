@@ -68,6 +68,11 @@ def pinned(events: "Iterable[SessionEvent]", job: "HeinzelJob", access: str | No
     return chosen.model_copy(update={"model": ran.model, "title": short(title_of(ran.model))})
 
 
+def _of_it(chosen: JobModel | None, ran: RanOn) -> bool:
+    """Whether `ran` is of the family that was chosen."""
+    return chosen is not None and version_of(chosen.model or "").family == version_of(ran.model).family
+
+
 def keep(crud: "SessionCrud", session: str, job: "HeinzelJob", access: str | None, ran: RanOn) -> None:
     """Remember what a run went on, if the one before it went on something else.
 
@@ -77,7 +82,9 @@ def keep(crud: "SessionCrud", session: str, job: "HeinzelJob", access: str | Non
     held = chosen is not None and chosen.model is not None
     with crud.repository.control_writer(session) as writer:
         before = last(crud.repository.control_read(session).events, job, access)
-        if before is None or (before != ran and not held):
+        # What stood in while the whole family was gone is no version of it, so the first one that is takes its place.
+        found = held and before is not None and not _of_it(chosen, before) and _of_it(chosen, ran)
+        if before is None or (before != ran and (found or not held)):
             data = {"job_id": job.job_id, "asked": _asked(job, access), "ran": ran.model_dump(mode="json")}
             writer.append(KEPT, data=cast("dict[str, JsonValue]", data))
 

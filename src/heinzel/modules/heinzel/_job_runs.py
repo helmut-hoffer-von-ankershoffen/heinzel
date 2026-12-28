@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_again",
     "heinzel.modules.heinzel._job_answers",
     "heinzel.modules.heinzel._job_choice",
     "heinzel.modules.heinzel._job_first",
@@ -48,16 +49,17 @@ import secrets
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Kernel, Notifications
 from heinzel.kernel import Progress
 from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_again import again_words, begins_again, gone_in, language_for
 from heinzel.modules.heinzel._job_answers import answers_mail, how_the_mails_stand
 from heinzel.modules.heinzel._job_choice import RunSays
 from heinzel.modules.heinzel._job_first import FIRST, name_of_person, sample_line
@@ -84,7 +86,7 @@ from heinzel.modules.heinzel._job_turn import (
     said_to,
 )
 from heinzel.modules.heinzel._key_limit import limit_behind
-from heinzel.modules.heinzel._model_names import of_reply, short, title_of
+from heinzel.modules.heinzel._model_names import of_reply
 from heinzel.modules.heinzel._model_versions import gone
 from heinzel.modules.heinzel._mood_profile import told_in_profile
 from heinzel.modules.heinzel._one_day import comes_at, own_moments
@@ -127,7 +129,6 @@ LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 
 _MODELS_GONE: Final = 3
 """How often a run begins again at most because its model is gone."""
-_AGAIN: Final = "is not there any more, so the run began again on the next model"
 
 
 class _DayUsedUpError(HeinzelError):
@@ -151,6 +152,33 @@ def _not_done(message: SessionMessage, tools: "JobTools") -> str:
     from heinzel.modules.heinzel._job_report import is_stray  # noqa: PLC0415 - the engine is loaded by the run itself
 
     return f"The Heinzel wrote only “{tools.report.strip()}”, which is no report." if is_stray(tools.report) else ""
+
+
+@dataclass
+class _Ended:
+    """How a run ended, by the names its record has for it; as it begins, what stays when Ctrl-C ends it."""
+
+    outcome: str = "failed"
+    reason: str = "It was stopped"
+    report: str = ""
+    unread: list[str] = field(default_factory=list[str])
+    read: list[DataKind] = field(default_factory=list[DataKind])
+    left: list[str] = field(default_factory=list[str])
+    limit: str | None = None
+    ran_on: "RanOn | None" = None
+
+    def take(self, message: SessionMessage, tools: "JobTools", says: RunSays) -> None:
+        """What a turn that came to its end leaves."""
+        self.report = "\n\n".join(filter(None, [tools.begins, tools.reported()]))
+        self.unread, self.read, self.limit = tools.missing(), tools.unread.read(), message.limit
+        self.reason = _not_done(message, tools)
+        self.outcome = "failed" if self.reason else "done"
+        says.keep(message.backend_binding, self.ran_on, done=not self.reason)
+        self.left = tools.unread.for_the_next(finished=not self.reason and not tools.cut)
+        if tools.cut and not self.left:
+            self.outcome, self.reason = "partly", tools.cut
+        if not self.reason and (whole := tools.unread.left_out(tools.expected)):
+            self.outcome, self.reason = "partly", whole
 
 
 class JobRuns:
@@ -266,9 +294,9 @@ class JobRuns:
 
     def _carry_out(self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool]) -> JobRun:
         """Do the work of a run that has begun; when its model is gone it begins again, on the one that takes over."""
-        for _ in range(_MODELS_GONE):
-            ended = self._one_run(session, job, run, ends)
-            if ended.outcome != "skipped" or not ended.reason.endswith(_AGAIN):
+        for left in range(_MODELS_GONE, -1, -1):
+            ended = self._one_run(session, job, run, ends, more=left > 0)
+            if not begins_again(ended):
                 return ended
             words = hashlib.sha256(f"{run.run_id}\0again".encode()).hexdigest()[:40]
             began = {"run_id": f"{FIRST if run.run_id.startswith(FIRST) else 'run-'}{words}"}
@@ -280,7 +308,7 @@ class JobRuns:
             if same is None:
                 return ended
             job, run = same, following
-        return self._one_run(session, job, run, ends)
+        return ended
 
     def _begin_again(self, session: str, _run: JobRun, following: JobRun) -> HeinzelJob | None:
         """Record that `following` begins in the place of the run before it.
@@ -297,33 +325,28 @@ class JobRuns:
         except HeinzelError:
             return frozenset()
 
-    def _one_run(self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool]) -> JobRun:
-        """One run to its end, and write down how it ended, whatever happens."""
-        began, notice = time.monotonic(), self._notice(session, run.run_id, job)
+    def _one_run(
+        self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool], *, more: bool = False
+    ) -> JobRun:
+        """One run to its end, and write down how it ended, whatever happens; `more`: another may take its place."""
+        began, notice, end = time.monotonic(), self._notice(session, run.run_id, job), _Ended()
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id)
         meters: list[TurnMeter] = []
-        outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
-        unread, read, left, limit = list[str](), list[DataKind](), list[str](), None
         tools: JobTools | None = None
-        ran, there = cast("RanOn | None", None), self._gone(session)
+        there = self._gone(session)
+
+        def again() -> str:  # nothing was done yet, so nothing happens twice
+            lost = gone_in(meters, there) if more else ""
+            return again_words(lost, language_for(self._crud, session, job)) if lost else ""
 
         def finish() -> JobRun:
-            nonlocal outcome, why, report
-            lost = self._gone(session) - there if outcome == "failed" and not any(m.used for m in meters) else None
-            if lost:  # nothing was done yet, so nothing happens twice
-                outcome, why, report = "skipped", f"{short(title_of(min(lost)))} {_AGAIN}", ""
+            if end.outcome == "failed" and (anew := again()):
+                end.outcome, end.reason, end.report = "skipped", anew, ""
             ended = run.model_copy(
                 update={
-                    "outcome": outcome,
-                    "reason": why,
-                    "report": report,
-                    "unread": unread,
-                    "read": read,
-                    "left": left,
+                    **vars(end),
                     "seconds": round(time.monotonic() - began, 1),
                     "cost_usd": _worth(meters),
-                    "limit": limit,
-                    "ran_on": ran,
                     **looked_at_by(tools),  # also of a run that failed or was stopped
                 }
             )
@@ -338,29 +361,24 @@ class JobRuns:
                 before = self._journal.runs(session, job.job_id, 2)[1:]
                 tools.unread.begins_with(before[0].left if before and answers_mail(access) else [])
                 tools.unread.next_run = next_in_words(job.when, run.started_at)
+                tools.again = again
                 tools.instead = says = RunSays(self._chat, self._crud, session, job, access)
                 message = asyncio.run(self._turn(session, job, run, access, tools, ends, meters))
-            note_only_the_web(self._crud, session, run.run_id, tools)
-            ran = of_reply(message.backend_binding, message.used)
-            self._say_what_waits(job, notice, len(tools.unread.waits))
-            report = "\n\n".join(filter(None, [tools.begins, tools.reported()]))
-            unread, read, limit = tools.missing(), tools.unread.read(), message.limit
-            why = _not_done(message, tools)
-            outcome = "failed" if why else "done"
-            says.keep(message.backend_binding, ran, done=not why)
-            left = tools.unread.for_the_next(finished=not why and not tools.cut)
-            if tools.cut and not left:
-                outcome, why = "partly", tools.cut
-            if not why and (whole := tools.unread.left_out(tools.expected)):
-                outcome, why = "partly", whole
+            if not tools.anew:
+                note_only_the_web(self._crud, session, run.run_id, tools)
+                # One that failed before anything answered ran on nothing, whatever it asked for.
+                answered = message.ending is None or any(meter.used for meter in meters)
+                end.ran_on = of_reply(message.backend_binding, message.used) if answered else None
+                self._say_what_waits(job, notice, len(tools.unread.waits))
+                end.take(message, tools, says)
         except _DayUsedUpError as exc:
-            outcome, why = "skipped", str(exc)
+            end.outcome, end.reason = "skipped", str(exc)
         except HeinzelError as exc:
-            outcome, why, report = "failed", str(exc)[:600], ""
-            limit = limit_behind(self._crud, session, why)
+            end.outcome, end.reason, end.report = "failed", str(exc)[:600], ""
+            end.limit = limit_behind(self._crud, session, end.reason)
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
             log_event(logger, "heinzel.job.broke", level=logging.ERROR, error=broke(exc))
-            outcome, why, report = "failed", "Something in this app broke; its log has more", ""
+            end.outcome, end.reason, end.report = "failed", "Something in this app broke; its log has more", ""
         except BaseException:
             finish()
             raise
@@ -542,7 +560,7 @@ class JobRuns:
 
     def _report(self, session: str, job: HeinzelJob, ended: JobRun, notice: RunNotice) -> None:
         """Say how the run ended, in the chat and as the job wants it."""
-        if (ended.outcome == "failed" and not ended.report) or ended.reason.endswith(_AGAIN):
+        if (ended.outcome == "failed" and not ended.report) or begins_again(ended):
             self._say_failure(session, job, ended)
         if job.tell == "never" or notice.used:
             return
@@ -561,7 +579,7 @@ class JobRuns:
 
         Without its `job` only a line that is there gets one, for it would hold up what the person writes.
         """
-        turn, repository = interactive_turn_id(ended.run_id), self._crud.repository
+        turn, repository, anew = interactive_turn_id(ended.run_id), self._crud.repository, begins_again(ended)
         with contextlib.suppress(HeinzelError):
             if not any(e.key == f"message-{ended.run_id}" for e in repository.control_read(session).events):
                 if job is None:
@@ -578,9 +596,9 @@ class JobRuns:
                     seq=1,
                     turn_id=turn,
                     role="assistant",
-                    text=f"This run did not get done: {ended.reason.rstrip('.')}.",
+                    text=f"{'' if anew else 'This run did not get done: '}{ended.reason.rstrip('.')}.",
                     at=datetime.now(UTC),
-                    status="failed",
+                    status="completed" if anew else "failed",
                 )
                 body = immutable_body(writer, "reply", reply.model_dump(mode="json"), control=True)
                 writer.append(

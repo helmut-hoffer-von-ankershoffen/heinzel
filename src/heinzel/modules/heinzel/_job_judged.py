@@ -190,13 +190,10 @@ def by_hand_only(access: str | None, offers: "list[ModelOffer]", chosen: JobMode
 
 
 def judged_words(chosen: JobModel | None) -> str:
-    """What the model hears of its choice once the job is there, to tell its person."""
+    """What the model hears of its choice; its person reads that from hz, on the card or in the chat."""
     if chosen is None:
         return ""
-    return (
-        f"It runs on {in_words(chosen)}: {chosen.why.rstrip('.')}. Tell your person which model does it and why, in "
-        "one short sentence; a word from them changes it."
-    )
+    return f"It runs on {in_words(chosen)}: {chosen.why.rstrip('.')}. A word from your person changes that."
 
 
 def _there(offers: "list[ModelOffer]") -> str:

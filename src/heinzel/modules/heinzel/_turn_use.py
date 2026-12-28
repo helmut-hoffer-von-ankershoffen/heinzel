@@ -61,6 +61,8 @@ class TurnMeter:
     """Hears what each request was worth, for the day's limit of a Heinzel's jobs (ADR 0203)."""
     asked: str | None = None
     """The model that was chosen of a plugin's; the one that answers may call itself otherwise."""
+    gone: str | None = field(default=None, init=False)
+    """The model that was asked for, once the AI has answered that there is none (ADR 0256)."""
     entries: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
     read: int = field(default=0, init=False)
     """How many tokens the AI had before it when it answered last, whatever its cache held of them."""

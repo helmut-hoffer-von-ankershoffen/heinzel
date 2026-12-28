@@ -76,7 +76,7 @@ from heinzel.modules.heinzel._key_limit import key_limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._model_names import short
 from heinzel.modules.heinzel._model_ready import ready_model
-from heinzel.modules.heinzel._model_versions import claude_watched, note_gone
+from heinzel.modules.heinzel._model_versions import claude_watched, note_answer, note_gone
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._newer_message import go_past, set_aside
 from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a published hz finds them here
@@ -604,8 +604,8 @@ class UserChatService(TurnAccess):
             lambda: policy if unchanged() else replace(policy, revision=2),
             slots=SubscriptionSlots(self._crud.repository),
             turn_id=slots_for or turn,
-            execute=claude_watched(self._execute, self.names_kept, CLAUDE_CODE, policy.model),
-            used=self.hears(meter),
+            execute=claude_watched(self._execute, self.names_kept, CLAUDE_CODE, policy.model, meter),
+            used=self.hears(meter, policy.model),
         )
         binding = BackendBinding(
             backend=CLAUDE_CODE,
@@ -654,7 +654,8 @@ class UserChatService(TurnAccess):
             billing=plugin.source.billing,
             limit=limit,
         )
-        hook.gone = partial(note_gone, self.names_kept, plugin.source.name)
+        hook.gone = partial(note_gone, self.names_kept, plugin.source.name, meter=meter)
+        hook.heard = partial(note_answer, self.names_kept, plugin.source.name, plugin.offer.id)
         binding = BackendBinding(
             backend=plugin.source.name,
             mode="api",

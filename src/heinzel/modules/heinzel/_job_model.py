@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._model_versions",
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final, override
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from heinzel.kernel import Effort
+from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._levels import EFFORT_ORDER
 from heinzel.modules.heinzel._model_names import EFFORT_TITLES, RanOn, short, title_of
 from heinzel.modules.heinzel._model_versions import StandIn, stands_in, version_of
@@ -145,6 +147,13 @@ def as_chosen(stored: object) -> JobModel | None:
         return None
 
 
+def given(chosen: JobModel | None, own: str | None, access: str | None) -> JobModel | None:
+    """What a job is to run on: what was chosen for it, and else the exact model its Heinzel has (`own`)."""
+    if own is None or (chosen is not None and (chosen.model is not None or chosen.access not in {None, access})):
+        return chosen
+    return JobModel(model=own, effort=chosen.effort if chosen is not None else None, access=access)
+
+
 def held_to(chosen: JobModel | None, access: str) -> tuple[str | None, str]:
     """The model a job is held to on the way `access`, and its name; None where nobody chose one there."""
     if chosen is None or chosen.model is None or chosen.access not in {None, access}:
@@ -184,6 +193,16 @@ def on_this_way(
 def runs_words(got: RanOn) -> str:
     """“Sonnet 5.6, medium”."""
     return f"{got.title}, {got.effort_title.lower()}" if got.effort_title else got.title
+
+
+def runs_line(chosen: "JobModel | None", language: str = "", about: str = "") -> str:
+    """Hz's own line in the chat on what a new job runs on, and why; `about`: which one, where nothing else says it."""
+    if chosen is None:
+        return ""
+    what = in_words(chosen, language or "English")
+    who = about or ("Der Job" if language == "German" else "It")
+    why = f": {unmarked(chosen.why.rstrip('.'))}" if chosen.why else ""
+    return f"{who} läuft mit {what}{why}." if language == "German" else f"{who} runs on {what}{why}."
 
 
 def same_version(chosen: str, got: str) -> bool:
@@ -241,6 +260,17 @@ def instead(  # noqa: PLR0913 - the choice, what came of it, and how that is sai
     return ""
 
 
+def answered_by(asked: RanOn, got: RanOn, *, dearer: bool = False, language: str = "") -> str:
+    """Why a run goes on another model than hz asks for: its AI answers with that one."""
+    if language == "German":
+        said = (
+            f"hz fragt nach {asked.title}, aber es antwortet {got.title}. Darum läuft dieser Job mit {runs_words(got)}."
+        )
+        return f"{said} Das kostet deutlich mehr." if dearer else said
+    said = f"hz asks for {asked.title}, but {got.title} answers, so it runs on {runs_words(got)}."
+    return f"{said} That costs clearly more." if dearer else said
+
+
 def _sentence(words: str) -> str:
     return words[:1].upper() + words[1:]
 
@@ -249,8 +279,10 @@ __all__ = [
     "MAX_REASON",
     "JobModel",
     "JobRunsOn",
+    "answered_by",
     "as_chosen",
     "for_run",
+    "given",
     "held_to",
     "in_words",
     "instead",
@@ -258,6 +290,7 @@ __all__ = [
     "nearest_effort",
     "on_this_way",
     "one_of_both",
+    "runs_line",
     "runs_words",
     "same_version",
     "words_in",

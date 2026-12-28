@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._crew_schemas",
     "heinzel.modules.heinzel._job_judged",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_end",
@@ -21,6 +22,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._said_changes",
+    "heinzel.modules.heinzel._said_language",
 ]
 
 import json
@@ -38,6 +40,7 @@ from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._crew_schemas import FIELDS
 from heinzel.modules.heinzel._job_judged import Judged, judged_words
+from heinzel.modules.heinzel._job_model import runs_line
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
 from heinzel.modules.heinzel._job_times import changed, next_time
 from heinzel.modules.heinzel._one_day import ONE_DAY, SaidDay, refuse_a_pause_for_one_day
@@ -60,7 +63,8 @@ from heinzel.modules.heinzel._own_months import MonthDay
 from heinzel.modules.heinzel._own_reach import what_is_off
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
-from heinzel.modules.heinzel._said_changes import one_press
+from heinzel.modules.heinzel._said_changes import one_press, quoted
+from heinzel.modules.heinzel._said_language import called, language_of
 from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.services.core import _jobs_changed
@@ -399,6 +403,8 @@ class OwnTools:
         self._words, self._judged = words, Judged(kernel, words)
         self._runs_on: JobModel | None = None
         """What the entry of this call wakes on."""
+        self._lines = dict[str, str]()
+        """hz's line in the chat on what each entry wakes on that came or changed in this turn."""
         self._asked = dict[str, float]()
         """What the model was asked about in this turn, and when: a second call after it has read that is meant."""
         self._dropped: str = ""
@@ -454,6 +460,7 @@ class OwnTools:
                 return self.endings.add(each.entry, self._author(said))
             self._dropped = self._line(each, now) if _again(each.entry.when, now) else ""
             self._journal.drop_entry(self._session, each.entry.entry_id, self._author(said), watched=not self._alone)
+            self._lines.pop(each.entry.entry_id, None)
             self._tell_service()
             return "Dropped; it does not come again."
         return self._change(said)
@@ -468,7 +475,7 @@ class OwnTools:
         self.endings.through &= not is_stray(report)
         if lines := self.endings.carry_out(datetime.now(UTC)):
             self._tell_service()
-        return "\n\n".join(filter(None, [*lines, begins]))
+        return "\n\n".join(filter(None, [*lines, *self._lines.values(), begins]))
 
     # What stands ------------------------------------------------------------------------------------------------------
 
@@ -726,7 +733,14 @@ class OwnTools:
         elif comes is not None:
             said.append(f"It comes next {moment_of(comes, now)}{self._then(entry.when, comes, now)}.")
         said.append(_TELLS[entry.tell])
-        said += filter(None, [judged_words(self._runs_on)])
+        if self._runs_on is not None:
+            said.append(judged_words(self._runs_on))
+            if self._watched:
+                language = language_of(called(self._crud, self._session, self._words))
+                self._lines[entry.entry_id] = runs_line(self._runs_on, language, quoted(entry.what, language))
+                said.append(
+                    "Your person reads which model it is and why from hz, right above your answer: leave it out."
+                )
         if self._watched and (off := what_is_off(self._kernel, entry.tell, entry.where)):
             said.append(off)
         if self._watched:

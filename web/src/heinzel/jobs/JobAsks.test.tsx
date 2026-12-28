@@ -185,7 +185,7 @@ it.each([
   show();
   const card = await screen.findByRole("region", { name: CHANGE });
   expect(await within(card).findByText(DEAR)).toBeVisible();
-  expect(within(card).getByText(`Until now: ${before}`)).toBeVisible();
+  expect(within(card).getByText(`Chosen until now: ${before}`)).toBeVisible(); // it may run on another one by now
   expect(within(card).queryAllByText("Now it runs on Haiku 5.5.")).toHaveLength(more);
 });
 

@@ -7,13 +7,15 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.kernel.ai._ai_models import ModelOffer
+from heinzel.kernel.ai._ai_models import ModelOffer, list_offers
 from heinzel.modules.heinzel._model_names import remember
 from heinzel.modules.heinzel._model_versions import (
     Version,
+    another,
     claude_job_offers,
     claude_watched,
     gone,
+    note_answer,
     note_gone,
     note_there,
     says_no_such_model,
@@ -21,6 +23,7 @@ from heinzel.modules.heinzel._model_versions import (
     sure_offers,
     version_of,
 )
+from heinzel.services.ai._models import MAX_OFFERS
 
 pytestmark = pytest.mark.unit
 
@@ -49,6 +52,11 @@ def offers(*ids: str, **levels: str) -> list[ModelOffer]:
         ("gpt-5.6-2026-08-07", "gpt-#", (5, 6)),
         ("gemini-3.0-pro", "gemini-#-pro", (3,)),
         ("mistral-large", "mistral-large", ()),
+        ("gpt-4-0613", "gpt-#", (4,)),
+        ("gpt-4-0125-preview", "gpt-#-preview", (4,)),
+        ("gpt-3.5-turbo-1106", "gpt-#-turbo", (3, 5)),
+        ("gemini-2.0-flash-001", "gemini-#-flash", (2,)),
+        ("mistral-large-2411", "mistral-large-#", (2411,)),
     ],
 )
 def test_a_name_holds_a_family_and_numbers(model, family, number):
@@ -75,6 +83,10 @@ def test_a_name_holds_a_family_and_numbers(model, family, number):
         ("claude-sonnet-5-5", ["sonnet"], "sonnet", "higher"),
         ("gpt-5.6-mini", ["gpt-5.10-mini", "gpt-5.10", "gpt-5.5-mini"], "gpt-5.10-mini", "higher"),
         ("gpt-5.6-mini", ["gpt-5.5-mini", "gpt-5.10"], "gpt-5.5-mini", "lower"),
+        ("gpt-4.1", ["gpt-4-0613", "gpt-5"], "gpt-5", "higher"),
+        ("grok-4.1", ["grok-4-0709", "grok-5"], "grok-5", "higher"),
+        ("gemini-2.0-flash-001", ["gemini-1.5-flash", "gemini-2.5-flash"], "gemini-2.5-flash", "higher"),
+        ("mistral-large-2411", ["mistral-large-2407", "mistral-large-2512"], "mistral-large-2512", "higher"),
     ],
 )
 def test_the_next_higher_one_takes_over(was, there, now, how):
@@ -164,6 +176,57 @@ def test_a_list_nobody_can_read_makes_nobody_guess(tmp_path):
         sure_offers(lambda: (there, "showing the last list"), tmp_path, "openai", "gpt-5.5", "GPT 5.5")
     assert sure_offers(lambda: (there, "showing the last list"), tmp_path, "openai", "gpt-5.6", "") == there
     assert sure_offers(lambda: (there, ""), tmp_path, "openai", "gpt-5.5", "") == there
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [{"id": "gpt-5.6"}, {"id": "gpt-5.5", "level": "ultra"}],
+        [{"id": "gpt-5.6"}, {"id": "gpt-5.5", "thinking": "adaptive", "efforts": ["low", "beyond"]}],
+        [*({"id": f"gpt-6.{number}"} for number in range(MAX_OFFERS)), {"id": "gpt-5.5"}],
+    ],
+)
+def test_a_model_that_only_does_not_show_is_not_gone(tmp_path, rows):
+    """The words of the notes are those of the list itself, so a change of them fails here."""
+
+    def read():
+        return list_offers(SimpleNamespace(name="openai", adapter=plugin, unanswered=None, kept=None))
+
+    class Plugin:
+        def models(self):
+            return rows
+
+    plugin = Plugin()
+    with pytest.raises(HeinzelError, match="the job stays on GPT"):
+        sure_offers(read, tmp_path, "openai", "gpt-5.5", "GPT 5.5")
+    there = str(rows[0]["id"])
+    assert there in [each.id for each in sure_offers(read, tmp_path, "openai", there, "")]
+
+
+@pytest.mark.parametrize(
+    ("asked", "answered", "differs"),
+    [
+        ("claude-sonnet-5-5", "claude-sonnet-5-6", True),
+        ("claude-sonnet-5-5", "claude-opus-5-5", True),
+        ("claude-sonnet-5-5", "claude-sonnet-5-5-20261001", False),
+        ("sonnet", "claude-sonnet-5-6", False),
+        ("sonnet", "claude-opus-5-6", True),
+        ("gpt-5.6-mini", "gpt-5.6-mini-2026-08-07", False),
+        ("gpt-5.6-mini", "gpt-5.6", True),
+        ("my-server-2", "gpt-5.6", False),
+        ("claude-sonnet-5-5", "something", False),
+    ],
+)
+def test_another_model_answered_only_where_the_names_tell(asked, answered, differs):
+    assert another(asked, answered) is differs
+
+
+def test_what_a_family_means_is_what_answered_to_its_name(tmp_path):
+    note_answer(tmp_path, "claude-code", "claude-haiku-5-6", "claude-haiku-5-6")
+    note_answer(tmp_path, "claude-code", "haiku", "claude-haiku-5-5")
+    note_answer(tmp_path, "claude-code", "claude-haiku-5-4", "claude-haiku-5-4")
+    there = [each for each in claude_job_offers(tmp_path, "claude-code") if version_of(each.id).family == "haiku"]
+    assert [(each.id, each.aliases) for each in there] == [("claude-haiku-5-5", ["haiku"]), ("claude-haiku-5-6", [])]
 
 
 def test_a_list_that_is_being_read_is_waited_for(tmp_path, monkeypatch):

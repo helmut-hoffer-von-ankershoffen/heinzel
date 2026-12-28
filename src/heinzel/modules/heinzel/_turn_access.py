@@ -26,7 +26,7 @@ from heinzel import Config, HeinzelError, ModelUnavailableError
 from heinzel.kernel import CapabilitySettings, RunnerSnapshot, RunnerSnapshotProvider
 from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, key_pays, no_chat_access, no_price, unpriced
-from heinzel.modules.heinzel._job_model import held_to, nearest_effort, on_this_way
+from heinzel.modules.heinzel._job_model import given, held_to, nearest_effort, on_this_way
 from heinzel.modules.heinzel._job_turn import intelligence_of
 from heinzel.modules.heinzel._key_limit import used_up
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level, LevelChoice, declared_levels, resolve
@@ -136,13 +136,13 @@ class TurnAccess:
         except Exception as exc:  # noqa: BLE001 - the first turn does all of it by itself, only later
             log_event(logger, "chat.rehearsal.failed", error=type(exc).__name__)
 
-    def hears(self, meter: "TurnMeter") -> "Callable[[ClaudeUse], None]":
-        """What each request of the bridge to Claude Code is told to: `meter`, and which model it was."""
+    def hears(self, meter: "TurnMeter", asked: str | None = None) -> "Callable[[ClaudeUse], None]":
+        """What each request of the bridge to Claude Code is told to: `meter`, and which model answered for `asked`."""
         folder = self.names_kept
 
         def hear(use: "ClaudeUse") -> None:
             meter.claude(use)
-            note_answer(folder, CLAUDE_CODE, use.model)
+            note_answer(folder, CLAUDE_CODE, asked, use.model)
 
         return hear
 
@@ -206,6 +206,7 @@ class TurnAccess:
         if intelligence is not None:
             marked, chosen = declared_levels(offers), getattr(job, "runs_on", None)
             if job is not None:
+                chosen = given(chosen, intelligence.model, access)
                 offers = sure_offers(lambda: list_offers(source), self.names_kept, access, *held_to(chosen, access))
                 marked = marked_for_jobs(marked, offers)
             wanted, run = on_this_way(chosen, wanted, access, offers, marked)
@@ -343,6 +344,8 @@ class TurnAccess:
         if provider != CLAUDE_CODE:  # not Claude Code: its levels don't apply, and `selected` refuses the turn
             return None
         chosen, folder = getattr(job, "runs_on", None), self.names_kept
+        if job is not None and by_version():
+            chosen = given(chosen, intelligence.model, provider)
         named_one = wanted is not None or chosen is not None
         offers, marked = claude_offers(folder) if named_one else [], dict(LEVEL_MODELS)
         if job is not None:

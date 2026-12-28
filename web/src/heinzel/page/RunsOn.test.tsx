@@ -76,3 +76,18 @@ it("says it of what a Heinzel does by its own schedule too", async () => {
   expect(await screen.findByText("Runs on Haiku 4.5, low")).toBeVisible();
   expect(screen.getByText("Why this one: It only reminds.")).toBeVisible();
 });
+
+it("says on the closed row of its own schedule why it wakes on another one", async () => {
+  mockApi({});
+  const entry = {
+    ...{ entry_id: "own-1", line: "Reminds you of the choir", prompt: "Remind them.", state: "on" as const },
+    ...{ next_at: null, done: 0, by_person: false, after_reading: false, standing: false },
+    runs_on: runsOn({ chosen: "Sonnet 5.5, medium", instead: INSTEAD }),
+  };
+  renderPage(<OwnRow sessionId={pip} entry={entry} zone="Europe/Lisbon" waits={null} heading={{ current: null }} />);
+  expect(await screen.findByText(INSTEAD)).toBeVisible();
+  expect(screen.getByText("Chosen for it: Sonnet 5.5, medium")).not.toBeVisible();
+  await userEvent.click(screen.getByText("Reminds you of the choir"));
+  expect(screen.getByText("Chosen for it: Sonnet 5.5, medium")).toBeVisible();
+  expect(screen.getAllByText(INSTEAD)).toHaveLength(1);
+});

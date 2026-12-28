@@ -31,7 +31,13 @@ export function WakeAsk({ wake, ...question }: QuestionProps & { wake: Wake }) {
       no={t(today ? "jobs.other.no" : "own.ask.no")}
     >
       {PARTS.filter(({ words }) => words(wake) && (!today || words(today) !== words(wake))).map(({ label, words }) => (
-        <Part key={label} label={t(label)} now={words(wake)} before={today && words(today)} />
+        <Part
+          key={label}
+          label={t(label)}
+          now={words(wake)}
+          before={today && words(today)}
+          chosen={label === "own.ask.runsOn"}
+        />
       ))}
       {/* What stays as it is belongs to it all the same. */}
       {today && today.line === wake.line && <p className="text-muted-foreground">{seen(wake.line)}</p>}

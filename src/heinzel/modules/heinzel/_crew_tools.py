@@ -530,7 +530,6 @@ class CrewTools(NoteTools):
         said = " ".join(told.lines) or "It is again as it was before this answer."
         if any(job.paused and job.until is None and job != before.jobs.get(each) for each, job in now.jobs.items()):
             said += " Nobody set an end to this pause, so name none."
-        said += f" {judged_words(self._runs_on)}" if self._runs_on is not None else ""
         left = (
             "If they wished for something nobody can wear, say in one short sentence what is missing. " if look else ""
         )
@@ -726,8 +725,8 @@ class CrewTools(NoteTools):
             except HeinzelError as exc:
                 wrong.append(f"{name}: {exc}")
             else:
-                said.append(self._made[-1] if len(self._made) > before else card)
-                said += filter(None, [judged_words(self._runs_on)])
+                made = len(self._made) > before  # then hz's own line has what it runs on
+                said += [self._made[-1]] if made else filter(None, [card, judged_words(self._runs_on)])
         if not said:
             raise HeinzelError(" ".join(wrong))
         did = "heinzel:made" if len(self._made) > already else "heinzel:propose"

@@ -54,7 +54,18 @@ const Marked = ({ pieces, as: Mark }: { pieces: readonly Piece[]; as: "ins" | "d
   );
 
 /** One thing as it is or would be, and below it as it was. */
-export function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
+export function Part({
+  label,
+  now,
+  before,
+  chosen = false,
+}: {
+  label: string;
+  now: string;
+  before: string | null;
+  /** What was before is a choice, and something else may do the work by now. */
+  chosen?: boolean;
+}) {
   const id = useId();
   const both = before === null ? null : sideBySide(before, now);
   // Where nothing fell out, the text above holds all of the old one: saying so is shorter than the text once more.
@@ -70,7 +81,8 @@ export function Part({ label, now, before }: { label: string; now: string; befor
       {onlyMore && <p className="text-muted-foreground">{t("jobs.other.onlyMore")}</p>}
       {before !== null && !onlyMore && (
         <p className="whitespace-pre-wrap border-l-2 border-border pl-3 text-muted-foreground [overflow-wrap:anywhere]">
-          {t("jobs.other.before")} {both ? <Marked pieces={both.was} as="del" /> : before}
+          {t(chosen ? "jobs.other.chosenBefore" : "jobs.other.before")}{" "}
+          {both ? <Marked pieces={both.was} as="del" /> : before}
         </p>
       )}
     </section>
@@ -91,6 +103,7 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
           label={t(`jobs.other.${part}`)}
           now={words(job)}
           before={was && changed.length > 0 ? words(was) : null}
+          chosen={part === "thinking" && !!was?.runs_on}
         />
       ))}
       <SkillNeeds skill={job.skill} />

@@ -28,14 +28,20 @@ from heinzel.modules.heinzel._model_names import remember, seen, title_of
 from heinzel.modules.heinzel._talk_model import claude_offers
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._turn_use import TurnMeter
     from heinzel.spec._ai_model_types import Level as Tier
 
 FAMILIES: Final = ("haiku", "sonnet", "opus", "fable")
 """Claude's families from the smallest to the strongest."""
 _TIERS: Final[tuple["Tier", ...]] = ("low", "medium", "high")
 _DATE: Final = re.compile(r"[-@._]?(?<!\d)20\d{2}-?\d{2}-?\d{2}(?!\d)|-v\d+:\d+$|[-_](?:latest|newest)$")
-_NUMBER: Final = re.compile(r"(?<!\d)\d{1,4}(?!\d)(?:[.-]\d{1,4}(?![\da-z]))*")
+_NUMBER: Final = re.compile(r"(?<!\d)\d{1,4}(?!\d)(?:[.-]\d{1,2}(?![\da-z]))*")
+_BUILD: Final = re.compile(r"[-@]\d{3,4}(?![\da-z])")
+"""A short date or a build behind a version, as in `gpt-4-0613` and `gemini-2.0-flash-001`."""
 _GONE: Final = "models-gone.json"
+_ANSWERED: Final = "models-answered.json"
+_NOT_WHOLE: Final = ("showing the", "offers skipped", "only the first")
+"""What the note beside a plugin's list says when models may be missing on it that are there (`list_offers`)."""
 _AGAIN: Final = timedelta(days=7)
 """After so long hz asks for a model once more that was not there: a right to it may have come back."""
 _LOOKS: Final = 5
@@ -71,7 +77,7 @@ def version_of(model: str) -> Version:
     claude = next((each for each in FAMILIES if re.search(rf"(?<![a-z]){each}(?![a-z])", name)), None)
     if claude is not None:
         return Version(claude, number)
-    return Version(name if found is None else f"{name[: found.start()]}#{name[found.end() :]}", number)
+    return Version(name if found is None else f"{name[: found.start()]}#{_BUILD.sub('', name[found.end() :])}", number)
 
 
 def _order(offer: ModelOffer) -> tuple[bool, tuple[int, ...], int]:
@@ -145,9 +151,10 @@ def stands_in(
 # Which ones are gone --------------------------------------------------------------------------------------------------
 
 
-def _kept(folder: Path) -> dict[str, dict[str, str]]:
+def _kept(folder: Path, name: str = _GONE) -> dict[str, dict[str, str]]:
+    """What stands in one of the two files: for each way to the AI, something about its models."""
     try:
-        said: object = json.loads((folder / _GONE).read_text(encoding="utf-8"))
+        said: object = json.loads((folder / name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     ways = cast("dict[object, object]", said).items() if isinstance(said, dict) else ()
@@ -170,18 +177,20 @@ def gone(folder: Path | None, access: str | None, now: datetime | None = None) -
     return frozenset(found)
 
 
-def _write(folder: Path, kept: dict[str, dict[str, str]]) -> None:
+def _write(folder: Path, kept: dict[str, dict[str, str]], name: str = _GONE) -> None:
     with contextlib.suppress(OSError):  # the next answer says it again
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fresh = folder / f".{_GONE}.new"
+        fresh = folder / f".{name}.new"
         fresh.write_text(json.dumps(kept), encoding="utf-8")
-        fresh.replace(folder / _GONE)
+        fresh.replace(folder / name)
 
 
-def note_gone(folder: Path | None, access: str, model: str) -> None:
-    """Keep that the AI knows no such model."""
+def note_gone(folder: Path | None, access: str, model: str, meter: "TurnMeter | None" = None) -> None:
+    """Keep that the AI knows no such model; `meter`: of the turn that asked, which learns of it."""
     if folder is None:
         return
+    if meter is not None:
+        meter.gone = model
     kept = _kept(folder)
     kept.setdefault(access, {})[model] = datetime.now(UTC).isoformat()
     _write(folder, kept)
@@ -197,15 +206,41 @@ def note_there(folder: Path | None, access: str, model: str | None) -> None:
         _write(folder, kept)
 
 
-def note_answer(folder: Path | None, access: str, model: str | None) -> None:
-    """Keep that Claude Code answered with this version; an older one some job is held to is not its family's newest."""
+def note_answer(folder: Path | None, access: str, asked: str | None, model: str | None) -> None:
+    """Keep which model answered when `asked` was asked for; None: the one the AI takes by itself.
+
+    Only what answers to the name of its family is what that name means now: a version some job is held to says
+    nothing about it.
+    """
     if folder is None or model is None:
         return
     note_there(folder, access, model)
-    was = version_of(model)
-    newest = seen(folder).get(was.family)
-    if newest is None or newest in gone(folder, access) or version_of(newest).number <= was.number:
+    was = version_of(asked) if asked is not None else None
+    if was is None or (not was.number and was.family == version_of(model).family):
         remember(folder, model)
+    kept = _kept(folder, _ANSWERED)
+    if asked is not None and kept.get(access, {}).get(asked) != model:
+        kept.setdefault(access, {})[asked] = model
+        _write(folder, kept, _ANSWERED)
+
+
+def answers(folder: Path | None, access: str | None) -> dict[str, str]:
+    """For each model that was asked for on this way to the AI, the one that answered last."""
+    return _kept(folder, _ANSWERED).get(access, {}) if folder is not None and access is not None else {}
+
+
+def another(asked: str, answered: str) -> bool:
+    """Whether another model answered than was asked for, as far as their names tell.
+
+    A family's name alone is answered by any version of it. Of an AI with names of its own hz says nothing where both
+    don't begin alike: one may be only what a server calls the other.
+    """
+    was, now = version_of(asked), version_of(answered)
+    if was == now or not now.number:
+        return False
+    if was.family in FAMILIES:
+        return now.family in FAMILIES and (bool(was.number) or was.family != now.family)
+    return bool(was.number) and re.split(r"[^a-z]", was.family)[0] == re.split(r"[^a-z]", now.family)[0]
 
 
 def says_no_such_model(status: object, body: object, model: str) -> bool:
@@ -215,7 +250,7 @@ def says_no_such_model(status: object, body: object, model: str) -> bool:
 
 
 def claude_watched[**P, R](
-    execute: Callable[P, R], folder: Path | None, access: str, model: str | None
+    execute: Callable[P, R], folder: Path | None, access: str, model: str | None, meter: "TurnMeter | None" = None
 ) -> Callable[P, R]:
     """`execute` for the bridge to Claude Code, which notes when it answers that there is no such `model`."""
     if folder is None or model is None:
@@ -227,7 +262,7 @@ def claude_watched[**P, R](
             with contextlib.suppress(ValueError):
                 row: Any = json.loads(line)
                 if isinstance(row, dict) and _no_such_model(cast("dict[str, object]", row)):
-                    note_gone(folder, access, model)
+                    note_gone(folder, access, model, meter)
         return outcome
 
     return watched
@@ -254,12 +289,15 @@ def claude_job_offers(folder: Path | None, access: str, held: str | None = None)
     A family no answer has come from yet stands there by its name alone: Claude Code runs the newest one then.
     """
     known, away = seen(folder) if folder is not None else {}, gone(folder, access)
+    heard = sorted({*answers(folder, access).values()}, key=lambda each: version_of(each).number)
     found = list[ModelOffer]()
     for offer in claude_offers(folder):
         exact = known.get(offer.id)
+        newest = version_of(exact).number if exact is not None else ()
+        higher = [each for each in heard if version_of(each).number > newest]  # it answered by its number alone
         there = [
             offer.model_copy(update={"id": each, "title": title_of(each), "aliases": [offer.id]})
-            for each in dict.fromkeys([exact, held])
+            for each in dict.fromkeys([exact, held, *higher])
             if each is not None and each not in away and version_of(each).family == offer.id and version_of(each).number
         ]
         numbers = set[tuple[int, ...]]()
@@ -278,7 +316,7 @@ def sure_offers(
     """What a plugin offers for a job, without what is gone; `read` asks for its list.
 
     Raises:
-        HeinzelError: If `held` is not on it, and hz can't be sure that the list is the one of today.
+        HeinzelError: If `held` is not on it, and hz can't be sure that the list is the one of today, and whole.
     """
     offers, note = read()
     for _ in range(_LOOKS):
@@ -286,7 +324,8 @@ def sure_offers(
             break
         time.sleep(_WAIT)
         offers, note = read()
-    if held is not None and (not offers or ("showing the" in note and all(each.id != held for each in offers))):
+    missing = held is not None and all(version_of(each.id) != version_of(held) for each in offers)
+    if missing and (not offers or any(each in note for each in _NOT_WHOLE)):
         msg = (
             f"hz can't read now which models this AI has, so it doesn't guess: the job stays on {title}, and its next "
             "run tries again"
@@ -316,6 +355,8 @@ __all__ = [
     "How",
     "StandIn",
     "Version",
+    "another",
+    "answers",
     "by_version",
     "claude_job_offers",
     "claude_watched",

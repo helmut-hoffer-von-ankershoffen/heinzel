@@ -72,6 +72,36 @@ def test_a_new_heinzel_runs_on_what_was_judged_and_the_answer_says_it(crew):
     )
 
 
+@pytest.mark.parametrize(
+    ("wish", "line", "told"),
+    [
+        (
+            "Please make this.",
+            "It runs on Haiku 4.5, low: It only says the time.",
+            "“greets you” runs on Haiku 4.5, low",
+        ),
+        (
+            "Mach das bitte für mich.",
+            "Der Job läuft mit Haiku 4.5, low: It only says the time.",
+            "„greets you“ läuft mit Haiku 4.5, low",
+        ),
+    ],
+)
+def test_the_chat_itself_says_what_a_new_job_runs_on(crew, wish, line, told):
+    for tool, arguments in (("heinzel_make", {"heinzels": [ANTON | SMALL]}), ("heinzel_change", MORE | SMALL)):
+        chat = crew.tools(wish)
+        with crew.helga.user.local("cli"):
+            heard = chat.raw(tool, arguments)
+        assert line in chat.answers()
+        assert "Tell your person" not in heard
+        assert "whole answer is the word" in heard
+    chat = crew.tools(wish)
+    with crew.helga.user.local("cli"):
+        heard = chat.raw("wake_me", WAKE | SMALL)
+    assert told in chat.answers("I greet you at 8.")
+    assert "from hz, right above your answer: leave it out" in heard
+
+
 def test_a_new_job_of_its_own_too(crew):
     said = call(crew, "heinzel_change", **MORE, **SMALL | {"model": "sonnet", "version": "5.6", "effort": "medium"})
     assert "It runs on Sonnet 5.6, medium" in said

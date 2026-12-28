@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.kernel import ModelOffer
 from heinzel.modules.heinzel._crew import Crew as Everybody
 from heinzel.modules.heinzel._job_choice import JobChoices
 from heinzel.modules.heinzel._job_journal import JobJournal
@@ -13,12 +14,14 @@ from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, JobView
 from heinzel.modules.heinzel._job_render import render_jobs, render_run
 from heinzel.modules.heinzel._job_runs_on import RunsOn, named_fully
+from heinzel.modules.heinzel._levels import HeinzelIntelligence
 from heinzel.modules.heinzel._model_names import ran_on, remember
 from heinzel.modules.heinzel._model_versions import gone, note_gone
 from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.heinzel_talk_model_test import nele  # noqa: F401
+from tests.unit.modules.user_chat_plugin_test import Plugin
 from tests.unit.modules.user_chat_test import CLAUDE_PRELUDE, FixtureConfig
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -77,6 +80,13 @@ class Home(House):
         with self.user.local("cli"):
             return self.last()
 
+    @property
+    def said(self) -> list[str]:
+        """What stands in the chat as an answer, oldest first."""
+        with self.user.local("cli"):
+            events = self.crud.repository.control_read(self.session).events
+            return [self.crud.read_message(self.session, e).text for e in events if e.kind == "message.replied"]
+
     def on(self, job: HeinzelJob):
         with self.user.local("cli"):
             return RunsOn(self.chat, self.crud, self.session, Access()).of(job)
@@ -122,6 +132,10 @@ def test_a_version_that_is_gone_goes_on_the_next_higher_one_in_the_same_run(home
     assert (shown.words, shown.chosen, shown.instead) == ("Sonnet 5.10, medium", "Sonnet 5.5, medium", line)
     assert "Sonnet 5.5" not in home.run().report  # said once
     assert not [each for each in home.notices.sent if "did not get done" in each[0] + each[1]]
+    again = "Sonnet 5.5 is not there any more, so the run began again on the next model."
+    assert (home.said[0], len(home.said)) == (again, 3)  # and the two reports
+    assert not [each for each in home.said if "Go on" in each or "Nothing was done" in each]
+    assert first.ran_on is None  # nothing answered
 
 
 def test_the_next_family_does_it_where_no_version_is_higher(home):
@@ -152,6 +166,113 @@ def test_an_outage_is_not_gone(home, status):
     assert (run.outcome, set(home.claude.asked)) == ("failed", {"claude-sonnet-5-5 medium"})
     assert gone(home.state, "claude-code") == frozenset()
     assert home.on(job).words == "Sonnet 5.5, medium"
+    assert run.ran_on is None  # nothing answered
+
+
+def test_an_outage_is_not_said_to_be_another_jobs_model_that_went(home):
+    home.job(runs_on=SONNET)
+    home.claude.has(down=529)
+    execute = home.chat._execute
+
+    def meanwhile(*args, **kwargs):
+        note_gone(home.state, "claude-code", "claude-opus-5-1")
+        return execute(*args, **kwargs)
+
+    home.chat._execute = meanwhile
+    assert home.run().outcome == "failed"
+    with home.user.local("cli"):
+        assert len(home.journal.runs(home.session, "blog", 5)) == 1
+
+
+def test_a_whole_family_that_is_gone_leaves_only_short_words_and_one_report(home):
+    home.job(runs_on=JobModel(model="claude-haiku-5-5", effort="low", access="claude-code", title="Haiku 5.5"))
+    home.claude.has(sonnet="claude-sonnet-5-6")
+    run = home.run()
+    assert (run.outcome, run.ran_on.title) == ("done", "Sonnet 5.6")
+    assert [each.partition(" is not there")[0] for each in home.said[:-1]] == ["Haiku 5.5", "Haiku"]
+    assert "All is well." in home.said[-1]
+
+
+def test_a_german_job_says_all_of_it_in_german(home):
+    """Nobody has written in its chat, and its role tells no language: its own words do."""
+    home.job(runs_on=SONNET, title="Wetter", task="Sag mir, wie das Wetter heute wird.")
+    home.claude.has(sonnet="claude-sonnet-5-6")
+    home.run()
+    assert home.said[0] == "Sonnet 5.5 gibt es nicht mehr, darum hat der Lauf mit dem nächsten Modell neu begonnen."
+    assert "darum läuft dieser Job jetzt mit Sonnet 5.6, medium." in home.said[1]
+
+
+@pytest.mark.parametrize(
+    ("answers", "line"),
+    [
+        ("claude-sonnet-5-6", "hz asks for Sonnet 5.5, but Sonnet 5.6 answers, so it runs on Sonnet 5.6, medium."),
+        (
+            "claude-opus-5-6",
+            "hz asks for Sonnet 5.5, but Opus 5.6 answers, so it runs on Opus 5.6, medium. That costs clearly more.",
+        ),
+    ],
+)
+def test_another_model_that_answers_is_named_and_said_once(home, answers, line):
+    job = home.job(runs_on=SONNET)
+    remember(home.state, "claude-sonnet-5-5")
+    home.claude.has(**{"claude-sonnet-5-5": answers})
+    run = home.run()
+    on = home.on(job)
+    assert run.report.startswith(line)
+    assert (on.words, on.instead) == (f"{run.ran_on.title}, medium", line)
+    assert home.run().report == "All is well."
+    home.claude.has(sonnet="claude-sonnet-5-5")
+    home.run()
+    assert (home.on(job).words, home.on(job).instead) == ("Sonnet 5.5, medium", "")  # it answers itself again
+
+
+def test_an_effort_alone_keeps_the_version_that_is_asked_for(home):
+    job = home.job(runs_on=SONNET)
+    home.claude.has(**{"claude-sonnet-5-5": "claude-opus-5-6"})
+    home.run()
+    with home.user.local("cli"):
+        chosen = JobChoices(home.chat, home.crud, home.session, Access(), job).with_effort(job, "high")
+    assert (chosen.model, chosen.effort) == ("claude-sonnet-5-5", "high")
+
+
+def test_a_job_nobody_chose_for_shows_what_answers_to_the_name(home):
+    job = home.job()
+    remember(home.state, "claude-haiku-5-6")
+    first = home.run()
+    assert (home.on(job).words.partition(",")[0], first.ran_on.title) == ("Haiku 5.5", "Haiku 5.5")
+    assert "5.6" not in first.report + home.run().report
+
+
+def test_a_job_comes_back_to_its_family_and_is_held_there(home):
+    home.job(runs_on=JobModel(model="sonnet", effort="medium", access="claude-code", title="Sonnet"))
+    home.claude.has(opus="claude-opus-5-5")
+    assert home.run().ran_on.title == "Opus 5.5"
+    (home.state / "models-gone.json").unlink()
+    for each in ("claude-sonnet-5-5", "claude-sonnet-5-6"):
+        home.claude.has(sonnet=each, older="claude-sonnet-5-5")
+        assert home.run().ran_on.title == "Sonnet 5.5"
+
+
+@pytest.mark.parametrize("access", ["acme", "claude-code"])
+def test_the_exact_model_of_the_heinzel_goes_up_too(tmp_path, monkeypatch, access):
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path / "state"))
+    there = [ModelOffer(id="claude-sonnet-5-6", level="medium"), ModelOffer(id="claude-haiku-5-6", level="low")]
+    monkeypatch.setattr(Plugin, "models", lambda _: there)
+    house = House(tmp_path) if access == "acme" else Home(tmp_path)
+    if access == "claude-code":
+        house.claude.has(sonnet="claude-sonnet-5-6")
+    own = HeinzelIntelligence(provider=access, model="claude-sonnet-5-5")
+    monkeypatch.setattr(type(house.crud), "intelligence", lambda *_: (own, 1))
+    job = house.job()
+    house.due()
+    with house.user.local("cli"):
+        run = house.last()
+        on = RunsOn(house.chat, house.crud, house.session, Access()).of(job)
+    line = f"Sonnet 5.5 is not offered any more, so it runs on {on.words.removesuffix(', no effort to choose')}."
+    assert (run.outcome, run.ran_on.model, on.problem) == ("done", "claude-sonnet-5-6", None)
+    assert on.words.startswith("claude-sonnet-5-6" if access == "acme" else "Sonnet 5.6")
+    assert on.instead == line
+    assert run.report.startswith(line)
 
 
 def test_an_old_job_says_what_it_runs_on_and_when_that_changes(home):

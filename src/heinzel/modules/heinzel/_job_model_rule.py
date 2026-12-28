@@ -97,7 +97,7 @@ def meant(choices: "JobChoices", job: "HeinzelJob", new: JobModel, *, names_the_
         HeinzelError: If the model the job runs on doesn't take the effort.
     """
     if new.model is not None and new.model != choices.kept(job):
-        had, now = getattr(job, "runs_on", None), choices.runs(job)
+        had, now = getattr(job, "runs_on", None), choices.asks(job)
         if new.effort is None and had is not None and had.model is None and now is not None and now.model == new.model:
             return Meant(choices.chosen(new.model, now.effort), new, effort_alone=False)
         return Meant(new, new, effort_alone=False)

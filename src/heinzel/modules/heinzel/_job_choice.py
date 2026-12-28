@@ -10,11 +10,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_access",
+    "heinzel.modules.heinzel._job_again",
     "heinzel.modules.heinzel._job_kept",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._model_versions",
-    "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._talk_model",
     "heinzel.modules.heinzel._talk_operations",
 ]
@@ -24,13 +24,21 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
+from heinzel.modules.heinzel._job_again import language_for
 from heinzel.modules.heinzel._job_kept import another_one, keep, last, pinned
-from heinzel.modules.heinzel._job_model import JobModel, instead, nearest
+from heinzel.modules.heinzel._job_model import JobModel, answered_by, given, instead, nearest, same_version
 from heinzel.modules.heinzel._job_turn import JobTurn, kinds_of, places_of
 from heinzel.modules.heinzel._levels import declared_levels
 from heinzel.modules.heinzel._model_names import RanOn, ran_on, seen, short, title_of
-from heinzel.modules.heinzel._model_versions import FAMILIES, by_version, claude_job_offers, gone, version_of
-from heinzel.modules.heinzel._said_language import called, language_of
+from heinzel.modules.heinzel._model_versions import (
+    FAMILIES,
+    another,
+    answers,
+    by_version,
+    claude_job_offers,
+    gone,
+    version_of,
+)
 from heinzel.modules.heinzel._talk_model import named, takes
 from heinzel.modules.heinzel._talk_operations import way_of
 
@@ -96,8 +104,9 @@ class JobChoices:
         self.access, self.company, self.offers = way_of(chat, session)
         self._events = crud.repository.control_read(session).events
         folder = chat.names_kept
+        self._answers = answers(folder, self.access)
         if self.access == CLAUDE_CODE and by_version():
-            held = self.pinned(about) if about is not None else None
+            held = self._given(about) if about is not None else None
             mine = held.model if held is not None and held.access in {None, self.access} else None
             self.offers = claude_job_offers(folder, CLAUDE_CODE, mine)
         else:
@@ -108,11 +117,43 @@ class JobChoices:
         """What was chosen for the job, with the version its first run brought (`_job_kept`)."""
         return pinned(self._events, job, self.access)
 
+    def _given(self, job: "HeinzelJob") -> JobModel | None:
+        """The same, or the exact model the Heinzel has."""
+        return given(self.pinned(job), self._crud.intelligence(self._session)[0].model, self.access)
+
     def runs(self, job: "HeinzelJob") -> RanOn | None:
-        """What a run of this job would run on now.
+        """What a run of this job would run on now: the model that answers, also where hz asks for another one.
 
         Raises:
             HeinzelError: If none can start, or hz can't tell now whether the model is still there.
+        """
+        return self._answering(self._asks(job))
+
+    def _answering(self, wants: "tuple[str, RanOn] | None") -> RanOn | None:
+        """What really does the work: the AI may have answered with another model the last time."""
+        if wants is None:
+            return None
+        name, asked = wants
+        got = self._answers.get(name)
+        if got is None or not another(name, got):
+            return asked
+        offer = next((each for each in self.offers if version_of(each.id) == version_of(got)), None)
+        return ran_on(got, short(offer.label if offer is not None else title_of(got)), asked.effort)
+
+    def asks(self, job: "HeinzelJob") -> RanOn | None:
+        """What hz would ask for in a run of this job now.
+
+        Raises:
+            HeinzelError: As `runs`.
+        """
+        wants = self._asks(job)
+        return wants[1] if wants is not None else None
+
+    def _asks(self, job: "HeinzelJob") -> tuple[str, RanOn] | None:
+        """The same, and before it the name hz asks for it by, which may be that of its family.
+
+        Raises:
+            HeinzelError: As `runs`.
         """
         turn = turn_of(job, self._may, self.pinned(job))
         plugin, level = self._chat.for_a_turn(self._session, turn, talk=False)
@@ -125,12 +166,18 @@ class JobChoices:
             return None
         offer = offered or next((each for each in self.offers if model == each.id or model in each.aliases), None)
         if offer is None:
-            return ran_on(model, title_of(model), choice.effort)
-        return ran_on(offer.id, short(offer.label), choice.effort)
+            return model, ran_on(model, title_of(model), choice.effort)
+        return model, ran_on(offer.id, short(offer.label), choice.effort)
 
     def instead(self, job: "HeinzelJob", language: str = "") -> str:
         """Why it runs on something else than it was given, or than the last time; empty when it does not."""
-        now, chosen = self.runs(job), self.pinned(job)
+        wants, chosen = self._asks(job), self._given(job)
+        asked, now = wants[1] if wants is not None else None, self._answering(wants)
+        here = chosen is None or chosen.access in {None, self.access}
+        as_chosen = chosen is None or chosen.model is None or asked is None or same_version(chosen.model, asked.model)
+        if here and as_chosen and asked is not None and now is not None and now != asked:
+            dearer = (self._times(asked.model, now.model) or 0) >= _CLEARLY
+            return answered_by(asked, now, dearer=dearer, language=language)
         if chosen is None or chosen.model is None:
             by_hz = another_one(last(self._events, job, self.access), now, language)
             return by_hz or instead(chosen, self.access, now, language=language)
@@ -171,7 +218,7 @@ class JobChoices:
         named = chosen.model if chosen is not None and chosen.access in {None, self.access} else None
         if named is None and getattr(job, "thinking", None) is None:
             return None
-        now = self.runs(job)
+        now = self.asks(job)
         return now.model if now is not None else named
 
     def with_effort(self, job: "HeinzelJob", effort: "Effort") -> JobModel:
@@ -284,7 +331,7 @@ class RunSays:
         if self._line is None:
             try:
                 choices = JobChoices(self._chat, self._crud, self._session, self._may, self._job)
-                line = choices.instead(self._job, language_of(called(self._crud, self._session)))
+                line = choices.instead(self._job, language_for(self._crud, self._session, self._job))
             except HeinzelError:
                 line = ""
             self._line = "" if not line or told_instead(self._crud, self._session, self._job, line) else line

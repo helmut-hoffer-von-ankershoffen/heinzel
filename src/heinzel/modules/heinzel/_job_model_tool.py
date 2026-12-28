@@ -280,11 +280,15 @@ class JobModelTool:
         waits = self._waiting(it)
         if waits is None or not _CHOICE & set(different(it.job, waits[1])):
             return None
-        on, said, now = waits[1].runs_on, wants.said, it.now.model if it.now is not None else None
+        on, said, now = (
+            waits[1].runs_on,
+            wants.said,
+            asks.model if (asks := it.choices.asks(it.job)) is not None else None,
+        )
         if on is not None:
             model = on.model or now
         else:  # a simple choice for the job of another Heinzel
-            model = then.model if (then := it.choices.runs(waits[1])) is not None else None
+            model = then.model if (then := it.choices.asks(waits[1])) is not None else None
         # What this AI doesn't have can't be asked for any more, so such a card is not brought in line.
         offered = on is not None and (on.model is None or any(each.id == on.model for each in it.choices.offers))
         here = offered and on is not None and on.access in {None, it.choices.access}

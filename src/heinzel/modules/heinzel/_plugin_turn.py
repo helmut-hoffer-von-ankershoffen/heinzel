@@ -145,6 +145,8 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     """What such a request costs in dollars beside its words: a search has a price of its own (ADR 0213)."""
     gone: Callable[[str], None] | None = None
     """Told when the provider answers that there is no such model (ADR 0256)."""
+    heard: Callable[[str | None], None] | None = None
+    """Told which model answered, as the provider calls it."""
     unsaid: int = 0
     """How many tokens the model may read that the request does not show: what its own search brings."""
     responses: int = field(default=0, init=False)
@@ -256,7 +258,9 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
         self._log(self._entry())
 
     def _note(self, asked: "Asked | None", response: ModelResponse) -> None:
-        """Record what an answer used, and what it cost where a key pays."""
+        """Record which model answered, what that used, and what it cost where a key pays."""
+        if self.heard is not None:
+            self.heard(response.model_name)
         usage, usd = response.usage, list_price(response, self.prices)
         usd = None if usd is None else usd + self.beside
         if self.limit is not None and asked is not None:
