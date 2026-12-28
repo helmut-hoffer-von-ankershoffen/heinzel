@@ -155,7 +155,7 @@ describe("The durable Heinzel footer control", () => {
 
   it("opens the chat with exactly the Heinzel whose row is pressed, and closes the pane", async () => {
     // Two of one name: the id decides.
-    const twins = [sessions[0], { ...sessions[1], name: "Morning check" }];
+    const twins = sessions.slice(0, 2).map((session) => ({ ...session, name: "Morning check" }));
     mockApi({ ...shell, "/api/heinzel/sessions": { sessions: twins } });
     const { router } = renderAt("/doctor");
     fireEvent.click(await screen.findByRole("button", { name: "2 Heinzelmännchen, off" }));
