@@ -1074,6 +1074,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `topic-write`: Write into a topic: every Heinzel that...
 * `topics`: List the topics of your Heinzels: who...
 * `topics-of`: List the topics a Heinzel follows and...
+* `turns-compare`: Compare how a Heinzel&#x27;s turns went by...
 * `undo-change`: Take one change back; the old words, times...
 * `undo-dream`: Take back one thing a night did; the note...
 * `undo-offered`: Press the Undo button under an answer;...
@@ -4311,6 +4312,28 @@ $ hz heinzel topics-of [OPTIONS] {session_id}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel turns-compare`
+
+Compare how a Heinzel&#x27;s turns went by model, version and effort: time, tokens, cost, failures.
+
+**Usage**:
+
+```console
+$ hz heinzel turns-compare [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--days <int>`: How many days back.  [default: 30]
+* `--kind <chat|job|helper>`: Only chat, job or helper; empty: all of them.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -89,6 +89,7 @@ ALLOWED: dict[tuple[str, str], str] = {
         "whether something was so at the last look; the next one notes it anew, and as a first look it wakes nobody"
     ),
     ("modules/heinzel/_page_fetch.py", "_more_roots"): "macOS's own list, never written; empty: fewer are believed",
+    ("modules/heinzel/_runs_on.py", "last_answer"): ONLY_READ,
     ("modules/heinzel/_senses.py", "heard"): "reads lines it was handed, no file; one that does not parse is skipped",
     ("modules/heinzel/_senses.py", "look_around.read"): IN_MEMORY,
     ("modules/heinzel/_senses.py", "on_waking"): ONLY_READ,

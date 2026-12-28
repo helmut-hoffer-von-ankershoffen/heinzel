@@ -6,6 +6,7 @@ import { spanWords } from "@/heinzel/life";
 import { type MessageKey, t } from "@/i18n";
 import { dayOf } from "@/lib/dayTime";
 import { kilo } from "../room";
+import { EACH_TIME, macApart, macWords } from "./mac";
 
 type Value = unknown;
 type Sheet = Record<string, Value>;
@@ -17,10 +18,13 @@ const BEGINS = /^(?:\[([^\]]{1,40})\] )?What you sense: /;
 const ORDER = [
   "time",
   "outside",
+  "runs_on",
   "lives_on",
+  "mac_since",
   "load",
   "power",
   "net",
+  "mac_has",
   "your_person",
   "heinzels",
   "born",
@@ -31,7 +35,7 @@ const ORDER = [
 /** It is told with the time of each message, and by the day it only knows when all is said anew. */
 const LEFT_OUT = new Set(["day"]);
 /** These it only reads when it looks itself up, for they are different at every question. */
-const ASKED = new Set(["used_today"]);
+const ASKED = new Set(["used_today", "mac_has"]);
 
 const isSheet = (value: Value): value is Sheet => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -84,6 +88,8 @@ function words(key: string, value: Value): string {
     const born = key === "born" ? BORN.exec(said) : null;
     return born?.[1] ? joined(spanWords({ first: born[1], kind: "born" }, dayOf(new Date())), born[2]) : said;
   }
+  const own = macWords(key, value);
+  if (own !== null) return own;
   const { ...rest } = value;
   if (key === "outside") {
     const degrees = typeof rest.degrees === "number" ? `${rest.degrees} °C` : "";
@@ -120,14 +126,15 @@ const labelOf = (key: string): string =>
 const rank = (key: string) => (LABELS.has(key) ? ORDER.indexOf(key) : ORDER.length);
 
 /** Every thing it senses now or was told of, in the order of a person's questions. */
-export function sensedRows(now: Sheet, known: Sheet): Sensed[] {
+export function sensedRows(senses: Sheet, known: Sheet): Sensed[] {
+  const now = macApart(senses);
   return [...new Set([...Object.keys(now), ...Object.keys(known)])]
     .filter((key) => !LEFT_OUT.has(key))
     .sort((a, b) => rank(a) - rank(b))
     .flatMap((key) => {
       const [is, was] = [words(key, now[key]), words(key, known[key])];
       if (!is && !was) return [];
-      const other = key !== "time" && !ASKED.has(key) && was !== "" && is !== was;
+      const other = !EACH_TIME.has(key) && !ASKED.has(key) && was !== "" && is !== was;
       return {
         key,
         label: labelOf(key),

@@ -13,6 +13,8 @@ only one thread at a time go on.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._this_mac"]
+
 import threading
 import time
 from contextvars import copy_context
@@ -20,6 +22,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Protocol
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel._this_mac import look_ahead
 from heinzel.services.session._first_answer import FirstAnswer
 
 if TYPE_CHECKING:
@@ -69,6 +72,7 @@ def turn_begins() -> float:
     ASKED.set()
     began = time.monotonic()
     load_engine()
+    look_ahead()  # the slow facts of its Mac, in the background: the answer waits for none of them
     return began
 
 

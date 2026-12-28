@@ -81,6 +81,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz heinzel topic",
   "hz heinzel topics",
   "hz heinzel topics-of",
+  "hz heinzel turns-compare",
   "hz heinzel web-search-standing",
   "hz heinzel web-searches",
   "hz mail new",

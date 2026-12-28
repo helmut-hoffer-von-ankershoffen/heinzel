@@ -388,6 +388,7 @@ class UserChatService(TurnAccess):
             hooks.append(hook)
             limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
+        from heinzel.modules.heinzel._runs_on import if_known  # noqa: PLC0415 - as above
 
         hooks.extend(reply_streams(emit, model))  # innermost: the guard checks and records a streamed request too
         scheduled_notice = None
@@ -476,6 +477,7 @@ class UserChatService(TurnAccess):
             rights=rights,
             job=job,
             meter=meter,
+            runs=if_known(binding, plugin, self.last_named),
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"

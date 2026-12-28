@@ -267,6 +267,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show the life of a Heinzel so far: its beginning, its turning points, its days, weeks and months. | `hz heinzel life` | — | — | `GET /api/heinzel/life` |  |  |
 | Take back one thing a night did; the note is as it was, and what went into it is back. | `hz heinzel undo-dream` | — | — | `POST /api/heinzel/undo-dream` | yes |  |
 | Let a Heinzel think back on its day now, as it does at night. | `hz heinzel dream-now` | — | — | `POST /api/heinzel/dream-now` | yes |  |
+| Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures. | `hz heinzel turns-compare` | `heinzel_turns_compare` | — | `GET /api/heinzel/turns-compare` |  |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |

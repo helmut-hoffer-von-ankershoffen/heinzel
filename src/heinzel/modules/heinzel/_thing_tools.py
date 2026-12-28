@@ -31,6 +31,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._thing_folder",
     "heinzel.modules.heinzel._thing_mark",
     "heinzel.modules.heinzel._transcript_tools",
+    "heinzel.modules.heinzel._turns_compared",
     "heinzel.modules.heinzel._who_it_is",
     "heinzel.modules.heinzel._work_tool",
 ]
@@ -75,6 +76,7 @@ from heinzel.modules.heinzel._thing_models import LARGE, LOOKS, Thing, switched_
 from heinzel.modules.heinzel._transcript_tools import TranscriptTools
 from heinzel.modules.heinzel._turn_pace import FILES
 from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, Spoken, line, talk_for
+from heinzel.modules.heinzel._turns_compared import TurnsTool
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import began_in
 from heinzel.modules.heinzel._work_tool import FILE_WORK, WorkTool
@@ -179,6 +181,8 @@ class Things:
         """How a file is found by its name."""
         self.heard: Callable[[], None] = lambda: None
         """Told before the model hears what stands in a file (`hears`)."""
+        self.itself = ""
+        """What this turn runs on and where, in one line (`_runs_on`)."""
         self._toolbox: TurnToolbox | None = None
         turn = copy_context()  # a card is made while a tool runs, and a tool may not look into the chat: the turn does
         self.said = Heard(
@@ -271,7 +275,7 @@ class Things:
         return talk_for(model, [*front, *before], [*said[-1], *beside], at, notes)
 
     def _beside(self, entries: Sequence[dict[str, Any]]) -> list[str]:
-        """What hz says with this message, kept for later turns: how the Heinzel is, what it senses, a press."""
+        """What hz says with this message, kept for later turns: how it is, what it senses, a press, its model."""
         session = self._journal.session
         pressed = press_told(self._crud, session, self._events, self._message.removeprefix("message-"))
         senses = senses_told(self._crud, session, self._events, self._message, told_before(entries, SENSED))
@@ -281,7 +285,7 @@ class Things:
         # The last of them, right beside the answer: it is short, and the others name a time zone.
         language = answer_in(self._crud, session, self._events, self._message, self._text)
         now = self._crud.clock()
-        told = [*worlds, *(with_time(line, now) for line in (senses, mood, pressed) if line)]
+        told = [*worlds, *(with_time(line, now) for line in (senses, mood, pressed, self.itself) if line)]
         if lines := [*told, *([language] if language else [])]:
             keep_beside(self._crud, session, self._message, lines)
         return lines
@@ -595,6 +599,7 @@ class ThingTools(MoodTools, WebTools):
             rights=self._rights,
             heard=self.hears_a_stranger,
         )
+        self._turns = TurnsTool(self._journal.crud, self._session, self._turn)
 
     def _knows(self, folder: str) -> "SpaceRecord | None":
         """What hz noted of the files in a folder of its owner."""
@@ -613,7 +618,7 @@ class ThingTools(MoodTools, WebTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        own = super().names | self._said.names | self._talk.names | self._make.names
+        own = super().names | self._said.names | self._turns.names | self._talk.names | self._make.names
         own |= self._work.names if self._work.knows(FILE_WORK) else frozenset[str]()
         return own | (IN_A_CHAT if self._things.offered else frozenset[str]())
 
@@ -623,6 +628,7 @@ class ThingTools(MoodTools, WebTools):
         return [
             *map(_says_what_it_guessed, super().schemas()),
             *self._said.schemas(),
+            *self._turns.schemas(),
             *self._talk.schemas(),
             *self._things.schemas(),
             *self._work.schemas(),
@@ -652,6 +658,8 @@ class ThingTools(MoodTools, WebTools):
         """Do what one of `names` says."""
         if self._said.knows(name):
             return self._said.dispatch(name, arguments)
+        if self._turns.knows(name):
+            return self._turns.dispatch(arguments)
         if self._talk.knows(name):
             return self._talk.dispatch(name, arguments)
         return super().dispatch(name, arguments)

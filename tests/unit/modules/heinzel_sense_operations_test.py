@@ -8,6 +8,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel import _senses
 from heinzel.modules.heinzel._beside import keep_beside
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_thing_operations_test import (  # noqa: F401 - fixtures
     kernel,
     session,
@@ -53,6 +54,20 @@ def test_it_shows_also_what_it_senses_now_and_since_when_that_holds(through, ker
     seen = through("heard")
     assert (seen.now["outside"], seen.now["heinzels"]) == ({"weather": "rain"}, {"others_here": 1})
     assert 55 < (now - seen.as_of).total_seconds() < 65
+
+
+def test_it_shows_what_its_next_answer_runs_on_and_its_mac(through, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(UserChatService, "access_of", lambda _self, _session: "claude-code")
+    monkeypatch.setattr(UserChatService, "plugin_selected", lambda _self, *_a, **_k: None)
+    monkeypatch.setattr(UserChatService, "last_named", lambda _self: {"sonnet": "claude-sonnet-5-6"})
+    now = through("heard").now
+    assert now["runs_on"] == {
+        "model": "Sonnet 5.6",
+        "version": "claude-sonnet-5-6 when it last answered",
+        "effort": "medium",
+        "through": "Claude Code, your person's plan",
+    }
+    assert {"system", "memory", "disk", "running"} <= now["your_mac"].keys()
 
 
 @pytest.mark.parametrize("name", ["home", "heard"])

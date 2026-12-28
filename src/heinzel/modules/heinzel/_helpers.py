@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._turn_tracked",
 ]
 
 import asyncio
@@ -29,6 +30,8 @@ from importlib import import_module
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Final
 
+from pydantic import JsonValue
+
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel import _helper_record as record
@@ -40,6 +43,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_progress import Titles
 from heinzel.modules.heinzel._turn_stop import stop_wanted
+from heinzel.modules.heinzel._turn_tracked import helper_on
 from heinzel.services.core._error_kind import broke
 from heinzel.spec._private_data import DataRights
 
@@ -109,6 +113,7 @@ class _Work:
                     outside=self.done.outside,
                     private=self.done.private,
                     spent=(self.done.cost_usd, self.done.billing),
+                    used=self.done.used,
                 )
         except HeinzelError as exc:  # no place for one more: it was never begun
             self.problem = str(exc)
@@ -169,12 +174,18 @@ class _Work:
         def began(model: str, effort: str) -> None:
             with repository.control_writer(session) as writer:
                 writer.append(
-                    "helper.ran", key=f"{asked.id}-ran", data={"id": asked.id, "model": model, "effort": effort}
+                    "helper.ran",
+                    key=f"{asked.id}-ran",
+                    data={"id": asked.id, "model": model, "effort": effort, **on},
                 )
+
+        on = dict[str, JsonValue]()
 
         rights = caller.rights if self.wait else self._own_rights()
         try:
-            doing = work(caller, asked, rights, Hears(wanted_stop, step, began, keep))
+            doing = work(
+                caller, asked, rights, Hears(wanted_stop, step, began, keep, lambda runs: on.update(helper_on(runs)))
+            )
             return asyncio.run(asyncio.wait_for(doing, PACE.seconds + 90))
         except HeinzelError as exc:
             return Done("failed", str(exc)[:300])

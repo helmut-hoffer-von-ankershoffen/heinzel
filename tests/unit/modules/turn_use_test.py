@@ -43,6 +43,17 @@ def test_each_request_is_written_down_with_whose_it_was():
     assert (meter.cost_usd, meter.billing) == (0.75, "plan")
 
 
+@pytest.mark.parametrize("wrote", [1, 5000])
+def test_the_model_of_a_search_is_never_the_one_that_answered(wrote):
+    """A search runs on a small model of its own, and its page of results is often longer than the answer."""
+    meter = _meter()
+    meter.claude(ClaudeUse("small", 2, output_tokens=wrote), beside=True)
+    assert (meter.used.model, meter.used.output_tokens) == (None, wrote), "nobody has answered yet"
+    meter.claude(ClaudeUse("large", 2, output_tokens=100))
+    meter.claude(ClaudeUse("small", 2, output_tokens=wrote), beside=True)
+    assert (meter.used.model, meter.used.requests, meter.used.output_tokens) == ("large", 3, 100 + 2 * wrote)
+
+
 def test_nothing_is_said_of_a_turn_that_used_nothing_known():
     meter = _meter()
     assert (meter.used, meter.cost_usd, meter.billing) == (None, None, None)

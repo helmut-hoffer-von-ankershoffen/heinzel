@@ -4965,6 +4965,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/turns-compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.
+         * @description Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.
+         */
+        get: operations["heinzel_turns_compare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/undo-change": {
         parameters: {
             query?: never;
@@ -32791,6 +32811,177 @@ export interface components {
             requests: number;
         };
         /**
+         * TurnsAlike
+         * @description The turns of one kind on one model, version and effort.
+         */
+        TurnsAlike: {
+            /**
+             * Access
+             * @description The ways to the AI they went.
+             */
+            access: string[];
+            /**
+             * Asked Again
+             * @description After how many the person asked the same once more.
+             */
+            asked_again: number;
+            /** @description Of these, tokens from the AI's memory. */
+            cached_tokens?: components["schemas"]["Typical"] | null;
+            /**
+             * Calls
+             * @description Tool calls in all.
+             */
+            calls: number;
+            /**
+             * Calls Failed
+             * @description Tool calls that failed or were refused.
+             */
+            calls_failed: number;
+            /** @description Dollars at list prices for one turn, also on a plan. */
+            cost_usd?: components["schemas"]["Typical"] | null;
+            /**
+             * Effort
+             * @description How hard it thought; null when it takes none or nobody recorded it.
+             */
+            effort: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /**
+             * Ended
+             * @description How many ended how: done, stopped, limit, failed, refused.
+             */
+            ended: {
+                [key: string]: number;
+            };
+            /**
+             * Enough
+             * @description Whether these are at least 10; with fewer nothing follows from them.
+             */
+            enough: boolean;
+            /**
+             * First
+             * Format: date-time
+             * @description When the first of them began.
+             */
+            first: string;
+            /** @description How long until the first word was there. */
+            first_word_seconds?: components["schemas"]["Typical"] | null;
+            /**
+             * Hz Versions
+             * @description The versions of hz they ran in.
+             */
+            hz_versions: string[];
+            /** @description Tokens read, also those from the AI's memory. */
+            input_tokens?: components["schemas"]["Typical"] | null;
+            /**
+             * Job
+             * @description The job, by its title, or its id when it is gone.
+             */
+            job?: string | null;
+            /**
+             * Kind
+             * @description An answer in the chat, a run of a job, or the work of a sub-Heinzel.
+             * @enum {string}
+             */
+            kind: "chat" | "job" | "helper";
+            /**
+             * Last
+             * Format: date-time
+             * @description When the last of them began.
+             */
+            last: string;
+            /**
+             * Model
+             * @description The model's name.
+             */
+            model: string;
+            /**
+             * Other Answered
+             * @description How many another model answered than the one that was asked for.
+             */
+            other_answered: number;
+            /** @description Tokens written. */
+            output_tokens?: components["schemas"]["Typical"] | null;
+            /**
+             * Question Changed
+             * @description After how many the person wrote the question anew.
+             */
+            question_changed: number;
+            /**
+             * Refused Cards
+             * @description How many cards the person said no to: those that ask for leave to change, make or read something or to search. A draft that was sent back is none.
+             */
+            refused_cards: number;
+            /** @description How long they took. */
+            seconds?: components["schemas"]["Typical"] | null;
+            /**
+             * Takes Effort
+             * @description False: the model takes no effort.
+             */
+            takes_effort?: boolean | null;
+            /**
+             * Turns
+             * @description How many turns.
+             */
+            turns: number;
+            /**
+             * Undone
+             * @description How many changes the person took back.
+             */
+            undone: number;
+            /**
+             * Version
+             * @description Its exact name; null when it was not recorded.
+             */
+            version: string | null;
+        };
+        /**
+         * TurnsCompared
+         * @description How the turns of a Heinzel went, by model, version and effort.
+         */
+        TurnsCompared: {
+            /**
+             * Groups
+             * @description Those alike together, the most turns first in each kind.
+             */
+            groups: components["schemas"]["TurnsAlike"][];
+            /**
+             * Notes
+             * @description What to bear in mind before comparing them.
+             */
+            notes: string[];
+            /**
+             * Since
+             * Format: date-time
+             * @description From when on hz looked.
+             */
+            since: string;
+            /**
+             * Turns
+             * @description How many turns that were, all together.
+             */
+            turns: number;
+        };
+        /**
+         * Typical
+         * @description One number over many turns.
+         */
+        Typical: {
+            /**
+             * Middle
+             * @description Half of the turns were at or below it.
+             */
+            middle: number;
+            /**
+             * Slow
+             * @description Nine of ten turns were at or below it.
+             */
+            slow: number;
+            /**
+             * Turns
+             * @description How many turns it comes from; the others did not record it.
+             */
+            turns: number;
+        };
+        /**
          * UndoHere
          * @description One Undo button under an answer, after somebody else's words were in this chat (ADR 0220).
          */
@@ -38314,6 +38505,9 @@ export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnSearches = components['schemas']['TurnSearches'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
 export type SchemaTurnUse = components['schemas']['TurnUse'];
+export type SchemaTurnsAlike = components['schemas']['TurnsAlike'];
+export type SchemaTurnsCompared = components['schemas']['TurnsCompared'];
+export type SchemaTypical = components['schemas']['Typical'];
 export type SchemaUndoHere = components['schemas']['UndoHere'];
 export type SchemaUndoOffer = components['schemas']['UndoOffer'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
@@ -46232,6 +46426,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TopicsOf"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_turns_compare: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description How many days back. */
+                days?: number;
+                /** @description Only chat, job or helper; empty: all of them. */
+                kind?: ("chat" | "job" | "helper") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnsCompared"];
                 };
             };
             /** @description Validation Error */

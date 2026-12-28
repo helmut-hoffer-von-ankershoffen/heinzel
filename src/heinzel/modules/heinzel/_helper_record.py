@@ -26,6 +26,7 @@ from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_protocol import SessionRepository
+    from heinzel.modules.heinzel._turn_use import TurnUse
 
 STARTED: Final = "helper.started"
 ENDED: Final = "helper.ended"
@@ -207,6 +208,7 @@ def end(  # noqa: PLR0913 - one record's own fields
     outside: bool = False,
     private: bool = False,
     spent: tuple[float | None, str] = (None, ""),
+    used: "TurnUse | None" = None,
 ) -> None:
     """Write down how a helper ended; only the first end counts."""
     data: dict[str, JsonValue] = {"id": helper, "state": state, "words": words[:300]}
@@ -216,6 +218,8 @@ def end(  # noqa: PLR0913 - one record's own fields
         data["private"] = True
     if spent[0] is not None:
         data |= {"cost_usd": spent[0], "billing": spent[1]}
+    if used is not None:
+        data["used"] = used.model_dump(mode="json")
     with repository.control_writer(session) as writer:
         if answer:
             data["answer"] = answer[:ANSWER]
