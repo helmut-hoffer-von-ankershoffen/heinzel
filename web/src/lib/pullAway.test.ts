@@ -307,7 +307,7 @@ describe("a card on Today", () => {
       pull(words(), 150);
       stop();
       const before = vi.getTimerCount();
-    vi.stubGlobal("matchMedia", () => ({ matches: false })); // a way back would take its time
+      vi.stubGlobal("matchMedia", () => ({ matches: false })); // a way back would take its time
       end();
       for (let turn = 0; turn < 5; turn++) await Promise.resolve();
       expect(vi.getTimerCount()).toBe(before);
