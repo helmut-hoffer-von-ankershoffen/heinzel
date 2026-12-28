@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { attribute, begin, closed, data, forget, isPart, part, sheet } from "./index";
 
 const read = (html: string) => new DOMParser().parseFromString(closed(html), "text/html").body;
@@ -323,6 +323,20 @@ describe("a page as long as it can be holds nothing up", () => {
     data({ big: reading(Array.from({ length: 5000 }, (_, at) => ({ a: `word ${at}`, b: at }))) });
     page('<hz-table data="big"></hz-table>'.repeat(400));
     expect(document.body.lastElementChild?.textContent).toBe("This is too much for one page.");
+  });
+  it("leaves no part of an ordinary page out because the computer is busy", () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+    try {
+      data({ big: reading([{ a: "one", b: 1 }]) });
+      const number = '<hz-number data="big" column="b"></hz-number>';
+      page(`${number.repeat(5)}<hz-choice name="span" label="Span" options="Day, Week" value="Week"></hz-choice>`);
+      expect(document.querySelectorAll("input:checked")).toHaveLength(1);
+      data({ big: reading([{ a: "one", b: 2 }]) });
+      expect(texts("hz-number b")).toEqual(["2", "2", "2", "2", "2"]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 

@@ -41,7 +41,7 @@ _ASKED: Final = timedelta(days=30)
 """No device asked for it for so long: hz stops looking until one asks again."""
 _WEB: Final = re.compile(r"(?:web|ui_browser)(?:_|\Z)")
 _ADDRESS: Final = re.compile(
-    r"\w://|\bwww\.|\S@\S+\.\w|^\s*[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:[/:?#]|\s*$)", re.IGNORECASE
+    r"\w://|\bwww\.|\S@\S+\.\w|(?:^\s*[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:[/:?#]|\s*$))", re.IGNORECASE
 )
 """An address: who is called there hears of it each time, so it waits for the press whatever the tool is called."""
 _A_FILE: Final = re.compile(r"[^/:?#@]+\.(?:txt|csv|md|pdf|json|jpe?g|png|docx?|xlsx?|html?)\s*", re.IGNORECASE)

@@ -168,7 +168,7 @@ export function listed(said: string | null, rows: Rows = EMPTY): Called[] {
 
 /** What stands behind the number in a cell somebody typed, such as € or kg. */
 export const unitIn = (value: Cell): string =>
-  typeof value === "string" && Number.isFinite(numberOf(value)) ? (/[^\d\s.,]+$/.exec(value)?.[0] ?? "") : "";
+  typeof value === "string" && Number.isFinite(numberOf(value)) ? (value.split(/[\d\s.,]/).at(-1) ?? "") : "";
 
 /** Whether a column is one of numbers: of one kind, for “250 g” and “2 heads” have no order and no sum. */
 export const numeric = (cells: readonly Cell[]): boolean => {
