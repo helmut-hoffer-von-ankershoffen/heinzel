@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from pydantic import ValidationError
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel._news_parts import shelf_sign, tell_shelf
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._shared_space import SKILLS, shared_folder
 from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder, away
@@ -125,10 +126,12 @@ class SkillShelf:
             try:
                 db.row_factory = sqlite3.Row
                 db.executescript(_TABLES)
+                before = shelf_sign(db)
                 self._settle(db)
                 db.commit()
                 yield db
                 db.commit()
+                tell_shelf(self.own.parents[2], before, db)
             except sqlite3.Error as exc:
                 msg = f"The list of the skills can't be used: {exc}"
                 raise HeinzelError(msg) from None

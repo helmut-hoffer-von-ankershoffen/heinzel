@@ -31,6 +31,7 @@ from heinzel.modules.heinzel._commands import FLAG, Commands, Known, Turn
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._space_record import YOU, Change
+from heinzel.services.core._heinzel_news import tell as told
 from heinzel.spec._model import BaseModel
 
 HEADS: Final = frozenset({"web"})
@@ -412,6 +413,7 @@ def register_command_operations(module: Module) -> None:
         """Bring back what a shared file was before a change; what is there now is kept as well."""
         _person_only(current)
         _restore(kernel, service, session_id or "", number, folder)
+        told(current.directory.parent, "", "notes")  # a file of the shared folder may be one of them
         return _changes(kernel, service, None, 100)
 
 
