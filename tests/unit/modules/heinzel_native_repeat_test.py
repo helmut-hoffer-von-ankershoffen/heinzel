@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel import HeinzelError, JobInactive
+from heinzel import HeinzelError, JobInactive, OperationLet
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
 from heinzel.modules.heinzel._artifact_models import GivenValue, PageValue, Read
 from heinzel.modules.heinzel._artifact_pages import Word, calls_of, goes_on
@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._native_card import Cards
 from heinzel.modules.heinzel._native_memory import seen_file
 from heinzel.modules.heinzel._native_open import OpenWords, strangers_from
 from heinzel.modules.heinzel._native_operations import DeviceShelf
+from heinzel.modules.heinzel._native_preview import design_of
 from heinzel.modules.heinzel._native_repeat import MAX_THERE, choices_in, going_on, stopped
 from heinzel.modules.heinzel._native_word import wants_it_there
 from tests.unit.modules.heinzel_artifact_page_test import Live
@@ -78,6 +79,42 @@ def test_a_typed_wish_for_a_device_keeps_the_widget_up_to_date(talk):
     assert len(talk.lets()) == 1
     talk.at += timedelta(hours=1)
     assert talk.look()["values"] == 1
+
+
+def test_switched_off_a_widget_reads_nothing_and_goes_on_once_it_is_on_again(talk, monkeypatch):
+    talk.say(WISH, stranger=True, **MAKE, data=[PRS])
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    talk.at += timedelta(hours=1)
+    made = len(talk.calls)
+    assert talk.lets() == []
+    assert isinstance(talk.look(), JobInactive)
+    assert len(talk.calls) == made
+    monkeypatch.delenv("HZ_NATIVE_WIDGETS")
+    assert len(talk.lets()) == 1
+    talk.at += timedelta(hours=1)
+    assert talk.look()["values"] == 1
+
+
+def test_switched_off_no_widget_comes_onto_a_device_but_one_can_be_taken_off(talk, monkeypatch):
+    talk.say(WISH, **MAKE, data=[PRS])
+    artifact = talk.page().artifact
+
+    def put(*, on):
+        with talk.user.local("web-session"):
+            let = next(each for _, each in talk.kernel.lets(OperationLet) if each.name == "put-on-devices")
+            return talk.kernel.invoke(
+                let,
+                session_id=talk.session,
+                artifact_id=artifact.artifact_id,
+                design=design_of(artifact),
+                on=on,
+            )
+
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    with pytest.raises(HeinzelError, match="switched off"):
+        put(on=True)
+    put(on=False)
+    assert "device" not in talk.page().artifact.places
 
 
 @pytest.mark.parametrize(

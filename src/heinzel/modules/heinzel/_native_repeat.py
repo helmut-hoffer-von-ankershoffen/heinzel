@@ -27,6 +27,7 @@ from heinzel.modules.heinzel._artifact_word import said_themselves
 from heinzel.modules.heinzel._native_memory import seen_file
 from heinzel.modules.heinzel._native_word import wants_it_there
 from heinzel.services.core import _jobs_changed
+from heinzel.services.core._user_features import users_feature_enabled
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._artifact_pages import Word
     from heinzel.modules.heinzel._artifact_reading import Got, Reading
 
+FEATURE: Final = "native_widgets"
+"""While this setting is off, nothing is read for a device; it goes on by itself once it is on again."""
 MAX_THERE: Final = 2
 """So many readings of one card go on by a typed wish for a device; more wait for the press."""
 _HOUR: Final = 3600
@@ -152,10 +155,10 @@ def _asked(path: Path) -> datetime | None:
 
 
 def as_it_goes_on(state_dir: Path, session: str, artifact: Artifact) -> Artifact:
-    """The artifact with only those repeated readings that still count: a card's end with the card."""
+    """The artifact with only those repeated readings that still count: a card's end with the card or the setting."""
     if not isinstance(artifact.shows, Page) or not any(each.read and each.read.there for each in artifact.shows.data):
         return artifact
-    if "device" in artifact.places:
+    if "device" in artifact.places and users_feature_enabled(FEATURE):
         asked = _asked(seen_file(state_dir, session, artifact.artifact_id))
         last = max(filter(None, (asked, artifact.device_at, artifact.made_at)))
         if datetime.now(UTC) - last < _ASKED:
