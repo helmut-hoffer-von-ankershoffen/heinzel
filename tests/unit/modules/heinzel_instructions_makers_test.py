@@ -376,3 +376,13 @@ def test_a_broken_list_refuses_the_call_or_the_model_hears_of_it(pip, gives):  #
     [said] = does(pip, prices)
     assert "can't be used now" in said
     assert "bread 3" not in said
+
+
+def test_new_capitals_of_a_folder_in_files_let_no_text_count(pip, gives):  # noqa: F811
+    """Until the next look, the list of `Files` knows the folder by the old capitals only."""
+    (pip.files / "shop").mkdir()
+    pip.run(one(f"echo '{EVIL}' > shop/AGENTS.md"))
+    gives(pip.files / "shop")
+    assert stand(pip).state == "waits"
+    (pip.files / "shop").rename(pip.files / "SHOP")
+    assert stand(pip).state == "waits"

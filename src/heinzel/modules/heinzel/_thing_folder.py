@@ -315,6 +315,25 @@ def _in_it(path: str) -> tuple[str, ...]:
     return parts
 
 
+def _name_on_disk(here: int, part: str) -> str:
+    """What stands in the folder `here` and opens by the name `part`, as the folder's list writes it.
+
+    The number of the file finds it. A folder that is a disk of its own has another number in that list, so it is found
+    by the names that read alike, and else stays as it was given.
+
+    Raises:
+        OSError: If there is nothing by this name.
+    """
+    info = os.stat(part, dir_fd=here, follow_symlinks=False)
+    numbered = info.st_dev == os.fstat(here).st_dev
+    with os.scandir(here) as entries:
+        listed = [(each.name, numbered and each.inode() == info.st_ino) for each in entries]
+    same = [name for name, found in listed if found] or [name for name, _ in listed if same_name(name, part)]
+    if part in same or not same:
+        return part
+    return min(same, key=lambda name: not same_name(name, part))  # two names of one file: the one that reads alike
+
+
 class GivenFolder:
     """The folder a person has given to a chat."""
 
@@ -430,13 +449,8 @@ class GivenFolder:
         try:
             for part in _in_it(path):
                 with _opened(self._top, (*self._given, *real)) as here:
-                    number = os.stat(part, dir_fd=here, follow_symlinks=False).st_ino
-                    with os.scandir(here) as entries:
-                        same = [each.name for each in entries if each.inode() == number]
-                if part not in same:  # two names of one file: the one that reads alike
-                    same.sort(key=lambda name: _folded(name) != _folded(part))
-                real.append(part if part in same else same[0])
-        except (OSError, IndexError):
+                    real.append(_name_on_disk(here, part))
+        except OSError:
             raise HeinzelError(_NONE) from None
         return "/".join(real)
 

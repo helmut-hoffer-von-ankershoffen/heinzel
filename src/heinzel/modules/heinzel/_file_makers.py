@@ -50,18 +50,23 @@ class FileMakers:
     @staticmethod
     def _others(around: "list[tuple[SpaceRecord, str]]", but: int) -> bool:
         """Whether any other list than this one ever noted a Heinzel at the file."""
-        return any(record.names_somebody(path) for at, (record, path) in enumerate(around) if at != but)
+        mine = around[but][0]
+        return any(record.names_somebody(path) for record, path in around if record is not mine)
 
     def watches(self, file: Path) -> bool:
         """Whether hz notes who changes what in a folder around this file, for a Heinzel worked there."""
         return any(record.looked() for record, _ in self._hands.records_around(file))
 
     def _around(self, file: Path) -> "list[tuple[SpaceRecord, str]]":
-        """The lists of the folders around it, each with its place there as the disk writes it, for so a look does.
+        """The lists of the folders around it, each with its place there, as it was named and as the disk writes it.
 
-        The person may have changed the capitals of a folder on the way since they gave it.
+        The person may have changed the capitals of a folder on the way: until the next look a list has the old ones.
         """
-        return [(record, _as_written(record.folder, path)) for record, path in self._hands.records_around(file)]
+        return [
+            (record, spelled)
+            for record, path in self._hands.records_around(file)
+            for spelled in dict.fromkeys((_as_written(record.folder, path), path))
+        ]
 
     def _is_hzs_own(self, file: Path) -> bool:
         shared = shared_folder(self._settings)

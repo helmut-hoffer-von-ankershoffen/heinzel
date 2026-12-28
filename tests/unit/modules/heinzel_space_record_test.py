@@ -314,6 +314,15 @@ def test_who_made_a_file_is_open_where_a_look_did_not_get_to_it(space, monkeypat
     assert space.maker(unseen) == Maker(unsure=True)
 
 
+def test_a_file_hz_can_not_tell_about_counts_as_one_a_heinzel_may_have_changed(space, monkeypatch):
+    (space.folder / "a").write_text("a")
+    space.look()
+    assert not space.names_somebody("a")
+    monkeypatch.setattr(record, "MOST_SEEN", 1)
+    space.look([PIP])
+    assert space.names_somebody("a") != space.names_somebody("list.md")  # the one the look did not get to
+
+
 def test_a_file_that_no_command_could_change_is_its_persons_though_a_look_missed_it(space, monkeypatch):
     (space.folder / "a").write_text("a")
     space.look()
