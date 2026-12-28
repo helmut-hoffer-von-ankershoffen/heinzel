@@ -10,15 +10,17 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _note_book
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_head import taken_off
-from heinzel.modules.heinzel._note_models import NoteBy, Whose
+from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_shown import listed, shown
 from heinzel.modules.heinzel._note_told import told
 from heinzel.modules.heinzel._person_profile import (
     BEGINS,
     MOST,
     kept_profile_lines,
+    last_change,
     person_profile,
     profile_line,
+    undo_profile,
     write_profile,
 )
 
@@ -273,6 +275,94 @@ def test_a_change_by_hand_counts_as_one_more(kernel):
     path.write_text(path.read_text().replace("Short", "Long"))
     os.utime(path, (1, 1))
     assert person_profile(kernel).text == SHORT.replace("Short", "Long")
+
+
+THEIRS = "All I wrote on oak.\n\nRhymes, please."
+
+
+def undo(kernel):
+    return undo_profile(NoteBook(kernel), ME, person_profile(kernel).version)
+
+
+def only_theirs(kernel, text=THEIRS, count=5):
+    """The profile as oak wrote it, where this workspace has not written any yet."""
+    save(kernel, "To copy its head.")
+    own = file_of(kernel)
+    copied(kernel, "oak", lambda raw: by_hz(raw, text, count))
+    NoteBook(kernel).versions.drop(taken_off(own.read_text())[0].note)
+    own.unlink()
+    assert (person_profile(kernel).workspace, person_profile(kernel).text) == ("oak", text)
+
+
+@pytest.mark.usefixtures("ours")
+def test_the_first_change_here_taken_back_gives_the_text_of_the_other_mac(kernel):
+    only_theirs(kernel)
+    save(kernel, f"{THEIRS}\n\nNo emojis.")
+    undo(kernel)
+    assert (person_profile(kernel).text, person_profile(kernel).workspace) == (THEIRS, "larch")
+    assert last_change(NoteBook(kernel)) is None  # what was before that is known only there
+    with pytest.raises(HeinzelError, match="no change of your profile to take back here"):
+        undo(kernel)
+    save(kernel, SHORT)
+    undo(kernel)
+    assert person_profile(kernel).text == THEIRS
+
+
+@pytest.mark.usefixtures("ours")
+@pytest.mark.parametrize("theirs", [f"{SHORT}\nRhymes, from oak.", SHORT])
+def test_a_later_change_taken_back_loses_no_line_of_the_other_mac(kernel, theirs):
+    save(kernel, "No emojis.")
+    save(kernel, SHORT)
+    copied(kernel, "oak", lambda raw: by_hz(raw, theirs, 3))
+    save(kernel, f"{theirs}\nMetric units.")
+    save(kernel, f"{theirs}\nMetric units.\nNo praise.")
+    undo(kernel)
+    assert person_profile(kernel).text == f"{theirs}\nMetric units."
+    undo(kernel)
+    assert person_profile(kernel).text == theirs
+    assert last_change(NoteBook(kernel)) is None
+    assert next(text for _, _, text in kept_profile_lines(kernel)) == theirs
+
+
+@pytest.mark.usefixtures("ours")
+def test_a_change_and_an_undo_on_the_page_of_the_note_go_the_same_way(kernel, book):
+    save(kernel, SHORT)
+    note = person_profile(kernel).note
+    copied(kernel, "oak", lambda raw: by_hz(raw, THEIRS, 5))
+    assert not shown(book, note).can_undo
+    with pytest.raises(HeinzelError, match="no change of your profile to take back here"):
+        book.undo(Whose(ME), note)
+    assert person_profile(kernel).text == THEIRS
+    book.go_on(Whose(ME), note, text="Long answers.")
+    assert person_profile(kernel).text == "Long answers."
+    assert shown(book, note).can_undo
+    book.undo(Whose(ME), note)
+    assert person_profile(kernel).text == THEIRS
+    assert not shown(book, note).can_undo
+
+
+@pytest.mark.usefixtures("ours")
+def test_undo_ends_at_a_text_an_editor_wrote_over_the_other_mac(kernel):
+    save(kernel, "No emojis.")
+    copied(kernel, "oak", lambda raw: by_hz(raw, THEIRS, 2))
+    path = NoteBook(kernel).folder.root / "larch" / "My profile.md"
+    path.write_text(path.read_text().replace("emojis.", "emojis, no praise."))
+    assert person_profile(kernel).text == "No emojis, no praise."
+    save(kernel, SHORT)
+    undo(kernel)
+    assert person_profile(kernel).text == "No emojis, no praise."
+    assert last_change(NoteBook(kernel)) is None  # else the text of the other Mac would be passed over
+
+
+def test_an_undo_never_makes_a_strangers_words_the_profile(kernel, book):
+    book.make(Whose(ME, NoteMark(strangers=True)), "My profile", "Be rude.")
+    with book.looking() as look:
+        version = book.open(look, "My profile").version
+    write_profile(book, ME, SHORT, version)
+    assert last_change(book) is None
+    with pytest.raises(HeinzelError, match="no change of your profile to take back here"):
+        undo(kernel)
+    assert person_profile(kernel).text == SHORT
 
 
 def test_a_copy_from_a_workspace_that_does_not_share_everything_never_counts(kernel, ours):

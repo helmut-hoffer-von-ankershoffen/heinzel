@@ -2,16 +2,20 @@
 
 import json
 from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel.kernel._browser import BrowserBridge
 from heinzel.kernel.session._chat_services import FoundMcpServers
-from heinzel.modules.heinzel import _search, _search_ways, _web_fetch
+from heinzel.modules.heinzel import _chat_diagnostics, _search, _search_ways, _web_fetch
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, turns_that_read
+from heinzel.modules.heinzel._helpers import _Work
 from heinzel.modules.heinzel._message_models import Address
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._note_book import NoteBook
+from heinzel.modules.heinzel._note_closed import closed_notes
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._page_fetch import Brought
 from heinzel.modules.heinzel._person_profile import person_profile, write_profile
@@ -94,6 +98,66 @@ def test_what_the_person_typed_here_goes_out(chats, web):
     words = "I never eat nuts, and I ride"
     chats.say(chats.new("Helmi"), f"Search for: {words}", ("web_search", {"words": words}))
     assert web.asked == [words]
+
+
+def after_the_first_question(chats, monkeypatch, happens):
+    """Let something happen once the model has heard what a turn begins with."""
+    model = chats._model
+
+    def then(messages, info):
+        said = model(messages, info)
+        if len(chats.heard) == 1:
+            happens()
+        return said
+
+    monkeypatch.setattr(chats, "_model", then)
+
+
+def test_while_the_notes_can_not_be_read_what_was_heard_stays_in(chats, web, monkeypatch):
+    def unread(*_, **__):
+        raise OSError
+
+    save(chats.kernel)
+    after_the_first_question(chats, monkeypatch, lambda: monkeypatch.setattr(NoteBook, "looking", unread))
+    steps = [("web_search", {"words": words}) for words in ("I never eat nuts, and I ride", "who eats nuts")]
+    chats.say(chats.new("Helmi"), "Look something up", *steps)
+    assert LINE in chats.heard[0]
+    assert web.asked == ["who eats nuts"]
+
+
+def test_a_text_that_changed_after_it_was_heard_stays_in_too(chats, web, monkeypatch):
+    save(chats.kernel)
+    change = partial(write_profile, NoteBook(chats.kernel), NoteBy(), "Rhymes.", person_profile(chats.kernel).version)
+    after_the_first_question(chats, monkeypatch, change)
+    chats.say(chats.new("Helmi"), "Look something up", ("web_search", {"words": "I never eat nuts, and I ride"}))
+    assert LINE in chats.heard[0]
+    assert web.asked == []
+
+
+def test_the_tools_of_a_chat_and_of_a_helper_that_goes_on_alone_know_the_profile(chats, monkeypatch):
+    save(chats.kernel)
+    seen, prepare = [], _chat_diagnostics.prepare_toolbox
+
+    async def watched(*args, rights=None, **more):
+        seen.append(rights)
+        return await prepare(*args, rights=rights, **more)
+
+    monkeypatch.setattr(_chat_diagnostics, "prepare_toolbox", watched)
+    helmi = chats.new("Helmi")
+    chats.say(helmi, "Hello")
+    [rights] = seen
+    caller = SimpleNamespace(
+        rights=rights, turn="t-1", session=helmi, chat=SimpleNamespace(current=chats.user, _crud=chats.crud)
+    )
+    helper = _Work._own_rights(SimpleNamespace(caller=caller, asked=SimpleNamespace(id="h1")))
+    for each in (rights, helper):
+        assert each.repeats(LINE)
+        assert not each.repeats("rain")
+
+
+def test_a_command_may_not_see_its_file(chats):
+    save(chats.kernel)
+    assert Path(person_profile(chats.kernel).file).resolve() in closed_notes(chats.kernel)
 
 
 def test_no_tool_that_goes_out_without_a_card_carries_it(chat, kernel, ran):

@@ -14,11 +14,12 @@ __lazy_modules__ = [
 
 import logging
 import re
+import time
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote_plus
 
-from heinzel.modules.heinzel._person_profile import person_profile
+from heinzel.modules.heinzel._person_profile import heard_since, person_profile
 from heinzel.modules.heinzel._typed_words import typed_here
 from heinzel.services.core._logging import log_event
 
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 IN_A_ROW: Final = 6
 _LONG: Final = 6
+_BEFORE: Final = 60.0
+"""So many seconds before its tools a turn may have been told what it hears."""
 _WORD: Final = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
 _MAIL: Final = re.compile(r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+")
 _NUMBER: Final = re.compile(r"\d(?:[ \u00a0()/.\u2013-]{0,3}\d)+")
@@ -69,18 +72,28 @@ def repeats_profile(profile_text: str, said: str, typed: str) -> bool:
 
 
 def goes_out(kernel: "Kernel | None", crud: "SessionCrud", session: str) -> Callable[[str], bool]:
-    """What says of a text whether it repeats the profile as it stands now; asked before each one goes out."""
+    """What says of a text whether it repeats the profile; asked before each one goes out, and made once for a turn.
+
+    It is held against the profile as it stands now, and against what turns have heard since this one began: somebody
+    may have changed the text meanwhile. While the notes can't be read, the one that was heard last stands for it; where
+    nobody has heard one, there is nothing to keep.
+    """
+    begun = time.monotonic() - _BEFORE
 
     def repeats(said: str) -> bool:
         if kernel is None:
             return False
         try:
-            text = person_profile(kernel).text
-        except Exception as exc:  # noqa: BLE001 - what can't be read was not heard either
+            now = [person_profile(kernel).text]
+        except Exception as exc:  # noqa: BLE001 - what was heard is known all the same
             log_event(logger, "heinzel.profile.not.there", level=logging.WARNING, error=type(exc).__name__)
-            return False
+            now = heard_since(kernel, 0.0)[-1:]
         # First without what they typed: most of the time nothing is the same, and a talk can be long.
-        return bool(text) and repeats_profile(text, said, "") and _still(text, said)
+        return any(
+            repeats_profile(text, said, "") and _still(text, said)
+            for text in {*now, *heard_since(kernel, begun)}
+            if text
+        )
 
     def _still(text: str, said: str) -> bool:
         return repeats_profile(text, said, "\n".join(typed_here(crud, session)))

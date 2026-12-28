@@ -17,7 +17,9 @@ __lazy_modules__ = [
 
 import logging
 import re
+import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
@@ -58,6 +60,9 @@ _HOW: Final = (
 _NOT_ALL: Final = (
     "(That is not all of it: the rest is too long to be heard, and your person sees that on the page of their profile.)"
 )
+_HEARD: Final[dict[str, dict[str, float]]] = {}
+"""The texts that turns of this process heard, by the hz they are in, each with the moment it was heard last."""
+_REMEMBERED: Final = 50
 _BETWEEN: Final = re.compile(r"\n[ \t]*\n")
 
 
@@ -158,7 +163,24 @@ def profile_line(kernel: "Kernel | None") -> str | None:
     except Exception as exc:  # noqa: BLE001 - no answer may ever stop for it, and the log says why
         log_event(logger, "heinzel.profile.not.there", level=logging.WARNING, error=broke(exc))
         return None
-    return _line(text) if text else None
+    if not text:
+        return None
+    _remember(kernel, text)
+    return _line(text)
+
+
+def _remember(kernel: "Kernel", text: str) -> None:
+    heard = _HEARD.setdefault(str(kernel.settings.state_dir), {})
+    heard.pop(text, None)  # the newest stands last
+    heard[text] = time.monotonic()
+    for old in list(heard)[:-_REMEMBERED]:
+        heard.pop(old, None)
+
+
+def heard_since(kernel: "Kernel", moment: float) -> list[str]:
+    """The texts that turns have heard here since that moment (`time.monotonic`), the newest last."""
+    heard = _HEARD.get(str(kernel.settings.state_dir), {})
+    return [text for text, at in list(heard.items()) if at >= moment]
 
 
 def kept_profile_lines(kernel: "Kernel") -> Iterator[tuple[str, datetime, str]]:
@@ -247,13 +269,18 @@ class LastChange:
     """The text as it was before it; empty when there was none."""
 
 
-def last_change(book: NoteBook) -> LastChange | None:
-    """The last one that is not taken back yet; None for the text of an editor or of another Mac."""
-    with book.looking() as look:
+def last_change(book: NoteBook, have: "Look | None" = None) -> LastChange | None:
+    """The last one that is not taken back yet.
+
+    None for the text of an editor or of another Mac, also once that one stands here again, and where a stranger's words
+    were before it: they never counted. `have`: the look its caller has already.
+    """
+    with book.looking() if have is None else nullcontext(have) as look:
         found, own = standing(book, look), own_profile(book, look)
     if own is None or not found or found[0].note.id != own.note.id or by_hand(own.head, own.text):
         return None
-    if not (stands := still_standing(book.versions.all(own.note.note))):
+    stands = still_standing(book.versions.all(own.note.note))
+    if not stands or stands[-1].found or (len(stands) > 1 and stands[-2].mark.strangers):
         return None
     return LastChange(stands[-1].number, stands[-1].by, stands[-2].text.strip() if len(stands) > 1 else "")
 
@@ -278,6 +305,7 @@ __all__ = [
     "LastChange",
     "PersonProfile",
     "beside_it",
+    "heard_since",
     "kept_profile_lines",
     "last_change",
     "own_profile",

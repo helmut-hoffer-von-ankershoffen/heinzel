@@ -11,6 +11,7 @@ from heinzel.modules.heinzel._person_profile import BEGINS, MOST, person_profile
 from heinzel.modules.heinzel._profile_ask import answer_profile, open_profile_asks
 from heinzel.modules.heinzel._profile_talk import is_typed, word_for_word
 from heinzel.modules.heinzel._told_note import hold, schema
+from tests.unit.modules import heinzel_person_profile_test
 from tests.unit.modules.heinzel_note_tools_test import Chats
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -100,6 +101,58 @@ def test_undo_of_what_was_not_written_in_this_chat_is_a_card(chats, book):
     [ask] = asks(chats, sunday)
     assert ask.profile is not None
     assert (ask.profile.before, ask.profile.after) == ("Short answers.", "")
+
+
+ours, THEIRS = heinzel_person_profile_test.ours, heinzel_person_profile_test.THEIRS
+
+
+@pytest.mark.usefixtures("ours")
+def test_undo_of_the_first_change_here_gives_the_text_of_the_other_mac(chats):
+    heinzel_person_profile_test.called(chats.kernel, "larch")
+    heinzel_person_profile_test.only_theirs(chats.kernel)
+    helmi, sunday = chats.new("Helmi"), chats.new("Sunday")
+    chats.say(helmi, ASKED, add("Short answers."))
+    assert text(chats) == f"{THEIRS}\n\nShort answers."
+    chats.say(sunday, "undo", UNDO)
+    [ask] = asks(chats, sunday)
+    assert ask.profile is not None
+    assert ask.profile.after == THEIRS
+    said = chats.say(helmi, "undo", UNDO)
+    assert said.startswith("[Your profile](/profile) is again as it was")
+    assert text(chats) == THEIRS
+    chats.say(helmi, "undo that, too", UNDO)
+    assert "no change to take back" in chats.back[0]["refused"]
+    assert text(chats) == THEIRS
+
+
+@pytest.mark.usefixtures("ours")
+def test_undo_of_a_later_change_here_and_the_press_on_its_card_lose_nothing(chats, book):
+    kernel = chats.kernel
+    heinzel_person_profile_test.called(kernel, "larch")
+    write_profile(NoteBook(kernel), NoteBy(), "No emojis.", "")
+    heinzel_person_profile_test.copied(kernel, "oak", lambda raw: heinzel_person_profile_test.by_hz(raw, THEIRS, 4))
+    helmi, sunday = chats.new("Helmi"), chats.new("Sunday")
+    chats.say(helmi, ASKED, add("Short answers."))
+    chats.say(sunday, "undo", UNDO)
+    press(chats, sunday)
+    assert text(chats) == THEIRS
+
+
+def test_while_the_switch_is_off_the_line_says_that_nobody_goes_by_it(chats, monkeypatch):
+    monkeypatch.setenv("HZ_HEINZEL_PROFILE", "false")
+    helmi = chats.new("Helmi")
+    said = chats.say(helmi, ASKED, add("Short answers."))
+    assert "to take it back. Its switch is off, so no Heinzel goes by it now." in said
+    said = chats.say(helmi, "Merk dir bitte, dass ich Reime mag, und zwar immer.", add("Reime.", "dass ich Reime mag"))
+    assert "Sein Schalter ist aus, deshalb richtet sich gerade kein Heinzel danach." in said
+
+
+def test_the_heinzel_words_the_line_and_the_answer_shows_it(chats):
+    """hz checks that the person typed the piece it names; what it makes of that counts, and stands above the answer."""
+    helmi = chats.new("Helmi")
+    said = chats.say(helmi, ASKED, add("At most three sentences."))
+    assert "for all Heinzels: “At most three sentences”." in said
+    assert text(chats) == "At most three sentences."
 
 
 def test_a_piece_nobody_typed_is_a_card_and_the_press_writes_exactly_that(chats):

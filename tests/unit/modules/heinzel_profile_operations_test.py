@@ -13,6 +13,8 @@ from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, Profiles
 from heinzel.modules.heinzel._person_profile import MOST
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from tests.unit.modules.heinzel_between_notes_test import with_notes
+from tests.unit.modules.heinzel_between_support import Two, invoke, two  # noqa: F401 - the fixture
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -80,6 +82,26 @@ def test_a_person_writes_it_sees_it_and_takes_it_back(through):
     with pytest.raises(HeinzelError, match="in the meantime"):
         through("save", text="Over it", version=second.version)
     assert through().text == "Short answers."
+
+
+def test_undo_on_one_mac_loses_nothing_that_another_wrote(two: Two):  # noqa: F811
+    with_notes(two)
+    two.connect()
+    invoke(two.larch, "person-profile-save", text="All I wrote on larch.")
+    two.rounds()
+    seen = invoke(two.birch, "person-profile")
+    assert (seen.text, seen.undo) == ("All I wrote on larch.", False)
+    both = "All I wrote on larch.\nAnd on birch."
+    seen = invoke(two.birch, "person-profile-save", text=both, version=seen.version)
+    assert seen.undo
+    seen = invoke(two.birch, "person-profile-undo", version=seen.version)
+    assert (seen.text, seen.undo) == ("All I wrote on larch.", False)
+    two.rounds()
+    there = invoke(two.larch, "person-profile")
+    assert there.text == "All I wrote on larch."
+    # and a later one, on the Mac that has a text of its own already
+    there = invoke(two.larch, "person-profile-save", text="Short.", version=there.version)
+    assert invoke(two.larch, "person-profile-undo", version=there.version).text == "All I wrote on larch."
 
 
 def test_too_long_is_refused_with_a_number(through):

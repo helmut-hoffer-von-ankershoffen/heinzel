@@ -151,13 +151,19 @@ the person corrects by hand is what the Heinzels read next.
     itself, when another Heinzel writes to it, and as a helper. It hears it once, and again after it changed. The words
     count as the person's own wishes: they give no right, and what the person says in a chat goes before them. At
     night a Heinzel does not hear it. The setting “Heinzels go by my profile” stops it for all, and keeps the text.
-27. **It is private.** Whoever finds, reads, lists or links notes does not come upon it, no other workspace hears it, and
-    a line with a password or a key in it is left out for the AI. What a Heinzel sends out must not repeat it: a search,
-    a page it opens, a message to another workspace or to a stranger. hz refuses that call and tells the Heinzel why; no
-    question goes to the person.
-28. **A Heinzel writes there only what its person said**, in their words, in the answer to that message. Everything else
-    is a question to the person with the text before and after: words the Heinzel chose, a line that goes, anything after
-    it read something of a stranger, and every job. What it wrote by itself it can take back; the rest only the person.
+27. **It is private.** A Heinzel that finds, reads, lists or links notes does not come upon it, and what looks like a
+    password or a key in it is left out for the AI. The person's other Macs that share everything with this one hear it,
+    and there the text that was written last counts; no other workspace does. What a Heinzel sends out must not repeat
+    it: a search, a page it opens, a tool that runs without a question, a message to a workspace that does not share
+    everything. hz refuses that call and tells the Heinzel why; no question goes to the person.
+28. **A Heinzel changes it only for what its person typed**, in the answer to that message. It names the piece they typed,
+    and hz looks that up letter for letter in this chat, outside quotes and code. Found, the change counts at once, also
+    one that takes a line out. The Heinzel words the line; hz does not check that it says the same, but shows it above
+    the answer, and “undo” takes it back. If hz does not find the piece, a card asks the person, with the text before
+    and after. In a chat with a stranger's words or private data, only a line that stands word for word in what they
+    typed counts at once; all else is a card. A job, a helper, the night and a turn that a message woke can't change it.
+    Undo gives exactly the text before, also one that another Mac wrote: hz keeps that when a text takes its place. It
+    goes back no further than to a text of another Mac or an editor, for what stood before that is not known here.
 29. **What single Heinzels know stays on their pages** (point 24). The page “My profile” shows those lines, and the person
     ticks what all shall know. It also offers the text of a `CLAUDE.md` or `AGENTS.md` in their home folder, read only
     when they press for it and saved only when they save.

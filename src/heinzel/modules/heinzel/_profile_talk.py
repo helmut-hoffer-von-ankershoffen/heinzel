@@ -1,9 +1,9 @@
 """The profile of the person, changed by what they say in a chat (ADR 0218).
 
 It goes into every answer of every Heinzel. So the Heinzel names the piece its person typed, and hz looks that up,
-letter for letter, in its own records of this chat. Found, and nobody else's words in the turn: it counts at once, with
-a line above the answer. With a stranger's words or private data in the turn, at once only what the person typed word
-for word; all else stands on a card with before and after.
+letter for letter, in its own records of this chat. Found, and nobody else's words in the turn: what the Heinzel makes
+of it counts at once, with a line above the answer that shows it. With a stranger's words or private data in the turn,
+at once only what the person typed word for word; all else stands on a card with before and after.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -67,6 +67,12 @@ _LINES: Final[Mapping[str, tuple[str, str, str]]] = {
         "Aus [deinem Profil]({page}) genommen, für alle Heinzel: „{line}“. Sag „rückgängig“, um es zurückzuholen.",
         "[Dein Profil]({page}) ist wieder, wie es vor der letzten Änderung war.",
     ),
+}
+
+
+_OFF: Final[Mapping[str, str]] = {
+    "": "Its switch is off, so no Heinzel goes by it now.",
+    "German": "Sein Schalter ist aus, deshalb richtet sich gerade kein Heinzel danach.",
 }
 
 
@@ -207,11 +213,14 @@ class ProfileTalk:
         return {"not_done_yet": f"{because}, so it stands on a card right below your answer. {how}"}
 
     def _done(self, which: int, line: str) -> "dict[str, JsonValue]":
-        self.saw = person_profile(self.book.kernel).version
+        now = person_profile(self.book.kernel)
+        self.saw = now.version
         line = line if len(line) <= _QUOTED else f"{line[: _QUOTED - 2].rstrip()} …"
         said = _LINES.get(self.language(), _LINES[""])[which].format(
             page=PAGE, line=unmarked(re.sub(r"^(?:[-*+]|#{1,6})\s+", "", line)).rstrip(".")
         )
+        if not now.on:
+            said = f"{said} {_OFF.get(self.language(), _OFF[''])}"
         self._did.append(said)
         return {"hz_says": said, "done": SAID_FOR_GOOD}
 

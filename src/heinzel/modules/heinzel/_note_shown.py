@@ -156,9 +156,18 @@ def _whole(book: "NoteBook", look: "Look", opened: "Open", number: int | None, *
         linked_from=[_link(each) for each in back],
         versions=[each.seen() for each in reversed(kept)],
         sections=in_parts(text) if note.about not in {"", PERSON} else [],
-        can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text),
+        can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text) and _takes_back(book, look, note),
         shown=number,
     )
+
+
+def _takes_back(book: "NoteBook", look: "Look", note: "Indexed") -> bool:
+    """Whether its last change can be taken back here; that of the profile may be one of another Mac."""
+    if note.about != PERSON:
+        return True
+    from heinzel.modules.heinzel._person_profile import last_change  # noqa: PLC0415 - only for this one note
+
+    return last_change(book, look) is not None
 
 
 def _deleted(link: "Leads", gone: "Mapping[str, datetime]") -> "datetime | None":
