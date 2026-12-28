@@ -366,4 +366,12 @@ def _seen(path: str) -> bool:
     )
 
 
-__all__ = ["TRASH", "Contents", "SkillFolder", "from_place", "given", "unpacked"]
+def away(place: Path) -> None:
+    """Remove a file, a link or a folder with all in it."""
+    if place.is_symlink() or place.is_file():
+        place.unlink()
+    else:
+        shutil.rmtree(place, ignore_errors=True)
+
+
+__all__ = ["TRASH", "Contents", "SkillFolder", "away", "from_place", "given", "unpacked"]
