@@ -7,10 +7,10 @@ import type { SchemaAccessOption } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useConfig, useInfo } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { timeOfDay } from "@/lib/dayTime";
 import { dollars, type Limits, limitsIn } from "./aiLimits";
-import { Switch } from "./SettingControls";
 import {
   actOnSharedKey,
   onDay,
