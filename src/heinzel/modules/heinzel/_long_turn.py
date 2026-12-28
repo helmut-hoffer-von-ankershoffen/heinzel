@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._call_id",
     "heinzel.modules.heinzel._plugin_turn",
     "heinzel.modules.heinzel._reply_shown",
+    "heinzel.modules.heinzel._turn_done",
 ]
 
 import asyncio
@@ -42,10 +43,11 @@ from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard, TurnNoLongerHo
 from heinzel.modules.heinzel._reply_shown import ReplyShown
 from heinzel.modules.heinzel._side_by_side import ALONE, Group
 from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
+from heinzel.modules.heinzel._turn_done import UNNAMED, in_words, quoted
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
 from heinzel.modules.heinzel._turn_talk import Prompt
-from heinzel.modules.heinzel._turn_words import STATUS, Step, TurnEnding, closing_text, reason_of, unknown_text
+from heinzel.modules.heinzel._turn_words import STATUS, Step, TurnEnding, closing_text, plain, reason_of, unknown_text
 
 _PROVIDER = frozenset(
     {
@@ -267,6 +269,17 @@ def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
     return next((hook.text for hook in capabilities if isinstance(hook, ReplyShown)), "")
 
 
+def _made(names: Mapping[str, list[str]], said: str) -> str:
+    """What the finished steps made, as far as an answer that was cut off has not `said` it; empty when it has."""
+    left = {
+        tool: [quoted(name) for name in those if name.rpartition("/")[2] not in said]
+        for tool, those in names.items()
+        if tool not in UNNAMED
+    }
+    lines = [f"- {plain(tool, done=True)}: {in_words(those)}" for tool, those in left.items() if those]
+    return "\n".join(["Done before it ended:", "", *lines]) if lines else ""
+
+
 def answer_text(  # noqa: PLR0913 - how the turn ended, and what it did
     turn: LongTurn,
     pace: TurnPace,
@@ -278,7 +291,7 @@ def answer_text(  # noqa: PLR0913 - how the turn ended, and what it did
 ) -> str:
     """The text of the reply: the model's, what it had written when it was stopped, or hz's own.
 
-    A change that began and never came back is named in every one of them.
+    A change that began and never came back is named in every one of them, and what was made in all but the model's own.
     """
     unknown = unknown_text(work.writing())
     outcome = turn.outcome
@@ -288,4 +301,5 @@ def answer_text(  # noqa: PLR0913 - how the turn ended, and what it did
         return f"{text}\n\n{closing}" if text else closing
     if not text:
         return closing_text(turn.ending or "provider", pace, steps, turn.problem, unknown, names=names)
-    return f"{text}\n\n{unknown}" if unknown else text
+    made = _made(names or {}, text) if outcome is None else ""
+    return "\n\n".join(filter(None, [text, made, unknown]))
