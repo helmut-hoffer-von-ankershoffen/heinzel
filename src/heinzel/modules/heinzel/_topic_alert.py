@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._alerts",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -22,6 +23,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._durable_state import load
 from heinzel.services.core._private_control import private_write
 from heinzel.spec._model import BaseModel
@@ -55,7 +57,7 @@ def alert_line(session: str, topic: str, language: str, right: "AlertRight | Non
     begun, over, awake, waits = _LINES.get(language, _LINES[""])
     if right is None:
         return over.format(topic=topic)
-    until = f"{right.awake_until.astimezone():%H:%M}" if right.awake_until is not None else ""
+    until = f"{theirs(right.awake_until):%H:%M}" if right.awake_until is not None else ""
     when = "" if right.at_night else awake.format(until=until) if until else waits
     return begun.format(topic=topic, session=session, when=when)
 

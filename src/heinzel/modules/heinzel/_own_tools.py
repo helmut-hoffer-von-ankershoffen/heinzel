@@ -60,7 +60,7 @@ from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._two_places import on_the_clock, person_zone
+from heinzel.modules.heinzel._two_places import on_the_clock, person_zone, theirs
 from heinzel.services.core import _jobs_changed
 from heinzel.spec._model import BaseModel
 
@@ -750,7 +750,7 @@ class OwnTools:
                     self._repeats()
                 waits = wake.line if self._hears_all else _LEFT_OUT
                 lines.append(f"- On a card, it waits for your person's yes and does not count yet: {waits}")
-        head = f"It is {datetime.now().astimezone():%Y-%m-%d %H:%M}."
+        head = f"It is {theirs(datetime.now(UTC)):%Y-%m-%d %H:%M}."
         if not lines:
             return f"{head} Your own schedule is empty."
         return "\n".join([head, *lines, f"This woke you {times.today} times today; {A_DAY} times a day is the most."])

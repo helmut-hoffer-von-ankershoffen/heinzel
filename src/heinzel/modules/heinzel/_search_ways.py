@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._search_count",
     "heinzel.modules.heinzel._search_journal",
     "heinzel.modules.heinzel._search_words",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._web_count",
 ]
 
@@ -43,6 +44,7 @@ from heinzel.modules.heinzel._search_source import (
     can_search,
 )
 from heinzel.modules.heinzel._search_words import not_theirs, only_theirs, tells, typed_by
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.modules.heinzel._web_count import count_of
 
 if TYPE_CHECKING:
@@ -212,17 +214,17 @@ def tells_now(crud: "SessionCrud", session: str, words: str) -> bool:
     """Whether these words wait on a card though the person reads along: all of them, if the person wants that."""
     if Config.load(Path.home()).settings(HeinzelSettings, "heinzel").searches_ask_first:
         return True
-    return tells(words, partial(typed_by, crud, session), datetime.now(UTC).astimezone().date())
+    return tells(words, partial(typed_by, crud, session), theirs(datetime.now(UTC)).date())
 
 
 def theirs_now(crud: "SessionCrud", session: str, words: str) -> bool:
     """Whether a search for these words is the person's own, so that its pages open without a card."""
-    return only_theirs(words, partial(typed_by, crud, session), datetime.now(UTC).astimezone().date())
+    return only_theirs(words, partial(typed_by, crud, session), theirs(datetime.now(UTC)).date())
 
 
 def others_now(crud: "SessionCrud", session: str, words: str) -> list[str]:
     """The words of a search that are not the person's own, so that the model can leave them out."""
-    return not_theirs(words, partial(typed_by, crud, session), datetime.now(UTC).astimezone().date())
+    return not_theirs(words, partial(typed_by, crud, session), theirs(datetime.now(UTC)).date())
 
 
 def month_max() -> int:

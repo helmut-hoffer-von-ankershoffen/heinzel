@@ -13,7 +13,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_stop",
-    "heinzel.modules.heinzel._turn_talk",
     "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._unanswered",

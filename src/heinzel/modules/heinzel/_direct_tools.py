@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_mark",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_words",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._waiting_texts",
 ]
 
@@ -46,6 +47,7 @@ from heinzel.modules.heinzel._tool_search import STEP, places_of
 from heinzel.modules.heinzel._turn_mark import heard
 from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_words import activity_name
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.modules.heinzel._waiting_texts import REPLIES, WaitingTexts
 from heinzel.services.session._data_guard import DRAFTS, kinds_behind
 from heinzel.services.session._guessed import GUESSED, SAYS, SCHEMA, Heard, calling_with, hearing, with_guesses
@@ -434,7 +436,7 @@ def turn_toolbox(  # noqa: PLR0913 - whose turn it is, and what it may use
 
 
 def _became(card: Card) -> str:
-    at = f" ({card.decided.astimezone():%Y-%m-%d %H:%M})" if card.decided is not None else ""
+    at = f" ({theirs(card.decided):%Y-%m-%d %H:%M})" if card.decided is not None else ""
     return f"- {card.what}: {card.why.rstrip('.') or _BECAME[card.state]}{at}"
 
 

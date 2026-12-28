@@ -150,6 +150,7 @@ src = [
     "src/heinzel/modules/system/credential/**",
     "src/heinzel/modules/system/directory/**",
     "src/heinzel/modules/system/doctor/**",
+    "src/heinzel/modules/system/place/**",
     "src/heinzel/modules/system/prerequisite/**",
     "src/heinzel/modules/system/state/**",
     "src/heinzel/modules/system/write/**",

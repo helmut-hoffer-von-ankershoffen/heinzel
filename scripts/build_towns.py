@@ -6,8 +6,10 @@ download.geonames.org/export/dump has them (CC BY 4.0). It fetches nothing itsel
 `cities15000.txt` then.
 """
 
-# Project-bound: runs in the project environment (`uv run python`) because it writes a file of this checkout, and
-# `system_place_test.py` calls it; it needs nothing but the standard library.
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 
 import lzma
 import sys

@@ -36,6 +36,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._turn_mark",
     "heinzel.modules.heinzel._turn_words",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -107,6 +108,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._turn_mark import repeated
 from heinzel.modules.heinzel._turn_words import reason_of
+from heinzel.modules.heinzel._two_places import by_whose_clock
 from heinzel.services.core import _jobs_changed
 
 if TYPE_CHECKING:
@@ -589,7 +591,7 @@ class JobTools:
             wish = OtherChange(name=self._name(), job=before.job_id, state=_STATE[change.paused], until=change.until)
             return self._card(wish, different(before, job), None, itself=True)
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
-        runs = when_in_words(job.when)
+        runs = by_whose_clock(when_in_words(job.when))
         said = f"{runs[:1].upper()}{runs[1:]}" if job.when != before.when else ""
         return f"{self._waits('Your job is', said)} It would run {runs}. {_ANEW}"
 
@@ -614,7 +616,7 @@ class JobTools:
         if (other := ask.other) is None:  # a question about another one always says about whom
             return _CARD
         # Its title and its own way to write its name may be a stranger's words, so this chat hears only its own.
-        stands = f" The job would run {when_in_words(other.job.when)}. {_ONTO}" if other.job else ""
+        stands = f" The job would run {by_whose_clock(when_in_words(other.job.when))}. {_ONTO}" if other.job else ""
         head = f"The change of {change.name} stands on a card right below your answer.{stands}"
         return f"{head} {one_press(would(change.name, ask, other))}"
 
@@ -734,7 +736,7 @@ class JobTools:
         job, access = timeless(job), Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)
-        holds = f"The card says: {new.name}, “{job.title}” runs {when_in_words(when)}. {_ANEW}"
+        holds = f"The card says: {new.name}, “{job.title}” runs {by_whose_clock(when_in_words(when))}. {_ANEW}"
         return f"{self._ask(asked, access, new.why, new.needs())} {holds}"
 
     def _ask_access(self, more: _AskAccess) -> str:
@@ -794,7 +796,7 @@ class JobTools:
         return {
             "job": job.job.model_dump(mode="json"),
             "state": "paused" if job.paused else "on",
-            "when": when_in_words(job.job.when),
+            "when": by_whose_clock(when_in_words(job.job.when)),
             "next_run": due.astimezone().isoformat(timespec="minutes") if due is not None else None,
             "last_run": last.model_dump(mode="json", include={"outcome", "meant_for", "reason"}) if last else None,
         }

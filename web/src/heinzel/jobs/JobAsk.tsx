@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
+import { WhoseClock } from "@/place/WhoseClock";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
@@ -79,6 +80,7 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
           before={was && changed.length > 0 ? words(was) : null}
         />
       ))}
+      {shown.some(({ part }) => part === "when") && <WhoseClock />}
       <SkillNeeds skill={job.skill} />
       {changed.length > 0 && changed.length < PARTS.length && (
         <p className="text-muted-foreground">{t("jobs.other.rest")}</p>

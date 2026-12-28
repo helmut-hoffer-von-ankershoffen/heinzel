@@ -1,6 +1,6 @@
 """The exact words about two places and two clocks, and whose clock a time is on (ADR 0251)."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -8,13 +8,18 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _two_places
-from heinzel.modules.heinzel._crew_words import until_when
+from heinzel.modules.heinzel._crew_words import past, until_when
 from heinzel.modules.heinzel._job_times import here_and_now
-from heinzel.modules.heinzel._own_models import OwnWhen
-from heinzel.modules.heinzel._own_times import moment_of, when_of
+from heinzel.modules.heinzel._own_models import OwnPause, OwnWhen
+from heinzel.modules.heinzel._own_times import moment_of, pause_of, when_of
 from heinzel.modules.heinzel._own_tools import moment
+from heinzel.modules.heinzel._said_changes import day_or_time, soon
+from heinzel.modules.heinzel._said_language import times
+from heinzel.modules.heinzel._transcript_tools import _moment
+from heinzel.modules.heinzel._turn_talk import moment_said
 from heinzel.modules.heinzel._two_places import (
     answering,
+    by_whose_clock,
     clock_of,
     line_of,
     places_line,
@@ -205,3 +210,49 @@ def test_a_message_that_waited_hears_the_time_on_its_own_clock() -> None:
     assert here_and_now().endswith(" at the workspace.")
     with answering(desk(Known(LISBON, MADRID)), {}, NOW):
         assert here_and_now() == f"It is {datetime.now(LISBON):%A, %Y-%m-%d, %H:%M} on your person's own clock."
+
+
+def test_a_day_that_is_left_out_keeps_its_date_where_the_persons_clock_is_behind() -> None:
+    now = datetime(2026, 12, 28, 9, tzinfo=LISBON)
+    when = OwnWhen(times=["07:00"], not_on=[date(2026, 12, 30)])
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        assert when_of(when, now).endswith(", not on 30 December")
+
+
+def test_an_end_and_a_pause_name_day_and_time_on_one_clock() -> None:
+    now = datetime(2026, 12, 28, 9, tzinfo=LISBON)
+    late, midnight = datetime(2026, 12, 28, 23, 30, tzinfo=LISBON), datetime(2026, 12, 30, tzinfo=LISBON)
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        said = when_of(OwnWhen(every_minutes=60, until=late), now)
+        assert said.endswith(" until today at 23:30 your time, 00:30 at mine on Tuesday")
+        assert when_of(OwnWhen(times=["07:00"], until=datetime(2026, 12, 30, 23, 59, tzinfo=LISBON)), now).endswith(
+            " until 30 December"
+        )
+        assert pause_of(OwnPause(until=midnight, by="person"), now) == "paused until 30 December"
+        assert day_or_time(midnight, now) == "Wednesday"
+        assert day_or_time(late, now) == "23:30 your time, 00:30 at mine on Tuesday"
+
+
+def test_what_comes_next_and_what_repeats_say_whose_time_it_is_also_in_german() -> None:
+    now = datetime(2026, 12, 28, 9, tzinfo=LISBON)
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        words = soon(datetime(2026, 12, 29, 7, tzinfo=LISBON), now)
+        assert words == "tomorrow at 07:00 your time, 08:00 at mine"
+        assert times("German", words) == "morgen um 07:00 bei dir, 08:00 bei mir"
+        words = by_whose_clock("every day at 08:00", now)
+        assert words == "every day at 08:00, by the clock at mine, 1 h ahead of yours"
+        assert times("German", words) == "jeden Tag um 08:00, nach der Uhr bei mir, 1 h vor deiner"
+        assert by_whose_clock("only when asked", now) == "only when asked"
+    with answering(desk(Known(BERLIN, MADRID)), {}, NOW):
+        assert soon(datetime(2026, 12, 29, 7, tzinfo=BERLIN), now) == "tomorrow at 07:00"
+        assert by_whose_clock("every day at 08:00", now) == "every day at 08:00"
+
+
+def test_what_was_is_asked_and_told_on_the_persons_clock() -> None:
+    evening = datetime(2026, 12, 28, 23, 30, tzinfo=LISBON)  # in Madrid it is the 29th already
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        assert past("today", evening) == (datetime(2026, 12, 28, tzinfo=LISBON), evening)
+        assert past("yesterday", evening)[1] == datetime(2026, 12, 28, tzinfo=LISBON)
+        assert moment_said(evening) == "Mon 2026-12-28 23:30"
+        assert _moment("today", evening, end=False) == datetime(2026, 12, 28, tzinfo=LISBON)
+        assert _moment("2026-12-28 18:00", evening, end=False) == datetime(2026, 12, 28, 18, tzinfo=LISBON)

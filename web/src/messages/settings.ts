@@ -21,6 +21,10 @@ export const settings = {
   "places.workspace": "Where the workspace is",
   "places.together": "The same place as you.",
   "places.everybody": "Everybody who writes here can learn it, and towns in answers.",
+  "places.clockAhead": "These times are on the workspace's clock, {much} ahead of yours.",
+  "places.clockBehind": "These times are on the workspace's clock, {much} behind yours.",
+  "places.hours": "{count} h",
+  "places.minutes": "{count} min",
   "places.tellOthers": "Tell other programs the workspace's town",
   "places.tellOthersWhy":
     "Agents over MCP may ask for it. A MacBook's measured place is never told, for it is where its person is.",

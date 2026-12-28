@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._space_record",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -47,6 +48,7 @@ from heinzel.modules.heinzel._data_journal import STRANGER as OUTSIDE
 from heinzel.modules.heinzel._message_tools import TalkTools
 from heinzel.modules.heinzel._space_record import GIVEN, STRANGER
 from heinzel.modules.heinzel._turn_stop import StopWatch
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._model import BaseModel
 from heinzel.spec._untrusted import framed
 
@@ -210,7 +212,7 @@ class HandTools(TalkTools):
         going = sum(runs for _, runs, *_ in rows)
         said = [f"{going} of yours run now." if going else "None of yours runs now."]
         said += [
-            f"- “{name}” ({which}), begun {began.astimezone():%d %b %H:%M}: {'runs' if runs else ended}"
+            f"- “{name}” ({which}), begun {theirs(began):%d %b %H:%M}: {'runs' if runs else ended}"
             for began, runs, name, which, ended in rows[:20]
         ]
         return "\n".join(said)

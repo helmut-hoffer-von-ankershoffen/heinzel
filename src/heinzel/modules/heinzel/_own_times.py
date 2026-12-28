@@ -26,7 +26,7 @@ from heinzel.modules.heinzel._own_models import LOOKS_EVERY, TURNS_A_DAY, OwnEnt
 from heinzel.modules.heinzel._own_months import month_words
 from heinzel.modules.heinzel._own_records import OwnFacts, Standing
 from heinzel.modules.heinzel._senses_so import IN_WORDS, Condition
-from heinzel.modules.heinzel._two_places import clock_of, person_zone, whose_clock
+from heinzel.modules.heinzel._two_places import clock_of, differ_at, theirs, whose_clock
 
 CAUGHT_UP: Final = timedelta(days=7)
 """How long after its one moment an entry still comes; after that nobody waits for it any more."""
@@ -255,11 +255,13 @@ def comes_less(each: Kept, then: OwnWhen, now: datetime) -> bool:
 
 def day_words(moment: datetime, now: datetime) -> str:
     """“today”, “tomorrow”, “4 January”, with its year when it is far away."""
-    zone = person_zone()
-    local, today = moment.astimezone(zone), now.astimezone(zone).date()
-    near = {today: "today", today + timedelta(days=1): "tomorrow"}.get(local.date())
-    year = f" {local.year}" if local.year != today.year and local.date() - today > timedelta(days=300) else ""
-    return near or f"{local.day} {local:%B}{year}"
+    return _named_day(theirs(moment).date(), theirs(now).date())
+
+
+def _named_day(day: date, today: date) -> str:
+    near = {today: "today", today + timedelta(days=1): "tomorrow"}.get(day)
+    year = f" {day.year}" if day.year != today.year and day - today > timedelta(days=300) else ""
+    return near or f"{day.day} {day:%B}{year}"
 
 
 def moment_of(moment: datetime, now: datetime) -> str:
@@ -270,8 +272,12 @@ def moment_of(moment: datetime, now: datetime) -> str:
 
 def _end(until: datetime, now: datetime) -> str:
     """“18:00 today”, “28 December”: a last day has no clock time."""
-    clock, day = f"{until.astimezone():%H:%M}", day_words(until, now)
-    return day if clock == _LAST_MINUTE else f"{clock} {day if day in {'today', 'tomorrow'} else f'on {day}'}"
+    day = day_words(until, now)
+    if f"{theirs(until):%H:%M}" == _LAST_MINUTE:
+        return day
+    if differ_at(until) is not None:
+        return moment_of(until, now)
+    return f"{clock_of(until)} {day if day in {'today', 'tomorrow'} else f'on {day}'}"
 
 
 def _today(moment: datetime, now: datetime) -> bool:
@@ -280,7 +286,7 @@ def _today(moment: datetime, now: datetime) -> bool:
 
 def _named(days: Iterable[date], now: datetime) -> str:
     """“2 February and 9 February”."""
-    words = [day_words(datetime.combine(day, time()).astimezone(), now) for day in days]
+    words = [_named_day(day, theirs(now).date()) for day in days]
     return " and ".join(filter(None, [", ".join(words[:-1]), *words[-1:]]))
 
 
@@ -324,8 +330,8 @@ def pause_of(pause: OwnPause | None, now: datetime | None = None) -> str:
     now = now or datetime.now().astimezone()
     end = ""
     if pause.until is not None:
-        midnight = f"{pause.until.astimezone():%H:%M}" == "00:00"
-        end = f" until {day_words(pause.until, now)}" + ("" if midnight else f" at {pause.until.astimezone():%H:%M}")
+        midnight = f"{theirs(pause.until):%H:%M}" == "00:00"
+        end = f" until {day_words(pause.until, now)}" + ("" if midnight else f" at {clock_of(pause.until)}")
     return f"paused{end}" + (f", {pause.why}" if pause.why else "")
 
 

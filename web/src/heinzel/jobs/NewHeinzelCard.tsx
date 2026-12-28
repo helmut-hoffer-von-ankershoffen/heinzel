@@ -19,6 +19,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
+import { WhoseClock } from "@/place/WhoseClock";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
 import { AfterReading } from "./QuestionCard";
@@ -119,6 +120,7 @@ export function NewHeinzelCard({
         )}
         <Fact icon={CirclePause}>{t("jobs.new.end", { name })}</Fact>
       </ul>
+      {jobs.some(({ when }) => when.times.length > 0 || when.first) && <WhoseClock />}
       {problem && <p role="alert">{problem}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="solid" data-pane-action disabled={busy} onClick={() => onAnswer(true)}>

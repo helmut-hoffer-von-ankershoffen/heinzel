@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel.modules.heinzel._job_times import here_and_now
-from heinzel.modules.heinzel._two_places import IN_FRONT
+from heinzel.modules.heinzel._two_places import IN_FRONT, theirs
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import UserContent
@@ -48,8 +48,8 @@ _WAITED: Final = timedelta(minutes=2)
 
 
 def moment_said(at: datetime) -> str:
-    """When a message was said, where the person is: Sat 2026-12-26 09:31."""
-    return f"{at.astimezone():%a %Y-%m-%d %H:%M}"
+    """When a message was said, on the person's clock: Sat 2026-12-26 09:31."""
+    return f"{theirs(at):%a %Y-%m-%d %H:%M}"
 
 
 WHO: Final = "Who you are right now. "

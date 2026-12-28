@@ -26,7 +26,7 @@ from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon
 from heinzel.modules.heinzel._said_language import Called, language_of, times
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
-from heinzel.modules.heinzel._two_places import on_the_clock, person_zone
+from heinzel.modules.heinzel._two_places import by_whose_clock, on_the_clock, person_zone
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -300,7 +300,8 @@ def past(words: str, now: datetime | None = None) -> tuple[datetime, datetime]:
     Raises:
         HeinzelError: If hz can't tell; the text is for the model.
     """
-    here = (now or datetime.now(UTC)).astimezone()
+    zone = person_zone()
+    here = (now or datetime.now(UTC)).astimezone(zone)
     said = " ".join(words.casefold().replace("the ", "").split())
     day, since = said.removeprefix("since ").removeprefix("last ").removeprefix("on "), said.startswith("since ")
     today, long = here.date(), 1
@@ -322,8 +323,8 @@ def past(words: str, now: datetime | None = None) -> tuple[datetime, datetime]:
             raise HeinzelError(msg) from None
         if len(day) == len("2026-12"):
             long = ((begins + timedelta(days=31)).replace(day=1) - begins).days
-    start = datetime.combine(begins, time()).astimezone()
-    ends = here if since else min(here, datetime.combine(begins + timedelta(days=long), time()).astimezone())
+    start = on_the_clock(datetime.combine(begins, time()), zone)
+    ends = here if since else min(here, on_the_clock(datetime.combine(begins + timedelta(days=long), time()), zone))
     if start > here:
         msg = "That time is still to come, so nobody has done anything in it"
         raise HeinzelError(msg)
@@ -348,7 +349,7 @@ def undone_line(what: str, kind: str, language: str) -> str:
 
 def _job(language: str, line: str, who: str, job: "StandingJob") -> str:
     """One line about a job that came or went, with its next time while it is on."""
-    runs = times(language, when_in_words(job.job.when))
+    runs = times(language, by_whose_clock(when_in_words(job.job.when)))
     said, now = _say(language, line, who=who, title=quoted(job.job.title, language), runs=runs), datetime.now(UTC)
     if job.paused or line.startswith("{who} does this no more") or (due := next_time(job.job.when, now)) is None:
         return said

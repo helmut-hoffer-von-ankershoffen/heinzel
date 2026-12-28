@@ -24,6 +24,7 @@ import { comings } from "@/heinzel/own/WhenItComes";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
+import { WhoseClock } from "@/place/WhoseClock";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { JobWords } from "./JobWords";
 
@@ -463,6 +464,7 @@ export function Timetable({
       {none && !writing && !missing && !own.isPending && (
         <p className="text-sm text-foreground/80 sm:text-base">{t("page.self.nothing", { name })}</p>
       )}
+      {!none && <WhoseClock />}
       {!none && (
         <ul ref={list} className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
           {rows.map(({ kind, id }) => {

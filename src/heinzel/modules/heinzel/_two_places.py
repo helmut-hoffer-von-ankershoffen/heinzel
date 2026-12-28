@@ -66,6 +66,11 @@ def person_zone() -> tzinfo | None:
         return None
 
 
+def theirs(moment: datetime) -> datetime:
+    """The moment on the person's clock; on the workspace's while nobody asks."""
+    return moment.astimezone(person_zone())
+
+
 def on_the_clock(named: datetime, zone: tzinfo | None) -> datetime:
     """A time without a zone, on the person's clock; one the clock jumps over is taken after the jump."""
     if zone is None:
@@ -98,6 +103,11 @@ def whose_clock(moment: datetime) -> str:
     hours, rest = divmod(abs(apart), 60)
     much = " ".join([*([f"{hours} h"] if hours else []), *([f"{rest} min"] if rest else [])])
     return f", by the clock at mine, {much} {'ahead of' if apart > 0 else 'behind'} yours"
+
+
+def by_whose_clock(words: str, moment: datetime | None = None) -> str:
+    """The words of times that repeat, with whose clock they go by, where a clock is in them and both differ."""
+    return words + whose_clock(moment or datetime.now(UTC)) if ":" in words else words
 
 
 def said_at(at: datetime, said: Mapping[str, Any]) -> str:

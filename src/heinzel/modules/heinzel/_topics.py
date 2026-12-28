@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._topic_alert",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -52,6 +53,7 @@ from heinzel.modules.heinzel._topic_models import (
     HeinzelTopics,
     YourTopics,
 )
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._durable_state import load
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -343,7 +345,7 @@ class Topics:
         kernel = self._kernel
         away = kernel.resolve(MessageRoad).away() if kernel.provides(MessageRoad) else ()
         return [
-            f"{name} is not there now; it was last heard on {heard.astimezone():%a %Y-%m-%d at %H:%M}"
+            f"{name} is not there now; it was last heard on {theirs(heard):%a %Y-%m-%d at %H:%M}"
             if heard is not None
             else f"{name} is not there now"
             for name, heard in away
