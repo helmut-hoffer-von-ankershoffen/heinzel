@@ -8,6 +8,7 @@ import { ConnectedReadSetReview } from "@/chat/ConnectedReadSetReview";
 import { DurableSession } from "@/chat/DurableSession";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { openRecords } from "@/test/heinzelPage";
+import { InsideAround } from "@/test/insideAround";
 import { lookInside } from "@/test/lookInside";
 import { mockApi } from "@/test/render";
 
@@ -23,22 +24,26 @@ const session = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 /** The chat at `/`, and the Heinzel's page with its chat beside it, as the app shows them. */
 const chatAndPage = () => [
-  { path: "/", element: <DurableSession sessionId={session} onClose={() => {}} /> },
   {
-    path: "/heinzel/:id",
-    element: (
-      <>
-        <HeinzelPage />
-        <DurableSession sessionId={session} onClose={() => {}} />
-      </>
-    ),
+    element: <InsideAround chatSeen />,
+    children: [
+      { path: "/", element: <DurableSession sessionId={session} onClose={() => {}} /> },
+      {
+        path: "/heinzel/:id",
+        element: (
+          <>
+            <HeinzelPage />
+            <DurableSession sessionId={session} onClose={() => {}} />
+          </>
+        ),
+      },
+    ],
   },
 ];
 
-/** The review sections are on the Heinzel's page under "Older records", opened from the chat header's More → About. */
+/** The review sections are inside the Heinzel, in the tab "Done" under "Older records". */
 async function showDetails() {
-  await lookInside(/^All about /);
-  await screen.findByRole("heading", { level: 1, name: "Fixture" });
+  await lookInside("Done", "For programmers");
   await openRecords();
 }
 const entries = [

@@ -6,6 +6,8 @@
  * `grown` follows such an answer while it is written, until the person scrolls up, be it by a line; at the end again,
  * they are followed again.
  *
+ * Who reads further up while the list gets another width keeps the message they read at its upper edge.
+ *
  * What belongs to the newest message can load a moment after it: a button, a line under the answer. The list goes along
  * with that as well, from `shown` until the person touches it, for what grows then is what they opened themselves.
  *
@@ -63,6 +65,19 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     remember(height);
     follows = atEnd;
   };
+  /** The row at the upper edge, and how far into it: its lines wrap anew once the list gets wider or narrower. */
+  let reads: { row: Element; into: number } | null = null;
+  const note = () => {
+    const { top } = list.getBoundingClientRect();
+    const row = [...list.children].find((one) => one.getBoundingClientRect().bottom > top + 1);
+    const box = row?.getBoundingClientRect();
+    reads = row && box ? { row, into: (top - box.top) / Math.max(1, box.height) } : null;
+  };
+  const backToRead = () => {
+    if (!reads || !list.contains(reads.row)) return;
+    const box = reads.row.getBoundingClientRect();
+    list.scrollTop += box.top + reads.into * box.height - list.getBoundingClientRect().top;
+  };
   const toEnd = () => {
     list.scrollTop += end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + ROOM;
   };
@@ -83,6 +98,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     const up = list.scrollTop + visible < bottom && list.scrollTop + visible < list.scrollHeight - 1;
     remember(visible);
     follows = atEnd && !up;
+    if (!atEnd) note();
   };
   const loaded = () => {
     if (!untouched || !follows || list.scrollHeight === long) return;
@@ -108,6 +124,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     if (now === 0) return;
     if (now === height && list.clientWidth === width) return loaded();
     if (!atEnd) {
+      if (list.clientWidth !== width) backToRead();
       // A taller list may show the end by itself, as when the bar above it goes: they still read further up.
       shown();
       atEnd = false;

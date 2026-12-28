@@ -1,4 +1,4 @@
-// Mount the real page of a Heinzel, what waits on Today (`?view=today`), its chat (`?view=chat`), the first meeting
+// Mount the address of a Heinzel, "Inside NAME" large, what waits on Today (`?view=today`), its chat (`?view=chat`), the first meeting
 // (`?view=meet`) or the page of all of them (`?view=list`), with production styles; `?mode=dark` turns dark mode on
 // before the first paint. The page answers no API itself: the journey script fulfils every request.
 import type { ReactNode } from "react";
@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
 import { DurableSession } from "../src/chat/DurableSession";
 import { FirstHeinzel } from "../src/chat/FirstHeinzel";
+import { InsideHost } from "../src/chat/inside/InsideHost";
 import { TodayWidgets } from "../src/components/Contributions";
 import { HeinzelPage } from "../src/heinzel/HeinzelPage";
 import { useWaitingAsks, WaitingAsks } from "../src/heinzel/jobs/WaitingAsks";
@@ -102,6 +103,7 @@ createRoot(root).render(
             }
           />
         </Routes>
+        <InsideHost beside={false} pageSeen chatSeen={false} />
       </div>
     </MemoryRouter>
   </Providers>,

@@ -16,16 +16,18 @@ import type { DurableChat } from "@/chat/DurableSession";
 import { EmptyChat } from "@/chat/EmptyChat";
 import { GrowingAnswer } from "@/chat/growingAnswer";
 import { HeldWords } from "@/chat/HeldWords";
+import { FACE_BESIDE, FACE_RING, FacePress } from "@/chat/inside/FacePress";
 import { SummedLine, summedAt } from "@/chat/inside/SummedLine";
 import { LeftMessage } from "@/chat/LeftMessage";
 import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime, TIME_ROOM } from "@/chat/MessageTime";
 import { PageButton, ReadingPlace } from "@/chat/ReadingPlace";
+import { inputComparison } from "@/chat/readComparisons";
 import { TurnSearched } from "@/chat/SearchQuestion";
 import { useSettledRows } from "@/chat/settledRows";
 import { CONVERSATION } from "@/chat/showInChat";
 import { ToolEvents } from "@/chat/ToolEvents";
-import { inputComparison } from "@/chat/ToolLog";
+
 import { nothingBeforeStop, TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery } from "@/chat/UncertainTurnRecovery";
 import { WorkingLine } from "@/chat/WorkingLine";
@@ -187,6 +189,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     headWaits,
     heinzelName,
     inputSnapshots,
+    inside,
     jumpTo,
     lastMessage,
     lastReply,
@@ -225,6 +228,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     updateComposer,
     cardsBelow,
   } = chat;
+  const customize = () => inside.go("customize", "who");
   const crew = useCrew(chat);
   const keep = useSettledRows();
   // The person's newest words, for asking again and for changing them; what they shared is no text of theirs.
@@ -264,7 +268,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
           </PageButton>
         )}
         {query.data && !pages.messages.length && !busy && !onWay && (
-          <EmptyChat sessionId={sessionId} name={heinzelName} look={look} waits={wrongAi !== null} />
+          <EmptyChat sessionId={sessionId} name={heinzelName} look={look} waits={wrongAi !== null} onFace={customize} />
         )}
         {crew.rows((message, index) => {
           const turnItems =
@@ -389,12 +393,10 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               )}
             >
               {speaker === "heinzel" && (
-                <HeinzelAvatar
-                  view="bust"
-                  {...look}
-                  // Beside the first line: the time of a message has its place above that.
-                  className={cn("size-6 shrink-0 overflow-hidden", message.at && "mt-4")}
-                />
+                // Beside the first line: the time of a message has its place above that.
+                <FacePress name={heinzelName} onPress={customize} className={cn(FACE_BESIDE, message.at && "mt-4")}>
+                  <HeinzelAvatar view="bust" {...look} className={cn("size-6 overflow-hidden", FACE_RING)} />
+                </FacePress>
               )}
               {/* The person's own row sits on the right: its bubble takes the free space on its left. */}
               <div className={cn("min-w-0 space-y-1", own ? OWN_COLUMN : "flex-1")}>
@@ -574,7 +576,14 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               // Shown until the journal's final message is read back, so the reply never blinks out. Not a live region: a screen reader hears the final message once, not every word.
               // Its first line stands where it stays: below the place that the time has once it is whole.
               <div className={cn("flex min-w-0 gap-2 text-sm", TIME_ROOM)}>
-                <HeinzelAvatar view="bust" {...look} state="thinking" className="size-6 shrink-0 overflow-hidden" />
+                <FacePress name={heinzelName} onPress={customize} className={FACE_BESIDE}>
+                  <HeinzelAvatar
+                    view="bust"
+                    {...look}
+                    state="thinking"
+                    className={cn("size-6 overflow-hidden", FACE_RING)}
+                  />
+                </FacePress>
                 <div className="min-w-0 flex-1">
                   {text !== null && !replied(query.data?.messages, live?.turn ?? null) && (
                     <div

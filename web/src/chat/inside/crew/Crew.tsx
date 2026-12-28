@@ -108,7 +108,10 @@ function FollowOne({ sessionId }: Readonly<{ sessionId: string }>) {
   );
 }
 
-export default function Crew({ sessionId, name, size, newest, retired, leave, toAll }: Readonly<PartProps>) {
+export default function Crew({ sessionId, name, size: given, newest, retired, leave, toAll }: Readonly<PartProps>) {
+  // The picture of who talks with whom needs room: all of it makes the view large, or unfolds where that can't be.
+  const [unfolded, setUnfolded] = useState(false);
+  const size = unfolded ? "page" : given;
   const navigate = useNavigate();
   const read = useTopicsOf(sessionId);
   const few = <T,>(all: T[]) => (size === "beside" ? all.slice(0, FEW) : all);
@@ -116,7 +119,15 @@ export default function Crew({ sessionId, name, size, newest, retired, leave, to
   const topics = read.data;
   return (
     <>
-      <Talks heinzel={{ sessionId, name }} size={size} newest={newest} toAll={toAll} />
+      <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground">
+        {t("insideCrew.means", { name })}
+      </p>
+      <Talks
+        heinzel={{ sessionId, name }}
+        size={size}
+        newest={newest}
+        toAll={size === "page" ? null : (toAll ?? (() => setUnfolded(true)))}
+      />
       {!read.missing && (
         <>
           <Block title={t("insideCrew.follows")}>

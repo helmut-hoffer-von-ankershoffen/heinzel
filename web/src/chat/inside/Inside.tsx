@@ -1,227 +1,201 @@
-// The side panel of a chat, "Look inside": what this Heinzel has in mind, what it may use, which AI answers and what the
-// chat has cost, in words. It stands beside the chat, never on its answers; on a phone it is a sheet from below that a
-// finger takes away. Closed, it isn't there and reads nothing.
-import {
-  Activity,
-  BellRing,
-  Brain,
-  ChartNoAxesCombined,
-  Coins,
-  Info,
-  ListChecks,
-  type LucideIcon,
-  Puzzle,
-  Search,
-  X,
-} from "lucide-react";
-import { type ReactNode, useContext, useEffect, useId, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
-import type { SchemaChatInside, SchemaSessionSnapshot } from "@/api/schema";
-import { ChatDiagnostics, type Diagnostics } from "@/chat/ChatDiagnostics";
-import type { ChatModel } from "@/chat/model/useChatModel";
-import { clock, type Work } from "@/chat/WorkingLine";
+// "Inside NAME": what this Heinzel does now, what it has done, whom it talks with, and all that can be changed about it
+// (ADR 0242). One view: small beside the chat, where it goes on while one talks, or large in the page's place. What
+// keeps the Heinzel from working is said once, above the tabs, with the one press that helps.
+import { useQuery } from "@tanstack/react-query";
+import { Maximize2, MessageCircle, PanelRight, X } from "lucide-react";
+import { useEffect } from "react";
+import { useLocation, useSearchParams } from "react-router";
+import { keys } from "@/api/keys";
+import { useHeinzelSessions } from "@/api/queries";
+import type { SchemaSessionSnapshot } from "@/api/schema";
+import { readSession, sharedSession } from "@/chat/sessionQuery";
 import { Button } from "@/components/ui/button";
+import { turnMark, useReadAfterTurns } from "@/heinzel/afterTurns";
 import { t } from "@/i18n";
-import { Ai } from "./Ai";
-import { Block, BlockHeading, NotYet, Row } from "./Block";
-import { doingWords } from "./doing";
-import { Frame } from "./Frame";
-import { useChatInside } from "./facts";
-import { BesideTabs } from "./InsideTabs";
-import { whoPays } from "./money";
-import { NowParts } from "./now/NowParts";
-import { type InsideTab, PARAM, useBeside } from "./parts";
-import { ChatPlaceContext, type InsideControl } from "./place";
-import { SoFar } from "./SoFar";
-import { Things } from "./Things";
-import { Tools } from "./Tools";
-import { type ChatRoom, useRoomActions } from "./useRoom";
+import { cn } from "@/lib/utils";
+import { Block } from "./Block";
+import type { Known } from "./known";
+import {
+  type InsideTab,
+  largeIn,
+  OPEN,
+  openBeside,
+  type Part,
+  type PartProps,
+  syncBeside,
+  tabIn,
+  useBeside,
+  useBesideRow,
+} from "./parts";
+import { setInside } from "./place";
+import { Stopped } from "./Stopped";
+import { InsideTabs } from "./Tabs";
 
-type Turns = readonly { id: string; snapshot: Diagnostics }[];
 type Props = {
-  of: InsideControl;
-  /** What it has in mind, as the sign in the message field shows it. */
-  room: ChatRoom;
-  /** What it runs on in this chat, as the button beside Send shows it. */
-  model: ChatModel;
   sessionId: string;
-  name: string;
-  snapshot: SchemaSessionSnapshot | undefined;
-  /** The answer that runs now. */
-  work: Work | null;
-  stopping?: boolean;
-  /** What was measured of the turns in this window, for programmers. */
-  turns: Turns;
-  onSearch: () => void;
-  onLog: () => void;
-  onCheckIn?: () => void;
+  size: PartProps["size"];
+  /** What its open chat knows; null while no chat with it is open. */
+  known: Known | null;
+  /** The chat is on the screen: it says some things itself, and its messages can be shown. */
+  chatSeen: boolean;
+  /** It covers the chat. */
+  sheet: boolean;
+  makeLarge: ((tab: InsideTab) => void) | null;
+  makeSmall: (() => void) | null;
+  onClose: () => void;
+  /** Large only: the way to the chat. */
+  toChat: (() => void) | null;
+  /** Large only: another tab in its address. */
+  go: ((tab: InsideTab, part?: Part) => void) | null;
 };
 
-/** "Now: looks at your calendar, 0:03". */
-function Now({ work, stopping }: { work: Work; stopping: boolean }) {
-  const [now, setNow] = useState(Date.now);
+function Sign({
+  icon: Icon,
+  label,
+  title,
+  onClick,
+}: {
+  icon: typeof X;
+  label: string;
+  title: string;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      data-pane-action
+      className="shrink-0"
+      aria-label={label}
+      title={title}
+      onClick={onClick}
+    >
+      <Icon aria-hidden />
+    </Button>
+  );
+}
+
+function Loaded({ snapshot, ...props }: Readonly<Props & { snapshot: SchemaSessionSnapshot }>) {
+  const { sessionId, size, known, chatSeen, sheet, makeLarge, go } = props;
+  const large = size === "page";
+  const retired = snapshot.state === "retired";
+  const { pathname } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const [tabBeside, rowBeside] = [useBeside(), useBesideRow()];
+  // On the way back from it the address is another page's already, and says nothing of a tab.
+  const named = large && largeIn(pathname) === sessionId;
+  const tab = retired ? "done" : named ? tabIn(params) : tabBeside;
+  const row = named ? params.get(OPEN) : rowBeside;
+  // One open tab for both sizes: small, it goes on where the large one was.
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (named && !retired) syncBeside(tab, row);
+  }, [named, retired, tab, row]);
+  const summary = useHeinzelSessions(true).data?.sessions?.find((one) => one.session_id === sessionId);
+  useReadAfterTurns(summary && turnMark(summary), [
+    { queryKey: keys.heinzel.ownSchedule(sessionId) },
+    { queryKey: keys.heinzel.jobs(sessionId) },
+  ]);
+  const open = (next: InsideTab) => (go ? go(next) : openBeside(next));
+  /** "Customize" with one thing of it open. */
+  const openRow = (what: string) => {
+    if (!large) return openBeside("customize", null, what);
+    setParams({ [OPEN]: what }, { replace: true, state: { quiet: true }, preventScrollReset: true });
+  };
+  const part: PartProps = {
+    ...{ sessionId, name: snapshot.name, size, retired },
+    newest: snapshot.messages?.at(-1)?.id ?? "",
+    // What covers the chat makes room for what one goes to.
+    leave: (action) => () => {
+      if (sheet) setInside(false);
+      action();
+    },
+    toAll: makeLarge && (() => makeLarge(tab)),
+  };
   return (
-    <p className="flex items-center gap-3 border-b border-border px-4 py-3 text-sm">
-      <Activity aria-hidden className="size-4 shrink-0 text-primary" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {t("inside.now", { doing: doingWords(work, stopping), time: clock((now - work.began) / 1000) })}
-      </span>
-    </p>
+    <InsideTabs
+      {...{ part, snapshot, summary, known, chatSeen, tab, row, openRow }}
+      onOpen={open}
+      above={<Stopped {...{ snapshot, chatSeen, openRow }} customizes={tab === "customize"} />}
+    />
   );
-}
-
-/** A line that unfolds what belongs to it; closed it isn't there and reads nothing. */
-function Fold({ icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const heading = useId();
-  return (
-    <div className="flex flex-col">
-      <Row
-        icon={icon}
-        title={<span id={heading}>{title}</span>}
-        expanded={open}
-        onClick={() => setOpen((was) => !was)}
-      />
-      {open && (
-        <section aria-labelledby={heading} className="flex flex-col gap-2 pt-1 pb-3">
-          <BlockHeading value={heading}>{children}</BlockHeading>
-        </section>
-      )}
-    </div>
-  );
-}
-
-/** What hz counts of this chat, read once somebody wants it. */
-function Facts(props: { sessionId: string; newest: string; children: (facts: SchemaChatInside) => ReactNode }) {
-  const read = useChatInside(props.sessionId, props.newest);
-  return read.data ? props.children(read.data) : <NotYet read={read} failed={t("inside.failed")} />;
 }
 
 export function Inside(props: Readonly<Props>) {
-  return props.of.open ? <Open {...props} /> : null;
-}
-
-function Open({
-  of,
-  room,
-  model,
-  sessionId,
-  name,
-  snapshot,
-  work,
-  stopping = false,
-  turns,
-  onSearch,
-  onLog,
-  onCheckIn,
-}: Readonly<Props>) {
-  const { panel } = useContext(ChatPlaceContext);
-  const form = panel === "sheet" ? "sheet" : "column";
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const { close } = of;
-  const newest = snapshot?.messages?.at(-1)?.id ?? "";
-  // What covers the chat makes room for what one goes to.
-  const leave = (action: () => void) => () => {
-    if (form !== "column") close();
-    action();
-  };
-  const toPage = (tab?: InsideTab) =>
-    leave(() => {
-      // Beside the page the panel stays, but the focus goes along: a page takes it only from nobody. Where it stands in
-      // the page's place, the shell takes it away for the page that comes.
-      if (panel === "page") close();
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      const search = new URLSearchParams(params);
-      if (tab) search.set(PARAM, tab);
-      else search.delete(PARAM);
-      void navigate({ pathname: `/heinzel/${sessionId}`, search: search.toString() });
-    })();
-  const tab = useBeside();
-  const messages = snapshot?.messages ?? [];
-  const pays = whoPays(messages);
-  const roomActions = useRoomActions(
-    sessionId,
-    messages,
-    leave(() => {}),
-  );
-  const part = {
-    ...{ sessionId, name, newest, leave },
-    retired: snapshot?.state === "retired",
-    toAll: () => toPage(tab),
-  };
+  const { sessionId, size, chatSeen, makeLarge, makeSmall, onClose, toChat } = props;
+  const large = size === "page";
+  const read = useQuery({
+    queryKey: keys.heinzel.session(sessionId),
+    queryFn: () => readSession(sessionId),
+    structuralSharing: sharedSession,
+    retry: false,
+  });
+  const snapshot = read.data?.session_id === sessionId ? read.data : undefined;
+  const name = snapshot?.name ?? "";
+  const title = t("inside.title", { name: name || t("durable.title") });
+  const besideTab = useBeside();
+  const Title = large ? "h1" : "h2";
   return (
-    <Frame form={form} label={t("inside.title", { name })} opener={of.button} onClose={close}>
-      <div className="chat-panel-header flex shrink-0 items-center gap-2 border-b border-border pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate text-ui font-medium">{t("inside.title", { name })}</h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          data-pane-action
-          onClick={close}
-          aria-label={t("inside.close.of", { name })}
-          title={t("inside.close.of", { name })}
+    <div
+      data-inside-view=""
+      data-size={size}
+      className={cn(
+        "@container flex flex-col",
+        large ? "mx-auto min-h-full w-full max-w-3xl" : "min-h-0 flex-1 bg-background",
+      )}
+    >
+      <div
+        data-inside-head=""
+        // Large, it scrolls with the page, and its buttons and the tabs stay at the top all the same.
+        className={cn(
+          "flex shrink-0 items-center gap-1 pr-2 pl-4",
+          large ? "sticky top-0 z-10 h-12 bg-background" : "chat-panel-header border-b border-border",
+        )}
+      >
+        <Title
+          data-inside-title=""
+          tabIndex={-1}
+          data-focus-quiet=""
+          className={cn(
+            "min-w-0 flex-1 truncate outline-none",
+            large ? "text-lg font-semibold" : "text-ui font-medium",
+          )}
         >
-          <X aria-hidden />
-        </Button>
+          {title}
+        </Title>
+        {toChat && !chatSeen && (
+          <Button type="button" variant="ghost" size="sm" data-pane-action className="shrink-0" onClick={toChat}>
+            <MessageCircle aria-hidden />
+            {makeSmall ? t("inside.write", { name }) : t("inside.toChat")}
+          </Button>
+        )}
+        {makeLarge && (
+          <Sign
+            icon={Maximize2}
+            label={t("inside.large")}
+            title={t("inside.large")}
+            onClick={() => makeLarge(besideTab)}
+          />
+        )}
+        {makeSmall && (
+          <Sign icon={PanelRight} label={t("inside.small")} title={t("inside.small")} onClick={makeSmall} />
+        )}
+        <Sign
+          icon={X}
+          label={t("inside.close.of", { name: name || t("durable.title") })}
+          title={t("inside.close")}
+          onClick={onClose}
+        />
       </div>
-      <BesideTabs
-        {...part}
-        now={
-          <>
-            {work && <Now work={work} stopping={stopping} />}
-            <NowParts
-              {...part}
-              size="beside"
-              room={room}
-              actions={roomActions}
-              pays={pays}
-              answering={work !== null}
-              onTimes={() => toPage()}
-            >
-              <Things sessionId={sessionId} newest={newest} />
-              <Block title={t("inside.more")}>
-                <div className="flex flex-col">
-                  <Fold icon={Puzzle} title={t("inside.tools")}>
-                    <Tools sessionId={sessionId} name={name} onLeave={leave(() => {})} />
-                  </Fold>
-                  <Fold icon={Brain} title={t("inside.ai")}>
-                    <Facts sessionId={sessionId} newest={newest}>
-                      {(facts) => (
-                        <Ai
-                          sessionId={sessionId}
-                          name={name}
-                          levels={facts.levels}
-                          costs={snapshot?.costs}
-                          pays={pays}
-                          model={model}
-                        />
-                      )}
-                    </Facts>
-                  </Fold>
-                  <Fold icon={Coins} title={t("inside.far")}>
-                    <Facts sessionId={sessionId} newest={newest}>
-                      {(facts) => <SoFar soFar={facts.so_far} costs={snapshot?.costs} pays={pays} />}
-                    </Facts>
-                  </Fold>
-                  <Row icon={Search} title={t("inside.more.search")} onClick={leave(onSearch)} />
-                  <Row icon={ListChecks} title={t("inside.more.log")} onClick={leave(onLog)} />
-                  {onCheckIn && <Row icon={BellRing} title={t("inside.more.checkIn")} onClick={leave(onCheckIn)} />}
-                  <Row icon={Info} title={t("inside.more.page", { name })} onClick={() => toPage()} />
-                  <Fold icon={ChartNoAxesCombined} title={t("inside.more.numbers")}>
-                    <ChatDiagnostics turns={turns} />
-                  </Fold>
-                </div>
-              </Block>
-            </NowParts>
-          </>
-        }
-      />
-    </Frame>
+      {snapshot ? (
+        <Loaded {...props} snapshot={snapshot} />
+      ) : (
+        <Block title={title}>
+          <p role={read.isError ? "alert" : "status"} className="text-sm">
+            {t(read.isError ? "inside.failed" : "state.loading")}
+          </p>
+        </Block>
+      )}
+    </div>
   );
 }

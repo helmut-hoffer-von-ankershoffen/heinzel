@@ -3,10 +3,10 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createHeinzelWith,
+  lookInside,
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
-  openInside,
   openRecords,
   openStepsTaken,
   pageHasGrown,
@@ -340,7 +340,9 @@ try {
     .waitFor({ timeout: scaled(30000) });
   await page.getByText("Approved read: first recorded result.").waitFor();
   assert.equal(await page.getByText("Approved read: first recorded result.").count(), 1);
-  await openInside(page, "Everything it did here");
+  // The comparison of its reads is for programmers, at the very end of what it did.
+  await lookInside(page, "Done");
+  await page.getByRole("button", { name: "For programmers" }).click();
   await page.getByText(/this is not event deduplication or complete history/i).waitFor();
   await page.keyboard.press("Escape");
   await toPage(page);

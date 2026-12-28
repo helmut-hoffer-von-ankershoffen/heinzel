@@ -110,8 +110,8 @@ export function AccessSection({ bare = false, ...props }: AccessProps & { bare?:
   const jobs = useHeinzelJobs(sessionId).data;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-4">
-      <h2 id={heading} className={bare ? "sr-only" : "text-base font-semibold"}>
-        {t("jobs.may.title")}
+      <h2 id={heading} className={bare ? "text-sm font-medium" : "text-base font-semibold"}>
+        {t("jobs.may.title", { name })}
       </h2>
       {jobs && <JobAccess {...props} jobs={jobs} />}
       <ChatData sessionId={sessionId} name={name} />

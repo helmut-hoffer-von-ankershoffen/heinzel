@@ -84,7 +84,7 @@ function hz(decline: (keep: () => object) => unknown) {
 /** More, Five-minute check-in, Propose, Review: as a person comes to the question. */
 async function ask() {
   const view = renderAt(`/heinzel?chat=${sessionId}`);
-  await lookInside("Check in every five minutes");
+  await lookInside("Customize", "Look in on this chat every five minutes");
   fireEvent.click(await screen.findByRole("button", { name: "Propose check-in schedule" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review activation in chat" }));
   await screen.findByRole("heading", { name: "Review this schedule change" });

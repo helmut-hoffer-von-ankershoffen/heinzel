@@ -33,7 +33,12 @@ function show(busy: boolean) {
           name="Helmi"
           look={{}}
           busy={flag}
-          inside={{ open: false, button: { current: null }, toggle: () => {}, close: () => {}, room: undefined }}
+          inside={{
+            ...{ open: false, small: false, room: undefined, toggle: () => {}, close: () => {}, go: () => {} },
+            ...{ button: { current: null }, picture: { current: null }, opener: { current: null } },
+          }}
+          nameButton={{ current: null }}
+          onSearch={() => {}}
           onClose={() => {}}
         />
       </MemoryRouter>
@@ -89,11 +94,12 @@ describe("the header's state", () => {
     mockApi({ "/api/heinzel/sessions": { sessions: [row(id)] } });
     const { again } = show(false);
     const face = await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
+    const picture = () => screen.getByRole("button", { name: "Customize Helmi" }).querySelector("svg");
     await waitFor(() => expect(face).toHaveAccessibleName("Helmi. Switch Heinzel"));
-    expect(face.querySelector("svg")).toHaveAttribute("data-state", "idle");
+    expect(picture()).toHaveAttribute("data-state", "idle");
     again(true);
     expect(face).toHaveAccessibleName("Helmi, Thinks. Switch Heinzel");
-    expect(face.querySelector("svg")).toHaveAttribute("data-state", "hammering");
+    expect(picture()).toHaveAttribute("data-state", "hammering");
   });
 
   it("says what the running answer does, whatever else waits", async () => {

@@ -132,7 +132,7 @@ it("changes the time, the notification and Today, each with nothing beside it (a
 
 it("gives it a job with one press, from a text and a time (leading a team)", async () => {
   const { saved } = show(heinzelJobs());
-  await userEvent.click(await screen.findByRole("button", { name: "Add with a form" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Add one" }));
   const form = within(screen.getByRole("form", { name: "Something new" }));
   expect(form.getByRole("textbox", { name: "What should Pip do?" })).toHaveFocus();
   await userEvent.click(form.getByRole("button", { name: "Switch it on" }));
@@ -276,7 +276,9 @@ it("removes a job only after asking once", async () => {
   expect(posted(calls, "/heinzel/remove-job")).toHaveLength(0);
   await userEvent.click(screen.getByRole("button", { name: "Remove" }));
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
-  expect(await screen.findByText("Nothing yet. Pip only answers when you write.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Nothing yet. Pip only answers when you write. Try one, or tell Pip in the chat:"),
+  ).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "What Pip does by itself" })).toHaveFocus();
 });
 

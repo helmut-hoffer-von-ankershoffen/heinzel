@@ -1,5 +1,5 @@
 import { chromium, webkit } from "playwright-core";
-import { openAppWithSetupClosed, openDetails, openInside, openRetire, pressOnCard, toPage } from "./chat-ready.mjs";
+import { openAppWithSetupClosed, openCheckIn, openDetails, openRetire, pressOnCard, toPage } from "./chat-ready.mjs";
 import { fetchOnce } from "./fetch-once.mjs";
 
 const supplied = process.argv[2];
@@ -42,7 +42,7 @@ try {
   await page.getByLabel(/^Message /).waitFor();
   const header = page
     .getByRole("complementary", { name: "Chat" })
-    .getByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ })
+    .getByRole("button", { name: "Customize Helmi" })
     .locator('svg[data-view="bust"]');
   await header.waitFor();
   // Back on the page it stands in the list, and its own page renames it.
@@ -73,7 +73,7 @@ try {
   await page.reload();
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
   // hz had saved it although its answer was lost: the reloaded page shows the new name, with nothing left to save.
-  await own.getByRole("heading", { level: 1, name: "Mobile helper" }).waitFor();
+  await own.getByRole("heading", { level: 1, name: "Inside Mobile helper" }).waitFor();
   if (saves !== 1 || (await name.count()) > 0)
     throw new Error("Reload did not show the committed profile without another save");
   await page.unroute("**/api/heinzel/profile");
@@ -103,8 +103,8 @@ try {
   if (await page.getByRole("button", { name: "Do it", exact: true }).count())
     throw new Error("An unverified runner produced an approval action");
 
-  // A new check-in begins in the chat's side panel; once there is one, its card stands in the chat.
-  await openInside(page, "Check in every five minutes");
+  // A new check-in begins inside the Heinzel, under "Customize"; once there is one, its card stands in the chat.
+  await openCheckIn(page);
   await page.getByRole("button", { name: "Propose check-in schedule" }).click();
   await page.getByText("proposed", { exact: true }).waitFor();
   const inactive = await readSchedule();
@@ -118,11 +118,11 @@ try {
   await page.getByText("active", { exact: true }).waitFor();
   const active = await readSchedule();
   if (active.schedule?.status !== "active") throw new Error("Human confirmation did not activate schedule");
-  // Pause and resume live on the Heinzel's page: pause at once; Undo opens the resume to confirm as one whole item.
+  // Pause and resume live inside the Heinzel, under "Customize": pause at once; Undo opens the resume to confirm as one whole item.
   await openDetails(page, { show: "page" });
-  const lifecycle = await openRetire(page);
+  const { checkIn: lifecycle } = await openRetire(page);
   await lifecycle.getByRole("button", { name: "Pause" }).click();
-  await lifecycle.getByText(/^Paused · /).waitFor();
+  await lifecycle.getByText(/check-in is paused\. /).waitFor();
   const paused = await readSchedule();
   if (paused.schedule?.status !== "paused" || paused.schedule.revision !== active.schedule.revision + 1)
     throw new Error("Pause did not update the reviewed schedule exactly once");
@@ -130,7 +130,7 @@ try {
   const resume = page.getByRole("alertdialog", { name: /^Resume / });
   await resume.getByRole("button", { name: /^Resume / }).click();
   await resume.waitFor({ state: "hidden" });
-  await lifecycle.getByText("Running · on its schedule").waitFor();
+  await lifecycle.getByText(/ looks in on this chat every so often\.$/).waitFor();
   const resumed = await readSchedule();
   if (resumed.schedule?.status !== "active" || resumed.schedule.revision !== paused.schedule.revision + 1)
     throw new Error("Resume did not update the reviewed schedule exactly once");
