@@ -27,6 +27,7 @@ export function UndoOffered({
   const [stands, setStands] = useState("");
   const place = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLParagraphElement>(null);
+  const undone = useRef<string | null>(null);
   const [was, setWas] = useState({ high: 0, says: "" });
   const digest = offer?.digest;
   useEffect(() => {
@@ -34,6 +35,13 @@ export function UndoOffered({
     const wait = setTimeout(() => setStands(digest), STANDS_MS);
     return () => clearTimeout(wait);
   }, [digest]);
+  // The button is gone with the offer: the focus goes to what stands in its place, once that is drawn.
+  useEffect(() => {
+    if (digest && digest !== undone.current) undone.current = null;
+    if (digest || !undo.isSuccess || !undone.current) return;
+    undone.current = null;
+    done.current?.focus();
+  }, [digest, undo.isSuccess]);
   if (!offer)
     return undo.isSuccess ? (
       <div style={newest ? { minHeight: was.high } : undefined}>
@@ -61,7 +69,8 @@ export function UndoOffered({
           aria-describedby={says}
           onClick={() => {
             setWas({ high: place.current?.offsetHeight ?? 0, says: offer.done ?? "" });
-            undo.mutate(offer, { onSuccess: () => requestAnimationFrame(() => done.current?.focus()) });
+            undone.current = offer.digest;
+            undo.mutate(offer);
           }}
         >
           <Undo2 aria-hidden />
