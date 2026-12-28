@@ -52,6 +52,7 @@ export const keys = {
       all: ["heinzel", "skills"],
       lists: ["heinzel", "skills", "list"],
       list: (away: boolean) => ["heinzel", "skills", "list", away] as const,
+      of: (session: string, newest: Part) => ["heinzel", "skills", "list", session, newest] as const,
       one: (name: string, number: number | null) => ["heinzel", "skills", "one", name, number] as const,
     },
     /** What Heinzels made: widgets on Today and in the top bar. */

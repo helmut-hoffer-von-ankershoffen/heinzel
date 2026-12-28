@@ -13,15 +13,16 @@ import { Switch } from "@/components/ui/switch";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { momentWords, together } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
+import { useOpenChatAt } from "@/heinzel/life";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { useOpenChat } from "@/lib/chatIntent";
 import { focusInPane } from "@/lib/paneFocus";
-import { type Skill, useDropSkill, usePressSkill, useSkill } from "./queries";
+import { type Skill, type SkillVersion, undoOf, useDropSkill, usePressSkill, useSkill } from "./queries";
 import { SkillEditor } from "./SkillEditor";
 import { SkillText } from "./SkillText";
-import { didWords, SKILLS, skillPath, usedWords, writer } from "./words";
+import { didWords, ideaWords, SKILLS, skillPath, usedWords, writer } from "./words";
 
 function useLiving() {
   const list = useHeinzelSessions();
@@ -136,6 +137,22 @@ function Uses({ skill, zone }: { skill: Skill; zone: string | undefined }) {
   );
 }
 
+/** The way to the words a version rests on, in the chat where they were said. */
+function Said({ version: { session = "", cursor, number } }: { version: SkillVersion }) {
+  const openAt = useOpenChatAt(session);
+  if (!session || !cursor) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      aria-label={`${t("skills.said.page")}: ${t("skills.version", { version: number })}`}
+      onClick={() => openAt(cursor)}
+    >
+      {t("skills.said.page")}
+    </Button>
+  );
+}
+
 function Versions({
   skill,
   zone,
@@ -164,7 +181,9 @@ function Versions({
                 momentWords(each.at, zone),
               ].join(" · ")}
               {each.why && <span className="block text-xs text-muted-foreground">{seen(each.why)}</span>}
+              {ideaWords(each) && <span className="block text-xs text-muted-foreground">{ideaWords(each)}</span>}
             </span>
+            <Said version={each} />
             {each.number === skill.version ? (
               <span className="text-xs text-muted-foreground">{t("skills.now")}</span>
             ) : (
@@ -219,6 +238,7 @@ function One({
       },
     );
   const gone = skill.state === "retired";
+  const { made } = skill;
   const older = number !== null && number !== skill.version;
   const written = { version: skill.version, when: skill.at ? momentWords(skill.at, zone) : "" };
   if (editing)
@@ -238,6 +258,14 @@ function One({
         <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none [overflow-wrap:anywhere]">
           {skill.title}
         </h1>
+        {made && made.number !== skill.version && made.what === "made" && (
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {t(made.by.heinzel ? "skills.wrote" : "skills.wroteYou", {
+              name: seen(made.by.name),
+              when: momentWords(made.at, zone),
+            })}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
           {skill.by.heinzel ? t("skills.by", { ...written, name: seen(skill.by.name) }) : t("skills.byYou", written)}
         </p>
@@ -296,7 +324,7 @@ function One({
             {t("skills.edit")}
           </Button>
           {skill.version > 1 && (
-            <Button type="button" disabled={press.isPending} onClick={() => act({ do: "undo" })}>
+            <Button type="button" disabled={press.isPending} onClick={() => act(undoOf(skill))}>
               <Undo2 aria-hidden />
               {t("skills.undo")}
             </Button>

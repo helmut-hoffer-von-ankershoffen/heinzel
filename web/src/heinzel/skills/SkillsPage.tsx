@@ -11,18 +11,29 @@ import { seen } from "@/heinzel/jobs/words";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { BringIn } from "./BringIn";
+import { makerOf } from "./ofHeinzel";
 import { type SkillRow, useSkills } from "./queries";
 import { SkillEditor } from "./SkillEditor";
-import { skillPath, usedWords } from "./words";
+import { comesWords, skillPath, usedWords, writer } from "./words";
 
-/** The line under what it is for: what it waits for, or its last use. */
+/** Whose it is, as far as hz says it. */
+function whose(skill: SkillRow): string | null {
+  if (skill.source) return t("skills.source", { source: seen(skill.source) });
+  const maker = makerOf(skill);
+  return maker && t("skills.maker", { name: seen(writer(maker)) });
+}
+
+/** The line under what it is for: what it waits for, or whose it is and its last use. */
 function second(skill: SkillRow, zone: string | undefined): string {
-  if (skill.comes_with) return t("skills.with", { name: skill.comes_with });
+  if (skill.comes_with) return comesWords(skill.comes_with);
   if (skill.state === "waits") return t("skills.waits");
-  if (skill.goes) return t("skills.goes", { when: momentWords(skill.goes, zone) });
-  if (!skill.last) return t("skills.never");
-  const last = t("skills.last", { name: seen(skill.last.name), when: momentWords(skill.last.at, zone) });
-  return `${last} · ${usedWords(skill)}`;
+  const how = () => {
+    if (skill.goes) return t("skills.goes", { when: momentWords(skill.goes, zone) });
+    if (!skill.last) return t("skills.never");
+    const last = t("skills.last", { name: seen(skill.last.name), when: momentWords(skill.last.at, zone) });
+    return `${last} · ${usedWords(skill)}`;
+  };
+  return [whose(skill), how()].filter(Boolean).join(" · ");
 }
 
 export function SkillLine({ skill, zone }: { skill: SkillRow; zone: string | undefined }) {
@@ -75,12 +86,16 @@ export function SkillsPage() {
         </div>
       )}
       <Loaded query={list}>
-        {({ skills, problems }) => (
+        {({ skills, problems, learns }) => (
           <>
             {skills.length === 0 ? (
               <div className="flex flex-col gap-1 text-sm">
                 <p>{t(away ? "skills.awayNone" : "skills.none")}</p>
-                {!away && <p className="text-muted-foreground">{t("skills.noneHelp")}</p>}
+                {!away && (
+                  <p className="text-muted-foreground">
+                    {[t("skills.noneHelp"), learns === "on" && t("skills.noneLearns")].filter(Boolean).join(" ")}
+                  </p>
+                )}
               </div>
             ) : (
               <ul className="divide-y divide-border rounded-lg border border-border bg-card">
@@ -96,6 +111,7 @@ export function SkillsPage() {
                 {t("skills.problem", { what })}
               </p>
             ))}
+            {!away && <p className="text-sm text-muted-foreground">{t("skills.otherApps")}</p>}
           </>
         )}
       </Loaded>

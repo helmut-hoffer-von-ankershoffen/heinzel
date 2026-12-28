@@ -1,7 +1,10 @@
 // What a skill's list and page say in words (ADR 0237).
 import { together } from "@/heinzel/jobs/when";
+import { seen } from "@/heinzel/jobs/words";
 import { type MessageKey, t } from "@/i18n";
-import type { Skill, SkillRow } from "./queries";
+import { addDays, dayKey } from "@/layout/agendaModel";
+import { knownZone } from "@/lib/zoneTime";
+import type { Skill, SkillRow, SkillVersion } from "./queries";
 
 export const skillPath = (name: string): string => `/heinzel/skill/${encodeURIComponent(name)}`;
 export const SKILLS = "/heinzel/skills";
@@ -37,3 +40,27 @@ export const didWords = (what: string): string => {
 
 /** Who wrote something: a Heinzel by its name, or you. */
 export const writer = (by: Skill["by"]): string => (by.heinzel ? by.name : t("skills.you"));
+
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
+const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+
+/** "today", "yesterday", "on Monday", "on 4 March", in `zone`: the day alone, for a line with little room. */
+export function dayWords(iso: string, zone: string | undefined, now: Date = new Date()): string {
+  const own = knownZone(zone) ? (zone ?? null) : null;
+  const [key, today] = [dayKey(iso, own), dayKey(now, own)];
+  if (key === today) return t("skills.day.today");
+  if (key === addDays(today, -1)) return t("skills.day.yesterday");
+  const format = key > addDays(today, -7) && key < today ? weekday : date;
+  return t("skills.day.on", { day: format.format(new Date(`${key}T12:00:00Z`)) });
+}
+
+/** What brings a skill that is only read here. */
+export const comesWords = (from: string): string =>
+  from === "personal" ? t("skills.personal") : t("skills.with", { name: seen(from) });
+
+/** Whose idea a version was, and whether it had a yes; empty where hz did not note it, for nothing is guessed. */
+export function ideaWords({ how, yes, by }: Pick<SkillVersion, "by" | "how" | "yes">): string {
+  if (how === "asked") return t(yes ? "skills.idea.askedYes" : "skills.idea.asked");
+  if (how === "own" && by.heinzel) return t(yes ? "skills.idea.ownYes" : "skills.idea.own", { name: seen(by.name) });
+  return how === "night" ? t("skills.idea.night") : "";
+}

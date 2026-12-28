@@ -93,6 +93,7 @@ export default function Customize({ snapshot, summary, known, chatSeen, row, ...
           jobs={jobs}
           row={row}
           back={works}
+          leave={leave}
           ai={<OnlyHere snapshot={snapshot} />}
           tools={<Tools sessionId={sessionId} name={name} onLeave={leave(() => {})} />}
           costs={<ChatCost snapshot={snapshot} newest={newest} />}

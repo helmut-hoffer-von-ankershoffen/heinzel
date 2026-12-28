@@ -40,6 +40,8 @@ function shown(
     hours?: { kind: string; until: string }[];
     /** The line that an address names. */
     row?: string;
+    /** Every way out of the view goes through it. */
+    leave?: (go: () => void) => () => void;
   } = {},
 ) {
   const jobs = heinzelJobs({
@@ -106,7 +108,7 @@ function shown(
   });
   return renderPage(
     <>
-      <Lines snapshot={snapshot} jobs={jobs} row={more.row} />
+      <Lines snapshot={snapshot} jobs={jobs} row={more.row} leave={more.leave} />
       <HistoryLine snapshot={snapshot} jobs={jobs} />
     </>,
   );
@@ -163,16 +165,25 @@ describe("what a Heinzel works with", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Helmi can use 2 skills" }));
     await expectAccessible(container);
     await userEvent.click(await screen.findByRole("switch", { name: "Garden" }));
-    expect(await screen.findByRole("button", { name: "Helmi can use the skill “Bread”" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Helmi can use 1 skill: Bread" })).toBeVisible();
     await userEvent.click(screen.getByRole("switch", { name: "Bread" }));
-    expect(await screen.findByRole("button", { name: "Helmi uses no skill", expanded: true })).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "All skills are switched off for Helmi", expanded: true }),
+    ).toBeVisible();
     expect(screen.getAllByRole("switch")).toHaveLength(3);
   });
 
-  it("has no line for skills while there is none", async () => {
-    shown();
-    await screen.findByRole("button", { name: "Helmi asks before looking at anything" });
-    expect(screen.queryByText(/ skill/)).not.toBeInTheDocument();
+  it("says that there is no skill yet, and makes room before it leads to the first one", async () => {
+    const left = vi.fn();
+    const leave = (go: () => void) => () => {
+      left();
+      go();
+    };
+    const { router } = shown({ leave });
+    await userEvent.click(await screen.findByRole("button", { name: "Helmi has no skill yet" }));
+    await userEvent.click(screen.getByRole("button", { name: "All skills" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/heinzel/skills"));
+    expect(left).toHaveBeenCalledTimes(1);
   });
 
   it("says what it may alert to, and takes it back there", async () => {
@@ -235,6 +246,7 @@ describe("what a Heinzel works with", () => {
     ["use", "Helmi asks before looking at anything"],
     ["ai", "Helmi thinks with Claude, an AI"],
     ["cost", "Your subscription to Claude pays for Helmi"],
+    ["skills", "Helmi has no skill yet"],
     ["alerts", "Helmi alerts you at once to “New in #mood”"],
   ])("stands open at %s when an address names it, and no other line does", async (row, says) => {
     shown({ billing: "plan", alerts: ["New in #mood"], row });

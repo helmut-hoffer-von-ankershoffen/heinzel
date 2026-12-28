@@ -6,9 +6,24 @@ import type { components } from "@/api/schema";
 import type { Full } from "@/heinzel/jobs/types";
 
 type Schemas = components["schemas"];
-export type HeinzelSkills = Full<Schemas["HeinzelSkills"]>;
-export type SkillRow = HeinzelSkills["skills"][number];
-export type Skill = Full<Schemas["SkillShown"]>;
+
+// What hz tells beyond the generated schema: who made a skill, on whose idea, and where it was said. An hz without
+// these leaves them out, so all are optional. This goes, and the plain records stand here, once `schema.d.ts` has them.
+export type SkillVersion = Full<Schemas["SkillVersion"]> & {
+  how?: "" | "asked" | "own" | "night";
+  yes?: boolean;
+  session?: string;
+  cursor?: string | null;
+};
+type Made = { made?: SkillVersion | null; now?: SkillVersion | null };
+export type SkillUser = Full<Schemas["SkillUser"]> & { well?: number; wrong?: number };
+export type SkillRow = Omit<Full<Schemas["SkillRow"]>, "users"> & Made & { users: SkillUser[] };
+export type HeinzelSkills = Omit<Full<Schemas["HeinzelSkills"]>, "skills"> & {
+  skills: SkillRow[];
+  learns?: "on" | "told" | "off";
+};
+export type Skill = Omit<Full<Schemas["SkillShown"]>, "users" | "versions"> &
+  Made & { users: SkillUser[]; versions: SkillVersion[] };
 
 export const useSkills = (away = false) =>
   useQuery({
@@ -17,14 +32,17 @@ export const useSkills = (away = false) =>
     retry: false,
   });
 
-/** The skills one Heinzel can go by, whether each is on for it, and when it last used it. */
-export function useSkillsOf(sessionId: string) {
-  const skills = (useSkills().data?.skills ?? []).filter((one) => one.state === "on" && !one.comes_with);
-  return skills.map((skill) => {
-    const user = skill.users.find((one) => one.heinzel === sessionId);
-    return { skill, on: !user?.off, last: user?.last ?? null };
+/** All that has to do with skills for one Heinzel: what it can go by, what is off for it, and what waits. `newest` is
+ * the newest message of its chat: an answer can have written one. */
+export const useSkillsOf = (sessionId: string, newest: string) =>
+  useQuery({
+    queryKey: keys.heinzel.skills.of(sessionId, newest),
+    queryFn: async () =>
+      (await unwrap(api.GET("/heinzel/skills", { params: { query: { heinzel: sessionId } } }))) as HeinzelSkills,
+    // While a new message makes it read again, what it said stays: never what another Heinzel's said.
+    placeholderData: (previous, query) => (query?.queryKey[3] === sessionId ? previous : undefined),
+    retry: false,
   });
-}
 
 export const useSkill = (name: string, number: number | null) =>
   useQuery({
@@ -50,15 +68,25 @@ export function useSaveSkill() {
 }
 
 export type Press =
-  | { do: "undo" | "retire" | "bring-back" }
+  | { do: "retire" | "bring-back" }
+  /** The version on the screen: if another one counts by now, hz takes nothing back and says so. */
+  | { do: "undo"; version?: number }
   | { do: "back-to"; number: number }
   | { do: "allow"; saw: string }
   | { do: "switch"; heinzel: string; on: boolean };
 
+/** Take back what is on the screen. An hz that does not tell of versions in its list refuses a body that names one. */
+export const undoOf = (skill: SkillRow | Skill): Press => ({
+  do: "undo",
+  version: skill.now ? skill.version : undefined,
+});
+
 async function send(name: string, press: Press): Promise<Skill> {
   switch (press.do) {
-    case "undo":
-      return (await unwrap(api.POST("/heinzel/skill-undo", { body: { name } }))) as Skill;
+    case "undo": {
+      const body = press.version ? { name, version: press.version } : { name };
+      return (await unwrap(api.POST("/heinzel/skill-undo", { body }))) as Skill;
+    }
     case "retire":
       return (await unwrap(api.POST("/heinzel/skill-retire", { body: { name } }))) as Skill;
     case "bring-back":
