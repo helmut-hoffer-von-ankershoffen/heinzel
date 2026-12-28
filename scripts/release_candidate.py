@@ -72,13 +72,15 @@ SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 MAC_APPS = "macOS apps and CLI end-to-end"
 APP_ARTIFACTS = {"notifier": MAC_APPS, "release-desktop-macos-arm64": MAC_APPS}
+E2E_SUITES = ("supervised", "cli", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
 MAC_SUPERVISED = "macOS supervised and web end-to-end"
 MAC_UNITS = "macOS unit and integration tests"
-MAC_JOBS = ("macOS tests", MAC_UNITS, "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
-"""The five self-hosted Mac jobs: integration sessions 1 and 3 and the macOS-only tests; the unit tests and integration
-sessions 2 and 4; web E2E 1 and 3; supervised and web E2E 2 and 4; CLI E2E and the app builds. They run side by side,
-one VM each."""
-CONSUMERS_PLUGINS_REF = "10be894c3f0d43901c2d8017afdc7dd363f1c20c"
+MAC_UNITS_SECOND = "macOS unit tests"
+MAC_JOBS = ("macOS tests", MAC_UNITS, MAC_UNITS_SECOND, "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
+"""The six self-hosted Mac jobs: integration sessions 1 and 3 and the macOS-only tests; half of the unit tests and
+integration sessions 2 and 4; the other half of the unit tests; web E2E 1, 3, 5 and 6; supervised and web E2E 2 and 4;
+CLI E2E and the app builds. They run side by side, one VM each."""
+CONSUMERS_PLUGINS_REF = "9d2436b93799cf5faca33f7aec9061b4865f87d3"
 """The heinzel-plugins commit whose `make plan` gives the Consumer matrix below: ci.yml's consumer-check checkout ref.
 Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan. The
 job that runs the plugins' browser tests checks out the same commit."""
@@ -126,9 +128,11 @@ ACCEPTANCE_ENTRY = re.compile(r'(\s*)"([^"]+)": (.+)')
 RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
 """The version and the lock: every release diff changes both."""
 RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
+WEB_TESTS = tuple(f"Web component tests ({part})" for part in ("1/2", "2/2"))
+"""The two halves of the web app's Vitest suite (ci.yml `web-tests`)."""
 UNIT_LEVELS = ("unit-1", "unit-2", "unit-3")
-TEST_LEVELS = (*UNIT_LEVELS, "integration-1", "integration-2", "integration-3", "integration-4")
-"""The Linux test cells (ci.yml `test`): the unit level's three lanes and the integration level's four."""
+TEST_LEVELS = (*UNIT_LEVELS, "integration-1", "integration-2", "integration-3", "integration-4", "integration-5")
+"""The Linux test cells (ci.yml `test`): the unit level's three lanes and the integration level's five."""
 UNIT_CELLS = frozenset(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in UNIT_LEVELS)
 FOCUSED_SUCCESS = frozenset(
     {
@@ -137,6 +141,7 @@ FOCUSED_SUCCESS = frozenset(
         "Secret scan",
         "Dependency audit",
         "Lint, contracts and types",
+        *WEB_TESTS,
         *UNIT_CELLS,
         MAC_APPS,
         "Build",
@@ -160,6 +165,7 @@ SKIPPED_MATRICES = {
 FULL_MAIN_PUSH = frozenset(
     {
         "Lint, contracts and types",
+        *WEB_TESTS,
         "Dependency audit",
         *(f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")),
         *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in TEST_LEVELS),
@@ -169,7 +175,7 @@ FULL_MAIN_PUSH = frozenset(
         "Coverage",
         "Performance tests",
         "Browser image",
-        *(f"End-to-end {suite} (ubuntu-24.04)" for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")),
+        *(f"End-to-end {suite} (ubuntu-24.04)" for suite in E2E_SUITES),
         "Build",
     }
 )
@@ -541,7 +547,7 @@ COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: six test cells, six E2E cells and five Mac jobs."""
+    """Name the complete reviewed full-candidate workload: six test cells, eight E2E cells and six Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",
@@ -554,6 +560,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Optional source plugins",
         "Plugin SDK candidate",
         "Lint, contracts and types",
+        *WEB_TESTS,
         "Performance tests",
         *MAC_JOBS,
         "Public contract consumers",
@@ -566,7 +573,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "CI OK",
         *[f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")],
         *[f"Test (ubuntu-24.04, Python 3.15, {level})" for level in TEST_LEVELS],
-        *[f"End-to-end {suite} (ubuntu-24.04)" for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")],
+        *[f"End-to-end {suite} (ubuntu-24.04)" for suite in E2E_SUITES],
         "Electron (ubuntu-24.04)",
         *[f"Consumer (heinzel-{name})" for name in CONSUMERS],
     }

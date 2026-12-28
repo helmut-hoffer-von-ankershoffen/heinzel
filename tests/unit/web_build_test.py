@@ -268,6 +268,8 @@ def without_notifier(hook_module, monkeypatch, app: Path | None = None, *, curre
     original = hook_module._script
 
     def script(name: str):
+        if name == "mac_helpers":
+            return types.SimpleNamespace(HELPERS=())
         if name != "notifier":
             return original(name)
         return types.SimpleNamespace(
@@ -321,6 +323,8 @@ def test_the_build_hook_tries_to_build_heinzel_notifier_on_a_mac(hook_module, mo
         state["current"] = True
 
     def script(name: str):
+        if name == "mac_helpers":  # they have a test of their own below; here they would be compiled
+            return types.SimpleNamespace(HELPERS=())
         if name != "notifier":
             return original(name)
         return types.SimpleNamespace(
@@ -376,3 +380,28 @@ def test_the_template_brings_no_web_app():
 def test_no_ignore_pattern_matches_the_uv_cache_a_wheel_is_built_in(ignore):
     """uv unpacks the sdist under ~/.cache; a bare `.cache/` made hatchling add the bundled app to the wheel twice."""
     assert ".cache/" not in (REPO / ignore).read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize(("target", "folder"), [("wheel", ""), ("sdist", "src/")])
+def test_the_build_hook_includes_the_small_mac_programs_that_match_their_source(
+    hook_module, monkeypatch, target, folder
+):
+    def helper(name: str, *, current: bool):
+        place = Path("/built") / name
+        return types.SimpleNamespace(
+            name=name, packaged="heinzel/x", program=place, stamp=Path(f"{place}.version"), current=lambda: current
+        )
+
+    helpers = types.SimpleNamespace(
+        HELPERS=(helper("hears", current=True), helper("missing", current=False)),
+        build=lambda _helper: (_ for _ in ()).throw(SystemExit("swiftc not found")),
+    )
+    monkeypatch.setattr(hook_module, "_script", lambda _name: helpers)
+    data: dict[str, dict[str, str]] = {"force_include": {}}
+    hook = hook_module.WebAppHook()
+    hook.target_name = target
+    hook._mac_helpers(data)
+    assert data["force_include"] == {
+        "/built/hears": f"{folder}heinzel/x/hears",
+        "/built/hears.version": f"{folder}heinzel/x/hears.version",
+    }

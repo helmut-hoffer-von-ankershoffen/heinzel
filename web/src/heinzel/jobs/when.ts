@@ -21,7 +21,8 @@ export const WORKDAYS: Weekday[] = WEEKDAYS.slice(0, 5);
 export const everyDay = (days: readonly Weekday[]): boolean => days.length === 0 || days.length === 7;
 export const onWorkdays = (days: readonly Weekday[]): boolean => isSet(days, WORKDAYS);
 
-function dayWords(days: readonly Weekday[]): string {
+/** "Every day", "Weekdays", "Mondays and Thursdays". */
+export function dayWords(days: readonly Weekday[]): string {
   if (everyDay(days)) return t("jobs.when.everyDay");
   if (onWorkdays(days)) return t("jobs.when.weekdays");
   if (isSet(days, WEEKDAYS.slice(5))) return t("jobs.when.weekends");
@@ -44,8 +45,33 @@ export const often = (every: number): string =>
       ? t("jobs.when.everyHours", { count: every / 60 })
       : t("jobs.when.everyMinutes", { count: every });
 
+const dayInUtc = (key: string) => new Date(`${key}T12:00:00Z`);
+
+/** ", but tomorrow at 20:00 and not on 4 January": the single days to come that are different; empty without one. */
+export function butWords(but: JobWhen["but"], now: Date = new Date()): string {
+  const today = dayKey(now, null);
+  const days = (but ?? []).filter(({ day }) => day >= today).sort((one, other) => one.day.localeCompare(other.day));
+  if (days.length === 0) return "";
+  const said = days.map(({ day, at }) => {
+    const words =
+      day === today
+        ? t("jobs.but.today")
+        : day === addDays(today, 1)
+          ? t("jobs.but.tomorrow")
+          : t("jobs.but.on", { date: date.format(dayInUtc(day)) });
+    return at.length === 0
+      ? t("jobs.but.not", { day: words })
+      : t("jobs.but.at", { day: words, times: together([...at].sort(byClock)) });
+  });
+  return t("jobs.but.days", { days: together(said) });
+}
+
+/** The times with the single days that are different: "Every day at 18:00, but tomorrow at 20:00". */
+export const whenWords = (when: JobWhen, now: Date = new Date()): string =>
+  `${usualWords(when)}${butWords(when.but, now)}`;
+
 /** "Every day at 00:25 and 07:25", "Every hour, on the hour, day and night", "Every 2 hours from 08:00 to 22:00". */
-export function whenWords({ times, days, every_minutes: every, first, last }: JobWhen): string {
+export function usualWords({ times, days, every_minutes: every, first, last }: JobWhen): string {
   if (every !== null) {
     if (first && last) {
       const words = t("jobs.when.between", { often: often(every), from: first, to: last });
@@ -85,8 +111,7 @@ export function momentWords(iso: string, zone: string | undefined, now: Date = n
   if (key === addDays(today, 1)) return t("jobs.moment.tomorrow", { time });
   if (key === addDays(today, -1)) return t("jobs.moment.yesterday", { time });
   const near = key > addDays(today, -7) && key < addDays(today, 7);
-  const noon = new Date(`${key}T12:00:00Z`);
-  return t("jobs.moment.on", { day: (near ? longDay : date).format(noon), time });
+  return t("jobs.moment.on", { day: (near ? longDay : date).format(dayInUtc(key)), time });
 }
 
 /** What stands on the card after the press: only what hz knows about the first run and the next one. */

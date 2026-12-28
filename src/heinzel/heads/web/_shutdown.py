@@ -26,9 +26,12 @@ import os
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable, Generator
 from types import FrameType
 from typing import TYPE_CHECKING, cast
+
+from heinzel.services.core import _held_work as held_work
 
 if TYPE_CHECKING:
     import socket
@@ -42,6 +45,8 @@ KEEP_ALIVE_SECONDS = 75
 request, and WebKit fails a POST caught by that close with "Load failed" instead of retrying it."""
 SETTLE_SECONDS = 0.1
 """How long the app gets to close its terminals itself before uvicorn closes what is left with its own code."""
+LOOK_SECONDS = 0.05
+"""How often a server that ends looks whether held work still runs."""
 STOP_SECONDS = GRACE_SECONDS + 2
 """How long after Ctrl-C the process may take in all; the desktop app waits 8 seconds before it kills the service."""
 RESTART_SECONDS = 30
@@ -205,6 +210,7 @@ def server(config: "uvicorn.Config", stopping: Stopping) -> "uvicorn.Server":
             logger.filters.insert(0, quiet)  # before the one that takes the exception off a record
             try:
                 super().run(sockets)
+                held_work.wait()  # an answer that hz began by itself; the deadline of this stop holds for it too
             finally:
                 logger.removeFilter(quiet)
             if stopping.interrupted and threading.current_thread() is threading.main_thread():
@@ -225,6 +231,12 @@ def server(config: "uvicorn.Config", stopping: Stopping) -> "uvicorn.Server":
         async def shutdown(self, sockets: "list[socket.socket] | None" = None) -> None:
             stopping.stop()
             await asyncio.sleep(SETTLE_SECONDS)
+            # Here too, as after a SIGTERM the process is gone before `run` returns.
+            began = time.monotonic()
             await super().shutdown(sockets)
+            for _ in range(int((GRACE_SECONDS - time.monotonic() + began) / LOOK_SECONDS)):
+                if not held_work.running():
+                    break
+                await asyncio.sleep(LOOK_SECONDS)  # and no thread that waits: calls that hang may have taken them all
 
     return _Server(config)

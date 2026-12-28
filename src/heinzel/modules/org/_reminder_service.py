@@ -31,6 +31,7 @@ from heinzel.kernel import (
     installation_mutation_pending,
     user_config_dir,
 )
+from heinzel.services.core._own_keychain import KEYCHAIN_NAME, own_keychain
 
 LABEL = "io.github.helmut-hoffer-von-ankershoffen.heinzel.calendar-reminders"
 LAUNCHCTL_NO_SERVICE = 113
@@ -187,8 +188,12 @@ def install() -> str:
     """Install and load the service; refuse to overwrite an existing file.
 
     Raises:
-        HeinzelError: If the platform, installation or service manager is unavailable.
+        HeinzelError: If the platform, installation or service manager is unavailable, or this hz has a keychain name
+            of its own, which the service would not have.
     """
+    if own_keychain():
+        msg = f"This hz runs with {KEYCHAIN_NAME}, for trying out; it installs no calendar reminder service."
+        raise HeinzelError(msg)
     profile = Profile.selected()
     with lifecycle(profile):
         platform, home = sys.platform, Path.home()

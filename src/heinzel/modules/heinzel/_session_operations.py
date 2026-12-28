@@ -1,6 +1,7 @@
 """Private durable-session operations: one declared surface for CLI, stdio MCP, paired web and private API."""
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_a_card",
     "heinzel.modules.heinzel._autonomous_schedule",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_operations",
@@ -20,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._model_policy_operations",
     "heinzel.modules.heinzel._notification_delivery",
     "heinzel.modules.heinzel._notification_proposals",
+    "heinzel.modules.heinzel._retire_operations",
     "heinzel.modules.heinzel._schedule_suggestions",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._self_chat_questions",
@@ -28,6 +30,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_operations",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._user_chat_models",
+    "heinzel.modules.heinzel._waiting_cards",
 ]
 
 import getpass
@@ -40,7 +43,6 @@ from pydantic import Field, JsonValue
 
 from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Module, Notifications
 from heinzel.kernel import (
-    PRIVATE_WRITE,
     AiModelsSource,
     CheckInChatContext,
     CheckInChatContextSource,
@@ -53,6 +55,7 @@ from heinzel.kernel import (
     record_usage,
 )
 from heinzel.kernel._approval import ApprovalConfirmation, ApprovalIssuer, arguments_hash
+from heinzel.modules.heinzel._about_a_card import AboutCard, PlaceFirst, Points, WhenBusy, Words, send
 from heinzel.modules.heinzel._autonomous_schedule import (
     AutonomousSchedules,
     ScheduleBinding,
@@ -87,6 +90,7 @@ from heinzel.modules.heinzel._notification_proposals import (
     NotificationProposalPage,
     NotificationProposals,
 )
+from heinzel.modules.heinzel._retire_operations import register_lifecycle_operations
 from heinzel.modules.heinzel._schedule_suggestions import ScheduleSuggestion, latest_schedule_suggestion
 from heinzel.modules.heinzel._scheduled_notifications import (
     ScheduledNotificationPage,
@@ -97,16 +101,15 @@ from heinzel.modules.heinzel._scheduled_notifications import (
 from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import (
+    Along,
     HeinzelAppearance,
     MessageAccepted,
-    MessageRequest,
     PersonalArtifact,
     PersonalArtifacts,
     ProfileProposal,
     RequestId,
     ScheduledAgentProposal,
     SessionId,
-    SessionList,
     SessionSnapshot,
     SkillDraft,
     SkillDraftPage,
@@ -119,6 +122,7 @@ from heinzel.modules.heinzel._turn_operations import register_turn_operations
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserToolActivity
+from heinzel.modules.heinzel._waiting_cards import register_session_list
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
@@ -251,8 +255,7 @@ class _SessionApprovalIssuer(ApprovalIssuer):
         ):
             msg = "The reviewed read set changed"
             raise HeinzelError(msg)
-        exact = ReadSetReview.model_validate(review)
-        return self._set_approvals().issue(session, request, exact.revision, provenance)
+        return self._set_approvals().issue(session, request, ReadSetReview.model_validate(review).revision, provenance)
 
     def _issue_connected(self, arguments: dict[str, JsonValue], provenance: str) -> str:
         if self.kernel is None:
@@ -637,7 +640,7 @@ def _register_autonomous_schedule_operations(module: Module) -> None:
 def _register_user_chat_operations(module: Module) -> None:
     """Register private chat, tool activity and profile proposal projections."""
     register_level_operations(module)
-    _register_lifecycle_operations(module)
+    register_lifecycle_operations(module)
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def latest_profile_proposal(service: SessionCrud, session_id: Identity) -> ProfileProposal | None:
@@ -814,44 +817,6 @@ def _register_history_search(module: Module) -> None:
         return indexed_search(service, request)
 
 
-_HUMAN_ORIGINS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
-
-
-def _lifecycle_origin(current: CurrentUser) -> str:
-    """The human-facing head the owner retires or restores through; anything else is refused.
-
-    Raises:
-        HeinzelError: If the caller is not the authenticated owner through the CLI or the private web API.
-    """
-    context = current.context()
-    if (
-        context.authentication not in _HUMAN_ORIGINS
-        or context.principal != current.owner()
-        or PRIVATE_WRITE not in context.permissions
-    ):
-        msg = "Retiring or restoring a Heinzel requires its owner through the CLI or the app"
-        raise HeinzelError(msg)
-    return context.authentication
-
-
-def _register_lifecycle_operations(module: Module) -> None:
-    """Retire and restore: reversible, history kept (ADR 0049 §7); deleting for good is separate work."""
-
-    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
-    def retire(
-        service: SessionCrud, current: CurrentUser, session_id: Identity, request_id: Request
-    ) -> SessionSnapshot:
-        """Retire this Heinzel: hidden from your list, never woken, history kept; `restore` undoes it."""
-        return service.retire(session_id, request_id, origin=_lifecycle_origin(current))
-
-    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
-    def restore(
-        service: SessionCrud, current: CurrentUser, session_id: Identity, request_id: Request
-    ) -> SessionSnapshot:
-        """Bring a retired Heinzel back with its history; its schedules wait, paused, for a new approval."""
-        return service.retire(session_id, request_id, retired=False, origin=_lifecycle_origin(current))
-
-
 def register_session_operations(module: Module) -> None:  # noqa: C901 - operation declarations define one shared head surface
     """Register once on the owning module; constructing the service performs no private I/O."""
     module.service(SessionCrud, _crud)
@@ -878,10 +843,7 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
         """Create a durable personal Heinzel with an idempotent request, name and look."""
         return service.new_chat(request_id, name, appearance)
 
-    @module.operation(private=True, audience="everyday")
-    def sessions(service: SessionCrud) -> SessionList:
-        """List your durable personal Heinzels, including new conversations without an approved contract."""
-        return service.listing()
+    register_session_list(module)
 
     @module.operation(private=True, audience="everyday")
     def session(
@@ -942,10 +904,7 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
             Literal["document", "spreadsheet", "presentation"],
             Field(description="The claimed Google file type; not verified with the provider."),
         ],
-        ref: Annotated[
-            str,
-            Field(description="Canonical Google editor URL.", max_length=256),
-        ],
+        ref: Annotated[str, Field(description="Canonical Google editor URL.", max_length=256)],
     ) -> PersonalArtifact:
         """Associate a Google file locally; no access, provider ownership or permission is verified."""
         return service.associate_artifact(session_id, request_id, kind, ref)
@@ -1078,17 +1037,16 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
             )
 
     @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
-    def chat(
+    def chat(  # noqa: PLR0913, PLR0917 - one message, to whom, what it is about and what goes along
         service: SessionCrud,
         session_id: Identity,
         request_id: Request,
-        message: Annotated[
-            str, Field(description="Your message to this Heinzel, retained privately.", min_length=1, max_length=32000)
-        ],
-        when_busy: Annotated[
-            Literal["follow_up", "steer"],
-            Field(description="Queue a follow-up or request steering at the next safe boundary."),
-        ] = "follow_up",
+        message: Words,
+        when_busy: WhenBusy = "follow_up",
+        about: AboutCard = None,
+        things: Along = None,
+        place_first: PlaceFirst = None,
+        pointed: Points = None,
     ) -> MessageAccepted:
         """Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer."""
-        return service.accept(session_id, MessageRequest(request_id=request_id, text=message, when_busy=when_busy))
+        return send(service, session_id, request_id, message, when_busy, things, pointed, about, place_first)

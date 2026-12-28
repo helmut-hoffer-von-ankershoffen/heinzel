@@ -12,7 +12,7 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { ChangesSection } from "./ChangesSection";
 import type { HeinzelChange, HeinzelChanges } from "./changes";
-import { TurnChanges } from "./UndoChange";
+import { TurnChanges } from "./TurnChanges";
 
 const earlier = (more: Partial<HeinzelChange> = {}): HeinzelChange => ({
   change_id: "change-12",
@@ -22,8 +22,10 @@ const earlier = (more: Partial<HeinzelChange> = {}): HeinzelChange => ({
   after_reading: false,
   why: "You leave the house earlier now.",
   turn_id: "turn-1",
+  through: "",
   kind: "changed",
   job_id: "job-brief",
+  entry_id: null,
   title: "Morning brief",
   line: "“Morning brief”: runs every day at 06:30",
   parts: [{ what: "when", was: "every day at 07:00", now: "every day at 06:30" }],
@@ -43,7 +45,12 @@ const back = (of: HeinzelChange): HeinzelChange =>
     parts: of.parts.map(({ what, was, now }) => ({ what, was: now, now: was })),
     undoes: [of.change_id],
   });
-const listed = (...changes: HeinzelChange[]): HeinzelChanges => ({ session_id: pip, changes, more: false });
+const listed = (...changes: HeinzelChange[]): HeinzelChanges => ({
+  session_id: pip,
+  changes,
+  more: false,
+  elsewhere: [],
+});
 
 /** hz as it takes a change back: that one is undone, and the Undo is a change itself. */
 function hz(...changes: HeinzelChange[]) {
@@ -77,7 +84,7 @@ it("says who changed what, when and why, with before and after a press away", as
   const { container } = show(hz(earlier()));
   const [row] = await rows();
   expect(row).toHaveTextContent("Helga, on 4 March at 07:25");
-  expect(row).toHaveTextContent("Helga says why:");
+  expect(row).toHaveTextContent("Helga's reason:");
   expect(row).toHaveTextContent("You leave the house earlier now.");
   await userEvent.click(within(row as HTMLElement).getByText("Before and after"));
   const before = within(row as HTMLElement).getByText("Until now:", { exact: false });
@@ -146,7 +153,7 @@ it("marks what was written after a read, writes out what nobody would see, and h
   show(hz(earlier({ why: "", asked: true, after_reading: true, line, undo: null, no_undo: gone })));
   const [row] = await rows();
   expect(row).toHaveTextContent("Helga, with your yes, on 4 March at 07:25");
-  expect(row).toHaveTextContent("may hold a stranger’s words");
+  expect(row).toHaveTextContent("Is this what you want?");
   expect(row).toHaveTextContent("what to do\\u{202e}");
   expect(row).toHaveTextContent(`${gone}.`);
   expect(within(row as HTMLElement).queryByRole("button")).toBeNull();

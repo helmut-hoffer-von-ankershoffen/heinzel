@@ -10,6 +10,8 @@ import {
   api,
   authorityMiddleware,
   type SchemaChatSession,
+  type SchemaPointed,
+  type SchemaSessionMessage,
   type SchemaSessionSnapshot,
   type SchemaUserChatAnswer,
 } from "@/api/client";
@@ -18,6 +20,9 @@ import { keys } from "@/api/keys";
 import { standing } from "@/api/standing";
 import { type StreamEvent, stream } from "@/api/stream";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
+import { setFirst, thingIds, thingsOf, useThings } from "@/chat/add/things";
+import type { Thing } from "@/chat/add/types";
+import { NO_SIGNS, pointedIn } from "@/chat/at/signs";
 import { type Diagnostics, diagnosticsEvent } from "@/chat/ChatDiagnostics";
 import { setConversationBusy } from "@/chat/conversationBusy";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
@@ -25,26 +30,32 @@ import {
   anewId,
   besideMessage,
   type DurableRequest,
+  givenBack,
   queuedDurableSend,
   SEND_REQUESTED,
   takeDurableSend,
   useDurableDraft,
   withoutWords,
-  withWords,
 } from "@/chat/durableDraft";
 import { type Asked, withTurn } from "@/chat/endedTurn";
 import { FailureLine } from "@/chat/FailureLine";
-import { aboutAccess, type Ended, leaveTurn, reasonOf } from "@/chat/failedTurn";
+import { aboutAccess, type Ended, inShort, leaveTurn, reasonOf } from "@/chat/failedTurn";
+import { growingAnswer, useGrowing } from "@/chat/growingAnswer";
+import { useInside } from "@/chat/inside/place";
+import { grownTokens, useRoom } from "@/chat/inside/useRoom";
 import { keepLeftReason, leftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
+import { useMeanwhile } from "@/chat/meanwhile";
+import { FromHereOn } from "@/chat/model/ModelWindow";
+import { useChatModel } from "@/chat/model/useChatModel";
 import { useConversationPages } from "@/chat/pages";
 import { SessionCards } from "@/chat/SessionCards";
 import { SessionField } from "@/chat/SessionField";
 import { SessionHead } from "@/chat/SessionHead";
 import { SessionList } from "@/chat/SessionList";
-import { readSession, result } from "@/chat/sessionQuery";
+import { readSession, result, sharedSession } from "@/chat/sessionQuery";
 import { showInChat } from "@/chat/showInChat";
-import { useStopTurn } from "@/chat/stopTurn";
+import { useLong, useStopTurn } from "@/chat/stopTurn";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
@@ -57,7 +68,7 @@ import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
 import { cursorToEnd } from "@/lib/growingField";
 import { ownZone } from "@/lib/ownZone";
-import { stayAtEnd } from "@/lib/stayAtEnd";
+import { showEnd, stayAtEnd } from "@/lib/stayAtEnd";
 
 const DAEMON_TICK_CLOCK_SKEW_MS = 60_000;
 
@@ -114,8 +125,7 @@ export function grownReply(previous: string, event: StreamEvent): string {
  * also scrolls the page under the pane, which pushes the composer below the screen.
  */
 function revealNewest(box: HTMLElement | null, marker: HTMLElement | null) {
-  if (!box || !marker) return;
-  box.scrollTop += marker.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 12;
+  if (box && marker) showEnd(box, marker);
 }
 
 /** The review links whose panels live on the Heinzel's page (`/heinzel/:id`), not in the chat. */
@@ -138,22 +148,59 @@ function waitingSince<Head extends { at: string }>(
   return head && before && Date.parse(before) > Date.parse(head.at) ? { ...head, at: before } : head;
 }
 
+type TurnNow = {
+  request_id?: string;
+  status: string;
+  running?: boolean;
+  goes_on?: number | null;
+  waits_for?: string | null;
+};
+/** How often this window asks for an answer that goes on, before it says that it failed. */
+const TRIES = 3;
+
+/**
+ * The name of the time an answer goes on by itself after hz was cut off in it (ADR 0157); null when it does not, or when
+ * this window has `tried` that time often enough.
+ */
+function goesOnAs(turn: TurnNow | null | undefined, tried: string | null): string | null {
+  const name = turn?.goes_on ? `${turn.request_id}-${turn.goes_on}` : null;
+  return name === tried ? null : name;
+}
+
 /** What the line under an unanswered message says: nothing yet, that it is being answered, or that it failed. */
 function waitsFor(
-  turn: { data?: { status: string; running?: boolean }; isPending: boolean },
+  turn: { data?: TurnNow; isPending: boolean },
   failedHere: boolean,
+  tried: string | null,
   justSent = false,
 ): "answering" | "failed" | null {
   const { data } = turn;
   if (!data) return turn.isPending && !failedHere ? null : "failed";
   if (data.status === "completed") return null;
+  if (data.waits_for || goesOnAs(data, tried)) return "answering";
   if ((data.status === "unresolved" && data.running) || (data.status === "pending" && justSent)) return "answering";
   return "failed";
 }
 
 /** Whether hz was cut off in this turn: it began, there is no answer, and nobody works on it any more. */
-const cutOff = (turn: { data?: { status: string; running?: boolean } }): boolean =>
-  turn.data?.status === "unresolved" && !turn.data.running;
+const cutOff = (turn: { data?: TurnNow }, tried: string | null): boolean =>
+  turn.data?.status === "unresolved" && !turn.data.running && !goesOnAs(turn.data, tried);
+
+/** What is known later, by whoever finds it out first. */
+type Later<Value> = { promise: Promise<Value>; resolve: (value: Value) => void };
+function later<Value>(): Later<Value> {
+  let resolve: (value: Value) => void = () => {};
+  const promise = new Promise<Value>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/**
+ * A message whose answer this window waits for: `gone` lets its request go, `over` once the answer has its end, `taken`
+ * tells its place in the record as soon as hz has it.
+ */
+type OnItsWay = { asked: Asked; gone: AbortController; over: boolean; taken: Later<Asked | null> };
 
 /** The poll interval while a queue head this tab did not send is recent enough to still be answering. */
 export function answeringElsewhere(
@@ -171,6 +218,8 @@ export function DurableSession({ sessionId, onClose }: { sessionId: string; onCl
   return <DurableSessionView key={authority} authority={authority} sessionId={sessionId} onClose={onClose} />;
 }
 
+const NO_MESSAGES: SchemaSessionMessage[] = [];
+
 /** What a chat knows and does; its four parts, each in a file of its own, draw it. */
 function useDurableChat({
   authority,
@@ -187,8 +236,7 @@ function useDurableChat({
   const [params, setParams] = useSearchParams();
   const { state: routeState } = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const diagnosticsTrigger = useRef<HTMLButtonElement>(null);
+  const inside = useInside();
   const [diagnostics, setDiagnostics] = useState<{ id: string; snapshot: Diagnostics }[]>([]);
   const pendingSearchJump = conversationJump(routeState, sessionId);
   const {
@@ -201,31 +249,37 @@ function useDurableChat({
     added,
   } = useDurableDraft(sessionId);
   const { text, pending, agentPending, checkInRequest } = composer;
+  // Photos, files and folders for the next message.
+  const things = useThings(sessionId);
   const [error, setError] = useState(false);
   // A failed message is being tried again or left, and what came of that if it did not work.
   const [settling, setSettling] = useState(false);
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // The reply a turn is writing, shown while it streams; the journal's final message replaces it (ADR 0122).
-  const [partial, setPartial] = useState<{ requestId: string; text: string } | null>(null);
+  const [growing] = useState(growingAnswer);
   // What the answer this window waits for is at, from its stream.
   const [live, setLive] = useState<Work | null>(null);
+  const onItsWay = useRef<OnItsWay | null>(null);
+  /** The next message, sent while the answer before it is being stopped; what it says still stands in the composer. */
+  const [held, setHeld] = useState(false);
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState(false);
   const [scheduleErrorMessage, setScheduleErrorMessage] = useState<string | null>(null);
   const [intentNotice, setIntentNotice] = useState(false);
   const [activityLimit, setActivityLimit] = useState(20);
   const [toolLogOpen, setToolLogOpen] = useState(false);
-  // Asked for in the More menu. Once there is a schedule, or something about one is open, its card shows by itself.
+  // Asked for in the side panel. Once there is a schedule, or something about one is open, its card shows by itself.
   const [checkInOpen, setCheckInOpen] = useState(false);
   const checkIn = useRef<HTMLElement>(null);
   const searchTarget = useRef<HTMLDivElement>(null);
   const newest = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listEnd = useRef<ReturnType<typeof stayAtEnd> | null>(null);
+  const opensAtEnd = useRef(true);
   useEffect(() => {
     if (!list.current || !newest.current || typeof ResizeObserver === "undefined") return;
-    listEnd.current = stayAtEnd(list.current, newest.current);
+    listEnd.current = stayAtEnd(list.current, newest.current, () => opensAtEnd.current);
     return () => listEnd.current?.stop();
   }, []);
   // A review link to a panel of the Heinzel's page (terms, recurring turns, notices, sources) lands on that page, with
@@ -243,16 +297,11 @@ function useDurableChat({
     if (arrival.review && arrival.pathname !== page)
       navigate({ pathname: page, search: arrival.search }, { replace: true });
   }, [arrival, sessionId, navigate]);
-  // Escape or Close in the search field returns focus to More, which opened it.
-  const focusMore = () =>
-    document.querySelector<HTMLElement>(`button[aria-label="${t("oneChat.moreLabel")}"]`)?.focus();
+  // Escape or Close in the search field returns focus to "Look inside", whose panel opened it.
+  const focusMore = () => inside.button.current?.focus();
   const closeSearch = () => {
     setSearchOpen(false);
     focusMore();
-  };
-  const closeDiagnostics = () => {
-    setDiagnosticsOpen(false);
-    diagnosticsTrigger.current?.focus({ preventScroll: true });
   };
   // A result opens its message here, or that Heinzel's chat at the message; the review links of this chat are dropped.
   const jumpTo = (target: string, cursor: string) => {
@@ -285,9 +334,12 @@ function useDurableChat({
   const composerForm = useRef<HTMLFormElement>(null);
   const composerId = useId();
   const running = useRef(false);
+  /** The answer this window asked for has not begun, for a run of the Heinzel's own comes first. */
+  const behindRun = useRef(false);
   const query = useQuery({
     queryKey: keys.heinzel.session(sessionId),
     queryFn: () => readSession(sessionId),
+    structuralSharing: sharedSession,
     retry: false,
     placeholderData: (previous) => previous,
     // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
@@ -316,6 +368,7 @@ function useDurableChat({
   const dayStartAt = dayStarts(days, zone);
   // The one tab stop is the newest message that has a time row; a newest message without a time has none.
   const newestTimed = pages.messages.findLastIndex((message) => Boolean(message.at));
+  const room = useRoom(sessionId, query.data?.messages ?? NO_MESSAGES, inside.open, useGrowing(growing, grownTokens));
   const lastMessage = query.data?.messages?.at(-1);
   const newestKey = lastMessage ? `${lastMessage.seq}-${lastMessage.id}-${lastMessage.status}` : "";
   // Opening a conversation or getting a new message shows the newest one, unless the person reads at an older place.
@@ -324,15 +377,19 @@ function useDurableChat({
   /** Whether the newest answer was read while it was written. */
   const readAlong = useRef(false);
   useLayoutEffect(() => {
-    if (partial) readAlong.current = true;
-    if (partial || live) listEnd.current?.grown();
-  }, [partial, live]);
+    if (live) listEnd.current?.grown();
+  }, [live]);
+  const grew = () => {
+    readAlong.current = true;
+    listEnd.current?.grown();
+  };
   useEffect(() => {
     if (sending) readAlong.current = false;
   }, [sending]);
   const { atEnd } = pages;
   const readsEnd = useRef(atEnd);
   readsEnd.current = atEnd;
+  opensAtEnd.current = atEnd && jumped === undefined;
   const [endAsked, setEndAsked] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `endAsked` is the press on "Newest messages"
   useEffect(() => {
@@ -344,11 +401,11 @@ function useDurableChat({
       listEnd.current?.shown();
     }
   }, [newestKey, sending, endAsked]);
-  const showEnd = () => {
+  const toNewest = () => {
     pages.toEnd();
     setEndAsked((count) => count + 1);
   };
-  const cards = useCardInView(sessionId, list, newest, newestKey);
+  const { cards, below } = useCardInView(sessionId, list, newest, newestKey, listEnd);
   const activity = useQuery({
     queryKey: ["heinzel", "tool-activity", sessionId, activityLimit],
     queryFn: async () => {
@@ -426,50 +483,80 @@ function useDurableChat({
     !error && !pending?.reason && queued && queued.id === pending?.request_id ? queued : null,
     query.data?.messages,
   );
+  /** The time an answer should have gone on by itself, and did not. */
+  const [tried, setTried] = useState<string | null>(null);
   const turnState = useTurnState(
     sessionId,
     pending?.request_id ?? "",
     !!pending?.accepted && !busy,
     answeringElsewhere(ownHead, undefined) !== false,
   );
+  const left = new Set(pages.left);
   // The earliest message without an answer, when this tab did not send it: another window did, or an earlier visit.
-  const foreignHead = queued && queued.id !== pending?.request_id ? queued : null;
-  const foreignWaits = waitingSince(foreignHead, query.data?.messages);
+  const elsewhere = queued && queued.id !== pending?.request_id ? queued : null;
+  const elsewhereSince = waitingSince(elsewhere, query.data?.messages);
   const headState = useTurnState(
     sessionId,
-    foreignHead?.id ?? "",
-    foreignHead !== null && !busy,
-    answeringElsewhere(foreignWaits, pending?.request_id) !== false,
+    elsewhere?.id ?? "",
+    elsewhere !== null && !busy,
+    answeringElsewhere(elsewhereSince, pending?.request_id) !== false,
   );
+  const headBegun = headState.data?.status === "unresolved" || headState.data?.status === "completed";
+  const meanwhile = useMeanwhile(
+    sessionId,
+    composer.meanwhile,
+    left,
+    updateComposer,
+    query.data,
+    pending?.request_id,
+    headBegun ? elsewhere?.id : undefined,
+  );
+  /** What waits now, for an answer whose end is heard long after it was asked for. */
+  const behind = useRef(meanwhile.waiting);
+  behind.current = meanwhile.waiting;
+  // Words that wait since a Stop hold nothing up: they have a line of their own (`HeldWords`), until another window has
+  // them answered.
+  const heldHead = meanwhile.held.some((each) => each.request_id === elsewhere?.id);
+  const foreignHead = heldHead ? null : elsewhere;
+  const foreignWaits = heldHead ? null : elsewhereSince;
   const beginOwn = useTurnAction(sessionId, pending?.request_id ?? "");
   const beginHead = useTurnAction(sessionId, foreignHead?.id ?? "");
   // The record keeps an answered message as it was sent, so what still waits is what came after the newest reply.
   const lastReply = Math.max(
     0,
-    ...(query.data?.messages ?? []).filter((message) => message.role === "assistant").map((message) => message.seq),
+    ...(query.data?.messages ?? [])
+      .filter((message) => message.role === "assistant" && !message.took_in)
+      .map((message) => message.seq),
   );
-  const left = new Set(pages.left);
   const ownWaits =
     !pending || sending
       ? null
       : pending.accepted
-        ? waitsFor(turnState, error, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
+        ? waitsFor(turnState, error, tried, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
         : "failed";
-  const headWaits = !foreignWaits || busy ? null : waitsFor(headState, false, justSent(foreignWaits));
+  const headWaits = !foreignWaits || busy ? null : waitsFor(headState, false, tried, justSent(foreignWaits));
   // A message that hz was cut off in holds nothing up: the next one goes past it and leaves it, as "Leave it" does. hz
   // records that when it answers the next one, so the composer is free, and the old message keeps its line.
-  const ownCutOff = !busy && !!pending?.accepted && queued?.id === pending.request_id && cutOff(turnState);
-  const headCutOff = !busy && foreignHead !== null && cutOff(headState);
+  const ownCutOff = !busy && !!pending?.accepted && queued?.id === pending.request_id && cutOff(turnState, tried);
+  const headCutOff = !busy && foreignHead !== null && cutOff(headState, tried);
+  // What runs there may be the Heinzel's own work and no answer to anybody: then one can write, and that is answered next.
+  const ownRun =
+    foreignHead !== null &&
+    headWaits !== "failed" &&
+    (foreignHead.origin === "daemon" ||
+      !!query.data?.messages?.some((message) => message.id === foreignHead.id && message.job_run));
   const composerDisabled =
     busy ||
     (pending !== null && !ownCutOff) ||
     agentPending !== null ||
     !query.data ||
     recoveryBlocked ||
-    (foreignHead !== null && !headCutOff);
+    (foreignHead !== null && !headCutOff && !ownRun);
+  // No message can be answered now: none is sent, and the words stay in the field.
+  const wrongAi = useWrongAi(sessionId);
   // What was asked in another box of the app stands here before this conversation was read, and is sent once it was.
   const handedOver =
-    pending || agentPending || recoveryBlocked || (query.data ? composerDisabled : query.isError)
+    wrongAi || pending || agentPending || recoveryBlocked || (query.data ? composerDisabled : query.isError)
       ? null
       : queuedDurableSend(sessionId, text);
   /** The person's words that the record doesn't show yet. */
@@ -477,6 +564,8 @@ function useDurableChat({
   const onWayBegins = Boolean(onWay?.at && dayStarts([...days, onWay.at], zone).has(days.length));
   // One writes the next message while an answer comes, and what was begun is never taken away.
   const draft = handedOver ? "" : besideMessage(composer);
+  // They count from the beginning of the kept text; an older version kept a message on its way in front of it.
+  const signs = (draft === composer.text && composer.signs) || NO_SIGNS;
   const fieldDisabled = composerDisabled && !sending && (busy || !pending || !draft);
   const headShown = !!foreignHead && pages.messages.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
@@ -609,7 +698,8 @@ function useDurableChat({
       setError(true);
       return;
     }
-    if (running.current || (!retry && !pending && !agentPending && !text.trim())) return;
+    if (running.current || (!retry && !pending && !agentPending && !text.trim() && !things.any)) return;
+    if (wrongAi && !pending && !agentPending) return;
     const requestedMessage = agentPending?.message ?? pending?.message ?? text;
     if (!retry && !pending && agentPending !== null && agentChatId === null) {
       running.current = true;
@@ -739,18 +829,30 @@ function useDurableChat({
     const words = besideMessage(composer);
     const again = retry ?? (ownCutOff ? null : pending);
     const { request_id, message } = again ?? { request_id: `${from}${crypto.randomUUID()}`, message: words };
+    const along = again ? again.things : things.take();
+    const place_first = again ? again.place_first : things.first?.place;
+    const pointed = again ? (again.pointed?.length ? { pointed: again.pointed } : {}) : pointedIn(message, signs);
     const at = again?.at ?? new Date().toISOString();
-    const request = { request_id, message, at, ...(again?.accepted ? { accepted: true } : {}) };
+    const request: DurableRequest & { at: string } = {
+      ...{ request_id, message, at },
+      ...(along?.length ? { things: along } : {}),
+      ...(place_first ? { place_first } : {}),
+      ...pointed,
+      ...(again?.accepted ? { accepted: true } : {}),
+      ...(again?.steers ? { steers: true } : {}),
+    };
     // The words go from the composer into the conversation, and the composer takes the next ones.
     const goes = (kept: { text: string; pending: DurableRequest | null }) => ({
       pending: request,
       text: again ? besideMessage(kept) : withoutWords(besideMessage(kept), message),
     });
     if (!updateComposer(goes)) {
+      if (!again) things.giveBack(along);
       setError(true);
       running.current = false;
       return;
     }
+    if (!again) setFirst(sessionId, null);
     setBusy(true);
     setError(false);
     setNotice(null);
@@ -758,7 +860,11 @@ function useDurableChat({
     const title = request.accepted ? "" : t("durable.status.sending");
     setLive({ requestId: request.request_id, turn: null, step: 0, title, began: Date.now() });
     let acceptedConfirmed = request.accepted === true;
-    let seq: number | undefined;
+    behindRun.current = false;
+    const asked = { id: request_id, text: message, at, things: along, ...pointed };
+    const sent: OnItsWay = { asked, gone: new AbortController(), over: false, taken: later() };
+    onItsWay.current = sent;
+    if (request.accepted) sent.taken.resolve(null);
     try {
       if (!request.accepted) {
         const accepted = await result(
@@ -767,14 +873,18 @@ function useDurableChat({
               request_id: request.request_id,
               message: request.message,
               session_id: sessionId,
-              when_busy: "follow_up",
+              when_busy: request.steers ? "steer" : "follow_up",
+              ...thingIds(along),
+              ...(place_first ? { place_first } : {}),
+              ...pointed,
             },
           }),
         );
         if (accepted.session_id !== sessionId || accepted.request_id !== request.request_id)
           throw new Error("Invalid acknowledgement");
         acceptedConfirmed = true;
-        seq = accepted.inbox_position;
+        sent.asked.seq = accepted.inbox_position;
+        sent.taken.resolve(sent.asked);
         if (!updateComposer({ pending: { ...request, accepted: true } }))
           throw new Error("The accepted request could not be preserved in this tab.");
         setLive((work) => work && { ...work, title: "" });
@@ -784,7 +894,7 @@ function useDurableChat({
         "/heinzel/answer-chat",
         {},
         (event) => {
-          if (!authorityCurrent()) return;
+          if (!authorityCurrent() || sent.over) return;
           if (event.event === "diagnostics") {
             const snapshot = diagnosticsEvent(event.data);
             if (snapshot)
@@ -793,14 +903,14 @@ function useDurableChat({
                 return [...others, { id: request.request_id, snapshot }].slice(-20);
               });
           }
+          meanwhile.hear(event);
+          if (event.event === "waits") behindRun.current = typeof event.data.request_id === "string";
           setLive((work) => (work && workAfter(work, event)) ?? work);
-          setPartial((previous) => {
-            const text = grownReply(previous?.requestId === request.request_id ? previous.text : "", event);
-            if (text) return { requestId: request.request_id, text };
-            return event.event === "text" ? null : previous; // an answer hz refused leaves the screen
-          });
+          room.hear(event);
+          // An answer hz refused leaves the screen.
+          if (event.event === "text") growing.set(grownReply(growing.text() ?? "", event) || null);
         },
-        undefined,
+        sent.gone.signal,
         { session_id: sessionId, request_id: request.request_id },
       );
       if (
@@ -809,8 +919,15 @@ function useDurableChat({
         answered.message.role !== "assistant"
       )
         throw new Error("Invalid answer acknowledgement");
-      ended({ id: request.request_id, text: message, at, seq }, answered.message);
+      arrived(sent, answered.message);
     } catch (reason) {
+      if (sent.over) return; // a Stop brought its end already
+      if (behindRun.current && acceptedConfirmed) {
+        // Only the wait for a run came to an end, for example because hz restarts: nothing was wrong with the message.
+        // hz has it and answers it by itself, and this page looks for that as after a reload.
+        await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+        return;
+      }
       const limit = acceptedConfirmed && reason instanceof ApiError && reason.code === "subscription_usage_limit";
       const why = reasonOf(reason);
       updateComposer({
@@ -822,36 +939,62 @@ function useDurableChat({
         },
       });
       setError(true);
+      if (aboutAccess(why)) {
+        void client.invalidateQueries({ queryKey: keys.heinzel.levels });
+        void client.invalidateQueries({ queryKey: keys.ai.access.list });
+      }
       await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
     } finally {
-      running.current = false;
-      setPartial(null);
-      setLive(null);
-      setBusy(false);
+      sent.taken.resolve(null); // whoever waits for its place in the record waits no longer
+      if (!sent.over) nothingRuns();
     }
   };
+  function nothingRuns() {
+    running.current = false;
+    growing.set(null);
+    setLive(null);
+    setBusy(false);
+  }
+  /** The end of an answer comes through its own request or with a Stop, whichever is first; the other finds it over. */
+  function arrived(sent: OnItsWay, answer: SchemaSessionMessage) {
+    if (sent.over) return;
+    sent.over = true;
+    ended(sent.asked, answer);
+    nothingRuns();
+    sent.gone.abort();
+  }
 
   /** Sends what stands in the composer. Words that wait under their own bubble are not part of it. */
   const sendDraft = (from: "link-" | "" = "") => {
+    if (joinsIn)
+      return void meanwhile.say(draft, (sending && onItsWay.current?.taken.promise) || Promise.resolve(null));
+    if (stopping) return setHeld(draft.trim() !== "" || things.any); // it goes out by itself as soon as the stopped answer has its end
+    if (meanwhile.held.length && !composerDisabled && (draft.trim() || things.any)) {
+      // What waits since a Stop goes first, and the words written now are read along with it.
+      meanwhile.release();
+      return alone ? void meanwhile.say(draft, Promise.resolve(null)) : setHeld(true);
+    }
     if (!pending || !ownCutOff) return void send(undefined, from);
-    if (running.current || !draft.trim()) return;
+    if (running.current || (!draft.trim() && !things.any)) return;
     keepLeftReason(sessionId, pending.request_id, pending.reason);
     void send(undefined, from);
   };
   /** The message is settled: its words leave the composer's memory, and everything else in there stays. */
-  function dropPending() {
-    updateComposer((now) => ({ pending: null, text: besideMessage(now) }));
+  function dropPending(id?: string) {
+    updateComposer((now) => (id && now.pending?.request_id !== id ? {} : { pending: null, text: besideMessage(now) }));
   }
   /**
    * A turn has its answer. That is one step, drawn in one frame: the answer hz recorded, no line, the composer free. No
    * later read is waited for; what else the turn changed is read behind it.
    */
-  function ended(asked: Asked, answer: SchemaUserChatAnswer["message"]) {
+  function ended(asked: Asked, answer: SchemaSessionMessage) {
+    const stopped = answer.ending === "stopped";
     client.setQueryData<SchemaSessionSnapshot>(
       keys.heinzel.session(sessionId),
-      (now) => now && withTurn(now, asked, answer),
+      (now) => now && withTurn(now, asked, answer, stopped ? behind.current : undefined),
     );
-    dropPending();
+    dropPending(asked.id);
+    if (stopped) meanwhile.hold(); // until the record is read, which says so too
     void refreshConversation();
   }
   /**
@@ -885,13 +1028,18 @@ function useDurableChat({
     else if (authorityCurrent()) await refreshConversation();
   };
   /** The same words under a fresh id; `id`: the one they had, for it says whether the person typed them. */
-  const anew = (message: string, id?: string): DurableRequest => ({ request_id: anewId(id), message });
+  const anew = (message: string, id?: string, along?: Thing[], pointed?: SchemaPointed[] | null): DurableRequest => ({
+    request_id: anewId(id),
+    message,
+    ...(along?.length ? { things: along } : {}),
+    ...(pointed?.length ? { pointed } : {}),
+  });
   const retryOwn = () => {
     if (!pending) return;
     // hz never had it, or never began to answer it: the very same request, which can only be answered once.
     if (!pending.accepted || turnState.data?.status === "pending") return void send(pending);
     void settle(pending.request_id, true, beginOwn, (ended) => {
-      if (ended === "left") return anew(pending.message, pending.request_id);
+      if (ended === "left") return anew(pending.message, pending.request_id, pending.things, pending.pointed);
       dropPending();
       return null;
     });
@@ -902,47 +1050,55 @@ function useDurableChat({
       setError(false);
       if (ended === "left") keepLeftReason(sessionId, pending.request_id, pending.reason);
       // Words that hz never got are not lost: they are in the composer again.
-      if (ended === "unsent") updateComposer((now) => ({ pending: null, text: withWords(now.text, pending.message) }));
-      else dropPending();
+      if (ended === "unsent") {
+        updateComposer((now) => givenBack(now, pending));
+        things.giveBack(pending.things);
+      } else dropPending();
       return null;
     });
   };
   const retryHead = () => {
     if (!foreignHead) return;
     const { id, text: message } = foreignHead;
-    if (headState.data?.status === "pending") return void send({ request_id: id, message, accepted: true });
-    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message, id) : null));
+    const shown = query.data?.messages?.find((each) => each.id === id);
+    const [along, pointed] = [thingsOf(shown), shown?.pointed ?? []];
+    if (headState.data?.status === "pending")
+      return void send({ request_id: id, message, things: along, pointed, accepted: true });
+    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message, id, along, pointed) : null));
   };
   const leaveHead = () => {
     if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
   };
   // The answer came after all, while this chat was not looking: it only has to be read.
   const answered = !!pending?.accepted && !busy && turnState.data?.status === "completed";
+  // An older hz took it and could never answer it: it is shown as not answered, and the chat goes on.
+  const setAside = ownWaits !== null && turnState.data?.status === "pending" && left.has(pending?.request_id ?? "");
   const headAnswered = foreignHead !== null && headState.data?.status === "completed" ? foreignHead.id : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per finished turn, not at every draw
   useEffect(() => {
-    if (!answered && !headAnswered) return;
-    if (answered) dropPending();
+    if (!answered && !headAnswered && !setAside) return;
     setError(false);
-    void refreshConversation();
-  }, [answered, headAnswered]);
+    // How it ended decides what becomes of the words behind it, so that is read first.
+    const read = meanwhile.waiting.length
+      ? client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) })
+      : null;
+    const over = () => {
+      if (answered || setAside) dropPending(pending?.request_id);
+      void refreshConversation();
+    };
+    if (read) void read.finally(over);
+    else over();
+  }, [answered, headAnswered, setAside]);
 
   // The answer that runs now, in this window or another one: the button in the place of Send stops it, and Escape does.
+  // It counts from the press on Send; a Stop that comes before hz has the message is held until it has.
   const answering =
-    (sending && pending?.accepted) || ownWaits === "answering"
+    sending || ownWaits === "answering"
       ? (pending?.request_id ?? null)
-      : headWaits === "answering" && foreignHead?.origin !== "daemon"
+      : headWaits === "answering" && !ownRun
         ? (foreignHead?.id ?? null)
         : null;
-  const {
-    stopping,
-    failed: stopFailed,
-    stop,
-  } = useStopTurn(sessionId, answering, composerForm, () => {
-    void client.invalidateQueries({ queryKey: ["heinzel", "chat-turn-state", sessionId] });
-    void refreshConversation();
-  });
-  // The one line about a running answer, under the newest message. On an older page the message says so itself.
+  // What is known of the running answer. On an older page the message says so itself.
   const told = ownWaits === "answering" ? turnState : headWaits === "answering" ? headState : null;
   const work = sending
     ? live
@@ -951,10 +1107,70 @@ function useDurableChat({
       : told?.data
         ? workOf(told.data, told.dataUpdatedAt)
         : null;
-  const working = atEnd ? work : null;
+  // While a run of the Heinzel's own comes first, Stop means that run, and stands there only when it takes long.
+  const runFirst = work?.behind ?? (ownRun && !busy && !handedOver && work ? foreignHead?.id : undefined);
+  const long = useLong(runFirst, work?.began ?? 0);
+  const stoppable = runFirst ? (long ? runFirst : null) : answering;
+  const model = useChatModel(sessionId, query.data?.messages ?? NO_MESSAGES, answering !== null);
+  const {
+    stopping,
+    failed: stopFailed,
+    finishing,
+    stop,
+  } = useStopTurn(
+    sessionId,
+    stoppable ? { id: stoppable, accepted: !!runFirst || !sending || pending?.accepted === true } : null,
+    composerForm,
+    (id, answer) => {
+      const own = onItsWay.current;
+      if (answer && own?.asked.id === id && !own.over) return arrived(own, answer);
+      if (answer && foreignHead?.id === id) ended({ id, text: foreignHead.text, at: foreignHead.at }, answer);
+      void client.invalidateQueries({ queryKey: ["heinzel", "chat-turn-state", sessionId] });
+      void refreshConversation();
+    },
+  );
+  // By the button, by Escape: what nobody has read by now waits for the person.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each Stop
+  useEffect(() => {
+    if (stopping && !runFirst) meanwhile.hold(); // after a run that was stopped the person's words go on
+  }, [stopping]);
+  /** Words written while an answer comes go to that answer; with something beside them they wait for one of their own. */
+  const alone = !things.any && !things.first && !pointedIn(draft, signs).pointed?.length;
+  const joinsIn = !!answering && !stopping && !agentPending && alone && !storageError && draft.trim() !== "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, in the moment the stopped answer has its end
+  useEffect(() => {
+    if (!held || answering || busy || !things.ready || meanwhile.next) return;
+    setHeld(false);
+    if (draft.trim() || things.any) sendDraft();
+  }, [held, answering, busy, things.ready]);
+  // An answer that hz was cut off in, and that had only looked, goes on as soon as hz is back (ADR 0157): asked for once
+  // each time the page has read how the turn stands.
+  const cut = busy || !query.data || (pending && !pending.accepted) ? null : pending ? turnState : headState;
+  const goesOn = goesOnAs(cut?.data, tried);
+  const wentOn = useRef({ name: "", times: 0 });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each such reading
+  useEffect(() => {
+    if (!goesOn) return;
+    const { name, times } = wentOn.current;
+    wentOn.current = { name: goesOn, times: name === goesOn ? times + 1 : 1 };
+    if (wentOn.current.times > TRIES) return setTried(goesOn);
+    if (pending) return void send({ ...pending, reason: undefined });
+    const shown = foreignHead && query.data?.messages?.find((message) => message.id === foreignHead.id);
+    if (foreignHead)
+      void send({ request_id: foreignHead.id, message: foreignHead.text, things: thingsOf(shown), accepted: true });
+  }, [goesOn, cut?.dataUpdatedAt]);
+  // What the answer had no further step for is the next message, now that the answer is there.
+  const next = pending || answering || busy || stopping || headAnswered || !query.data ? null : meanwhile.next;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each such message
+  useEffect(() => {
+    if (!next) return;
+    meanwhile.forget(next.request_id);
+    void send(next);
+  }, [next?.request_id]);
+  const working = atEnd ? work : null; // the one line about it, under the newest message
 
   // Below an answer stands its one line. A check-in that runs, or waits for the person, stays below it; a new one is
-  // begun from the More menu.
+  // begun from the side panel.
   const checkInNeeded =
     approvalChatId !== null || scheduleBusy || scheduleError || intentNotice || checkInRequest !== null;
   const checkInShown = checkInNeeded || checkInOpen || (!working && !!query.data?.schedule);
@@ -1168,15 +1384,15 @@ function useDurableChat({
 
   const heinzelName = query.data?.name ?? t("durable.title");
   const sendBlocked =
-    busy ||
+    (busy && !stopping) ||
     settling ||
     storageError ||
     recoveryBlocked ||
     agentChatUnavailable ||
+    wrongAi !== null ||
     !query.data ||
-    (foreignHead !== null && !headCutOff);
+    (foreignHead !== null && !headCutOff && !ownRun && !stopping);
   const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
-  const wrongAi = useWrongAi(sessionId);
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
   const waitingLine = (which: "own" | "head", own = true) => {
     const waits = which === "own" ? ownWaits : headWaits;
@@ -1196,14 +1412,17 @@ function useDurableChat({
           : expired
             ? t("oneChat.expired")
             : leftReason(sessionId, id);
-    const reason = notice?.id === id ? notice.text : why || undefined;
+    // This tab may never have heard it: a new one, or the same chat on another device.
+    const reason = notice?.id === id ? notice.text : why || inShort(turn.data?.why ?? "");
     return (
       <FailureLine
         sent={which === "head" || pending?.accepted === true}
         reason={reason}
         acted={(turn.data?.tools ?? 0) > 0}
+        blocked={wrongAi !== null}
         announce={(which === "own" && error) || notice?.id === id}
-        disabled={busy || settling || recoveryBlocked || turn.isLoading || (which === "own" && sendBlocked)}
+        // Leaving asks no AI, so one that is signed out keeps nobody from it; trying again is not offered then.
+        disabled={busy || settling || recoveryBlocked || turn.isLoading || (which === "own" && sendBlocked && !wrongAi)}
         settings={
           aboutAccess(reason) && !wrongAi && pending?.outcome !== "subscription_usage_limit" ? aiSettings : undefined
         }
@@ -1232,7 +1451,7 @@ function useDurableChat({
   // The message box, a Shortcut or a chat link asked to send this text at once (ADR 0170): sent once the composer shows
   // it and can send. Only what the person typed goes out as their own words.
   useEffect(() => {
-    if (composerDisabled) return;
+    if (composerDisabled || wrongAi) return;
     const take = () => {
       const from = takeDurableSend(sessionId, text);
       if (from) sendDraft(from === "link" ? "link-" : "");
@@ -1266,12 +1485,12 @@ function useDurableChat({
     authorizeScheduleForMcp,
     busy,
     cards,
+    cardsBelow: below,
     checkIn,
     checkInNeeded,
     checkInShown,
     client,
     closeCheckIn,
-    closeDiagnostics,
     closeSearch,
     composerDisabled,
     composerForm,
@@ -1282,26 +1501,33 @@ function useDurableChat({
     dayStartAt,
     decideSchedule,
     diagnostics,
-    diagnosticsOpen,
-    diagnosticsTrigger,
     draft,
     error,
     fieldDisabled,
+    finishing,
     foreignHead,
     forgetApprovalChat,
+    grew,
+    growing,
     handedOver,
     headShown,
     headWaits,
     heinzelName,
+    held,
+    setHeld,
     inputSnapshots,
+    inside,
     intentNotice,
     jumpTo,
     lastMessage,
     lastReply,
+    joinsIn,
     left,
     list,
+    listEnd,
     live,
     look,
+    meanwhile,
     navigate,
     newest,
     newestKey,
@@ -1314,12 +1540,13 @@ function useDurableChat({
     ownWaits,
     pages,
     params,
-    partial,
     pending,
     pendingAgentActions,
     pendingApprovalActions,
     proposeCheckIn,
     query,
+    room,
+    model,
     readScopedChat,
     reading,
     recoverAgentProposal,
@@ -1343,24 +1570,27 @@ function useDurableChat({
     sessionId,
     setActivityLimit,
     setBusy,
-    setDiagnosticsOpen,
     setError,
     setScheduleError,
     setScheduleErrorMessage,
     setSearchOpen,
     setToolLogOpen,
     shareDecision,
-    showEnd,
+    showEnd: toNewest,
     staleApprovalActions,
     stop,
     stopFailed,
+    stoppable,
     stopping,
     storageError,
+    signs,
+    things,
     toolLogOpen,
     uncertainAgentActions,
     uncertainApprovalActions,
     updateComposer,
     waitingLine,
+    work,
     working,
     wrongAi,
     zone,
@@ -1373,9 +1603,10 @@ export type DurableChat = ReturnType<typeof useDurableChat>;
 function DurableSessionView(props: Parameters<typeof useDurableChat>[0]) {
   const chat = useDurableChat(props);
   return (
-    <div className="relative flex h-full flex-col">
+    <div data-chat="" className="relative flex h-full flex-col" style={chat.inside.room}>
       <SessionHead chat={chat} />
       <SessionList chat={chat}>
+        <FromHereOn of={chat.model} />
         <SessionCards chat={chat} />
       </SessionList>
       {/* One edge under the conversation, whichever sits below it: the composer, or a retired Heinzel's line. */}

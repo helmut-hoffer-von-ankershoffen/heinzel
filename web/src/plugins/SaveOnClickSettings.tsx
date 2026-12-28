@@ -4,8 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
-import { Switch } from "@/layout/SettingControls";
 
 export function SaveOnClickSettings({ plugin, title }: { plugin: string | null | undefined; title: string }) {
   const queries = useQueryClient();

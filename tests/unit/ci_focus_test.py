@@ -52,7 +52,7 @@ def test_deletions_renames_empty_and_large_changes_run_everything(monkeypatch, c
 def test_a_web_change_runs_the_browser_lanes_and_the_repository_guards(monkeypatch):
     tests, lanes, _ = select(monkeypatch, ["web/src/layout/SearchPalette.tsx"])
     assert set(ci_focus.GUARDS) <= set(tests)
-    assert {"web-1", "web-2", "web-3", "web-4"} <= set(lanes)
+    assert {"web-1", "web-2", "web-3", "web-4", "web-5", "web-6"} <= set(lanes)
     assert "cli" not in lanes
 
 
@@ -243,7 +243,8 @@ def test_the_mac_suite_is_narrowed_only_on_the_literal_true():
     steps = {s.get("name"): s for s in jobs["macos-tests"]["steps"]}
     whole = steps["Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)"]
     assert whole["if"].endswith("needs.changes.outputs.mac_affected != 'true' }}")
-    assert "&& needs.changes.outputs.mac_affected != 'true')" in jobs["macos-units"]["if"]  # the unit tests, 2 and 4
+    for name in ("macos-units", "macos-units-second"):  # the unit tests, 2 and 4
+        assert "&& needs.changes.outputs.mac_affected != 'true')" in jobs[name]["if"]
     focused = steps["Selected unit and integration tests (focused pull request run)"]
     assert focused["if"].endswith("needs.changes.outputs.mac_affected == 'true' }}")
     assert focused["env"]["AFFECTED_TESTS"] == "${{ needs.changes.outputs.mac_tests }}"

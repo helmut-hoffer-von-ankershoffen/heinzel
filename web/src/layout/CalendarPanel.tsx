@@ -6,7 +6,9 @@ import {
   Bell,
   BellOff,
   BellRing,
+  CalendarClock,
   ChevronDown,
+  ChevronRight,
   type LucideIcon,
   Play,
   Plug,
@@ -33,6 +35,7 @@ import { httpsOnly, notConnected } from "@/calendar/meetings";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
+import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
 import { requestOperation } from "@/lib/operationRun";
@@ -297,6 +300,12 @@ function Panel({ onClose }: { onClose: () => void }) {
                   selected={detail.event ? eventKey(detail.event) : null}
                   onSelect={detail.open}
                 />
+                {/* Not among the reminders' actions: the first of those is the next step. */}
+                <NavRow onClick={() => navigate("/heinzel/week")}>
+                  <CalendarClock aria-hidden className="size-4 text-icon" />
+                  <span className="min-w-0 flex-1">{t("calendar.heinzels")}</span>
+                  <ChevronRight aria-hidden className="size-4 text-icon" />
+                </NavRow>
               </>
             )}
           </div>

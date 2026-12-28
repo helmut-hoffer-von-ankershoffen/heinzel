@@ -7,7 +7,7 @@ import { type FormEvent, useId, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { Button } from "@/components/ui/button";
-import { MAX_ROLE } from "@/heinzel/jobs/RoleLine";
+import { MAX_ROLE } from "@/heinzel/jobs/types";
 import { LookFigure, LookParts, type PartId } from "@/heinzel/LookEditor";
 import { MISSIONS } from "@/heinzel/missions";
 import { type Meeting, START_LOOK, SUGGESTED_NAMES, surprise } from "@/heinzel/surprise";

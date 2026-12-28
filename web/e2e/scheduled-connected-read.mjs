@@ -6,12 +6,16 @@ import {
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
-  openFromMore,
+  openInside,
   openRecords,
   openStepsTaken,
+  pageHasGrown,
+  pressOnCard,
   recurringTurns,
   revealChat,
   runDaemonTurn,
+  toChat,
+  toPage,
 } from "./chat-ready.mjs";
 import { disclosureDiagnostics, watchDisclosure } from "./disclosure-diagnostics.mjs";
 import { settleRoutes } from "./route-settlement.mjs";
@@ -135,12 +139,15 @@ try {
   await createHeinzelWith(page, "Read my selected source.");
   await openDetails(page);
   await openRecords(page);
+  await toChat(page);
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Read complete.").waitFor({ timeout: scaled(30000) });
+  await toPage(page);
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
-  await terms.getByRole("button", { name: "Review these terms" }).click();
-  await terms.getByRole("button", { name: "Do it" }).click();
+  await pressOnCard(terms.getByRole("button", { name: "Review these terms" }));
+  await pressOnCard(terms.getByRole("button", { name: "Do it" }));
   await terms.getByText("These exact terms were accepted.").waitFor();
+  await toChat(page);
   await page.getByLabel(/^Message /).fill("Suggest an interval for this agent.");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Suggest an interval for this agent.").waitFor();
@@ -148,6 +155,7 @@ try {
     .getByText("Read complete.")
     .nth(1)
     .waitFor({ timeout: scaled(30000) });
+  await toPage(page);
   const panel = page.getByRole("region", { name: "Connected read review" });
   // Fill each field and wait until a rendered frame still shows it, so the press below submits what the form holds. A
   // commit that lands mid-keystroke (the chat turn ending) once wrote older state over a typed value (bead p0hz).
@@ -208,7 +216,7 @@ try {
     await entered("Lookback seconds", "60");
     await entered("Lookahead seconds", "600");
     // The display time zone is a picker now: open it, search, take the match, as a person does.
-    await panel.getByRole("button", { name: /^Display time zone:/ }).click();
+    await pressOnCard(panel.getByRole("button", { name: /^Display time zone:/ }));
     await page.getByRole("combobox", { name: "Search time zones" }).fill("Europe/Berlin");
     await page.getByRole("combobox", { name: "Search time zones" }).press("Enter");
     await panel.getByRole("button", { name: /^Display time zone: Berlin · Europe\/Berlin/ }).waitFor();
@@ -225,7 +233,7 @@ try {
       JSON.stringify({ window: { since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z" } }),
     );
   }
-  await panel.getByRole("button", { name: "Prepare review" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Prepare review" }));
   // The proposal either appears or the form says it could not be prepared: fail on the alert at once, with the values
   // the form held, instead of waiting out the locator timeout.
   const refused = panel.getByRole("alert").filter({ hasText: "The action could not be verified" });
@@ -240,26 +248,26 @@ try {
     assert.fail(`Prepare review was refused; the form held ${JSON.stringify(held)}`);
   }
   await panel.getByText("Provider-reported candidate read: Candidate metadata may be filtered locally.").waitFor();
-  await panel.getByRole("button", { name: "Review access" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Review access" }));
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
-  await panel.getByRole("button", { name: "Do it" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Do it" }));
   await panel.getByText(/Recorded state: approved/).waitFor();
   const schedule = recurringTurns(page);
   await watchDisclosure(schedule.getByText("Recurring Heinzel turns", { exact: true }), "recurring-turns");
   await schedule.getByText("Recurring Heinzel turns", { exact: true }).click();
   await schedule.getByText(/Suggested interval: every 7 minutes/).waitFor();
   assert.equal(await schedule.getByLabel("Every (minutes)").inputValue(), "5");
-  await schedule.getByRole("button", { name: "Use interval in preview" }).click();
+  await pressOnCard(schedule.getByRole("button", { name: "Use interval in preview" }));
   assert.equal(await schedule.getByLabel("Every (minutes)").inputValue(), "7");
   const consent = await schedule.getByRole("checkbox", { name: /Allow the separately approved calendar.events/ });
   assert.equal(await consent.isChecked(), false);
   await consent.check();
   await schedule.getByLabel("Requests per turn").fill("4");
-  await schedule.getByRole("button", { name: "Propose recurring turns" }).click();
-  await schedule.getByRole("button", { name: "Review this schedule" }).click();
+  await pressOnCard(schedule.getByRole("button", { name: "Propose recurring turns" }));
+  await pressOnCard(schedule.getByRole("button", { name: "Review this schedule" }));
   await schedule.getByText("Provider-reported candidate read: Candidate metadata may be filtered locally.").waitFor();
   const card = schedule.getByRole("heading", { name: "Review Heinzel schedule" }).locator("../..");
   assert.match(await card.innerText(), /420/);
@@ -272,7 +280,7 @@ try {
     (await window.axe.run(node)).violations.map(({ id }) => id),
   );
   assert.deepEqual(scheduleViolations, []);
-  await schedule.getByRole("button", { name: "Do it" }).click();
+  await pressOnCard(schedule.getByRole("button", { name: "Do it" }));
   await schedule.getByText(/approved; the daemon must be running/i).waitFor();
   const session = new URLSearchParams(page.url().split("?")[1]).get("chat");
   assert.ok(session);
@@ -282,7 +290,7 @@ try {
     const inserted = Promise.withResolvers();
     // The Heinzel's page grows late when its list answers ("How it is doing" appears above the reviews), as /doctor
     // did when its report answered: hold that answer between a press and its release.
-    await page.route("**/api/heinzel/sessions", async (route) => {
+    await page.route("**/api/heinzel/jobs?*", async (route) => {
       const response = await route.fetch();
       ready.resolve();
       await release.promise;
@@ -292,6 +300,7 @@ try {
     latePage = { ready: ready.promise, release: release.resolve, inserted: inserted.promise };
   }
   await runDaemonTurn(page, process.argv[4], session);
+  await toChat(page);
   await openStepsTaken(page);
   const activity = page.getByText(/Tool activity for this reply/).nth(2);
   await watchDisclosure(activity, "daemon-activity");
@@ -314,10 +323,7 @@ try {
       await page.mouse.down();
       latePage.release();
       await latePage.inserted;
-      await page.waitForFunction(
-        (height) => document.getElementById("content").getBoundingClientRect().height > height,
-        priorHeight,
-      );
+      await pageHasGrown(page, priorHeight);
       const stillUnderPointer = await activity.evaluate(
         (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
         pointer,
@@ -334,9 +340,10 @@ try {
     .waitFor({ timeout: scaled(30000) });
   await page.getByText("Approved read: first recorded result.").waitFor();
   assert.equal(await page.getByText("Approved read: first recorded result.").count(), 1);
-  await openFromMore(page, "What the tools did");
+  await openInside(page, "Everything it did here");
   await page.getByText(/this is not event deduplication or complete history/i).waitFor();
   await page.keyboard.press("Escape");
+  await toPage(page);
   const revoke = panel.getByRole("button", { name: "Revoke this grant" });
   if (latePage && !lateActivity) {
     await latePage.ready;
@@ -409,10 +416,7 @@ try {
       assert.equal(await page.evaluate(() => window.__hzRevokePress), true, "the trusted press reached revoke");
       latePage.release();
       await latePage.inserted;
-      await page.waitForFunction(
-        (height) => document.getElementById("content").getBoundingClientRect().height > height,
-        priorHeight,
-      );
+      await pageHasGrown(page, priorHeight);
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(
         await target.evaluate(
@@ -426,7 +430,7 @@ try {
       latePage.release();
       if (pressed) await page.mouse.up();
     }
-  } else await revoke.click();
+  } else await pressOnCard(revoke);
   await panel.getByText(/Recorded state: revoked/).waitFor();
   assert.deepEqual(revocations, [{ kind: "request" }, { kind: "response", status: 200 }]);
   const saved = await page.evaluate(async (session) => {

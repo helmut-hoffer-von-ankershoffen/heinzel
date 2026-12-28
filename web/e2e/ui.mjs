@@ -68,6 +68,8 @@ async function secondStart(page) {
   const held = new Promise((resolve) => {
     release = resolve;
   });
+  // Leave the app first: the one still on screen keeps asking, and its requests are not the next start's.
+  await page.goto("about:blank");
   await page.route(API, async (route) => {
     asked.push(new URL(route.request().url()).pathname);
     if (asked.at(-1) !== "/api/lifecycle") await held;

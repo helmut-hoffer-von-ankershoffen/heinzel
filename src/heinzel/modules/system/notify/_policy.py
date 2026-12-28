@@ -32,6 +32,12 @@ MOST_ORDERED = 12
 
 One every five minutes always fits, also when its runs take now a second and now three minutes.
 """
+ALERTS = "alert"
+"""How the order of every alert begins (ADR 0245)."""
+BY_DAY = f"{ALERTS}:"
+"""How it begins when the alert waits for the end of the quiet hours; any other alert comes at once."""
+AFTER_ALERT = "after-alert:"
+"""How the order of a notice begins that is there instead of a screen: one line in the list, and nothing pops up."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +164,19 @@ def within_rate(
     return [notice for notice in waiting if order_of(notice) is not None or notice.id in room]
 
 
+def _ordered(settings: NotifySettings, hours: Hours, now: datetime, recent: Sequence[Notice], order: str) -> Decision:
+    """The same for what the person ordered: alerts and what jobs say have a limit each, for others write the first."""
+    if order.startswith(AFTER_ALERT):
+        return Decision(popup=False, held="an alert for this was on the screen a short while ago", due=now)
+    alert = order.startswith(ALERTS)
+    hour = [order_of(n) or "" for n in recent if n.popup and now - RATE_WINDOW < n.at <= now]
+    if sum(1 for each in hour if each and each.startswith(ALERTS) is alert) > MOST_ORDERED:
+        what = "alerts" if alert else "notices of jobs"
+        return Decision(popup=False, held=f"more than {MOST_ORDERED} {what} this hour", due=now)
+    waits = settings.working_hours and order.startswith(BY_DAY)
+    return Decision(popup=True, held=None, due=(next_start(hours, now) if waits else None) or now)
+
+
 def decide(  # noqa: PLR0913 - what the rules look at
     settings: NotifySettings,
     hours: Hours,
@@ -177,10 +196,7 @@ def decide(  # noqa: PLR0913 - what the rules look at
     if settings.quiet:
         return Decision(popup=False, held="quiet mode is on: hz system config set system.notify.quiet false", due=now)
     if order is not None:
-        ordered = sum(1 for n in recent if n.popup and order_of(n) and now - RATE_WINDOW < n.at <= now)
-        if ordered <= MOST_ORDERED:
-            return Decision(popup=True, held=None, due=now)
-        return Decision(popup=False, held=f"more than {MOST_ORDERED} notices of jobs this hour", due=now)
+        return _ordered(settings, hours, now, recent, order)
     popups = sum(1 for n in recent if n.popup and now - RATE_WINDOW < n.at <= now and order_of(n) is None)
     if popups >= settings.per_hour:
         return Decision(

@@ -4,6 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Info as InfoIcon, MousePointerClick, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { requestMenuAction } from "@/about/menu";
 import { useInfo, useNews, useReleased } from "@/api/queries";
 import { eventLink, useMeetings } from "@/calendar/meetings";
@@ -223,7 +224,8 @@ export function StatusBar({
   const suggest = usePointReady();
   return (
     <>
-      <AutoUpdate />
+      {/* Not in the bar's place: that is out of sight while a chat has the whole window, and hz restarts all the same. */}
+      {createPortal(<AutoUpdate />, document.body)}
       {/* The navigation is beside the footer, not in it: it is always all there, while the footer's items make room for
           each other in what is left. One row, so crossing a phone's width never mounts the items anew. */}
       <div className="workspace-footer flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20">

@@ -1,9 +1,12 @@
-import { Square } from "lucide-react";
+import { ChatField } from "@/chat/add/ChatField";
 import type { DurableChat } from "@/chat/DurableSession";
 import { COMPOSER_LENGTH } from "@/chat/durableDraft";
+import { RoomSign } from "@/chat/inside/RoomSign";
+import { ModelButton } from "@/chat/model/ModelButton";
 import { WrongAiLine } from "@/chat/WrongAiLine";
-import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
+import { AtWork } from "@/crew/AtWork";
+import { TodoLine } from "@/crew/TodoLine";
 import { t } from "@/i18n";
 import { typed } from "@/sound/store";
 
@@ -24,28 +27,46 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     headShown,
     headWaits,
     heinzelName,
+    held,
+    joinsIn,
+    meanwhile,
+    model,
     navigate,
+    newestKey,
     ownCutOff,
     params,
     pending,
     query,
     recoveryBlocked,
     resolveRecovery,
+    room,
     sendBlocked,
     sendDraft,
     sending,
     sessionId,
+    signs,
     setError,
+    setHeld,
     stop,
     stopFailed,
+    stoppable,
     stopping,
     storageError,
+    things,
     updateComposer,
     waitingLine,
     wrongAi,
   } = chat;
   return (
-    <div className="flex max-h-[60%] shrink-0 flex-col border-t border-border">
+    <div data-chat-foot="" className="flex max-h-[60%] shrink-0 flex-col border-t border-border">
+      <TodoLine sessionId={sessionId} name={heinzelName} newest={newestKey} answering={!!answering} />
+      <AtWork
+        sessionId={sessionId}
+        name={heinzelName}
+        newest={newestKey}
+        answering={!!answering}
+        field={composerInput}
+      />
       {foreignHead && !headShown && headWaits && (
         // Its bubble is on another page of the conversation, so it is named here, where the person would write on.
         <section aria-label={t("oneChat.earlier")} className="min-h-0 space-y-1 overflow-y-auto p-3 text-sm">
@@ -77,7 +98,15 @@ export function SessionField({ chat }: { chat: DurableChat }) {
             sendDraft();
           }}
         >
-          {wrongAi && <WrongAiLine wrong={wrongAi} settings={aiSettings} page={`/heinzel/${sessionId}`} />}
+          {wrongAi && (
+            <WrongAiLine
+              wrong={wrongAi}
+              settings={aiSettings}
+              page={`/heinzel/${sessionId}`}
+              name={heinzelName}
+              sessionId={sessionId}
+            />
+          )}
           {recoveryBlocked ? (
             <div className="space-y-2 text-sm" role="alert">
               <p>{t("durable.draftUnreadable")}</p>
@@ -102,67 +131,69 @@ export function SessionField({ chat }: { chat: DurableChat }) {
               {t("durable.failed")}
             </p>
           )}
-          <div className="flex items-end gap-2">
-            <label htmlFor={composerId} className="sr-only">
-              {t("oneChat.message", { name: heinzelName })}
-            </label>
-            <StableTextarea
-              id={composerId}
-              ref={composerInput}
-              rows={2}
-              grows
-              className="min-h-9 min-w-0 flex-1 resize-none rounded-lg border border-border bg-input px-2 py-1 text-sm"
-              // A message on its way, or one that did not go through, stands in the conversation and not here as well.
-              value={draft}
-              // Two texts put together may be longer than one that is typed; they can still be edited.
-              maxLength={Math.max(COMPOSER_LENGTH, draft.length)}
-              placeholder={t("durable.placeholder", { name: heinzelName })}
-              disabled={fieldDisabled}
-              onValue={(typedText) => {
-                updateComposer({ text: typedText });
-                typed(); // a soundscape plays softer while you type (ADR 0058)
-              }}
-              onKeyDown={(event) => {
-                // Enter sends, as in every chat of the app; Shift+Enter starts a new line.
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  if (draft.trim()) sendDraft();
-                }
-              }}
-            />
-            {answering ? (
-              <Button
-                type="button"
-                className="min-w-22 disabled:opacity-100"
-                // It stays readable while the line above says that it stops.
-                disabled={stopping}
-                // The second click of a double-click on Send lands here, and means nothing.
-                onClick={(event) => {
-                  if (event.detail < 2) stop();
-                }}
-              >
-                <Square aria-hidden="true" className="size-3 fill-current" />
-                {t("chat.stop")}
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                className="min-w-22"
-                disabled={
-                  sendBlocked ||
-                  // A message that did not go through is retried under its bubble.
-                  (pending !== null && !ownCutOff) ||
-                  (!agentPending && !draft.trim())
-                }
-              >
-                {busy && !sending
-                  ? t("durable.scheduleWorking")
-                  : agentPending
-                    ? t("durable.retry")
-                    : t("durable.send")}
-              </Button>
-            )}
-          </div>
+          <ChatField
+            sessionId={sessionId}
+            name={heinzelName}
+            things={things}
+            input={composerInput}
+            id={composerId}
+            label={t("oneChat.message", { name: heinzelName })}
+            // A message on its way, or one that did not go through, stands in the conversation and not here as well.
+            value={draft}
+            signs={signs}
+            onSigns={(chosen, all) => updateComposer({ text: chosen, signs: all })}
+            // Two texts put together may be longer than one that is typed; they can still be edited.
+            maxLength={Math.max(COMPOSER_LENGTH, draft.length)}
+            placeholder={t("durable.placeholder", { name: heinzelName })}
+            disabled={fieldDisabled}
+            onValue={(typedText) => {
+              updateComposer({ text: typedText });
+              setHeld(false); // what is still being written does not go out by itself
+              typed(); // a soundscape plays softer while you type (ADR 0058)
+            }}
+            onKeyDown={(event) => {
+              // Enter sends, as in every chat of the app; Shift+Enter starts a new line.
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                if (things.ready && (draft.trim() || things.any)) sendDraft();
+              }
+            }}
+            sign={
+              <>
+                {room.shown && room.room && (
+                  <RoomSign
+                    name={heinzelName}
+                    room={room.room}
+                    open={room.open}
+                    button={room.button}
+                    onPress={room.toggle}
+                  />
+                )}
+                {model.offers && <ModelButton of={model} name={heinzelName} />}
+              </>
+            }
+            stop={stoppable && !stopping ? stop : null}
+            send={{
+              label:
+                busy && !sending ? t("durable.scheduleWorking") : agentPending ? t("durable.retry") : t("durable.send"),
+              look: busy && !sending ? "busy" : agentPending ? "again" : "send",
+              beside: joinsIn,
+              disabled: joinsIn
+                ? false
+                : sendBlocked ||
+                  // A message that did not go through is retried under its bubble. One sent while the answer before it is
+                  // being stopped goes out by itself.
+                  (pending !== null && !ownCutOff && !stopping) ||
+                  held ||
+                  !things.ready ||
+                  (!agentPending && !draft.trim() && !things.any),
+            }}
+          />
+          {meanwhile.failed && (
+            <p role="alert" className="text-sm">
+              {t("durable.failed")}
+            </p>
+          )}
           {stopFailed && (
             <p role="alert" className="text-sm">
               {t("chat.stopFailed")}

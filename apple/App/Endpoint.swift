@@ -109,6 +109,15 @@ struct Endpoint: Equatable {
         self.url = url
     }
 
+    /// Where a page of this workspace begins: at its start, or in the chat of one of its Heinzels.
+    func start(chat: String?) -> URL {
+        guard let chat, chat.wholeMatch(of: /hz-[0-9A-HJKMNP-TV-Z]{26}/) != nil,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.path = "/heinzel"
+        parts.queryItems = [URLQueryItem(name: "chat", value: chat)]
+        return parts.url ?? url
+    }
+
     /// The service this app attached to on this Mac: only `loopback` admits http, and only for 127.0.0.1.
     var isThisMac: Bool { origin.scheme == "http" && origin.host == "127.0.0.1" }
 

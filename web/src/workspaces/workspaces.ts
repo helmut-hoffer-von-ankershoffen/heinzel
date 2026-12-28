@@ -1,0 +1,92 @@
+// The other workspaces of this person (ADR 0219): what stands, and the presses that change it.
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import type { components } from "@/api/schema";
+
+export type Workspaces = components["schemas"]["Workspaces"];
+export type Workspace = components["schemas"]["WorkspaceView"];
+export type Shares = Workspace["shares"];
+export type Neighbour = components["schemas"]["Neighbour"];
+export type Offer = components["schemas"]["Offer"];
+
+/** While a press is missing somewhere the person looks from one screen to the other: ask often then. */
+const SOON = 3_000;
+const LATER = 20_000;
+const open = (state: Workspace["state"]) => state === "invited" || state === "asks" || state === "asked";
+
+export const useWorkspaces = () =>
+  useQuery({
+    queryKey: keys.heinzel.workspaces,
+    queryFn: () => unwrap(api.GET("/heinzel/workspaces")),
+    refetchInterval: ({ state }) => (state.data?.connections.some((each) => open(each.state)) ? SOON : LATER),
+  });
+
+/** The Heinzels that live in the others; hz answers from what it heard last and waits for no network. */
+export const useNeighbours = () =>
+  useQuery({
+    queryKey: keys.heinzel.neighbours,
+    queryFn: () => unwrap(api.GET("/heinzel/neighbours")),
+    refetchInterval: LATER,
+    select: ({ heinzels }) => heinzels,
+  });
+
+/** What stands now, whatever came of a press: a refused one too may mean that something is different. */
+const again = (client: QueryClient) => client.invalidateQueries({ queryKey: keys.heinzel.workspaces });
+
+export function useInvite() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (shares: Shares) => unwrap(api.POST("/heinzel/workspace-invite", { body: { shares } })),
+    onSettled: () => again(client),
+  });
+}
+
+export const useLookAtCode = () =>
+  useMutation({
+    mutationFn: (code: string) => unwrap(api.POST("/heinzel/workspace-code-read", { body: { code } })),
+  });
+
+export function useJoin() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (code: { code: string; shares: Shares }) => unwrap(api.POST("/heinzel/workspace-join", { body: code })),
+    onSettled: () => again(client),
+  });
+}
+
+/** The press names what the person saw: hz refuses it when that is something else by now. */
+export function useAccept() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, shown }: Pick<Workspace, "id" | "shown">) =>
+      unwrap(api.POST("/heinzel/workspace-accept", { body: { connection: id, shown } })),
+    onSettled: () => again(client),
+  });
+}
+
+export function useCut() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (connection: string) => unwrap(api.POST("/heinzel/workspace-cut", { body: { connection } })),
+    onSettled: () => again(client),
+  });
+}
+
+export function useRename() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => unwrap(api.POST("/heinzel/workspace-rename", { body: { name } })),
+    onSettled: () => again(client),
+  });
+}
+
+/** Hand a note or a Heinzel over to a workspace that gets only what is handed over, or stop doing so. */
+export function useHandOver(connection: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (what: { kind: "note" | "heinzel"; what: string; on: boolean }) =>
+      unwrap(api.POST("/heinzel/workspace-hand-over", { body: { connection, ...what } })),
+    onSettled: () => again(client),
+  });
+}

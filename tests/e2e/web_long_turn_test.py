@@ -19,6 +19,7 @@ from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
+from tests.e2e._question import question_in
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 
@@ -41,11 +42,11 @@ def _until_seen(gate: str) -> None:
 
 async def _scripted(messages, info):
     """Read thirty letters, one a step; think for ever when asked to; else answer at once."""
-    from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
+    from pydantic_ai.messages import ModelRequest, ToolReturnPart
     from pydantic_ai.models.function import DeltaToolCall
 
     parts = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts]
-    asked = json.loads(next(part.content for part in parts if isinstance(part, UserPromptPart)))[-1]["text"]
+    asked = question_in(messages)
     done = sum(isinstance(part, ToolReturnPart) for part in parts)
     away = "away" in asked
     if "letters" in asked and done < (12 if away else STEPS) and info.function_tools:

@@ -21,7 +21,7 @@ import threading
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -151,26 +151,34 @@ _WIRE_SCHEMA = {
 }
 COMMAND_FLAGS = (*_FLAGS, "--json-schema", json.dumps(_WIRE_SCHEMA, separators=(",", ":")))
 MODEL_FLAG = "--model"
+EFFORT_FLAG = "--effort"
 CONTRACT_OPTIONS = tuple(
-    dict.fromkeys([*(flag for flag in COMMAND_FLAGS if flag.startswith("-")), MODEL_FLAG, "--system-prompt"])
+    dict.fromkeys(
+        [*(flag for flag in COMMAND_FLAGS if flag.startswith("-")), MODEL_FLAG, EFFORT_FLAG, "--system-prompt"]
+    )
 )
 """Every option the bridge passes; `claude --help` of the exact executable must list each one."""
 LEVEL_MODELS: "dict[Level, str]" = {"low": "haiku", "medium": "sonnet", "high": "opus"}
-"""Claude Code's own levels (ADR 0158): the alias it takes for each level's model. A Heinzel's level is the only way
-a chat turn passes a model, and only one of these aliases; a configured model override is still refused."""
+"""Claude Code's own levels (ADR 0158): the alias it takes for each level's model."""
+MODELS: Final = ("fable", *LEVEL_MODELS.values())
+"""Every alias a turn may pass: those of the levels, and the one somebody has to choose (ADR 0227). A Heinzel's level
+and the choice for its talk are the only ways a turn passes a model; a configured model override is still refused."""
+EFFORTS: Final = ("low", "medium", "high", "xhigh", "max")
 
 
-def command_flags(model: str | None) -> tuple[str, ...]:
-    """The bridge's exact flags, with `--model` for a level's model.
+def command_flags(model: str | None, effort: str | None = None) -> tuple[str, ...]:
+    """The bridge's exact flags, with `--model` and `--effort` where the turn has them.
 
     Raises:
-        SubscriptionDeniedError: If `model` isn't one of Claude Code's level aliases.
+        SubscriptionDeniedError: If `model` isn't one of Claude Code's aliases, or `effort` none of its words.
     """
-    if model is None:
-        return COMMAND_FLAGS
-    if model not in LEVEL_MODELS.values():
+    if (model is not None and model not in MODELS) or (effort is not None and effort not in EFFORTS):
         raise SubscriptionDeniedError(Denial.MODEL_OVERRIDE)
-    return (*COMMAND_FLAGS, MODEL_FLAG, model)
+    return (
+        *COMMAND_FLAGS,
+        *((MODEL_FLAG, model) if model is not None else ()),
+        *((EFFORT_FLAG, effort) if effort is not None else ()),
+    )
 
 
 class Denial(StrEnum):
@@ -345,12 +353,8 @@ def require_no_model_override(model: str | None) -> None:
         raise SubscriptionDeniedError(Denial.MODEL_OVERRIDE)
 
 
-def require_subscription_login(executable: Path, execute: Callable[..., "Outcome"]) -> None:
-    """Require a claude.ai first-party login from `claude auth status --json`; no token is read, no field kept.
-
-    Raises:
-        SubscriptionDeniedError: If the status is missing, unreadable or not a claude.ai subscription login.
-    """
+def _login_status(executable: Path, execute: Callable[..., "Outcome"], timeout: float) -> dict[str, object] | None:
+    """What `claude auth status --json` says; None if it is missing or unreadable. No token is read, no field kept."""
     try:
         with tempfile.TemporaryDirectory(prefix="hz-auth-") as directory:
             result = execute(
@@ -358,21 +362,37 @@ def require_subscription_login(executable: Path, execute: Callable[..., "Outcome
                 input=None,
                 cwd=Path(directory),
                 env=subscription_environment(),
-                timeout=10,
+                timeout=timeout,
                 limit=16_384,
             )
         data: object = json.loads(result.stdout)
     except Exception:  # noqa: BLE001 - status may contain private user details
-        raise SubscriptionDeniedError(Denial.LOGIN_UNCONFIRMED) from None
-    fields = cast("dict[str, object]", data) if isinstance(data, dict) else {}
+        return None
+    if result.truncated or not isinstance(data, dict):
+        return None
+    # It exits with 1 when nobody is signed in, and says so all the same.
+    return {**cast("dict[str, object]", data), "exited": result.returncode}
+
+
+def require_subscription_login(executable: Path, execute: Callable[..., "Outcome"]) -> None:
+    """Require a claude.ai first-party login from `claude auth status --json`; no token is read, no field kept.
+
+    Raises:
+        SubscriptionDeniedError: If the status is missing, unreadable or not a claude.ai subscription login.
+    """
+    fields = _login_status(executable, execute, 10) or {}
     if (
-        result.returncode != 0
-        or result.truncated
+        fields.get("exited") != 0
         or fields.get("loggedIn") is not True
         or fields.get("authMethod") != "claude.ai"
         or fields.get("apiProvider") != "firstParty"
     ):
         raise SubscriptionDeniedError(Denial.LOGIN_UNCONFIRMED)
+
+
+def subscription_signed_out(executable: Path, execute: Callable[..., "Outcome"]) -> bool:
+    """Whether Claude Code says plainly that nobody is signed in; without a readable answer it is not known."""
+    return (_login_status(executable, execute, 5) or {}).get("loggedIn") is False
 
 
 def check_access(executable: Path, execute: Callable[..., "Outcome"], prompt: str, timeout: float) -> tuple[str, str]:

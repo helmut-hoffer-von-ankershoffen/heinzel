@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { ConnectedReadSetReview } from "@/chat/ConnectedReadSetReview";
 import { DurableSession } from "@/chat/DurableSession";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { openRecords } from "@/test/heinzelPage";
+import { lookInside } from "@/test/lookInside";
 import { mockApi } from "@/test/render";
 
 function showSet() {
@@ -36,9 +37,8 @@ const chatAndPage = () => [
 
 /** The review sections are on the Heinzel's page under "Older records", opened from the chat header's More → About. */
 async function showDetails() {
-  fireEvent.click(await screen.findByRole("button", { name: "More: search, about, tools, check-in" }));
-  fireEvent.click(within(await screen.findByRole("dialog", { name: "More" })).getByRole("button", { name: /^About / }));
-  await screen.findByRole("heading", { level: 1, name: /, your Heinzel$/ });
+  await lookInside(/^All about /);
+  await screen.findByRole("heading", { level: 1, name: "Fixture" });
   await openRecords();
 }
 const entries = [
@@ -156,7 +156,8 @@ it("keeps a suggested set inert until a person reviews and confirms the exact se
   expect(composer).toHaveFocus();
   expect(calls.some((call) => new URL(call.url).pathname.endsWith("/answer-chat"))).toBe(false);
   await user.type(composer, "Please suggest sources for my task.");
-  await user.click(screen.getByRole("button", { name: "Send" }));
+  // The page has a box of its own: this is the chat's Send.
+  await user.click(within(composer.closest("form") as HTMLElement).getByRole("button", { name: "Send" }));
   await user.click(await screen.findByRole("button", { name: "Use suggested sources" }));
   expect(screen.getAllByText(/Window: Since: Monday · Until: Tuesday/).length).toBeGreaterThan(0);
   expect(calls.some((call) => new URL(call.url).pathname.endsWith("/propose-connected-read-set"))).toBe(false);

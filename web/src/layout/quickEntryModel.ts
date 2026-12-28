@@ -135,6 +135,7 @@ export async function sendQuickEntry({
   sessionId,
   requestId,
   text,
+  about,
   onDelivered,
   fetchImpl = post,
   lookImpl = get,
@@ -142,6 +143,8 @@ export async function sendQuickEntry({
   sessionId: string;
   requestId: string;
   text: string;
+  /** The card with the waiting text the message is about, by hz's own number. */
+  about?: string;
   onDelivered: () => void;
   fetchImpl?: typeof post;
   lookImpl?: typeof get;
@@ -150,7 +153,7 @@ export async function sendQuickEntry({
   try {
     const accepted = await fetchImpl(
       "/api/heinzel/chat",
-      { session_id: sessionId, request_id: requestId, message: text, when_busy: "follow_up" },
+      { session_id: sessionId, request_id: requestId, message: text, when_busy: "follow_up", ...(about && { about }) },
       AbortSignal.timeout(15_000),
     );
     if (accepted.status === 401 || accepted.status === 403) return "sign-in";

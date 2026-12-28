@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_times",
@@ -23,6 +24,7 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from heinzel.modules.heinzel._change_models import ChangePart, HeinzelChange, HeinzelChanges, What
+from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_limit import dollars
@@ -33,21 +35,26 @@ from heinzel.modules.heinzel._job_models import (
     HeinzelJobs,
     JobRun,
     JobView,
-    MayFolder,
+    May,
     MayRead,
 )
+from heinzel.modules.heinzel._job_place_models import JobPlace, MayTools
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
 from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
 
 if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
     from heinzel.modules.heinzel._job_models import JobReport, JobReports
+    from heinzel.modules.heinzel._model_names import TalkAsk
+    from heinzel.modules.heinzel._own_ask_models import WakeAsk
 
 _TELLS: Final = {
     "needs-you": "when something needs you",
     "every-time": "every time",
     "never": "never",
 }
+_NAMED: Final = 6
+"""How many tools of a place a line names; the card in the app has them all."""
 _THINKS: Final = {"quick": "quickly", "normal": "normally", "thorough": "thoroughly"}
 """Shown only when the person chose it; else hz does (ADR 0194)."""
 
@@ -56,7 +63,7 @@ def _local(moment: datetime) -> str:
     return f"{moment.astimezone():%a %d %b, %H:%M}"
 
 
-def _said(label: str, text: str, indent: str = "  ") -> list[str]:
+def labelled(label: str, text: str, indent: str = "  ") -> list[str]:
     """One text of the job behind its label, or, when it is longer than a line, below it with a bar before every line.
 
     Somebody else may have written it, so no part of it may begin a line the way hz's own lines do, also not because
@@ -78,10 +85,11 @@ def _wrapped(line: str, room: int) -> list[str]:
 
 def _job_lines(job: HeinzelJob) -> list[str]:
     return [
-        *_said("What to do:", job.task),
+        *labelled("What to do:", job.task),
         f"  Runs: {when_in_words(job.when)}",
         f"  Tells you: {_TELLS[job.tell]}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
+        *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
     ]
 
 
@@ -94,15 +102,37 @@ def _access_lines(access: Access, has: Access | None = None) -> list[str]:
     gone = [may for may in has.may if may not in access.may] if has is not None else []
     for may in gone:
         lines += ["  No longer:", *(f"  {line}" for line in _entry_lines(may, new=False))]
+    if sum(isinstance(may, MayTools) for may in access.may) > 1:
+        lines.append("  What it finds at one of these places it may use at another.")
     return [*lines, "  Always waits for you: any spending, deleting for good, every email."]
 
 
-def _entry_lines(may: MayFolder | MayRead, *, new: bool) -> list[str]:
+def _named(words: list[str]) -> str:
+    more = len(words) - _NAMED
+    return ", ".join([*words[:_NAMED], *([f"and {more} more"] if more > 0 else [])])
+
+
+def _place_lines(may: MayTools, mark: str) -> list[str]:
+    its_word = may.place.startswith("mcp:") and bool(may.looks)
+    named = "" if its_word else f" ({_named(may.looks)})"
+    looks = f"look things up in {may.name}{named}" if may.looks else ""
+    prepares = f"prepare changes in {may.name} ({_named(may.prepares)})" if may.prepares else ""
+    waits = " Each change waits for your press." if may.changes else "" if its_word else " It changes nothing there."
+    return [
+        f"  May{mark}: {' and '.join(filter(None, (looks, prepares)))} by itself.{waits}",
+        *([f"  {may.name} says these only read: {_named(may.looks)}. hz can't check that."] if its_word else []),
+    ]
+
+
+def _entry_lines(may: May, *, new: bool) -> list[str]:
     mark = " (new)" if new else ""
     if isinstance(may, MayRead):
-        return [f"  May{mark}: read your {WORDS[may.data]} by itself"]
+        answers = " and write answers; each waits, whole, for your yes" if may.answers else ""
+        return [f"  May{mark}: read your {WORDS[may.data]} by itself{answers}"]
+    if isinstance(may, MayTools):
+        return _place_lines(may, mark)
     return [
-        *_said(f"May{mark}: work by itself, with your rights, in the folder", may.folder),
+        *labelled(f"May{mark}: work by itself, with your rights, in the folder", may.folder),
         "  With files, any command and the network. hz can't see what a program does.",
     ]
 
@@ -113,12 +143,22 @@ _NEW_STATE: Final[dict[NewState, str]] = {"pause": "pause", "resume": "go on", "
 def _other_lines(who: str, ask: HeinzelAsk, other: OtherHeinzel) -> list[str]:
     """How another Heinzel would be, and how it is."""
     wish = f"would {_NEW_STATE[other.state]}" if other.state is not None else "would change"
-    lines = _said(f"{who}: another Heinzel {wish},", other.name, "")
+    if other.until is not None:
+        wish += f" until {_local(other.until)}"
+    lines = labelled(f"{who}: another Heinzel {wish},", other.name, "")
     if other.job is not None:
-        lines += [*_said("Its job:", other.job.title), *_job_lines(other.job)]
-    if ask.touches:
+        lines += [*labelled("Its job:", other.job.title), *_job_lines(other.job)]
+    if other.job_is is not None:
+        lines.append("  This job would be a new one." if other.job_is == "new" else "  This job would go:")
+    if (new := other.itself) is not None:
+        lines += labelled("Its new name:", new.name) if new.name is not None else []
+        if new.look is not None:
+            lines += labelled("Its new look:", new.looks or look_words(new.look, beside=new.was_look))
+        lines += labelled("There for:", new.role) if new.role is not None else []
+        lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
+    if ask.touches and other.job_is is None:
         lines.append("  Today it is:")
-    today = (line for job in ask.touches for line in [*_said("Its job:", job.title), *_job_lines(job)])
+    today = (line for job in ask.touches for line in [*labelled("Its job:", job.title), *_job_lines(job)])
     return [*lines, *(f"  {line}" for line in today)]
 
 
@@ -127,35 +167,58 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
     if ask.heinzel is not None:
         new = ask.heinzel
         lines = [
-            *_said(f"{who}: another Heinzel,", new.name, ""),
-            *_said("There for:", new.role),
-            *(line for job in new.jobs for line in [*_said("Its job:", job.title), *_job_lines(job)]),
+            *labelled(f"{who}: another Heinzel,", new.name, ""),
+            *labelled("There for:", new.role),
+            *(line for job in new.jobs for line in [*labelled("Its job:", job.title), *_job_lines(job)]),
             *_access_lines(new.access),
         ]
     elif ask.job is not None:
-        lines = _said(f"{who}: its job would be another one,", ask.job.title, "")
+        lines = labelled(f"{who}: its job would be another one,", ask.job.title, "")
         lines += _job_lines(ask.job)
         if ask.was is not None:
             lines += [
                 "  Today it is:",
-                *(f"  {line}" for line in [*_said("Its job:", ask.was.title), *_job_lines(ask.was)]),
+                *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was)]),
             ]
-    elif ask.day is not None:
-        lines = [f"{who}: {_day_words(ask.day)}"]
+    elif ask.day is not None or ask.talk is not None or ask.wake is not None:
+        lines = _lines_beside(who, ask)
     elif ask.other is not None:
         lines = _other_lines(who, ask, ask.other)
     elif ask.role is not None:
-        lines = _said(f"{who}: to be there for something else:", ask.role.words, "")
-        lines += _said("Today it is there for:", ask.was_role) if ask.was_role else []
+        lines = labelled(f"{who}: to be there for something else:", ask.role.words, "")
+        lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     else:
         lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
     if ask.after_reading:
         lines.append("  Written after it read your data or something from outside; that may hold a stranger's words.")
     if ask.why:
-        lines += _said("The reason, in its own words:", ask.why)
+        lines += labelled("The reason, in its own words:", ask.why)
     if ask.problem:
-        lines += _said("It could not work now:", ask.problem)
+        lines += labelled("It could not work now:", ask.problem)
     return [*lines, "  You answer it with a press on the card in the app."] if ask.state == "open" else lines
+
+
+def _lines_beside(who: str, ask: HeinzelAsk) -> list[str]:
+    """What a Heinzel asks about its schedule, the day of its jobs or its talk."""
+    if ask.wake is not None:
+        return _wake_lines(who, ask.wake)
+    return [f"{who}: {_day_words(ask.day) if ask.day is not None else _talk_words(ask.talk)}"]
+
+
+def _wake_lines(who: str, wake: "WakeAsk") -> list[str]:
+    """What a Heinzel asks about its own schedule."""
+    lines = labelled(f"{who}: to wake itself:", wake.line, "")
+    lines += [*labelled("With these words:", wake.prompt), f"  Notification: {wake.tell}"]
+    if wake.today is not None:
+        lines += [*labelled("Today:", wake.today.line), *labelled("With these words:", wake.today.prompt)]
+    return lines
+
+
+def _talk_words(talk: "TalkAsk | None") -> str:
+    """What a Heinzel asks about the model and effort of the talk."""
+    if talk is None:
+        return ""
+    return f"to answer you with {talk.would.title}{f', {talk.would.effort_title}' if talk.would.effort_title else ''}"
 
 
 def _day_words(day: DayAsk) -> str:
@@ -180,7 +243,7 @@ def _run_line(run: JobRun) -> str:
 
 
 def _view_lines(view: JobView) -> list[str]:
-    lines = [*_said("Job:", view.job.title, ""), f"  Now: {view.state}  ({view.job.job_id})"]
+    lines = [*labelled("Job:", view.job.title, ""), f"  Now: {view.state}  ({view.job.job_id})"]
     lines += _job_lines(view.job)
     if view.next_run is not None:
         lines.append(f"  Next: {_local(view.next_run)}")
@@ -203,9 +266,9 @@ def _limit_line(limit: DayLimit, session: str) -> str:
 
 def render_jobs(result: HeinzelJobs) -> RenderableType:
     """What it is there for, every job, what it may use, and every open question."""
-    parts = [Text("\n".join(_said("There for:", result.role or "nothing said yet", "")))]
+    parts = [Text("\n".join(labelled("There for:", result.role or "nothing said yet", "")))]
     if result.problem:
-        parts.append(Text("\n".join(["", *_said("It can't work now, its jobs wait:", result.problem, "")])))
+        parts.append(Text("\n".join(["", *labelled("It can't work now, its jobs wait:", result.problem, "")])))
     parts += [Text("\n".join(["", *_view_lines(view)])) for view in result.jobs]
     if not result.jobs:
         parts.append(Text("\nNo jobs yet."))
@@ -245,12 +308,17 @@ def render_reports(result: "JobReports") -> RenderableType:
 
 def _report_lines(each: "JobReport") -> list[str]:
     made = f"made {_local(each.made_at)}" if each.made_at is not None else "no report yet"
-    lines = _said(f"{each.name}, {made}:", each.title, "")
+    lines = labelled(f"{each.name}, {made}:", each.title, "")
     if each.problem and each.failed_at is not None:
-        lines += _said(f"The run of {_local(each.failed_at)} did not get done:", each.problem)
+        lines += labelled(f"The run of {_local(each.failed_at)} did not get done:", each.problem)
     if each.running:
         lines.append("  It is being written now.")
     return [*lines, *_unread_lines(each.unread), *([each.report] if each.report else [])]
+
+
+def render_places(result: list[JobPlace]) -> RenderableType:
+    """One line for each place."""
+    return Text("\n".join(f"{each.name}  ({each.place})" for each in result) or "No place offers a Heinzel anything.")
 
 
 def render_run(run: JobRun) -> RenderableType:
@@ -283,8 +351,8 @@ def _who(change: HeinzelChange) -> str:
 
 
 def _part_lines(part: ChangePart) -> list[str]:
-    now = _said(f"{_LABELS[part.what]}:", part.now or "nothing")
-    return [*now, *_said("Before:", part.was, "    ")] if part.was else now
+    now = labelled(f"{_LABELS[part.what]}:", part.now or "nothing")
+    return [*now, *labelled("Before:", part.was, "    ")] if part.was else now
 
 
 def _undo_lines(change: HeinzelChange, session: str, newest: str) -> list[str]:
@@ -294,15 +362,15 @@ def _undo_lines(change: HeinzelChange, session: str, newest: str) -> list[str]:
         return [f"  No Undo: {change.no_undo}."] if change.no_undo else []
     also = "".join(f" --also {each.change_id}" for each in change.undo.also)
     return [
-        *(line for each in change.undo.also for line in _said("Undo takes back too:", each.line)),
+        *(line for each in change.undo.also for line in labelled("Undo takes back too:", each.line)),
         f"  Undo: hz heinzel undo-change {session} {change.change_id}{also} --newest {newest}",
     ]
 
 
 def _change_lines(change: HeinzelChange, session: str, newest: str) -> list[str]:
     return [
-        *_said(f"{_local(change.at)}  {_who(change)}:", change.line, ""),
-        *(_said("Why, in its own words:", change.why) if change.why else []),
+        *labelled(f"{_local(change.at)}  {_who(change)}:", change.line, ""),
+        *(labelled("Why, in its own words:", change.why) if change.why else []),
         *(line for part in change.parts if change.kind == "changed" for line in _part_lines(part)),
         *_undo_lines(change, session, newest),
     ]

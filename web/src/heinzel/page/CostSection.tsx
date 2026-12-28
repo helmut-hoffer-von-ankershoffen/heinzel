@@ -1,15 +1,14 @@
-// "What it costs" on the Heinzel's page: this month in all, then each of its jobs and the talk with its person, and how
-// much the jobs may use in a day. The numbers are hz's own record of every request (`hz ai usage`). A Heinzel without a
-// job that used nothing yet has no such section.
+// What a Heinzel cost, on its page: this month in all as the words of its line; below it each of its jobs and the talk
+// with its person, and how much the jobs may use in a day. The numbers are hz's own record of every request
+// (`hz ai usage`).
 import { useQuery } from "@tanstack/react-query";
-import { useId } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaUsageRow } from "@/api/schema";
 import { LimitChoice } from "@/heinzel/jobs/DayLimit";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import { t } from "@/i18n";
-import { costWords, money } from "@/lib/cost";
+import { money } from "@/lib/cost";
 
 const REFRESH_MS = 60_000;
 
@@ -20,15 +19,10 @@ const sum = (rows: SchemaUsageRow[], of: (row: SchemaUsageRow) => number) =>
 const priced = (usd: number, unpriced: number, words: () => string) =>
   unpriced === 0 ? words() : usd > 0 ? t("page.cost.noPrice.some", { words: words() }) : t("page.cost.noPrice");
 
-/** `all` it used this month, then its `jobs`, and what is left for the talk with its person. */
+/** What each of its `jobs` used this month, and what is left of `all` for the talk with its person. */
 function Month({ all, jobs }: { all: SchemaUsageRow; jobs: SchemaUsageRow[] }) {
   const talks = all.runs - sum(jobs, (row) => row.runs);
   const rows = [
-    {
-      key: "all",
-      name: t("page.cost.month"),
-      words: priced(all.cost_usd, all.unpriced, () => costWords(all.cost_usd, all.covered_usd)),
-    },
     ...jobs.map((row) => ({
       key: row.key,
       name: row.name,
@@ -37,7 +31,7 @@ function Month({ all, jobs }: { all: SchemaUsageRow; jobs: SchemaUsageRow[] }) {
       ),
     })),
   ];
-  if (jobs.length > 0 && talks > 0) {
+  if (talks > 0) {
     const rest = Math.max(0, all.cost_usd - sum(jobs, (row) => row.cost_usd));
     const words = priced(rest, all.unpriced - sum(jobs, (row) => row.unpriced), () =>
       t(talks === 1 ? "page.cost.answer" : "page.cost.answers", { money: money(rest), count: talks }),
@@ -56,26 +50,50 @@ function Month({ all, jobs }: { all: SchemaUsageRow; jobs: SchemaUsageRow[] }) {
   );
 }
 
-export function CostSection({ sessionId, retired = false }: { sessionId: string; retired?: boolean }) {
-  const heading = useId();
-  const usage = useQuery({
+const useUsage = () =>
+  useQuery({
     queryKey: keys.ai.usage("month"),
     queryFn: () => unwrap(api.GET("/ai/usage", { params: { query: { period: "month", by: "heinzel" } } })),
     retry: false,
     refetchInterval: ({ state }) => (state.error ? false : REFRESH_MS),
   });
+
+/** Who pays for it: the subscription, or what it cost its person this month. */
+export function useMonthWords(
+  sessionId: string,
+  name: string,
+  billing: "plan" | "api" | null | undefined,
+  ai: string,
+): string {
+  const all = useUsage().data?.breakdowns.heinzel?.find((row) => row.key === sessionId);
+  if (!all)
+    return billing === "plan"
+      ? t("page.pays.plan", { ai, name })
+      : t(billing === "api" ? "page.pays.api" : "page.cost.nothing", { name });
+  const paid = all.cost_usd - all.covered_usd >= 0.000001;
+  if (billing === "plan" && !paid) return t("page.pays.plan", { ai, name });
+  if (all.unpriced > 0 && !paid) return t("page.cost.unknown", { name });
+  if (!paid) return t("page.cost.covered", { name });
+  return t("page.cost.soFar", {
+    name,
+    words: priced(all.cost_usd, all.unpriced, () => money(all.cost_usd - all.covered_usd)),
+  });
+}
+
+export function CostSection({ sessionId, name }: { sessionId: string; name: string }) {
+  const usage = useUsage();
   const stands = useHeinzelJobs(sessionId).data;
-  const working = !retired && stands && stands.jobs.length > 0 ? stands : null;
   const all = usage.data?.breakdowns.heinzel?.find((row) => row.key === sessionId);
-  if (!all && !working) return null;
   const jobs = (usage.data?.breakdowns.job ?? []).filter((row) => row.key.startsWith(`${sessionId}/`));
   return (
-    <section aria-labelledby={heading} className="flex flex-col gap-3">
-      <h2 id={heading} className="text-base font-semibold">
-        {t("page.cost")}
-      </h2>
+    <div className="flex flex-col gap-3">
+      {all && all.covered_usd > 0 && <p className="text-sm">{t("page.cost.worth")}</p>}
       {all && <Month all={all} jobs={jobs} />}
-      {working && <LimitChoice sessionId={sessionId} jobs={working} />}
-    </section>
+      {stands && stands.jobs.length > 0 ? (
+        <LimitChoice sessionId={sessionId} jobs={stands} />
+      ) : (
+        !all && <p className="text-sm text-muted-foreground">{t("page.cost.onlyChat", { name })}</p>
+      )}
+    </div>
   );
 }

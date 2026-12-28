@@ -15,9 +15,15 @@ export function useTurnState(sessionId: string, requestId: string, enabled = tru
     refetchOnMount: "always",
     enabled,
     gcTime: 0,
-    // A turn that still runs, or (`watch`) may be about to start, is looked at until it has ended one way or the other.
+    // A turn that still runs, waits for a run or goes on by itself, or (`watch`) may be about to start, is looked at until it has ended
+    // one way or the other.
     refetchInterval: (query) =>
-      query.state.data?.running || (watch && query.state.data?.status !== "completed") ? 2000 : false,
+      query.state.data?.running ||
+      query.state.data?.waits_for ||
+      query.state.data?.goes_on ||
+      (watch && query.state.data?.status !== "completed")
+        ? 2000
+        : false,
   });
 }
 

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { type Look, START_LOOK, SUGGESTED_NAMES, sameLook, surprise, surpriseLook } from "./surprise";
+import {
+  freshColours,
+  type Look,
+  newcomer,
+  START_LOOK,
+  SUGGESTED_NAMES,
+  sameLook,
+  surprise,
+  surpriseLook,
+} from "./surprise";
 
 /** A random source that walks a fixed list, so a run is the same every time. */
 const seeded = (values: number[]) => {
@@ -36,7 +45,7 @@ describe("surprise me", () => {
       beard: "none",
       hat: "red",
       shirt: "green",
-      accessories: ["umbrella", "sunglasses", "scarf"],
+      accessories: ["umbrella", "sunglasses", "glasses", "scarf", "feather"],
     };
     expect(sameLook(roll, stuck)).toBe(true);
     expect(
@@ -45,6 +54,18 @@ describe("surprise me", () => {
         stuck,
       ),
     ).toBe(false);
+  });
+
+  it("offers a new one a hat and a shirt nobody wears yet, and any where all are worn", () => {
+    const worn: Partial<Look>[] = [{}, { hat: "blue", shirt: "blue" }];
+    for (let at = 0; at < 1; at += 0.05) {
+      const look = freshColours(worn, () => at);
+      expect(["red", "blue"]).not.toContain(look.hat);
+      expect(["green", "blue"]).not.toContain(look.shirt);
+      expect(look.age).toBe("grown");
+    }
+    const all = (["red", "rust", "ochre", "green", "teal", "blue", "purple", "slate"] as const).map((hat) => ({ hat }));
+    expect(freshColours(all, () => 0).hat).toBe("red");
   });
 
   it("renames while the name is the suggestion, and keeps a name you typed", () => {
@@ -58,5 +79,23 @@ describe("surprise me", () => {
     expect(typed.suggested).toBe("Helmi");
     expect(sameLook(typed.look, fresh.look)).toBe(false);
     expect(surprise({ ...fresh, name: "" }, seeded([0.5])).name).not.toBe("");
+  });
+});
+
+describe("who a new Heinzel would be", () => {
+  it("is the first suggested one where there is nobody", () => {
+    expect(newcomer([])).toEqual({ name: SUGGESTED_NAMES[0], look: START_LOOK });
+  });
+
+  it("has a name and a look of its own, and is the same when asked again", () => {
+    const second = newcomer(["Helmi"]);
+    expect(second.name).toBe("Fritz");
+    expect(sameLook(second.look, START_LOOK)).toBe(false);
+    expect(newcomer(["Helmi"])).toEqual(second);
+    expect(newcomer(["Fritz"]).name).toBe("Helmi");
+  });
+
+  it("finds a name when all of them are taken", () => {
+    expect(SUGGESTED_NAMES).not.toContain(newcomer(SUGGESTED_NAMES).name);
   });
 });

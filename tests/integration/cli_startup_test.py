@@ -118,8 +118,9 @@ def _shape(command):
     return type(command), command.name, command.help, command.context_settings, group, parameters
 
 
+@pytest.mark.parametrize("half", [0, 1])  # every second command each: one tree per command takes long
 @pytest.mark.parametrize("expert", [False, True])
-def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert, make_kernel):
+def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert, half, make_kernel):
     from heinzel import Module, Settings
     from heinzel.heads.cli._mount import command_at
 
@@ -146,9 +147,12 @@ def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert
     whole = typer.main.get_command(cli.build(kernel))
     leaves = dict(_leaves(whole))
     alone = set()
-    for path in leaves:
+    for number, path in enumerate(leaves):
         only = command_at(kernel, path)
         if only is None:
+            continue
+        alone.add(path)
+        if number % 2 != half:
             continue
         narrow = typer.main.get_command(cli.build(kernel, only=only))
         in_narrow, in_whole = narrow, whole
@@ -156,7 +160,6 @@ def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert
             assert list(in_narrow.commands) == [word]
             in_narrow, in_whole = in_narrow.commands[word], in_whole.commands[word]
             assert _shape(in_narrow) == _shape(in_whole), path
-        alone.add(path)
     assert {("single",), ("group", "inner", "deep"), ("system", "daemon", "run-job")} <= alone
     aliases = {tuple(alias.split()) for _, let in kernel.lets(OperationLet) for alias in let.aliases}
     whole_tree = {

@@ -354,7 +354,11 @@ export function ConnectedReadReview({
     }
   };
   return (
-    <section aria-label="Connected read review" className="space-y-2 rounded border border-border p-3 text-sm">
+    <section
+      data-asks-you=""
+      aria-label="Connected read review"
+      className="space-y-2 rounded border border-border p-3 text-sm"
+    >
       <h3 className="font-medium">Connected read review</h3>
       <p>
         Reads use exact reviewed arguments and remain approved until revoked or stale. Account and source are rechecked

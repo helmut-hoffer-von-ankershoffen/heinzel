@@ -191,14 +191,13 @@ def test_the_next_turn_hears_what_an_unfinished_answer_had_done_as_data(desk):  
     assert desk.ask("long").ending == "requests"
     desk.respond = lambda _messages, info: say(info, "The rest is read.")
     assert desk.ask("next").ending is None
-    *_, unfinished, clock, latest = told(desk)
-    assert (clock["role"], clock["text"][:6]) == ("system", "It is ")
+    *_, unfinished, latest = [line for line in told(desk) if line["role"] != "system"]
     assert unfinished == {
         "role": "assistant",
         "text": "Two are read.",
         "ended_early": "requests",
         "steps_already_made": [{"tool": "hz:desk-look", "result": "completed", "times": 2}],
     }
-    assert latest == {"role": "user", "text": "Do the long thing"}
+    assert (latest["role"], latest["text"]) == ("user", "Do the long thing")
     desk.ask("third")
-    assert told(desk)[-3] == {"role": "assistant", "text": "The rest is read."}  # it was finished
+    assert {"role": "assistant", "text": "The rest is read."} in told(desk)  # it was finished

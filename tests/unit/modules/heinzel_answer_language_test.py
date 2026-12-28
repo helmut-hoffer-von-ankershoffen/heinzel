@@ -1,0 +1,93 @@
+"""A Heinzel answers in the language its person wrote last (ADR 0203).
+
+Nothing beside a question named a language, while the instructions say how to speak German and hz names Europe/Berlin:
+Haiku answered “What is this, and what is sitting on it?” in German, three times out of three.
+"""
+
+import json
+
+import pytest
+
+from heinzel.modules.heinzel._answer_language import ANOTHER, woken_in, written_in
+from heinzel.modules.heinzel._answer_words import ANSWERING, DU
+from heinzel.modules.heinzel._session_models import MessageRequest
+from tests.unit.modules.long_turn_test import desk, size  # noqa: F401 - fixtures
+from tests.unit.modules.turn_summary_test import talk  # noqa: F401 - a fixture
+from tests.unit.modules.turn_talk_test import lines
+
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("What is this, and what is sitting on it?", "English"),
+        ("How are you?", "English"),
+        ("Hello Helmi.", "English"),
+        ("Hi, I was in Berlin.", "English"),
+        ("What does “Der Hund ist auf dem Tisch” mean?", "English"),
+        ("Was ist das?", "German"),
+        ("Hallo Helmi", "German"),
+        ("Was steht in fruits.txt?", "German"),
+        ("Was liegt in Files?", "German"),
+        ("What was in fruits.txt?", "English"),
+        ("Wie viel muss ich zahlen, und bis wann?", "German"),
+        ("Was heißt „the dog is on the table“?", "German"),
+        ("Schreib Mira eine Mail auf Englisch", "German"),
+        ("6:15", ""),
+        ("ok", ""),
+        ("Quelle est la capitale de la France ?", ANOTHER),
+        ("Wat is de hoofdstad van Nederland?", ANOTHER),
+        ("Что это?", ANOTHER),
+        ("Translate this: Der Hund ist auf dem Tisch und die Katze auch.", ANOTHER),
+    ],
+)
+def test_the_small_words_of_a_message_tell_its_language(text, language):
+    assert written_in(text) == language
+
+
+def asked(talk, number: int, text: str) -> list[str]:  # noqa: F811 - the fixture's value
+    """What the AI hears with this message, line by line."""
+    talk.ask(f"question-{number}", text)
+    return lines(talk.sent[-1])
+
+
+def test_each_message_comes_with_its_language_and_the_talk_before_it_stays_the_same(talk):  # noqa: F811
+    before = []
+    for number, (text, says) in enumerate(
+        [
+            ("What is this?", "Write your answer in English, the language of this message"),
+            ("Und was sitzt auf dem Blatt?", "Write your answer in German, the language of this message"),
+            ("6:15", "too short to tell, write in German"),
+            ("Où est la gare, et le train ?", "Write your answer in the language of this message"),
+            ("7:30", "too short to tell, write in the language they wrote in before"),
+        ]
+    ):
+        heard = asked(talk, number, text)
+        *_, message, line = [json.loads(each) for each in heard]
+        assert message["text"] == text
+        assert line["role"] == "system"
+        assert says in line["text"]
+        assert "unless they asked for another" in line["text"]
+        assert heard[: len(before)] == before
+        before = heard
+
+
+def test_the_first_word_of_a_talk_that_tells_none_is_answered_in_english(talk):  # noqa: F811
+    assert "too short to tell, write in English" in asked(talk, 1, "ok")[-1]
+
+
+def test_who_is_woken_writes_as_its_person_last_wrote_to_it(talk):  # noqa: F811
+    crud, session = talk.crud, talk.session
+    assert "notification too, in English, unless your person" in woken_in(crud, session)
+    crud.accept(session, MessageRequest(request_id="one", text="Schau bitte jeden Morgen nach dem Garten."))
+    crud.accept(session, MessageRequest(request_id="two", text="ok"))
+    assert "notification too, in German, unless your person" in woken_in(crud, session)
+
+
+def test_only_a_german_message_comes_with_how_to_speak_german(talk):  # noqa: F811
+    """In the instructions that every turn hears, that one line drew Haiku into German."""
+    assert "German" not in ANSWERING
+    assert "“du”" not in asked(talk, 1, "What is this?")[-1]
+    assert DU.strip() in asked(talk, 2, "Was ist das?")[-1]
+    assert DU.strip() in asked(talk, 3, "What is this? Please say it in German.")[-1]

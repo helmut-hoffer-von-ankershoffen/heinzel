@@ -13,11 +13,11 @@ import {
 } from "@/api/mcp";
 import { Loaded } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { format, t } from "@/i18n";
 import { Combobox } from "./Combobox";
 import { McpHarness } from "./McpHarness";
 import { McpOwned } from "./McpOwned";
-import { Switch } from "./SettingControls";
 
 /** The coding agents hz knows how to connect (the harness check's clients); any other name can be typed. */
 const AGENTS = [

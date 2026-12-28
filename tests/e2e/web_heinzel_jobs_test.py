@@ -15,6 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 # Both engines run on Linux; the hosted Mac's browser lanes are at their share, and nothing here is a Mac's.
+@pytest.mark.e2e_early
 @pytest.mark.skipif(sys.platform == "darwin" and "CI" in os.environ, reason="runs in the Linux browser lanes")
 @pytest.mark.timeout(900)
 def test_a_heinzel_gets_a_job_runs_it_and_shows_what_it_saw():

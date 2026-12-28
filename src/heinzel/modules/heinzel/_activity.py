@@ -106,6 +106,18 @@ def run_counts(events: Iterable[SessionEvent], now: datetime) -> RunCounts:
     )
 
 
+def activity_facts(runs: RunCounts, now: datetime, *, paused: bool, waiting: bool) -> ActivityFacts:
+    """What its runs say, and whether it is paused or something waits for its person."""
+    return ActivityFacts(
+        paused=paused,
+        stuck=runs.last_run_failed,
+        waiting_for_you=waiting,
+        overloaded=runs.queued_runs >= OVERLOAD_QUEUE,
+        working=runs.running,
+        proud=recently(runs.last_approved_at, now),
+    )
+
+
 def recently(moment: datetime | None, now: datetime) -> bool:
     """Whether a moment lies within the last hour, never in the future."""
     return moment is not None and timedelta(0) <= now - moment <= RECENT

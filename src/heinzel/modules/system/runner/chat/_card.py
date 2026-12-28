@@ -18,8 +18,10 @@ from heinzel import Kernel, OperationLet, clean_text
 from heinzel.kernel import FOUND_MODULE, command_words, operation_path, public_parameters
 from heinzel.kernel._browser import BROWSER_MODULE
 from heinzel.modules.system.runner.chat._action_value import ActionValue
+from heinzel.modules.system.runner.chat._letter import ANSWER, Letter, letter_of, rest_of
 from heinzel.modules.system.runner.chat._models import ChatAction
 from heinzel.services.session._tool_presentation import whole_command
+from heinzel.spec._text import display_name
 from heinzel.spec._unseen import show_unseen
 
 _BOOKKEEPING = re.compile(r"(?:.*_)?(?:session|request)_id|expected_\w+")
@@ -103,13 +105,19 @@ def _row(name: str, value: JsonValue) -> ActionValue:
 
 
 def _values(arguments: Mapping[str, JsonValue], parameters: tuple[inspect.Parameter, ...] = ()) -> list[ActionValue]:
-    """Every value it would run with, the empty ones too, and a default the proposal leaves to the operation."""
-    nothing: tuple[object, ...] = (None, "", [], inspect.Parameter.empty)
-    left: dict[str, JsonValue] = to_jsonable_python(
-        {each.name: each.default for each in parameters if each.default not in nothing}, fallback=str
+    """Every value it would run with, and a default the proposal leaves to the operation.
+
+    An empty value is among them where it does something: where one has to be, or where it takes away what the operation
+    would do by itself. One that is the operation's own default only names a field nobody filled in.
+    """
+    defaults: dict[str, JsonValue] = to_jsonable_python(
+        {each.name: each.default for each in parameters if each.default is not inspect.Parameter.empty}, fallback=str
     )
+    idle = {name: default for name, default in defaults.items() if default in (None, "", [], {})}
+    left = {name: default for name, default in defaults.items() if name not in idle}
     order = [each.name for each in parameters if each.name in arguments or each.name in left]
-    held = {name: arguments.get(name, left.get(name)) for name in dict.fromkeys([*order, *arguments])}
+    given = {name: arguments.get(name, left.get(name)) for name in dict.fromkeys([*order, *arguments])}
+    held = {name: value for name, value in given.items() if name not in idle or value != idle[name]}
     names = Counter(map(_name, held))
     # Two arguments may read alike (`to`, `To`): then each goes by its exact name, so that both are told apart.
     return [_row(_name(name) if names[_name(name)] == 1 else show_unseen(name), value) for name, value in held.items()]
@@ -121,7 +129,9 @@ def spoken(kernel: Kernel | None, action: ChatAction) -> tuple[str, str, list[Ac
     The words are empty for an operation hz no longer knows: the card then shows the command.
     """
     if action.module.startswith(FOUND_MODULE):
-        tool, server = (" ".join(clean_text(each).split()) for each in (action.operation, _server(action)))
+        # As people read them, `reserve_book` of `town-library`; Details has both exactly.
+        tool = " ".join(clean_text(action.operation).replace("_", " ").replace("-", " ").split())
+        server = display_name(" ".join(clean_text(_server(action)).split()))
         return f"use “{tool}” of the connected server “{server}”", "", _values(action.arguments)
     if action.module == BROWSER_MODULE:
         # Its other arguments are a ref and a fingerprint, which tell a person nothing; hz's own gate wrote the
@@ -136,7 +146,14 @@ def spoken(kernel: Kernel | None, action: ChatAction) -> tuple[str, str, list[Ac
     if action.module == "heinzel":
         parameters = tuple(each for each in parameters if not _BOOKKEEPING.fullmatch(each.name))
         arguments = {name: value for name, value in arguments.items() if not _BOOKKEEPING.fullmatch(name)}
+    if (action.module, action.operation) == ANSWER:
+        return "send this answer to a mail", "", _values(arguments, parameters)
     return *_wish(let.summary, path), _values(arguments, parameters)
+
+
+def letter(action: ChatAction) -> Letter | None:
+    """The text it would send, as it goes out; None when it sends none."""
+    return letter_of(action, _values(rest_of(action)))
 
 
 def _server(action: ChatAction) -> str:

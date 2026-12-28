@@ -57,6 +57,7 @@ class Fake:
     release = threading.Event()
     outcome = SignInOutcome(state="succeeded", message="Signed in.", account="ada@notes.invalid")
     tool = "ready"
+    asks = ""
     raises: BaseException | None = None
 
     def status(self, *, live: bool) -> SignInStatus:
@@ -74,7 +75,7 @@ class Fake:
         Fake.calls.append(("sign_in", grants))
         if Fake.raises is not None:
             raise Fake.raises
-        progress(SignInProgress(url=PAGE, finish_on="host"))
+        progress(SignInProgress(url=PAGE, finish_on="host", asks=Fake.asks))
         while not (Fake.release.is_set() or stop.is_set()):
             stop.wait(scaled(0.01))
         if stop.is_set():
@@ -270,6 +271,22 @@ def test_the_cli_waits_is_told_the_page_once_and_it_opens_here(sign_ins):
     assert ended.state == "succeeded"
     assert prompter.transcript == [f"Sign in on this page: {PAGE}"]
     assert OPENED == [PAGE]
+
+
+def test_a_page_the_person_has_to_know_something_about_opens_only_by_their_own_hand(sign_ins, monkeypatch):
+    asks = "words.example asks you to sign in at notes.invalid."
+    monkeypatch.setattr(Fake, "asks", asks)
+    prompter = ScriptedPrompter()
+    started = sign_ins.connect("notes", frozenset(), wait=False, prompter=prompter, show=True)
+    wait_for(sign_ins, started.id, "waiting")
+    assert sign_ins.flow(started.id).progress.asks == asks
+    Fake.release.set()
+    wait_for(sign_ins, started.id, "succeeded")
+    assert (OPENED, prompter.transcript) == ([], []), "the page says it; nobody waits at a terminal"
+    assert sign_ins.connect("notes", frozenset(), wait=True, prompter=prompter).state == "succeeded"
+    assert prompter.transcript[:2] == [asks, f"Sign in on this page: {PAGE}"]
+    assert "Open it yourself" in prompter.transcript[2]
+    assert OPENED == []
 
 
 def test_cancel_stops_the_tool_and_says_nothing_changed(sign_ins):

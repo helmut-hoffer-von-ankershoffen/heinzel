@@ -7,10 +7,12 @@ export const dataRights = (session: string, more: Partial<SchemaDataRights> = {}
     session_id: session,
     ai: "Claude Code",
     allowed: [],
+    hours: [],
     questions: [],
     missed: [],
     kept_in: null,
     ...more,
   }),
+  "/api/heinzel/web-searches": () => ({ session_id: session, question: null, turns: [] }),
   "/api/heinzel/jobs": () => heinzelJobs({ session_id: session }),
 });

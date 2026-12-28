@@ -11,7 +11,7 @@ const context = await browser.newContext({ serviceWorkers: "block", viewport: { 
 const page = await context.newPage();
 // The switches themselves, inside the row that is labelled Documents too.
 const documents = () => page.locator('fieldset[aria-label="Documents"]');
-const toggle = (adapter) => documents().getByRole("checkbox", { name: new RegExp(`^${adapter} ·`) });
+const toggle = (name) => documents().getByRole("checkbox", { name, exact: true });
 
 async function openConnectors() {
   const connectors = new URL(url); // keeps the session token in the fragment
@@ -24,11 +24,11 @@ async function openConnectors() {
 
 try {
   await openConnectors();
-  assert.equal(await toggle("drive").isChecked(), false);
-  assert.equal(await toggle("wiki").isChecked(), false);
-  await toggle("drive").check();
-  await toggle("wiki").check();
-  await page.getByText("drive, the first, is the default").waitFor();
+  assert.equal(await toggle("Drive").isChecked(), false);
+  assert.equal(await toggle("Wiki").isChecked(), false);
+  await toggle("Drive").check();
+  await toggle("Wiki").check();
+  await page.getByText("Drive, the first, is the default").waitFor();
   // A change that needs a restart waits in Settings' one bar until Restart now writes it and restarts once.
   const bar = page.getByRole("region", { name: /Restart to finish\.$/ });
   await bar.getByRole("button", { name: "Restart now", exact: true }).click();
@@ -40,9 +40,9 @@ try {
     .waitFor({ timeout: 15000 });
 
   await openConnectors();
-  assert.equal(await toggle("drive").isChecked(), true);
-  assert.equal(await toggle("wiki").isChecked(), true);
-  await page.getByText("drive, the first, is the default").waitFor();
+  assert.equal(await toggle("Drive").isChecked(), true);
+  assert.equal(await toggle("Wiki").isChecked(), true);
+  await page.getByText("Drive, the first, is the default").waitFor();
   if (shots) {
     await documents().scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${shots}/multi-documents-${engine}.png` });
@@ -50,7 +50,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await documents().scrollIntoViewIfNeeded();
-  for (const adapter of ["drive", "wiki"]) {
+  for (const adapter of ["Drive", "Wiki"]) {
     const box = await toggle(adapter).locator("xpath=..").boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 390, `${adapter} stays on screen on a phone`);
   }

@@ -9,12 +9,22 @@ import { createServer } from "vite";
 /** A fresh, private dependency cache directory for one Vite server. */
 export const privateCacheDir = () => mkdtempSync(join(tmpdir(), "vite-e2e-"));
 
+/** What the app loads late is ready from the start: Vite would reload a page in the middle of a walk for it. */
+const LATE = [
+  "@dagrejs/dagre",
+  "@xterm/addon-fit",
+  "@xterm/xterm",
+  "@xyflow/react",
+  "elkjs/lib/elk.bundled.js",
+  "react-router/dom",
+];
+
 /** The Vite options of the journey whose harness page is `e2e/<page>.html`, scanned before the first request. */
 export function journeyOptions(page, options = {}) {
   return {
     ...options,
     cacheDir: privateCacheDir(),
-    optimizeDeps: { ...options.optimizeDeps, entries: [`e2e/${page}.html`] },
+    optimizeDeps: { include: LATE, ...options.optimizeDeps, entries: [`e2e/${page}.html`] },
     server: { host: "127.0.0.1", port: 0, strictPort: false, ...options.server },
   };
 }

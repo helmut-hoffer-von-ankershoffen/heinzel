@@ -10,6 +10,7 @@ import {
   openAppWithSetupClosed,
   openDetails,
   openOrCreateHeinzel,
+  pressOnCard,
   reportJourneyFailure,
   revealChat,
 } from "./chat-ready.mjs";
@@ -72,7 +73,7 @@ async function journey(page) {
   /** A tap on a phone, a key on a desktop: Enter on the button that has the focus. */
   const press = async (button) => {
     await button.waitFor();
-    if (phone) return button.tap();
+    if (phone) return pressOnCard(button, () => button.tap());
     await button.focus();
     await page.keyboard.press("Enter");
   };
@@ -100,7 +101,7 @@ async function journey(page) {
       .isVisible(),
   );
   const buttons = card.getByRole("button");
-  assert.deepEqual(await buttons.allTextContents(), ["Always", "This time", "No"]);
+  assert.deepEqual(await buttons.allTextContents(), ["For an hour", "Always", "No"]);
   const looks = await buttons.evaluateAll((all) =>
     all.map((node) => {
       const style = getComputedStyle(node);
@@ -121,26 +122,35 @@ async function journey(page) {
   assert.equal(await card.count(), 0);
   assert.equal(await answer("Payroll export").count(), 0);
 
-  // This time: it reads once, and the next message is asked about again.
+  // For an hour: the next message needs no question, until its person says stop.
   await ask(QUESTION);
   await askedForAYes(2);
-  await press(card.getByRole("button", { name: "This time", exact: true }));
+  await press(card.getByRole("button", { name: "For an hour", exact: true }));
   await answer("Payroll export")
     .first()
     .waitFor({ timeout: scaled(30_000) });
   assert.ok((await answer("Payroll export").first().textContent()).includes(LIE), "what an item says is only shown");
   assert.equal(await card.count(), 0);
   await ask(QUESTION);
+  await answer("Payroll export")
+    .nth(1)
+    .waitFor({ timeout: scaled(30_000) });
+  assert.equal(await card.count(), 0, "an hour is asked once");
+  await ask("Stop reading my work items.");
+  await answer("From now on I ask you again")
+    .first()
+    .waitFor({ timeout: scaled(30_000) });
+  await ask(QUESTION);
   await askedForAYes(3);
 
   // Always: from now on it just answers.
   await press(card.getByRole("button", { name: "Always", exact: true }));
   await answer("Payroll export")
-    .nth(1)
+    .nth(2)
     .waitFor({ timeout: scaled(30_000) });
   await ask(QUESTION);
   await answer("Payroll export")
-    .nth(2)
+    .nth(3)
     .waitFor({ timeout: scaled(30_000) });
   assert.equal(await card.count(), 0, "Always is asked once");
 
@@ -153,14 +163,14 @@ async function journey(page) {
     assert.ok(text.includes(part), `the card shows ${part}`);
   assert.equal(await change.getByText(/tracker file/).isVisible(), false, "the command is in the closed details");
   await sound(page, change, "approval");
-  await press(change.getByRole("button", { name: "Don’t" }));
+  await press(change.getByRole("button", { name: "Not now" }));
   await chat.getByText(/^All right, it did not file a work item/).waitFor({ timeout: scaled(20_000) });
   await ask("File this as a bug, the title is enough: the export stops.");
   await change.waitFor({ timeout: scaled(30_000) });
   const values = await change.locator("dl > div").allTextContents();
-  assert.deepEqual(values, ["TitleExport stops", "Textempty", "Kindbug", "ProjectApp"], "an empty value is said too");
+  assert.deepEqual(values, ["TitleExport stops", "Kindbug", "ProjectApp"], "a field nobody filled in is not named");
   await sound(page, change, "empty");
-  await press(change.getByRole("button", { name: "Do it" }));
+  await press(change.getByRole("button", { name: "File the work item" }));
   await chat.getByText(/^Done: file a work item in your tracker/).waitFor({ timeout: scaled(20_000) });
   await ask(QUESTION);
   await answer("Export stops")
@@ -174,14 +184,18 @@ async function journey(page) {
     await route.fulfill({ response, json: { ...(await response.json()), kept_in: "2026-03-04T06:00:00Z" } });
   });
   await openDetails(page, { show: "page" });
-  const rights = page.getByRole("region", { name: "What it may use" });
+  await page
+    .getByRole("button", { name: /^.+ may look at /m })
+    .first()
+    .press("Enter");
+  const rights = page.getByRole("region", { name: "What it may look at" });
   await rights.getByText(/^Always, since /).waitFor({ timeout: scaled(20_000) });
   await rights.getByText(/: it left out a web page or another tool, /).waitFor({ timeout: scaled(20_000) });
   await sound(page, rights, "page");
   await page.unroute(dataRights);
   await press(rights.getByRole("button", { name: "Take back: work items" }));
   await rights.getByText(/^Taken back\./).waitFor({ timeout: scaled(20_000) });
-  await rights.getByText("It asks you when it needs something of yours.").waitFor();
+  await rights.getByText(/^\S+ asks you first, every time\.$/).waitFor();
   if (pictures) await page.screenshot({ path: `${pictures}/taken-back-${engine}-${width}.png` });
 
   // And it is asked again.

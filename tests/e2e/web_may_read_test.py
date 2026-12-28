@@ -18,6 +18,7 @@ from heinzel.modules.ai import dummy
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
+from tests.e2e._question import question_in
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 from tests.integration.tracker_test import AcmeTracker
@@ -39,18 +40,21 @@ async def _scripted(messages, info):
     from pydantic_ai.models.function import DeltaToolCall
 
     parts = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts]
-    asked = json.loads(next(part.content for part in parts if isinstance(part, UserPromptPart)))[-1]["text"]
+    asked = question_in(messages)
     said = " ".join(str(getattr(part, "content", "")) for part in parts if not isinstance(part, UserPromptPart))
     call: tuple[str, dict[str, str]] | None = None
     text = "All right, then I leave them alone."
     if "bug" in asked:
         told = "" if "title is enough" in asked else "It stops at row 40.\nSince Monday."
         call = ("tracker_file", {"title": "Export stops", "text": told, "kind": "bug"})
-        text = "I wrote it down. It is filed once you press Do it below."
+        text = "I wrote it down. It is filed once you press the button below."
+    elif "Stop reading" in asked:
+        call = ("stop_reading", {"kind": "work-items"})
+        text = "From now on I ask you again."
     elif "No, " not in asked:
         call = ("tracker_list", {})
         text = ASKS if "Not read" in said else "Open now: " + ", ".join(t for t in _reads() if t in said) + "."
-    if call and "Not r" not in said and "untrusted-data" not in said:
+    if call and not any(told in said for told in ("Not r", "untrusted-data", "Ended: ")):
         yield {0: DeltaToolCall(name=f"mcp__hz__{call[0]}", json_args=json.dumps(call[1]))}
         return
     answer = json.dumps({"report": "Answered", "summary": text})

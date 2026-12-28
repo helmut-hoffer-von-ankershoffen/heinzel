@@ -1188,6 +1188,11 @@ enum MachineGallery {
         return rows
     }
 
+    /// The listed workspace at `address`, to go there; nil when it is the one shown or not among those a page may use.
+    static func other(_ address: String, among rows: [MachineWorkspace], thisMac: ThisMacIdentity) -> MachineWorkspace? {
+        rows.first { !$0.current && ($0.origin.absoluteString == address || ($0.local && thisMac.isOwn(address))) }
+    }
+
     /// The sign-in this app holds for a workspace: this Mac's launch sign-in, the iCloud item, else the device token
     /// its own page stored when the person signed in.
     @MainActor static func signIn(_ workspace: MachineWorkspace, store: WKWebsiteDataStore = .default(),

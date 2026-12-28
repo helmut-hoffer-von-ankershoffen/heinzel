@@ -37,7 +37,10 @@ def test_no_summary_is_told_or_made_that_may_repeat_what_was_read(talk):  # noqa
         left_out = [at for at, entry in enumerate(told) if "Your answer here is left out" in entry["text"]]
         assert left_out or number > 6
         for at in left_out:  # the person's words stay where they stood
-            assert told[at - 1]["text"].startswith("message 5 ")
+            words, language = told[at - 2 : at]  # and behind them hz's own line about the answer's language
+            assert (words["role"], language["role"]) == ("user", "system")
+            assert words["text"].startswith("message 5 ")
+            assert language["text"].startswith("Write your answer in the language of this message")
     assert summaries(talk) == made
     marked = turns_that_read(talk.crud.repository.control_read(talk.session).events)
     assert marked == {turn}  # it told them nothing, so they pass nothing on

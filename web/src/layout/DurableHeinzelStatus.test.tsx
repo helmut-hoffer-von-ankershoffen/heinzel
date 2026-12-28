@@ -101,15 +101,15 @@ describe("The durable Heinzel footer control", () => {
     expect(within(row).getByRole("link", { name: "Create a personal Heinzel" })).not.toHaveClass("underline");
   });
 
-  it("opens the draft of a new Heinzel without creating one", async () => {
+  it("opens the box for a new Heinzel without creating one", async () => {
     const { calls } = mockApi({ ...shell, "/api/heinzel/sessions": { sessions: [] } });
     renderAt("/doctor");
     fireEvent.click(await screen.findByRole("button", { name: "0 Heinzelmännchen, off" }));
     const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
     fireEvent.click(within(panel).getByRole("link", { name: "Create a personal Heinzel" }));
-    // The page asks for a name and a look first; nothing exists until that draft is saved.
-    expect(await screen.findByRole("heading", { name: "Your new Heinzel" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save and chat" })).toBeDisabled();
+    // Nobody exists until the first message is sent.
+    expect(await screen.findByRole("textbox", { name: "What should Helmi do for you?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(calls.some((item) => new URL(item.url).pathname.endsWith("/new-chat"))).toBe(false);
   });
 

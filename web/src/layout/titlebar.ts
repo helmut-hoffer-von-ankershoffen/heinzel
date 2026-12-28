@@ -8,6 +8,8 @@ type Workspaces = {
   open(): Promise<boolean>;
   /** Whether there is another one to go to; an older app doesn't say. */
   several?(): Promise<boolean>;
+  /** Open a Heinzel's chat in another workspace the app is signed in to; false when it knows none there. */
+  chat?(address: string, id: string): Promise<boolean>;
 };
 
 type Bridge = {

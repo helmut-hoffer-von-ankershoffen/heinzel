@@ -2,9 +2,10 @@
 
 The wish to stop is one short record in the conversation's control journal. It never waits for the turn's own lock and
 reaches a turn that runs in any process: the web server, the terminal, the helper that answers from chat. The turn looks
-for it twice a second (`TurnWork.watching`). Then it begins nothing new, drops the model request and every read, waits
-for a write that has begun, and closes with an answer (`_long_turn.py`). The end of the process it runs in is noticed
-in the same way, and then it waits only as long as that process still has.
+for it five times a second (`TurnWork.watching`), and hears of one in its own process at once (`_stop_now.py`). Then it
+begins nothing new, drops the model request and every read, waits for a write that has begun, and closes with an answer
+(`_long_turn.py`). The end of the process it runs in is noticed in the same way, and then it waits only as long as that
+process still has.
 
 A file of its own, which no published hz has loaded: one that updates in place finishes on the new files beside its old
 modules, and these names are in none of those (ADR 0180).
@@ -14,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_now",
     "heinzel.modules.heinzel._turn_words",
 ]
 
@@ -32,6 +34,7 @@ from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
+from heinzel.modules.heinzel._turn_now import WORK
 from heinzel.modules.heinzel._turn_words import TurnEnding
 
 STOP = "interactive.stop"
@@ -39,8 +42,8 @@ STOP = "interactive.stop"
 JUST_BEFORE = 3.0
 """How long before a turn a wish to stop may have come and still mean it, in seconds: the message and the request for
 its answer are two. An older one ended an attempt that never began, and says nothing about the next."""
-LOOK_SECONDS = 0.5
-"""How often a running turn looks for a wish to stop."""
+LOOK_SECONDS = 0.2
+"""How often a running turn looks for a wish to stop that another process recorded; its own tells it at once."""
 HALTS: frozenset[TurnEnding | None] = frozenset({"stopped", "restart"})
 """The endings after which the model is not asked for a closing answer: it must end now."""
 _PAGE = 100
@@ -77,34 +80,55 @@ def read_for_attempt(repository: SessionRepository, session: str, turn: str) -> 
     return events
 
 
-class StopWatch:
-    """Reads what the conversation's journal got since the turn began, a page at a time, for a wish to stop."""
+class Tail:
+    """Reads a conversation's journal once whole, and after that only what is new in it, a page at a time."""
 
-    def __init__(self, repository: SessionRepository, session: str, turn: str) -> None:
-        """Begin with the whole conversation: a person may press Stop before the turn has started."""
-        self._repository, self._session, self._turn = repository, session, turn
+    def __init__(self, repository: SessionRepository, session: str) -> None:
+        """Nothing is read yet."""
+        self._repository, self._session = repository, session
         self._position: tuple[int, str | None] | None = None
 
-    def wanted(self) -> bool:
-        """Whether the person asked this turn to stop; False while the journal can't be read."""
+    def new(self) -> list[SessionEvent]:
+        """What the journal got since the last call.
+
+        Raises:
+            HeinzelError: If it can't be read now; the next call reads it whole.
+            OSError: The same, from the disk.
+            Error: The same, from its index.
+        """
         try:
             if self._position is None:
                 record = self._repository.control_read(self._session)
                 if record.events:
                     self._position = (record.events[-1].seq, record.hashes[-1])
-                return stop_wanted(record.events, self._turn) is True
+                return list(record.events)
+            found = list[SessionEvent]()
             while True:
                 page, _anchor = self._repository.control_indexed_page(
                     self._session, position=self._position, anchor=None, limit=_PAGE
                 )
-                if stop_wanted(page.events, self._turn):
-                    return True
+                found += page.events
                 if page.events:
                     self._position = (page.events[-1].seq, page.hashes[-1])
                 if len(page.events) < _PAGE:
-                    return False
+                    return found
         except (HeinzelError, OSError, sqlite3.Error):
             self._position = None  # an index that is being rebuilt: read the journal itself next time
+            raise
+
+
+class StopWatch:
+    """Looks for a wish to stop in what the conversation's journal got since the turn began."""
+
+    def __init__(self, repository: SessionRepository, session: str, turn: str) -> None:
+        """Begin with the whole conversation: a person may press Stop before the turn has started."""
+        self._tail, self._turn = Tail(repository, session), turn
+
+    def wanted(self) -> bool:
+        """Whether the person asked this turn to stop; False while the journal can't be read."""
+        try:
+            return stop_wanted(self._tail.new(), self._turn) is True
+        except (HeinzelError, OSError, sqlite3.Error):
             return False
 
 
@@ -174,9 +198,12 @@ class TurnWork:
             return
         if self._tell_step is not None:
             self._tell_step(call, name, writes)
+        now = WORK.set(self)
         try:
             yield lambda: writes or not self.closed
         finally:
+            with contextlib.suppress(ValueError):  # it was closed in another context, which never had it
+                WORK.reset(now)
             with self._lock:
                 self._open.pop(call, None)
             self._tell()
@@ -188,7 +215,7 @@ class TurnWork:
 
     @contextlib.asynccontextmanager
     async def watching(self, wanted: Callable[[], bool]) -> AsyncGenerator[None]:
-        """Look twice a second whether the person stopped the turn or the process is about to end.
+        """Look five times a second whether the person stopped the turn or the process is about to end.
 
         Yields:
             Nothing; the looking ends with the block.

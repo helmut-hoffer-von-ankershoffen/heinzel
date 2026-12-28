@@ -1,7 +1,17 @@
 // The navigation tree: sections and their screens. Contracts add one entry each, from `hz heinzel list`.
 // A screen names the operation it shows; outside expert mode only screens of everyday operations are listed, the
 // same split `hz --help` makes (ADR 0041). A screen that isn't listed still opens by its URL.
-import { Boxes, type LucideIcon, Network, Shapes, Share2, Users, Workflow } from "lucide-react";
+import {
+  Boxes,
+  type LucideIcon,
+  Network,
+  NotebookPen,
+  ScrollText,
+  Shapes,
+  Share2,
+  Users,
+  Workflow,
+} from "lucide-react";
 import type { SchemaExpertMode } from "@/api/client";
 import { HeinzelTeam } from "@/components/HeinzelTeam";
 import type { MessageKey } from "@/i18n";
@@ -24,6 +34,8 @@ export const CONTRACTS_SECTION: MessageKey = "nav.contracts";
 export const sections: NavSection[] = [
   // Several Heinzels: the team glyph, where one Heinzel (a node, a contribution) gets the single face.
   { label: "nav.heinzelmaennchen", to: "/heinzel", icon: HeinzelTeam, operation: "heinzel:list", items: [] },
+  { label: "nav.notes", to: "/heinzel/notes", icon: NotebookPen, operation: "heinzel:notes", items: [] },
+  { label: "skills.title", to: "/heinzel/skills", icon: ScrollText, operation: "heinzel:skills", items: [] },
   {
     label: CONTRACTS_SECTION,
     items: [

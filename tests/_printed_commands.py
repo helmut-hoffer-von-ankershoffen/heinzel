@@ -40,10 +40,12 @@ REPO = Path(__file__).resolve().parents[1]
 HOLE = "{}"
 COMING = "coming in the next release"
 _NOUN = """
-after again and answered answers app application are at backend before but came can cannot cant could did didnt does
-doesnt exited for from grants has here in installs instead is isnt it itself keeps may must names needs never no now of
-on only or owns printed refused reports repository restarts right runs says service set shows so that then through to
-tries until uses was went when which while will with without
+added after again alerts and answered answers app application are asked at backend before but came can cannot cant could
+cropped did didnt does doesnt draws exited finds for found from grants has hasnt here hides in installs instead is isnt
+it itself keeps knows left looked looks makes may must names needs never no now of on only opens or owns printed read
+reads refused repeats reports repository restarts right runs says service set sets shows so still that then threw
+through to took tries turned until uses waits was watched watches went when which while will with without works would
+writes
 """
 PROSE = frozenset(_NOUN.split())
 """Words that make `hz`, `hz ui` or a whole command a part of a sentence: "restart hz ui to load it"."""
@@ -55,6 +57,10 @@ LABELS = frozenset({"daemon", "heads.web", "kernel", "modules.system.daemon", "w
 """What the activity page calls hz's own processes and areas: `hz web`. No groups: `hz web open` is wrong everywhere."""
 GONE = frozenset({"inbox", "receipts", "workflow"})
 """Commands that were planned or renamed: no prose, wherever they stand."""
+MISREAD = frozenset({"draws"})
+"""The words for the AI show how a block begins (```), and what follows looks like code: "hz draws it below"."""
+PRESSED = frozenset({"mail post-answer"})
+"""What only a press on its card starts: the name stands in the card's record, and nobody can type it."""
 HELP_ONLY = frozenset({"ui"})
 """Groups that take hidden options and so seem to do something, but show their help (a test runs each)."""
 
@@ -123,6 +129,8 @@ def problem(command: Printed, root: Any) -> str | None:  # noqa: C901, PLR0911, 
             if "/" in word and set(word.split("/")) <= set(group.commands):
                 return None  # several at once: `enable/disable`
             if word not in group.commands:
+                if " ".join([*path[1:], word]) in PRESSED | MISREAD:
+                    return None
                 sure = command.quoted or word in GONE | LABELS
                 if not sure and (not word or word in PROSE or (len(path) == 1 and not command.alone)):
                     return None

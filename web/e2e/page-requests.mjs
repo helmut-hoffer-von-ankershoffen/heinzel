@@ -48,8 +48,8 @@ const appears = () =>
 /** Wait until the page is under an active worker, which lets the browser ask by itself (`own`), or does not. */
 const worker = async (own) => {
   let seen;
-  const holds = async () => {
-    seen = await page.evaluate(async () => {
+  const look = (from) =>
+    from.evaluate(async () => {
       const kept = await navigator.serviceWorker.getRegistration("/");
       const preload = await kept?.navigationPreload.getState();
       return {
@@ -58,6 +58,16 @@ const worker = async (own) => {
         asks: preload?.enabled,
       };
     });
+  const holds = async () => {
+    seen = await look(page);
+    // WebKit can leave a page that loads while its worker becomes "activated" with the word "activating" for good
+    // (7 of 45 tries on GitHub: the worker was done after a millisecond and answered). A page opened now knows.
+    if (engine === "webkit" && seen.state === "activating") {
+      const later = await page.context().newPage();
+      await later.goto(`${url.origin}/favicon.svg`);
+      seen.state = (await look(later)).state;
+      await later.close();
+    }
     return seen.state === "activated" && seen.controlled && (own === undefined || seen.asks === own);
   };
   await until(holds, { timeout: scaled(20_000), message: "no such worker" }).catch((error) => {

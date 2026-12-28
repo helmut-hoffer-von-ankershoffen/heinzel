@@ -24,6 +24,8 @@ from heinzel.heads._error_body import error_body
 from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.kernel import CurrentUser, Emit, HeinzelError, OperationLet, Progress
 from heinzel.services.core._error_kind import broke
+from heinzel.services.core._held_work import WORK as WORK  # noqa: PLC0414 - the published place of its name
+from heinzel.services.core._held_work import hold
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -35,11 +37,6 @@ from heinzel.services.core import _activity_recorder as activity
 
 log = logging.getLogger(__name__)
 _SINK: contextvars.ContextVar[Emit | None] = contextvars.ContextVar("hz_stream_sink", default=None)
-WORK: contextvars.ContextVar[tuple[Callable[[], None], Callable[[], None]] | None] = contextvars.ContextVar(
-    "hz_stream_work", default=None
-)
-"""Set by a head that must know while work runs (the web head's automatic updates, ADR 0116): called with the
-operation's start and end in its worker thread, which can outlive the stream when the browser leaves."""
 END = "end"
 HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 HEARTBEAT_SECONDS = 15
@@ -85,15 +82,6 @@ def frame(kind: str, data: object) -> str:
     return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
-def _hold() -> Callable[[], None]:
-    """Tell the head that work starts (`WORK`); the function that says it ended."""
-    hold = WORK.get()
-    if hold is None:
-        return lambda: None
-    hold[0]()
-    return hold[1]
-
-
 def request_person(kernel: "_head_view.HeadKernel") -> Caller | None:
     """The signed-in person as caller; a request without a human authentication has no caller (ADR 0162)."""
     try:
@@ -114,7 +102,7 @@ def streamed(
         with contextlib.suppress(RuntimeError):  # the loop closed: the browser left, nobody reads any more
             loop.call_soon_threadsafe(queue.put_nowait, (kind, dict(data)))
 
-    release = _hold()
+    release = hold()
 
     def work() -> None:
         _SINK.set(emit)

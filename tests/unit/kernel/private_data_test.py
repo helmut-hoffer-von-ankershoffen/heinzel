@@ -18,6 +18,8 @@ CONTAINED = {
     "heinzel list",
     "heinzel show",
     "mail new",
+    "mail show",
+    "mail whom",
     "org agenda",
     "org calendar",
     "org coming",

@@ -1,0 +1,386 @@
+"""What this workspace knows of the ones it is connected to, in one private file (ADR 0219).
+
+SQLite, because the web server and the background service both write it, and "is this code still open? then it is used"
+has to be one step. A file that can't be read or isn't this one refuses everything: it is never begun anew. Messages and
+notes are not in it; those have their own journal and their own files.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+import contextlib
+import json
+import os
+import sqlite3
+from collections.abc import Generator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from heinzel import HeinzelError
+from heinzel.modules.heinzel._between_models import Handed, NoteName, Person, Shares, Stand
+from heinzel.services.core._private_control import private_directory
+
+FOLDER: Final = Path("heinzel") / "between"
+FILE: Final = "between.db"
+VERSION: Final = 1
+MOST_NONCES: Final = 2_000
+"""Requests of one connection within the time a request counts; a full list refuses, it never forgets one."""
+PAUSES: Final = (10.0, 60.0, 120.0, 240.0, 480.0, 600.0)
+"""Between two tries for a workspace that is not there; the last one stays."""
+_TABLES: Final = """
+CREATE TABLE connection (
+  id TEXT PRIMARY KEY, state TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, shares TEXT NOT NULL,
+  peer_key TEXT NOT NULL, made REAL NOT NULL, code_key TEXT NOT NULL DEFAULT '', until REAL,
+  wrong INTEGER NOT NULL DEFAULT 0, heard REAL, there INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
+  next_try REAL NOT NULL DEFAULT 0,
+  people TEXT, people_at REAL, notes TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE TABLE nonce (
+  connection TEXT NOT NULL, nonce TEXT NOT NULL, until REAL NOT NULL, PRIMARY KEY (connection, nonce)
+) STRICT;
+CREATE TABLE copy (connection TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL,
+  PRIMARY KEY (connection, path)
+) STRICT;
+CREATE TABLE handed (connection TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL,
+  PRIMARY KEY (connection, kind, what)
+) STRICT;
+CREATE TABLE refused (connection TEXT NOT NULL, id TEXT NOT NULL, at REAL NOT NULL,
+  PRIMARY KEY (connection, id)
+) STRICT;
+"""
+_LATER: Final = """
+CREATE TABLE IF NOT EXISTS nameless (connection TEXT NOT NULL, heinzel TEXT NOT NULL,
+  PRIMARY KEY (connection, heinzel)
+) STRICT;
+CREATE TABLE IF NOT EXISTS erased (connection TEXT NOT NULL, note TEXT NOT NULL,
+  PRIMARY KEY (connection, note)
+) STRICT;
+CREATE TABLE IF NOT EXISTS had_notes (connection TEXT NOT NULL PRIMARY KEY) STRICT;
+CREATE TABLE IF NOT EXISTS parted (name TEXT NOT NULL, address TEXT NOT NULL, at REAL NOT NULL,
+  PRIMARY KEY (name, address)
+) STRICT
+"""
+"""Beside the first tables, also in a file an hz from before made; that one leaves them alone."""
+_DAMAGED: Final = "What hz knows of your other workspaces can't be read"
+
+
+@dataclass(frozen=True, slots=True)
+class Connection:
+    """One connection as it stands here."""
+
+    id: str
+    state: Stand
+    name: str
+    address: str
+    shares: Shares
+    peer_key: str
+    made: float
+    code_key: str
+    """Only while `invited`: the public half of the code's key, which a proof is checked with."""
+    until: float | None
+    wrong: int
+    heard: float | None
+    there: bool
+    tries: int
+    next_try: float
+    people: list[Person] | None
+    people_at: float | None
+    notes: str
+    """The hash of all its notes when they were last fetched to the end."""
+    folder: str
+    """The folder of the copies of its notes: what it was called when it was connected."""
+
+    @property
+    def joined(self) -> bool:
+        """Whether both sides said yes."""
+        return self.state == "joined"
+
+
+def _connection(row: sqlite3.Row) -> Connection:
+    values = dict(row)
+    people = values["people"]
+    values["people"] = None if people is None else [Person.model_validate_json(each) for each in json.loads(people)]
+    values["there"] = bool(values["there"])
+    return Connection(**values)
+
+
+class Store:
+    """Everything about connections but their keys."""
+
+    def __init__(self, state_dir: Path) -> None:
+        """Keep it below hz's state folder; nothing is made before there is something to keep."""
+        self.folder = state_dir.expanduser().absolute() / FOLDER
+        self.path = self.folder / FILE
+
+    @property
+    def begun(self) -> bool:
+        """Whether there ever was a connection."""
+        return self.path.exists()
+
+    @contextlib.contextmanager
+    def _open(self) -> Generator[sqlite3.Connection]:
+        """The file within one transaction, which other processes wait for.
+
+        Yields:
+            The open file; what is written counts once the block ends well.
+
+        Raises:
+            HeinzelError: If it can't be read or written, or is not what this wrote.
+        """
+        try:
+            private_directory(self.folder)
+            # Made by hand first, so that nobody else can ever read it, and a link in its place is refused.
+            os.close(os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+            with contextlib.closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db:
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA synchronous=FULL")
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    self._made(db)
+                    yield db
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
+                db.execute("COMMIT")
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            msg = f"{_DAMAGED}: {type(exc).__name__}"
+            raise HeinzelError(msg) from exc
+
+    @staticmethod
+    def _made(db: sqlite3.Connection) -> None:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version == VERSION:
+            Store._later(db)
+            return
+        if version or db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
+            msg = f"{_DAMAGED}: another hz wrote it"
+            raise HeinzelError(msg)
+        for statement in _TABLES.split(";"):
+            db.execute(statement)
+        Store._later(db)
+        db.execute(f"PRAGMA user_version={VERSION}")
+
+    @staticmethod
+    def _later(db: sqlite3.Connection) -> None:
+        for statement in _LATER.split(";"):
+            db.execute(statement)
+
+    def lock(self, connection: str) -> Path:
+        """The file that one visit at a time holds, whichever process makes it."""
+        return self.folder / f"{connection}.lock"
+
+    # Connections ------------------------------------------------------------------------------------------------------
+
+    def connections(self) -> list[Connection]:
+        """All of them, the newest first."""
+        if not self.begun:
+            return []
+        with self._open() as db:
+            return [_connection(row) for row in db.execute("SELECT * FROM connection ORDER BY made DESC, id")]
+
+    def connection(self, connection: str) -> Connection | None:
+        """One of them; None when there is none with this id."""
+        if not self.begun:
+            return None
+        with self._open() as db:
+            row = db.execute("SELECT * FROM connection WHERE id=?", (connection,)).fetchone()
+            return None if row is None else _connection(row)
+
+    def add(  # noqa: PLR0913 - what a connection begins with
+        self,
+        connection: str,
+        state: Stand,
+        *,
+        name: str,
+        address: str,
+        shares: Shares,
+        made: float,
+        until: float,
+        peer_key: str = "",
+        code_key: str = "",
+        folder: str = "",
+    ) -> None:
+        """Begin a connection; `until` it needs both presses."""
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO connection (id, state, name, address, shares, peer_key, made, code_key, until, folder)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (connection, state, name, address, shares, peer_key, made, code_key, until, folder),
+            )
+
+    def change(self, connection: str, *states: Stand, **values: str | float | None) -> bool:
+        """Set `values` if it is in one of `states`, in one step; whether it was."""
+        columns = ", ".join(f"{name}=?" for name in values)  # names from this package's code, never from outside
+        marks = ",".join("?" * len(states))
+        with self._open() as db:
+            done = db.execute(
+                f"UPDATE connection SET {columns} WHERE id=? AND state IN ({marks})",  # noqa: S608 - see above
+                (*values.values(), connection, *states),
+            )
+            return done.rowcount == 1
+
+    def wrong_proof(self, connection: str, most: int) -> None:
+        """Count a wrong proof; the code ends with the `most`th."""
+        with self._open() as db:
+            db.execute("UPDATE connection SET wrong=wrong+1 WHERE id=? AND state='invited'", (connection,))
+            db.execute("UPDATE connection SET until=0 WHERE id=? AND state='invited' AND wrong>=?", (connection, most))
+
+    def lapse(self, now: float) -> list[str]:
+        """Forget codes nobody used in time and presses that never came; whose they were."""
+        if not self.begun:
+            return []
+        with self._open() as db:
+            late = "state IN ('invited','asks','asked') AND until IS NOT NULL AND until<?"
+            gone = [row["id"] for row in db.execute(f"SELECT id FROM connection WHERE {late}", (now,))]  # noqa: S608
+            db.execute(f"DELETE FROM connection WHERE {late}", (now,))  # noqa: S608 - the same fixed words
+            return gone
+
+    def forget(self, connection: str) -> None:
+        """Drop a connection and all that belongs to it, also what the person handed over to it."""
+        with self._open() as db:
+            for table in ("nonce", "handed", "copy", "refused", "nameless", "erased", "had_notes"):
+                db.execute(f"DELETE FROM {table} WHERE connection=?", (connection,))  # noqa: S608 - fixed names
+            db.execute("DELETE FROM connection WHERE id=?", (connection,))
+
+    def heard(self, connection: str, now: float) -> None:
+        """The other side said something that was signed: it is there."""
+        self.change(connection, "joined", "asks", "asked", heard=now, there=1, tries=0, next_try=0.0)
+
+    def silent(self, connection: str, now: float) -> None:
+        """It did not answer: ask again after a longer pause."""
+        with self._open() as db:
+            row: sqlite3.Row | None = db.execute("SELECT tries FROM connection WHERE id=?", (connection,)).fetchone()
+            if row is None:
+                return
+            pause = PAUSES[min(int(row["tries"]), len(PAUSES) - 1)]
+            db.execute("UPDATE connection SET there=0, tries=tries+1, next_try=? WHERE id=?", (now + pause, connection))
+
+    def later(self, connection: str, at: float) -> None:
+        """Ask again then, and leave it open whether it is there: what failed was something else."""
+        self.change(connection, "joined", "asked", next_try=at)
+
+    def people(
+        self, connection: str, people: Sequence[Person] | None, now: float, nameless: Sequence[str] = ()
+    ) -> None:
+        """Keep who lives there; `nameless`: those whose name that workspace does not tell."""
+        said = None if people is None else json.dumps([each.model_dump_json() for each in people])
+        self.change(connection, "joined", people=said, people_at=now)
+        with self._open() as db:
+            db.execute("DELETE FROM nameless WHERE connection=?", (connection,))
+            db.executemany("INSERT INTO nameless VALUES (?,?)", [(connection, each) for each in {*nameless}])
+
+    def nameless(self) -> frozenset[tuple[str, str]]:
+        """The Heinzels of other workspaces whose names were not told, each with its connection."""
+        if not self.begun:
+            return frozenset()
+        with self._open() as db:
+            return frozenset((row["connection"], row["heinzel"]) for row in db.execute("SELECT * FROM nameless"))
+
+    def claim(self, connection: str, nonce: str, until: float, now: float) -> bool | None:
+        """Remember a nonce until its request can't count any more: False when it was there, None when it is full."""
+        with self._open() as db:
+            db.execute("DELETE FROM nonce WHERE until<?", (now,))
+            if db.execute("SELECT 1 FROM nonce WHERE connection=? AND nonce=?", (connection, nonce)).fetchone():
+                return False
+            if db.execute("SELECT count(*) FROM nonce WHERE connection=?", (connection,)).fetchone()[0] >= MOST_NONCES:
+                return None
+            db.execute("INSERT INTO nonce VALUES (?,?,?)", (connection, nonce, until))
+            return True
+
+    # What was turned away ---------------------------------------------------------------------------------------------
+
+    def set_aside(self, connection: str, record: str, now: float) -> None:
+        """The other side will never take this one: it is not tried again."""
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO refused SELECT id,?,? FROM connection WHERE id=? ON CONFLICT DO NOTHING",
+                (record, now, connection),
+            )
+
+    def aside(self, connection: str) -> frozenset[str]:
+        """What is not tried again."""
+        with self._open() as db:
+            return frozenset(
+                row["id"] for row in db.execute("SELECT id FROM refused WHERE connection=?", (connection,))
+            )
+
+    # What was deleted for good ----------------------------------------------------------------------------------------
+
+    def erased_there(self, connection: str) -> frozenset[str]:
+        """The notes whose copies that workspace has deleted for good, too."""
+        with self._open() as db:
+            rows = db.execute("SELECT note FROM erased WHERE connection=?", (connection,))
+            return frozenset(row["note"] for row in rows)
+
+    def erased_at(self, connection: str, notes: Sequence[str]) -> None:
+        """That workspace says that these are gone."""
+        with self._open() as db:
+            words = "INSERT INTO erased SELECT id,? FROM connection WHERE id=? ON CONFLICT DO NOTHING"
+            db.executemany(words, [(note, connection) for note in notes])
+
+    def part(self, connection: Connection, now: float) -> None:
+        """A connection ends that has carried notes: that workspace keeps its copies, and nothing reaches them now."""
+        with self._open() as db:
+            words = "INSERT INTO parted VALUES (?,?,?) ON CONFLICT DO UPDATE SET at=excluded.at"
+            db.execute(words, (connection.name, connection.address, now))
+
+    def parted(self) -> list[str]:
+        """The names of the workspaces that were cut and may still have copies; none that is connected again."""
+        if not self.begun:
+            return []
+        with self._open() as db:
+            words = (
+                "SELECT DISTINCT name FROM parted AS cut WHERE NOT EXISTS (SELECT 1 FROM connection AS now"
+                " WHERE now.state='joined' AND now.name=cut.name AND now.address=cut.address) ORDER BY name"
+            )
+            return [row["name"] for row in db.execute(words)]
+
+    # Notes ------------------------------------------------------------------------------------------------------------
+
+    def copies(self, connection: str) -> dict[str, NoteName]:
+        """The notes of the other side that are here, by file name."""
+        with self._open() as db:
+            rows = db.execute("SELECT * FROM copy WHERE connection=?", (connection,))
+            return {row["path"]: NoteName(path=row["path"], sha256=row["sha256"], size=row["size"]) for row in rows}
+
+    def copied(self, connection: str, note: NoteName) -> None:
+        """This note is here now."""
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO copy SELECT id,?,?,? FROM connection WHERE id=?"  # nothing once it was cut
+                " ON CONFLICT DO UPDATE SET sha256=excluded.sha256, size=excluded.size",
+                (note.path, note.sha256, note.size, connection),
+            )
+
+    def uncopied(self, connection: str, path: str) -> None:
+        """This note is not here any more."""
+        with self._open() as db:
+            db.execute("DELETE FROM copy WHERE connection=? AND path=?", (connection, path))
+
+    # What the person hands over ---------------------------------------------------------------------------------------
+
+    def handed(self, connection: str, kind: Handed) -> frozenset[str]:
+        """The own notes, or the own Heinzels, that a workspace gets which gets only what is handed over."""
+        words = "SELECT what FROM handed WHERE connection=? AND kind=?"
+        with self._open() as db:
+            return frozenset(row["what"] for row in db.execute(words, (connection, kind)))
+
+    def hand_over(self, connection: str, kind: Handed, what: str, *, on: bool) -> None:
+        """Hand one over, or stop doing so."""
+        put = "INSERT INTO handed VALUES (?,?,?) ON CONFLICT DO NOTHING"
+        with self._open() as db:
+            db.execute(
+                put if on else "DELETE FROM handed WHERE connection=? AND kind=? AND what=?", (connection, kind, what)
+            )
+            if kind == "note":
+                db.execute("INSERT INTO had_notes VALUES (?) ON CONFLICT DO NOTHING", (connection,))
+
+    def can_have_copies(self, connection: Connection) -> bool:
+        """Whether that workspace can have a copy of a note of this one, also one that is not handed over any more."""
+        if connection.shares == "everything":
+            return True
+        words = (
+            "SELECT 1 FROM had_notes WHERE connection=? UNION ALL SELECT 1 FROM handed WHERE connection=? AND kind=?"
+        )
+        with self._open() as db:
+            return db.execute(words, (connection.id, connection.id, "note")).fetchone() is not None

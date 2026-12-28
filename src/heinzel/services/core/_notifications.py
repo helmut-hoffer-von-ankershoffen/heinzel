@@ -168,6 +168,10 @@ class ResolveWhen(BaseModel):
         return self
 
 
+type NoticePlace = Literal["phone", "here", "both"]
+"""Where a notice comes: on the person's phone, in hz and on this computer, or both."""
+
+
 class Notice(BaseModel):
     """One thing that deserves attention, as recorded: what it is, where to look, and whether it was shown."""
 
@@ -191,6 +195,12 @@ class Notice(BaseModel):
     urgent: bool = Field(default=False, description="Whether it may interrupt outside working hours.")
     order: str | None = Field(
         default=None, description="What its person ordered it for, such as a job; it comes at its time then."
+    )
+    where: NoticePlace | None = Field(
+        default=None,
+        description="Where its person wants it: on the phone, here in hz and on this computer, or both; none: hz "
+        "decides.",
+        exclude_if=lambda value: value is None,
     )
     at: AwareDatetime = Field(description="When it was recorded.")
     due: AwareDatetime = Field(description="When it may pop up: `at`, or the next start of your working hours.")
@@ -232,6 +242,10 @@ class Notifications:
         del kind
         return False
 
+    def reaches_a_phone(self) -> bool | None:
+        """Whether a notice can go to an iPhone or iPad as things are set now; None when that can't be told."""
+        return None
+
     def emit(  # noqa: PLR0913 - what a notice is, all by keyword
         self,
         kind: NoticeKind,
@@ -269,6 +283,7 @@ class Notifications:
         helper: NoticeHelper | None = None,
         expires: datetime | None = None,
         order: str | None = None,
+        where: NoticePlace | None = None,
     ) -> bool:
         """Atomically persist one notice and its durable key, or recognize the previously recorded key.
 

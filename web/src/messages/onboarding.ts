@@ -19,7 +19,7 @@ export const onboarding = {
   "onboarding.cancel": "Cancel",
   "onboarding.sent": "Sent to the terminal",
   "onboarding.you.title": "Who you are",
-  "onboarding.you.intro": "Your profile stays on this machine.",
+  "onboarding.you.intro": "Your profile is kept on this machine. Your Heinzels' jobs tell your name to your AI.",
   "onboarding.you.required": "Save your handle, role and primary time zone to continue.",
   "onboarding.you.loadFailed": "Heinzel couldn't check your profile. Try again or open your profile settings.",
   "onboarding.you.settings": "Open profile settings",

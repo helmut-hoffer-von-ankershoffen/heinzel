@@ -341,13 +341,14 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
     [
         (9, "macOS apps and CLI end-to-end", "Real launches leave no process behind (ADR 0043)"),
         (9, "Build", "Check the wheel ships Heinzel Notifier"),
-        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3)],
+        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3, 5, 6)],
         *[
             (9, "macOS supervised and web end-to-end", f"Run make test-e2e SUITE={s}")
             for s in ("supervised", "web-2", "web-4")
         ],
         (9, "macOS apps and CLI end-to-end", "Run make test-e2e SUITE=cli"),
-        (9, "macOS unit and integration tests", "Unit tests (4 workers, stop at the first failure)"),
+        (9, "macOS unit and integration tests", "Unit tests, first half (4 workers, stop at the first failure)"),
+        (9, "macOS unit tests", "Unit tests, second half (4 workers, stop at the first failure)"),
         *[
             (9, job, f"Integration tests, sessions {pair} (4 workers, stop at the first failure)")
             for job, pair in (("macOS tests", "1 and 3"), ("macOS unit and integration tests", "2 and 4"))
@@ -356,6 +357,7 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
         (7, "make setup (ubuntu-24.04-arm)", "Run make doctor"),
         (7, "Dependency audit", "Run make audit"),
         (7, "Lint, contracts and types", "Run make managed-backend-check"),
+        *[(7, f"Web component tests ({part})", f"Run make test-web WEB_PART={part}") for part in ("1/2", "2/2")],
         (7, "Build", "Run make build"),
         (7, "Plugin SDK candidate", "Build core artifacts for isolated consumer checks"),
         (

@@ -358,6 +358,22 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
 ```json
 {
   "$defs": {
+    "Cloth": {
+      "enum": [
+        "green",
+        "blue",
+        "purple",
+        "red-brown",
+        "ochre",
+        "teal",
+        "slate",
+        "rose",
+        "red",
+        "brown",
+        "black"
+      ],
+      "type": "string"
+    },
     "HeinzelAppearance": {
       "additionalProperties": false,
       "description": "Personal appearance on the renderer's closed vocabulary; state and theme are application-owned.",
@@ -450,13 +466,119 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
           "title": "Build",
           "type": "string"
         },
+        "hat_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "pointed",
+                "bobble",
+                "cap",
+                "straw",
+                "top-hat",
+                "none"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The kind of its hat; none leaves the pointed one.",
+          "title": "Hat Kind"
+        },
+        "hair": {
+          "anyOf": [
+            {
+              "enum": [
+                "blond",
+                "ginger",
+                "brown",
+                "black",
+                "grey",
+                "white"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The colour of its hair and beard; none leaves it to the age.",
+          "title": "Hair"
+        },
+        "hair_style": {
+          "anyOf": [
+            {
+              "enum": [
+                "short",
+                "long",
+                "curls",
+                "braids"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How its hair is worn; none is short.",
+          "title": "Hair Style"
+        },
+        "pattern": {
+          "anyOf": [
+            {
+              "enum": [
+                "plain",
+                "stripes",
+                "dots",
+                "checks"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The pattern of its shirt; none is plain.",
+          "title": "Pattern"
+        },
+        "trousers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cloth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The colour of its trousers; none is brown."
+        },
+        "boots": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cloth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The colour of its boots; none is brown."
+        },
         "accessories": {
           "description": "Personal decorations from the supported closed vocabulary.",
           "items": {
             "enum": [
               "umbrella",
               "sunglasses",
-              "scarf"
+              "glasses",
+              "scarf",
+              "feather"
             ],
             "type": "string"
           },
@@ -573,6 +695,22 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
 ```json
 {
   "$defs": {
+    "Cloth": {
+      "enum": [
+        "green",
+        "blue",
+        "purple",
+        "red-brown",
+        "ochre",
+        "teal",
+        "slate",
+        "rose",
+        "red",
+        "brown",
+        "black"
+      ],
+      "type": "string"
+    },
     "HeinzelAppearance": {
       "additionalProperties": false,
       "description": "Personal appearance on the renderer's closed vocabulary; state and theme are application-owned.",
@@ -665,13 +803,119 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
           "title": "Build",
           "type": "string"
         },
+        "hat_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "pointed",
+                "bobble",
+                "cap",
+                "straw",
+                "top-hat",
+                "none"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The kind of its hat; none leaves the pointed one.",
+          "title": "Hat Kind"
+        },
+        "hair": {
+          "anyOf": [
+            {
+              "enum": [
+                "blond",
+                "ginger",
+                "brown",
+                "black",
+                "grey",
+                "white"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The colour of its hair and beard; none leaves it to the age.",
+          "title": "Hair"
+        },
+        "hair_style": {
+          "anyOf": [
+            {
+              "enum": [
+                "short",
+                "long",
+                "curls",
+                "braids"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How its hair is worn; none is short.",
+          "title": "Hair Style"
+        },
+        "pattern": {
+          "anyOf": [
+            {
+              "enum": [
+                "plain",
+                "stripes",
+                "dots",
+                "checks"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The pattern of its shirt; none is plain.",
+          "title": "Pattern"
+        },
+        "trousers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cloth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The colour of its trousers; none is brown."
+        },
+        "boots": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cloth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The colour of its boots; none is brown."
+        },
         "accessories": {
           "description": "Personal decorations from the supported closed vocabulary.",
           "items": {
             "enum": [
               "umbrella",
               "sunglasses",
-              "scarf"
+              "glasses",
+              "scarf",
+              "feather"
             ],
             "type": "string"
           },
@@ -1101,6 +1345,54 @@ Module `heinzel`. Changes state. Result: `MessageAccepted {request_id: string, s
 
 ```json
 {
+  "$defs": {
+    "PointKind": {
+      "enum": [
+        "file",
+        "folder",
+        "note",
+        "heinzel",
+        "connector"
+      ],
+      "type": "string"
+    },
+    "Pointed": {
+      "description": "One thing a message points at.",
+      "properties": {
+        "ref": {
+          "description": "What it is, as `point-list` names it.",
+          "maxLength": 1200,
+          "title": "Ref",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PointKind",
+          "description": "file, folder, note, heinzel or connector."
+        },
+        "name": {
+          "description": "Its name, as it stands in the message behind the @.",
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "at": {
+          "description": "Where its @ stands in the message, counted in characters.",
+          "minimum": 0,
+          "title": "At",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "kind",
+        "name",
+        "at"
+      ],
+      "title": "Pointed",
+      "type": "object"
+    }
+  },
   "properties": {
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
@@ -1115,9 +1407,8 @@ Module `heinzel`. Changes state. Result: `MessageAccepted {request_id: string, s
       "type": "string"
     },
     "message": {
-      "description": "Your message to this Heinzel, retained privately.",
+      "description": "Your message to this Heinzel, kept privately.",
       "maxLength": 32000,
-      "minLength": 1,
       "title": "Message",
       "type": "string"
     },
@@ -1130,6 +1421,66 @@ Module `heinzel`. Changes state. Result: `MessageAccepted {request_id: string, s
       ],
       "title": "When Busy",
       "type": "string"
+    },
+    "about": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{16}/a[0-9]{1,4}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The card with the waiting text your message is about, as CHAT/ID; the Heinzel writes it anew.",
+      "title": "About"
+    },
+    "things": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Files, photos and folders you have added to this chat, by their ids.",
+      "title": "Things"
+    },
+    "place_first": {
+      "anyOf": [
+        {
+          "pattern": "^mcp-[0-9a-f]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A place your Heinzel looks at first for this message, as `tool-places` names it.",
+      "title": "Place First"
+    },
+    "pointed": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Pointed"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the message points at with an @, chosen from the list behind it.",
+      "title": "Pointed"
     }
   },
   "required": [
@@ -1138,6 +1489,30 @@ Module `heinzel`. Changes state. Result: `MessageAccepted {request_id: string, s
     "message"
   ],
   "title": "heinzel_chatArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_own_schedule`
+
+Show when a Heinzel wakes itself and with which words, each in one line.
+
+Module `heinzel`. Read-only. Result: `OwnTimes {session_id: string, entries: list[OwnTime], today: integer, a_day: integer, last_run: string, works: boolean}`.
+
+```json
+{
+  "properties": {
+    "session_id": {
+      "description": "The stable personal session id returned by new-chat or sessions.",
+      "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Session Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id"
+  ],
+  "title": "heinzel_own_scheduleArguments",
   "type": "object"
 }
 ```
@@ -4289,7 +4664,7 @@ Module `system.theme`. Read-only. Result: `ThemeList {selected: string, themes: 
 
 Show the signals themes follow now: the time of day, and the weather when a plugin provides it.
 
-Module `system.theme`. Read-only. Result: `ThemeSignalsView {daypart: 'dawn' \| 'morning' \| 'day' \| 'dusk' \| 'evening' \| 'night', weather: 'clear' \| 'clouds' \| 'rain' \| 'drizzle' \| 'thunder' \| 'snow' \| 'fog' \| 'wind' \| 'heat' \| 'cold' \| null, sunrise: string \| null, sunset: string \| null, timezone: string, sources: list[string], refresh: integer}`.
+Module `system.theme`. Read-only. Result: `ThemeSignalsView {daypart: 'dawn' \| 'morning' \| 'day' \| 'dusk' \| 'evening' \| 'night', weather: 'clear' \| 'clouds' \| 'rain' \| 'drizzle' \| 'thunder' \| 'snow' \| 'fog' \| 'wind' \| 'heat' \| 'cold' \| null, sunrise: string \| null, sunset: string \| null, temperature: number \| null, town: string \| null, timezone: string, sources: list[string], refresh: integer}`.
 
 ```json
 {
@@ -5097,7 +5472,7 @@ Module `ui.browser`. Read-only. Result: `BrowserTabs {notice: string, available:
 
 ## `ui_browser_open`
 
-Open a new browser tab of your own, signed in wherever the person is, on a public https address.
+Open a browser tab of your own, for a page that needs the person's sign-in, a click or JavaScript.
 
 Module `ui.browser`. Changes state. Result: `BrowserTab {notice: string, id: string, url: string, title: string, status: string, paused: boolean}`.
 

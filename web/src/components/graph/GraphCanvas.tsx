@@ -41,7 +41,7 @@ function Refit() {
  * what stands below it could not be reached. The first movement of one finger decides; sideways, or with two fingers, it
  * moves and zooms the graph. The library listens on the graph itself, so a swipe for the page is kept from it here.
  */
-function usePageSwipes() {
+export function usePageSwipes() {
   const wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = wrapper.current;

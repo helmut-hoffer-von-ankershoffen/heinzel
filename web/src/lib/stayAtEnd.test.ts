@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { stayAtEnd } from "./stayAtEnd";
+import { showEnd, stayAtEnd } from "./stayAtEnd";
 
 let resized = () => {};
+/** The rows of the list the observer watches, beside the list itself. */
+let watched: Element[] = [];
 beforeEach(() => {
+  watched = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
       constructor(callback: () => void) {
         resized = callback;
       }
-      observe() {}
+      observe(element: Element) {
+        watched.push(element);
+      }
       disconnect() {}
     },
   );
@@ -58,6 +63,29 @@ it("leaves someone who scrolled up where they are, also through a hidden panel",
     resized();
   }
   expect(list.scrollTop).toBe(200);
+});
+
+it("leaves someone a little above the end there, though a taller list shows the end for a moment", () => {
+  const { list, end, view } = conversation(260, 740);
+  stayAtEnd(list, end);
+  list.scrollTop = 680;
+  list.dispatchEvent(new Event("scroll"));
+  // A phone in landscape: the bar above goes as the person writes, then the keyboard comes, and both go back.
+  for (const height of [310, 60, 260]) {
+    view.height = height;
+    resized();
+  }
+  expect(list.scrollTop).toBe(680);
+});
+
+it("takes back nothing of a finger's way up once the taller list was seen at its end", () => {
+  const { list, end, view } = conversation(300, 600);
+  stayAtEnd(list, end);
+  view.height = 600; // the keyboard goes: the browser moves the list to its end and says so
+  list.dispatchEvent(new Event("scroll"));
+  list.scrollTop = 397; // the finger goes on before the observer looks
+  resized();
+  expect(list.scrollTop).toBe(397);
 });
 
 it("keeps the lines shown while an answer grows below and the keyboard opens in steps", () => {
@@ -159,4 +187,183 @@ it("goes on following when an answer that was refused leaves the list", () => {
   view.content = 1100;
   at.grown();
   expect(list.scrollTop).toBe(600);
+});
+
+/** The conversation with rows in it, as the chat has them: the end is one of them, and a card stands below it. */
+function withRows() {
+  const made = conversation(500, 500);
+  const [row, card] = [document.createElement("div"), document.createElement("div")];
+  made.list.append(row, made.end, card);
+  return { ...made, row, card };
+}
+
+it("goes along when a line or a button under the newest message loads after it", () => {
+  const { list, end, view, row, card } = withRows();
+  const at = stayAtEnd(list, end);
+  at.shown();
+  expect(watched).toContain(row);
+  expect(watched).not.toContain(card);
+  view.content = 1080;
+  resized();
+  expect(list.scrollTop).toBe(580);
+});
+
+it("goes along when the browser has moved the list by a part of what grew, before or after it says so", () => {
+  for (const says of [true, false]) {
+    const { list, end, view } = withRows();
+    const at = stayAtEnd(list, end);
+    at.shown();
+    view.content = 1700;
+    list.scrollTop = 960; // Chromium keeps the lines it shows where they are
+    if (says) list.dispatchEvent(new Event("scroll"));
+    resized();
+    expect(list.scrollTop).toBe(1200);
+  }
+});
+
+it("keeps a card that was brought into view when the keyboard opens and closes", () => {
+  const { list, end, view } = withRows();
+  const at = stayAtEnd(list, end);
+  at.shown();
+  end.getBoundingClientRect = () => new DOMRect(0, 988 - list.scrollTop, 300, 0);
+  view.content = 1200; // the card below the end
+  list.scrollTop = 700;
+  list.dispatchEvent(new Event("scroll"));
+  view.height = 300;
+  resized();
+  expect(list.scrollTop).toBe(900);
+  view.height = 500;
+  resized();
+  expect(list.scrollTop).toBe(700);
+});
+
+it("follows again somebody who went up and back to the end without a touch while the answer grew", () => {
+  const { list, end, view } = withRows();
+  const at = stayAtEnd(list, end);
+  at.shown();
+  list.scrollTop = 300;
+  list.dispatchEvent(new Event("scroll"));
+  expect(at.follows()).toBe(false);
+  view.content = 1100;
+  list.scrollTop = 600;
+  list.dispatchEvent(new Event("scroll"));
+  expect(at.follows()).toBe(true);
+});
+
+it("goes along when a row got shorter, and the browser tells of it only once the next one is longer", () => {
+  const { list, end, view } = withRows();
+  const at = stayAtEnd(list, end);
+  at.shown();
+  view.content = 830; // the browser moves the list up with its end
+  resized();
+  view.content = 1050;
+  list.scrollTop = 330;
+  list.dispatchEvent(new Event("scroll"));
+  resized();
+  expect(at.follows()).toBe(true);
+  expect(list.scrollTop).toBe(550);
+});
+
+it("watches a row that comes later, too", async () => {
+  const { list, end } = withRows();
+  stayAtEnd(list, end);
+  const later = document.createElement("div");
+  list.insertBefore(later, end);
+  await vi.waitFor(() => expect(watched).toContain(later));
+});
+
+it.each(["pointerdown", "keydown", "wheel", "touchmove", "click"])(
+  "stays when the person opened something there themselves: %s",
+  (what) => {
+    const { list, end, view } = withRows();
+    const at = stayAtEnd(list, end);
+    at.shown();
+    list.dispatchEvent(new Event(what));
+    view.content = 1080;
+    resized();
+    expect(list.scrollTop).toBe(500);
+    list.scrollTop = 580; // the next message is brought into view
+    at.shown();
+    view.content = 1100;
+    resized();
+    expect(list.scrollTop).toBe(600);
+  },
+);
+
+it("does not go up again from a card that was brought into view, nor down for somebody who reads further up", () => {
+  const { list, end, view } = withRows();
+  const at = stayAtEnd(list, end);
+  at.shown();
+  view.content = 1200;
+  end.getBoundingClientRect = () => new DOMRect(0, 988 - list.scrollTop, 300, 0);
+  list.scrollTop = 700;
+  resized();
+  expect(list.scrollTop).toBe(700);
+  list.scrollTop = 100;
+  list.dispatchEvent(new Event("scroll"));
+  view.content = 1300;
+  resized();
+  expect(list.scrollTop).toBe(100);
+});
+
+it("shows the end when a phone brings the chat to the front, and again with something new in it", () => {
+  const { list, end, view } = conversation(0, 0);
+  const atEnd = stayAtEnd(list, end);
+  view.height = 500;
+  resized();
+  expect(list.scrollTop).toBe(500);
+  expect(atEnd.follows()).toBe(true);
+  view.height = 0;
+  resized();
+  view.content = 1400;
+  view.height = 500;
+  resized();
+  expect(list.scrollTop).toBe(900);
+});
+
+it("stays at a found message when the chat comes to the front", () => {
+  const { list, end, view } = conversation(0, 0);
+  stayAtEnd(list, end, () => false);
+  view.height = 500;
+  resized();
+  expect(list.scrollTop).toBe(0);
+});
+
+it("leaves a card below the end in view, and comes up only for an end out of sight", () => {
+  const { list, end, view } = conversation(500, 500);
+  const atEnd = stayAtEnd(list, end);
+  const card = 300;
+  end.getBoundingClientRect = () => new DOMRect(0, view.content - card - 12 - list.scrollTop, 300, 0);
+  view.content += card;
+  list.scrollTop = 800; // down to the card's buttons
+  atEnd.shown();
+  atEnd.grown();
+  expect(list.scrollTop).toBe(800);
+  end.getBoundingClientRect = () => new DOMRect(0, 700 - list.scrollTop, 300, 0);
+  showEnd(list, end);
+  expect(list.scrollTop).toBe(212);
+});
+
+it("stays at a tall card when a row above the end loads late, though the end is out of sight", () => {
+  const { list, end, view } = withRows();
+  const at = stayAtEnd(list, end);
+  at.shown();
+  view.content = 1700; // the card is taller than the list
+  end.getBoundingClientRect = () => new DOMRect(0, 1088 - list.scrollTop, 300, 0);
+  list.scrollTop = 1200;
+  resized();
+  expect(list.scrollTop).toBe(1200);
+});
+
+it("goes along with a late row also where the phone brought the chat to the front", () => {
+  const { list, end, view } = withRows();
+  view.height = 0;
+  const at = stayAtEnd(list, end);
+  at.shown(); // the newest message came while nobody saw the list
+  view.height = 500;
+  resized();
+  expect(list.scrollTop).toBe(500);
+  view.content = 1080;
+  resized();
+  expect(list.scrollTop).toBe(580);
 });

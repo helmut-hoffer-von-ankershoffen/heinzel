@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { TITLEBAR_HEIGHT, trafficLightPosition, WINDOW_BUTTON } from "../../desktop/src/window-options.js";
+import { toPage } from "./chat-ready.mjs";
 import { contributePage } from "./contributed-panel.mjs";
 
 const [url, shots] = process.argv.slice(2);
@@ -215,9 +216,11 @@ async function titleNames(browser) {
     });
   for (const width of [1440, 430, 390]) {
     await page.setViewportSize({ width, height: 700 });
-    await title.waitFor();
     // The bar changes to its narrow form a moment after the window: what counts is what stays.
     await page.waitForTimeout(500);
+    // On a phone's width the newcomer's chat, open beside the page until now, has the whole window.
+    if (width < 1024) await toPage(page);
+    await title.waitFor();
     const seen = (await names()).filter((name) => name.shown);
     for (const name of seen) assert.ok(name.whole, `${width} px: "${name.text}" is cut: ${JSON.stringify(seen)}`);
     assert.ok(Math.min(...seen.map((name) => name.left)) <= 1, `${width} px: the title starts at the left`);

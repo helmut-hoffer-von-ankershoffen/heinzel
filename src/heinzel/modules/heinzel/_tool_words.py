@@ -9,7 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -44,6 +44,28 @@ def meant(name: str) -> str:
     return f"mcp__{short[1]}__{short[2]}" if short is not None else name
 
 
+def called_as(names: Collection[str]) -> set[str]:
+    """What a model may write to call one of the tools in `names`."""
+    return {form for name in names for form in (name, spoken(name))}
+
+
+def itself(name: str, arguments: "dict[str, Any]", listed: Collection[str]) -> "tuple[str, dict[str, Any]]":
+    """The call of a listed tool that a model wraps in `use_tool`, as a small one does; every other call as it is.
+
+    Only what `listed` holds, which is what the model may call by itself in this very request: a tool it has not found
+    yet, or that nobody offered, stays a call of `use_tool`, which refuses it.
+    """
+    bare = name.removeprefix(BRIEF)
+    if name not in listed and bare in listed:  # one of the turn's own few tools, named like those of hz's catalogue
+        name = bare
+    inner, given = arguments.get("name"), arguments.get("arguments", {})
+    if isinstance(inner, str) and inner not in listed and inner.removeprefix(BRIEF) in listed:
+        inner = inner.removeprefix(BRIEF)
+    if name != "use_tool" or not isinstance(inner, str) or not isinstance(given, dict):
+        return name, arguments
+    return (inner, cast("dict[str, Any]", given)) if inner in listed and inner != name else (name, arguments)
+
+
 @dataclass(frozen=True, slots=True)
 class ToolWords:
     """One tool: what the model may name, what it does and the JSON schema of its arguments."""
@@ -71,9 +93,10 @@ class ToolWords:
     @property
     def details(self) -> list[str]:
         """What there is to say about its single arguments."""
+        inside = not self.name.startswith("mcp__")  # hz's own few tools; a found server's would take a page
         return [
             f"    {name}: {' '.join(str(field['description']).split())}"
-            for name, field in _properties(self.schema).items()
+            for name, field in _all_properties(self.schema, inside=inside)
             if field.get("description")
         ]
 
@@ -112,6 +135,19 @@ def details_tool(tools: Iterable[ToolWords]) -> "list[Tool[Any]]":
 
     says = f"What the arguments of a tool named {BRIEF}* mean, if its line leaves you in doubt."
     return [Tool(tool_details, name=DETAILS, description=says)]
+
+
+def _all_properties(schema: Schema, *, inside: bool, of: str = "") -> Iterator[tuple[str, Schema]]:
+    """Its arguments by name, and with `inside` the ones inside them, like `heinzels.task`.
+
+    Yields:
+        A name and what the schema says of it.
+    """
+    for name, field in _properties(schema).items():
+        yield f"{of}{name}", field
+        within = cast("Schema", field.get("items") or {}) if field.get("type") == "array" else field
+        if inside:
+            yield from _all_properties(within, inside=True, of=f"{of}{name}.")
 
 
 def _properties(schema: Schema) -> dict[str, Schema]:

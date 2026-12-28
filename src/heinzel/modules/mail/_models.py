@@ -5,6 +5,8 @@ from pydantic import AwareDatetime, Field
 from heinzel.spec._model import BaseModel
 
 MAX_HOURS = 72
+MAX_ADDRESSES = 20
+"""The most an answer goes to."""
 LISTED = 40
 """The newest mails a list shows; the rest is counted."""
 OPENED = 20
@@ -20,9 +22,11 @@ OPENING_SECONDS = 60
 class MailLine(BaseModel):
     """One mail."""
 
+    mail: str = Field(default="", description="The sign hz gives it; `hz mail show` opens it by that.")
     sender: str = Field(description="Who wrote: the name they chose, and where the mail comes from. Never the address.")
     subject: str = Field(description="Its subject; empty if it has none.")
     received_at: AwareDatetime = Field(description="When it came.")
+    day: str = Field(default="", description="The day it came, in words: Monday, 07 December.")
     unread: bool = Field(description="Whether you have not opened it yet.")
     others: int = Field(default=0, description="How many it went to besides one: 0 is a mail to you alone.")
     mailing_list: bool = Field(default=False, description="Whether it came through a mailing list or a newsletter.")
@@ -45,4 +49,52 @@ class NewMail(BaseModel):
     mails: list[MailLine] = Field(description="The mails, the newest first.")
 
 
-__all__ = ["BEGINNING", "LISTED", "MAX_HOURS", "OPENED", "OPENING_SECONDS", "ROOM", "MailLine", "NewMail"]
+class OneMail(BaseModel):
+    """One mail with its whole text."""
+
+    mail: str = Field(description="The sign hz gives it.")
+    sender: str = Field(description="Who wrote: the name they chose, and where the mail comes from. Never the address.")
+    subject: str = Field(description="Its subject; empty if it has none.")
+    received_at: AwareDatetime = Field(description="When it came.")
+    day: str = Field(default="", description="The day it came, in words: Monday, 07 December.")
+    text: str = Field(description="What it says, with what it quotes.")
+    cut: bool = Field(default=False, description="Whether it is longer than what stands here.")
+
+
+class WhomToAnswer(BaseModel):
+    """Whom an answer to one mail goes to."""
+
+    message: str = Field(description="The mail, as the mailbox names it.")
+    to: list[str] = Field(description="The addresses it goes to.")
+    subject: str = Field(description="What stands over it.")
+    note: str = Field(
+        default="", description="Said before anybody approves it, when it does not go to the sender alone (Reply-To)."
+    )
+    mailbox: str = Field(default="", description="What connects the mailbox it leaves from, such as `google`.")
+    account: str = Field(
+        default="", description="The mailbox's address, or the name you gave it; empty if hz has neither."
+    )
+
+
+class SentAnswer(BaseModel):
+    """An answer that was sent."""
+
+    to: list[str] = Field(description="The addresses it went to.")
+    subject: str = Field(description="What stands over it.")
+    url: str | None = Field(default=None, description="Where you open it; none if it has no web address.")
+
+
+__all__ = [
+    "BEGINNING",
+    "LISTED",
+    "MAX_ADDRESSES",
+    "MAX_HOURS",
+    "OPENED",
+    "OPENING_SECONDS",
+    "ROOM",
+    "MailLine",
+    "NewMail",
+    "OneMail",
+    "SentAnswer",
+    "WhomToAnswer",
+]

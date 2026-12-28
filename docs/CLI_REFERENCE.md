@@ -18,7 +18,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `ai`: (expert) How hz reaches AI, and what it...
+* `ai`: How hz reaches AI, and what it spends:...
 * `app`: Manage the native Heinzel desktop app.
 * `chat`: Chat with the agent runner in this...
 * `document`: (expert) Open and search your documents in...
@@ -38,7 +38,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 
 ## `hz ai`
 
-(expert) How hz reaches AI, and what it spends: tokens and cost per run.
+How hz reaches AI, and what it spends: tokens and cost per run.
 
 **Usage**:
 
@@ -53,7 +53,10 @@ $ hz ai [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `access`: (expert) Pick how hz reaches AI: Claude...
+* `get-model`: Download the small open model to this Mac,...
 * `models`: (expert) List the models and efforts of...
+* `on-this-mac`: Say which model on this Mac makes headings...
+* `remove-model`: Remove the small open model from this Mac...
 * `usage`: (expert) Show what AI runs used and cost...
 
 ### `hz ai access`
@@ -164,6 +167,23 @@ $ hz ai access use [OPTIONS] {name}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz ai get-model`
+
+Download the small open model to this Mac, or go on where it stopped, and wait until it is ready.
+
+**Usage**:
+
+```console
+$ hz ai get-model [OPTIONS]
+```
+
+**Options**:
+
+* `--metered / --no-metered`: Download on a phone&#x27;s connection too, which may cost you.  [default: no-metered]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz ai models`
 
 (expert) List the models and efforts of the AI access in use, to pick from with `hz chat send --model`.
@@ -172,6 +192,38 @@ $ hz ai access use [OPTIONS] {name}
 
 ```console
 $ hz ai models [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz ai on-this-mac`
+
+Say which model on this Mac makes headings and topics, or why rules do, and how far a download is.
+
+**Usage**:
+
+```console
+$ hz ai on-this-mac [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz ai remove-model`
+
+Remove the small open model from this Mac and give its space back; a download that runs is stopped.
+
+**Usage**:
+
+```console
+$ hz ai remove-model [OPTIONS]
 ```
 
 **Options**:
@@ -353,6 +405,7 @@ $ hz chat [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `authorize-for-mcp`: Authorize one reviewed schedule action for...
+* `clear-words`: Clear now the words of the texts a Heinzel...
 * `confirm`: Run an action the agent proposed, with...
 * `decline`: Decline an action the agent proposed; it...
 * `heinzel-actions`: Show what a Heinzel&#x27;s turns proposed,...
@@ -392,6 +445,26 @@ $ hz chat authorize-for-mcp [OPTIONS] {session} {action}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz chat clear-words`
+
+Clear now the words of the texts a Heinzel wrote and you decided; for whom and when stay.
+
+**Usage**:
+
+```console
+$ hz chat clear-words [OPTIONS] {durable_session}
+```
+
+**Arguments**:
+
+* `durable_session <str>`: The Heinzel&#x27;s own chat.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz chat confirm`
 
 Run an action the agent proposed, with exactly the arguments shown; only you can confirm.
@@ -409,6 +482,8 @@ $ hz chat confirm [OPTIONS] {session} {action}
 
 **Options**:
 
+* `--again / --no-again`: Do it although an earlier press may have done it already, or although its mail got an answer.  [default: no-again]
+* `--seen <str>`: What the card showed: its `shown`. If the card is another one now, nothing is done. An answer to a mail needs it.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -845,24 +920,49 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `abandon-chat-turn`: Set aside a stopped uncertain turn or...
+* `add-place`: Put an MCP server on your list by its...
+* `add-to-summary`: Add what is missing in a chat&#x27;s summary;...
+* `alert-rights`: Show what a Heinzel may alert you to.
+* `alerts`: Show the alerts on your screen now: what...
 * `amend-scheduled-agent`: Propose revised terms; an independent...
+* `answer-alerts`: Take alerts off your screen, or put them...
+* `answer-artifact`: Answer what a page of a Heinzel waits for:...
 * `answer-ask`: Answer a Heinzel&#x27;s question with a press...
 * `answer-chat`: Answer one authenticated user&#x27;s accepted...
 * `approve-release-draft`: Review the current edited section and...
+* `artifact-value`: Show what one widget of a Heinzel says...
+* `artifacts`: List what your Heinzels made for you, such...
 * `ask-access`: Ask for what a Heinzel may use in its...
 * `associate-artifact`: Associate a Google file locally; no...
 * `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
+* `change-artifact`: Move, resize, rename or hide something a...
 * `changes`: Show what changed about a Heinzel and its...
 * `chat`: Durably queue a message for this Heinzel;...
+* `chat-context`: Show how full the AI&#x27;s memory of a chat...
+* `chat-inside`: Show what a chat has cost so far, and what...
+* `chat-model`: Show the model and effort of the talk with...
+* `chat-summary`: Show what a Heinzel still knows of the...
+* `chat-tools`: List the places a Heinzel can use in its...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `chat-turn-steps`: Show every step of one turn in plain...
 * `check`: (expert) Check contracts and list every...
+* `coming`: Show what all your Heinzels do by...
+* `crew-net`: Show who of your Heinzels talks with whom,...
+* `crew-talk`: Read what two Heinzels wrote to each...
 * `data-rights`: Show what this Heinzel may read of your...
 * `discover`: (expert) Find candidates for each...
+* `done-calls`: List every call a Heinzel made of a tool,...
+* `done-files`: List the files a Heinzel made, changed and...
+* `done-work`: List the commands and sub-Heinzels of a...
 * `drafts`: List the drafts runs saved locally, newest...
+* `dream-now`: Let a Heinzel think back on its day now,...
+* `dreams`: Show what a Heinzel did in its last...
+* `drop-own-entry`: Take one entry out of a Heinzel&#x27;s own...
+* `end-alert-right`: Take back that a Heinzel may alert you to...
 * `go-on`: Let jobs that have used up their day go on...
 * `graph`: (expert) Show the workflow your contracts...
 * `input-snapshot-history`: Show recent private exact-result...
+* `job-places`: List the places whose tools a Heinzel can...
 * `job-reports`: Show the latest reports of the jobs that...
 * `job-run`: Show one run with its report.
 * `job-runs`: List the latest runs of a job with their...
@@ -870,11 +970,26 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `latest-profile-proposal`: Inspect the latest suggested name and...
 * `latest-scheduled-agent-proposal`: Read the current inert proposal for the...
 * `level`: Read this Heinzel&#x27;s intelligence level,...
+* `life`: Show the life of a Heinzel so far: its...
 * `limit-jobs`: Say how much a Heinzel&#x27;s jobs may use in a...
 * `list`: List your Heinzelmännchen, one per...
+* `messages`: Show what your Heinzels wrote to each...
 * `new`: Write a starter contract into your...
 * `new-chat`: Create a durable personal Heinzel with an...
+* `note`: Show one note: its text, its links both...
+* `note-bring-back`: Take a note out of the trash.
+* `note-delete`: Delete a note: no Heinzel finds it any...
+* `note-drop`: Delete a note in the trash for good, with...
+* `note-graph`: Show the notes and the links between them,...
+* `note-save`: Write a note, or the next version of one.
+* `note-section-save`: Write one part of the page of a Heinzel;...
+* `note-tag-join`: Make two tags one, in all notes and pages...
+* `note-tag-undo`: Bring two tags back that were made one.
+* `note-undo`: Take the last change of a note back;...
+* `notes`: List or search the notes your Heinzels...
+* `own-schedule`: Show when a Heinzel wakes itself and with...
 * `pause-job`: Pause a job; it runs at none of its times...
+* `pause-own-entry`: Pause one entry of a Heinzel&#x27;s own...
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
 * `profile`: Save this Heinzel&#x27;s name or look against...
@@ -882,33 +997,67 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `propose-scheduled-agent`: Save an inert agent execution proposal; it...
 * `prune`: (expert) Delete drafts and records older...
 * `publish-draft-workflow`: Publish only the exact standing draft...
+* `refresh-place`: Ask a place anew which tools it has.
 * `release-workflow`: Read the published workflow and durable...
+* `remove-artifact`: Take away something a Heinzel made for...
 * `remove-job`: Remove a job; its reports stay in the chat.
+* `remove-place`: Take a place off your list and disconnect...
 * `restore`: Bring a retired Heinzel back with its...
 * `resume-job`: Let a paused job run again at its times.
+* `resume-own-entry`: Let a paused entry of a Heinzel&#x27;s own...
 * `retire`: Retire this Heinzel: hidden from your...
 * `review-release-draft`: Capture the human-edited marked section...
 * `revoke-release-workflow`: Revoke future recurring draft and notice...
 * `run-job-now`: Run a job now; the app then asks `job-run`...
 * `save-job`: Give a Heinzel a job, or write one anew;...
+* `save-own-entry`: Wake a Heinzel at times with your words,...
 * `schedule-control`: Pause a schedule; activation and resume...
 * `scheduled-agent-proposal`: Inspect the exact inert proposal; a...
 * `sent`: (expert) Record how much of a draft you...
 * `session`: Open one durable Heinzel at its newest...
 * `sessions`: List your durable personal Heinzels,...
+* `set-chat-model`: Choose the model and effort of a talk with...
 * `set-level`: Set this Heinzel&#x27;s level, provider or...
 * `set-role`: Say what a Heinzel is there for; it hears...
 * `share-draft-link`: Deliver one document link for the exact...
 * `show`: Show a contract as the daemon runs it:...
+* `show-place`: Bring back a place you removed.
+* `skill`: Show one skill: its steps, its files, its...
+* `skill-allow`: Say yes to a skill that lies in the folder...
+* `skill-back-to`: Go back to an older version of a skill;...
+* `skill-bring-back`: Take a skill out of the trash.
+* `skill-bring-in`: Bring in a skill from somewhere else, such...
 * `skill-draft`: Read exact private skill draft files and...
 * `skill-drafts`: List private draft references without file...
+* `skill-drop`: Delete a skill in the trash for good, with...
+* `skill-retire`: Put a skill away: no Heinzel finds it any...
+* `skill-save`: Write a skill, or the next version of one.
+* `skill-switch`: Switch a skill off for one Heinzel, or on...
+* `skill-undo`: Take the last change of a skill back;...
+* `skills`: List the skills of your Heinzels: what...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
 * `stop-chat-turn`: Stop the answer that is being written;...
+* `stop-sum-up`: Stop the summary that is being written;...
+* `sum-up`: Sum up the older part of a chat now, so...
+* `sum-up-at`: Choose how long a chat may get before its...
+* `switch-place`: Switch a place on or off, for all your...
 * `take-access`: Take back all a Heinzel may use; its jobs...
-* `take-back-data`: Take back that this Heinzel may always...
+* `take-back-data`: Take back that this Heinzel may read a...
+* `take-out-of-summary`: Take a line of yours out of a chat&#x27;s...
+* `todo`: Show what a Heinzel has to do.
+* `todo-change`: Add to a Heinzel&#x27;s list, tick something,...
 * `tool-activity`: Show owner-private host-observed tool...
+* `tool-places`: List the places whose tools your Heinzels...
+* `topic`: Read what was said in a topic, word for...
+* `topic-follow`: Let a Heinzel follow a topic, or follow it...
+* `topic-write`: Write into a topic: every Heinzel that...
+* `topics`: List the topics of your Heinzels: who...
+* `topics-of`: List the topics a Heinzel follows and...
 * `undo-change`: Take one change back; the old words, times...
+* `undo-dream`: Take back one thing a night did; the note...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
+* `web-search-standing`: Show who searches the web for your...
+* `web-searches`: Show what this Heinzel looked up in the...
 
 ### `hz heinzel abandon-chat-turn`
 
@@ -926,6 +1075,84 @@ $ hz heinzel abandon-chat-turn [OPTIONS] {session_id} {request_id} {acknowledge_
 * `request_id <str>`: [required]
 * `acknowledge_uncertain <bool>`: Confirm the outcome may be unknown and no retry or undo occurs.  [required]
 * `expected_status <pending|unresolved>`: The exact state the owner acknowledged.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel add-place`
+
+Put an MCP server on your list by its address.
+
+**Usage**:
+
+```console
+$ hz heinzel add-place [OPTIONS] {address}
+```
+
+**Arguments**:
+
+* `address <str>`: Its https address, from the page of its maker.  [required]
+
+**Options**:
+
+* `--name <str>`: What you call it.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel add-to-summary`
+
+Add what is missing in a chat&#x27;s summary; the Heinzel reads it with every question from now on.
+
+**Usage**:
+
+```console
+$ hz heinzel add-to-summary [OPTIONS] {session_id} {text}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `text <str>`: What is missing, in one line.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel alert-rights`
+
+Show what a Heinzel may alert you to.
+
+**Usage**:
+
+```console
+$ hz heinzel alert-rights [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel alerts`
+
+Show the alerts on your screen now: what you asked a Heinzel to bring up at once.
+
+**Usage**:
+
+```console
+$ hz heinzel alerts [OPTIONS]
+```
 
 **Options**:
 
@@ -951,6 +1178,50 @@ $ hz heinzel amend-scheduled-agent [OPTIONS] {session_id} {request_id} {expected
 * `contract <str>`: Complete replacement instructions.  [required]
 * `max_usd <float>`: Proposed per-turn USD limit; not yet enforced.  [required]
 * `timeout_seconds <int>`: Proposed maximum seconds per turn.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel answer-alerts`
+
+Take alerts off your screen, or put them off for ten minutes.
+
+**Usage**:
+
+```console
+$ hz heinzel answer-alerts [OPTIONS] {alert_ids}... {answer}
+```
+
+**Arguments**:
+
+* `alert_ids... <list[str]>`: The alerts, as `alerts` names them.  [required]
+* `answer <open|later|got-it>`: `later` brings them back in ten minutes.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel answer-artifact`
+
+Answer what a page of a Heinzel waits for: calls hz repeats, and when it tells you of a number.
+
+**Usage**:
+
+```console
+$ hz heinzel answer-artifact [OPTIONS] {session_id} {artifact_id} {version} {yes}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `artifact_id <str>`: The artifact, as `artifacts` names it.  [required]
+* `version <int>`: The version of the page you saw.  [required]
+* `yes <bool>`: Yes, all of it as it stands there; or no.  [required]
 
 **Options**:
 
@@ -1023,6 +1294,43 @@ $ hz heinzel approve-release-draft [OPTIONS] {session_id} {draft_key}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel artifact-value`
+
+Show what one widget of a Heinzel says now; hz reads it, and the Heinzel hears nothing of it.
+
+**Usage**:
+
+```console
+$ hz heinzel artifact-value [OPTIONS] {session_id} {artifact_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `artifact_id <str>`: The artifact, as `artifacts` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel artifacts`
+
+List what your Heinzels made for you, such as widgets on Today, with what each shows now.
+
+**Usage**:
+
+```console
+$ hz heinzel artifacts [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel ask-access`
 
 Ask for what a Heinzel may use in its jobs; it counts after your press in the app.
@@ -1084,6 +1392,31 @@ $ hz heinzel calendar-heinzel-choose [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel change-artifact`
+
+Move, resize, rename or hide something a Heinzel made for you.
+
+**Usage**:
+
+```console
+$ hz heinzel change-artifact [OPTIONS] {session_id} {artifact_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `artifact_id <str>`: The artifact, as `artifacts` names it.  [required]
+
+**Options**:
+
+* `--title <str>`: What stands above it; empty: as it is.
+* `--place <today|top|both|nowhere>`: Where it stands: on Today, in the bar at the top, both, or nowhere.
+* `--size <small|medium|wide>`: How much room it takes on Today.
+* `--order <float>`: Its place on Today; the smallest number is first.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel changes`
 
 Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.
@@ -1119,11 +1452,116 @@ $ hz heinzel chat [OPTIONS] {session_id} {request_id} {message}
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
-* `message <str>`: Your message to this Heinzel, retained privately.  [required]
+* `message <str>`: Your message to this Heinzel, kept privately.  [required]
 
 **Options**:
 
 * `--when-busy <follow_up|steer>`: Queue a follow-up or request steering at the next safe boundary.  [default: follow_up]
+* `--about <str>`: The card with the waiting text your message is about, as CHAT/ID; the Heinzel writes it anew.
+* `--things <list[str]>`: Files, photos and folders you have added to this chat, by their ids.
+* `--place-first <str>`: A place your Heinzel looks at first for this message, as `tool-places` names it.
+* `--pointed JSON`: What the message points at with an @, chosen from the list behind it. JSON, @FILE with it, or - for standard input.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel chat-context`
+
+Show how full the AI&#x27;s memory of a chat is, what fills it, and what the next question costs.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-context [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel chat-inside`
+
+Show what a chat has cost so far, and what the next answer would cost at each level.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-inside [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel chat-model`
+
+Show the model and effort of the talk with a Heinzel, and what there is to choose from.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-model [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel chat-summary`
+
+Show what a Heinzel still knows of the older part of a chat, and what you added to it.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-summary [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel chat-tools`
+
+List the places a Heinzel can use in its chat, and what it can do at one of them.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-tools [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--place <str>`: Also name the single things of this place, e.g. `calendar`.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1187,6 +1625,68 @@ $ hz heinzel check [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel coming`
+
+Show what all your Heinzels do by themselves in the next days, by day and time.
+
+**Usage**:
+
+```console
+$ hz heinzel coming [OPTIONS]
+```
+
+**Options**:
+
+* `--days <int>`: How many days, today counted.  [default: 7]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel crew-net`
+
+Show who of your Heinzels talks with whom, in which topics, and how much.
+
+**Usage**:
+
+```console
+$ hz heinzel crew-net [OPTIONS]
+```
+
+**Options**:
+
+* `--days <int>`: How many days, today included; empty: all that was ever written.
+* `--session-id <str>`: Only the lines of this Heinzel.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel crew-talk`
+
+Read what two Heinzels wrote to each other, or what one wrote into a topic.
+
+**Usage**:
+
+```console
+$ hz heinzel crew-talk [OPTIONS] {one}
+```
+
+**Arguments**:
+
+* `one <str>`: [required]
+
+**Options**:
+
+* `--one-in <str>`: The workspace that one lives in; empty: this one.
+* `--other <str>`: The Heinzel it talks with.
+* `--other-in <str>`: The workspace that one lives in; empty: this one.
+* `--topic <str>`: Or the topic it writes to.
+* `--days <int>`: How many days, today included; empty: all that was ever written.
+* `--before <str>`: Only messages older than this one.
+* `--limit <int>`: At most so many, the newest.  [default: 200]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel data-rights`
 
 Show what this Heinzel may read of your data, and what it asks you now.
@@ -1224,6 +1724,79 @@ $ hz heinzel discover [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel done-calls`
+
+List every call a Heinzel made of a tool, under the answer it was for, the newest first.
+
+**Usage**:
+
+```console
+$ hz heinzel done-calls [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--before <str>`: Go on behind this place, as `before` of the last answer.
+* `--words <str>`: Only what holds these words.
+* `--tool <str>`: Only this tool, as `tools` names it.
+* `--failed / --no-failed`: Only what failed.  [default: no-failed]
+* `--open <int>`: Show this one instead: what went in and what came back.  [default: 0]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel done-files`
+
+List the files a Heinzel made, changed and removed, the newest first: who, when and how often.
+
+**Usage**:
+
+```console
+$ hz heinzel done-files [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--before <str>`: Go on behind this place, as `before` of the last answer.
+* `--words <str>`: Only what holds these words.
+* `--file <str>`: All changes of one file instead: the `id` of any of them.
+* `--open <str>`: Show this one instead: what is in it and what changed.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel done-work`
+
+List the commands and sub-Heinzels of a Heinzel: how each ended, how long it took and what it cost.
+
+**Usage**:
+
+```console
+$ hz heinzel done-work [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--before <str>`: Go on behind this place, as `before` of the last answer.
+* `--words <str>`: Only what holds these words.
+* `--open <str>`: Show this one instead: all it printed or answered, and its steps.
+* `--until <int>`: With `open`: the lines before this one; 0 for the last.  [default: 0]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel drafts`
 
 List the drafts runs saved locally, newest first, with their paths and records, or show the newest.
@@ -1238,6 +1811,89 @@ $ hz heinzel drafts [OPTIONS]
 
 * `--name <str>`: Only this contract&#x27;s drafts; every contract&#x27;s if omitted.
 * `--latest / --no-latest`: Print the newest draft instead of the list.  [default: no-latest]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel dream-now`
+
+Let a Heinzel think back on its day now, as it does at night.
+
+**Usage**:
+
+```console
+$ hz heinzel dream-now [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel dreams`
+
+Show what a Heinzel did in its last nights: what it learned, joined and changed, and what it cost.
+
+**Usage**:
+
+```console
+$ hz heinzel dreams [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--limit <int>`: How many, newest first.  [default: 7]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel drop-own-entry`
+
+Take one entry out of a Heinzel&#x27;s own schedule.
+
+**Usage**:
+
+```console
+$ hz heinzel drop-own-entry [OPTIONS] {session_id} {entry_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `entry_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel end-alert-right`
+
+Take back that a Heinzel may alert you to something; what is on the screen for it goes, too.
+
+**Usage**:
+
+```console
+$ hz heinzel end-alert-right [OPTIONS] {session_id} {right_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `right_id <str>`: The right, as `alert-rights` names it.  [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1296,6 +1952,22 @@ $ hz heinzel input-snapshot-history [OPTIONS] {session_id}
 **Options**:
 
 * `--limit <int>`: Maximum recent observations to return.  [default: 20]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel job-places`
+
+List the places whose tools a Heinzel can use in its jobs: hz, plugins and MCP servers.
+
+**Usage**:
+
+```console
+$ hz heinzel job-places [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1439,6 +2111,28 @@ $ hz heinzel level [OPTIONS] {session_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel life`
+
+Show the life of a Heinzel so far: its beginning, its turning points, its days, weeks and months.
+
+**Usage**:
+
+```console
+$ hz heinzel life [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--first ISO-8601`: Only from this day on, and from nearer.
+* `--last ISO-8601`: Only up to this day, and from nearer.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel limit-jobs`
 
 Say how much a Heinzel&#x27;s jobs may use in a day; then they pause until tomorrow.
@@ -1475,6 +2169,25 @@ $ hz heinzel list [OPTIONS]
 * `--state <scheduled|manual|blocked|broken>`: Only Heinzelmännchen in this state: scheduled, manual, blocked, broken.
 * `--contract <str>`: Only contracts whose name or `&lt;namespace&gt;:&lt;name&gt;` contains this, e.g. `team:` or `weekly`.
 * `--artifact <str>`: Only those that maintain or read this artifact, e.g. `contract:team/weekly-report#report`.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel messages`
+
+Show what your Heinzels wrote to each other, word for word.
+
+**Usage**:
+
+```console
+$ hz heinzel messages [OPTIONS]
+```
+
+**Options**:
+
+* `--days <int>`: How many days; 1 is today.  [default: 1]
+* `--session-id <str>`: Only what this Heinzel wrote or got; empty: all of them.
+* `--limit <int>`: At most so many, the newest.  [default: 200]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1524,6 +2237,259 @@ $ hz heinzel new-chat [OPTIONS] {request_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel note`
+
+Show one note: its text, its links both ways, and its versions.
+
+**Usage**:
+
+```console
+$ hz heinzel note [OPTIONS]
+```
+
+**Options**:
+
+* `--note <str>`: Its id (n-…) or its title.
+* `--heinzel <str>`: Instead: the Heinzel whose page to show.
+* `--number <int>`: With the text of this older version.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-bring-back`
+
+Take a note out of the trash.
+
+**Usage**:
+
+```console
+$ hz heinzel note-bring-back [OPTIONS] {note}
+```
+
+**Arguments**:
+
+* `note <str>`: The note, as `notes` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-delete`
+
+Delete a note: no Heinzel finds it any more, and it stays in the trash for 30 days.
+
+**Usage**:
+
+```console
+$ hz heinzel note-delete [OPTIONS] {note}
+```
+
+**Arguments**:
+
+* `note <str>`: The note, as `notes` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-drop`
+
+Delete a note in the trash for good, with all its versions; this can&#x27;t be taken back.
+
+**Usage**:
+
+```console
+$ hz heinzel note-drop [OPTIONS] {note}
+```
+
+**Arguments**:
+
+* `note <str>`: The note, as `notes` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-graph`
+
+Show the notes and the links between them, for a picture.
+
+**Usage**:
+
+```console
+$ hz heinzel note-graph [OPTIONS]
+```
+
+**Options**:
+
+* `--note <str>`: Only what is around this note.
+* `--steps <int>`: How many links away from it.  [default: 2]
+* `--workspace <str>`: Only notes of this workspace.
+* `--tag <str>`: Only notes with this tag.
+* `--limit <int>`: How many notes, those with most links first.  [default: 300]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-save`
+
+Write a note, or the next version of one.
+
+**Usage**:
+
+```console
+$ hz heinzel note-save [OPTIONS] {text}
+```
+
+**Arguments**:
+
+* `text <str>`: Its text in Markdown.  [required]
+
+**Options**:
+
+* `--title <str>`: Its title; empty: it stays.
+* `--tags <list[str]>`: Its tags; none: they stay.
+* `--note <str>`: Which one; empty for a new one.
+* `--version <str>`: The `version` you saw; refused if it changed.
+* `--checked / --no-checked`: You have read it: it no longer counts as holding somebody else&#x27;s words.  [default: no-checked]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-section-save`
+
+Write one part of the page of a Heinzel; the other parts stay as they are.
+
+**Usage**:
+
+```console
+$ hz heinzel note-section-save [OPTIONS] {heinzel} {heading} {text} {before}
+```
+
+**Arguments**:
+
+* `heinzel <str>`: The Heinzel whose page it is on.  [required]
+* `heading <str>`: The heading above it.  [required]
+* `text <str>`: What shall stand there; empty: nothing.  [required]
+* `before <str>`: What you saw there; refused if it changed.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-tag-join`
+
+Make two tags one, in all notes and pages of this workspace at once.
+
+**Usage**:
+
+```console
+$ hz heinzel note-tag-join [OPTIONS] {old} {new}
+```
+
+**Arguments**:
+
+* `old <str>`: The tag that goes.  [required]
+* `new <str>`: The tag that takes its place.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-tag-undo`
+
+Bring two tags back that were made one.
+
+**Usage**:
+
+```console
+$ hz heinzel note-tag-undo [OPTIONS] {join}
+```
+
+**Arguments**:
+
+* `join <str>`: Which one, as `notes` names it under `joins`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel note-undo`
+
+Take the last change of a note back; taking back the first one puts it into the trash.
+
+**Usage**:
+
+```console
+$ hz heinzel note-undo [OPTIONS] {note}
+```
+
+**Arguments**:
+
+* `note <str>`: The note, as `notes` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel notes`
+
+List or search the notes your Heinzels keep, the best match or the newest first.
+
+**Usage**:
+
+```console
+$ hz heinzel notes [OPTIONS]
+```
+
+**Options**:
+
+* `--words <str>`: Words to look for; none lists the newest.
+* `--tag <str>`: Only notes with this tag.
+* `--kind <str>`: Only these: `Note`, or `Heinzel` for profiles.
+* `--workspace <str>`: Only notes of this workspace.
+* `--turn <str>`: Only what was written in this answer.
+* `--away / --no-away`: What is in the trash instead; it stays there for 30 days.  [default: no-away]
+* `--offset <int>`: How many to pass over.  [default: 0]
+* `--limit <int>`: How many at most.  [default: 50]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel own-schedule`
+
+Show when a Heinzel wakes itself and with which words, each in one line.
+
+**Usage**:
+
+```console
+$ hz heinzel own-schedule [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel pause-job`
 
 Pause a job; it runs at none of its times until you let it go on.
@@ -1541,6 +2507,29 @@ $ hz heinzel pause-job [OPTIONS] {session_id} {job_id}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel pause-own-entry`
+
+Pause one entry of a Heinzel&#x27;s own schedule; it can&#x27;t start that again itself.
+
+**Usage**:
+
+```console
+$ hz heinzel pause-own-entry [OPTIONS] {session_id} {entry_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `entry_id <str>`: [required]
+
+**Options**:
+
+* `--until <str>`: When it goes on by itself, like 2027-01-04T08:00; empty: when you say so.
+* `--why <str>`: Why, in a few words.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1691,6 +2680,26 @@ $ hz heinzel publish-draft-workflow [OPTIONS] {session_id} {request_id} {JSON} {
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel refresh-place`
+
+Ask a place anew which tools it has.
+
+**Usage**:
+
+```console
+$ hz heinzel refresh-place [OPTIONS] {place}
+```
+
+**Arguments**:
+
+* `place <str>`: The place, as `tool-places` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel release-workflow`
 
 Read the published workflow and durable release dispositions from this same chat.
@@ -1704,6 +2713,27 @@ $ hz heinzel release-workflow [OPTIONS] {session_id}
 **Arguments**:
 
 * `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel remove-artifact`
+
+Take away something a Heinzel made for you, with all it told you of; Undo brings it back.
+
+**Usage**:
+
+```console
+$ hz heinzel remove-artifact [OPTIONS] {session_id} {artifact_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `artifact_id <str>`: The artifact, as `artifacts` names it.  [required]
 
 **Options**:
 
@@ -1725,6 +2755,26 @@ $ hz heinzel remove-job [OPTIONS] {session_id} {job_id}
 
 * `session_id <str>`: [required]
 * `job_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel remove-place`
+
+Take a place off your list and disconnect it; other apps keep theirs.
+
+**Usage**:
+
+```console
+$ hz heinzel remove-place [OPTIONS] {place}
+```
+
+**Arguments**:
+
+* `place <str>`: The place, as `tool-places` names it.  [required]
 
 **Options**:
 
@@ -1767,6 +2817,27 @@ $ hz heinzel resume-job [OPTIONS] {session_id} {job_id}
 
 * `session_id <str>`: [required]
 * `job_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel resume-own-entry`
+
+Let a paused entry of a Heinzel&#x27;s own schedule go on; nothing of the pause is caught up on.
+
+**Usage**:
+
+```console
+$ hz heinzel resume-own-entry [OPTIONS] {session_id} {entry_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `entry_id <str>`: [required]
 
 **Options**:
 
@@ -1885,7 +2956,45 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--today / --no-today`: Whether its latest report stands on Today.  [default: no-today]
 * `--job-id <str>`: The job this replaces; empty: a new one.
 * `--thinking <quick|normal|thorough>`: How hard it thinks in each run; empty: hz chooses by the job.
+* `--skill <str>`: The skill whose steps it goes by; empty: none. Left out: as before.
 * `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel save-own-entry`
+
+Wake a Heinzel at times with your words, or write an entry of its schedule anew; it counts at once.
+
+**Usage**:
+
+```console
+$ hz heinzel save-own-entry [OPTIONS] {session_id} {what} {prompt}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `what <str>`: What it does: “looks whether the parcel came”.  [required]
+* `prompt <str>`: The words it wakes with.  [required]
+
+**Options**:
+
+* `--every-minutes <int>`: Every so many minutes.
+* `--first <str>`: With every so many minutes: not before this time, like 08:00.
+* `--last <str>`: And not after this one, like 22:00.
+* `--at <list[str]>`: Or clock times, like 07:00.
+* `--days <list[str]>`: Only on these days, like mon; empty: every day.
+* `--once <str>`: Or one moment, like 2027-01-04T15:30; then it is over.
+* `--until <str>`: When all of it ends: a moment or a day; empty: no end.
+* `--times <int>`: Only so many times; empty: no end.
+* `--starts ISO-8601`: The first day; empty: at once.
+* `--every-weeks <int>`: With days: every so many weeks.
+* `--of-month <list[str]>`: Or days of each month: 1, last, last fri, first workday.
+* `--not-on ISO-8601`: Days it leaves out, like 2027-02-02.
+* `--tell <needs-you|every-time|never>`: When it sends you a notification.  [default: needs-you]
+* `--where <phone|here|both>`: Where it comes: phone, here or both; empty: as before, else hz decides.
+* `--entry-id <str>`: The entry this replaces; empty: a new one.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1999,6 +3108,29 @@ $ hz heinzel sessions [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel set-chat-model`
+
+Choose the model and effort of a talk with a Heinzel, from its next answer on; its jobs keep theirs.
+
+**Usage**:
+
+```console
+$ hz heinzel set-chat-model [OPTIONS] {session_id} {request_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `request_id <str>`: [required]
+
+**Options**:
+
+* `--model <str>`: A model chat-model offers, e.g. `haiku`; empty: back to the usual; null leaves it.
+* `--effort <low|medium|high|xhigh|max>`: low, medium, high, xhigh or max; null leaves it.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel set-level`
 
 Set this Heinzel&#x27;s level, provider or exact model against the exact profile revision you saw.
@@ -2089,6 +3221,129 @@ $ hz heinzel show [OPTIONS] {name}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel show-place`
+
+Bring back a place you removed.
+
+**Usage**:
+
+```console
+$ hz heinzel show-place [OPTIONS] {place}
+```
+
+**Arguments**:
+
+* `place <str>`: The place, as `tool-places` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill`
+
+Show one skill: its steps, its files, its versions and when it was used.
+
+**Usage**:
+
+```console
+$ hz heinzel skill [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+
+**Options**:
+
+* `--number <int>`: With the text of this older version.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-allow`
+
+Say yes to a skill that lies in the folder and waits: your Heinzels can use it from now on.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-allow [OPTIONS] {name} {saw}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+* `saw <str>`: Its `print`, as you have read it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-back-to`
+
+Go back to an older version of a skill; those after it are kept.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-back-to [OPTIONS] {name} {number}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+* `number <int>`: The version that shall count again.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-bring-back`
+
+Take a skill out of the trash.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-bring-back [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-bring-in`
+
+Bring in a skill from somewhere else, such as one of Claude&#x27;s: first it is shown, then you say yes.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-bring-in [OPTIONS]
+```
+
+**Options**:
+
+* `--place <str>`: A skill&#x27;s folder, its SKILL.md, or a .skill or .zip file.
+* `--files JSON`: Or its files, by their path. JSON, @FILE with it, or - for standard input.
+* `--name <str>`: What it is called here; empty: as it says.
+* `--seen <str>`: Its `print` once you have read it. Empty: it is only shown.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel skill-draft`
 
 Read exact private skill draft files and requested sharing scope.
@@ -2128,6 +3383,133 @@ $ hz heinzel skill-drafts [OPTIONS] {session_id}
 
 * `--cursor <int>`: Resume after this session journal position.  [default: 0]
 * `--limit <int>`: The most private draft references returned in this page.  [default: 20]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-drop`
+
+Delete a skill in the trash for good, with all its versions; this can&#x27;t be taken back.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-drop [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-retire`
+
+Put a skill away: no Heinzel finds it any more, and it stays in the trash for 30 days.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-retire [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-save`
+
+Write a skill, or the next version of one.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-save [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+
+**Options**:
+
+* `--text <str>`: Its steps in Markdown; none: they stay.
+* `--description <str>`: What it is for and when to use it.
+* `--files JSON`: Files beside it that differ, by their path; null removes one. JSON, @FILE with it, or - for standard input.
+* `--new-name <str>`: What it is called from now on.
+* `--needs <list[str]>`: What its steps use: commands, web, calendar, mail, places, files. It gives none of it.
+* `--saw <str>`: Its `print` as you saw it; refused if it changed since.
+* `--new / --no-new`: Write a new one; refused if there is one of this name.  [default: no-new]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-switch`
+
+Switch a skill off for one Heinzel, or on again.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-switch [OPTIONS] {name} {heinzel} {on}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+* `heinzel <str>`: The Heinzel.  [required]
+* `on <bool>`: Whether it can use the skill.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-undo`
+
+Take the last change of a skill back; taking back the first one puts it into the trash.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-undo [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name <str>`: The skill, by its name.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skills`
+
+List the skills of your Heinzels: what each is for, who uses it, when, and how it went.
+
+**Usage**:
+
+```console
+$ hz heinzel skills [OPTIONS]
+```
+
+**Options**:
+
+* `--heinzel <str>`: For the page of this Heinzel: without those that wait.
+* `--away / --no-away`: What is in the trash instead; it stays there for 30 days.  [default: no-away]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2174,6 +3556,89 @@ $ hz heinzel stop-chat-turn [OPTIONS] {session_id} {request_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel stop-sum-up`
+
+Stop the summary that is being written; the chat stays as it was.
+
+**Usage**:
+
+```console
+$ hz heinzel stop-sum-up [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel sum-up`
+
+Sum up the older part of a chat now, so that it takes less room; the messages stay as they are.
+
+**Usage**:
+
+```console
+$ hz heinzel sum-up [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel sum-up-at`
+
+Choose how long a chat may get before its older part is summed up; it holds from the next answer on.
+
+**Usage**:
+
+```console
+$ hz heinzel sum-up-at [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--kb <int>`: How long the talk may get, in kB; left out: by itself.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel switch-place`
+
+Switch a place on or off, for all your Heinzels or for one chat; jobs go by their own yes.
+
+**Usage**:
+
+```console
+$ hz heinzel switch-place [OPTIONS] {place} {on}
+```
+
+**Arguments**:
+
+* `place <str>`: The place, as `tool-places` names it.  [required]
+* `on <bool>`: Whether your Heinzels may use it.  [required]
+
+**Options**:
+
+* `--session-id <str>`: Only for this Heinzel&#x27;s chat, from its next question on.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel take-access`
 
 Take back all a Heinzel may use; its jobs go on without it.
@@ -2196,7 +3661,7 @@ $ hz heinzel take-access [OPTIONS] {session_id}
 
 ### `hz heinzel take-back-data`
 
-Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.
+Take back that this Heinzel may read a kind of your data, also in an answer that runs.
 
 **Usage**:
 
@@ -2208,6 +3673,69 @@ $ hz heinzel take-back-data [OPTIONS] {session_id} {kind}
 
 * `session_id <str>`: [required]
 * `kind <work-items|mail|calendar|documents>`: The kind of your data.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel take-out-of-summary`
+
+Take a line of yours out of a chat&#x27;s summary again.
+
+**Usage**:
+
+```console
+$ hz heinzel take-out-of-summary [OPTIONS] {session_id} {line_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `line_id <str>`: The line, as `chat-summary` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel todo`
+
+Show what a Heinzel has to do.
+
+**Usage**:
+
+```console
+$ hz heinzel todo [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: The Heinzel whose list it is.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel todo-change`
+
+Add to a Heinzel&#x27;s list, tick something, or strike it out.
+
+**Usage**:
+
+```console
+$ hz heinzel todo-change [OPTIONS] {session_id} {do} {what}
+```
+
+**Arguments**:
+
+* `session_id <str>`: The Heinzel whose list it is.  [required]
+* `do <add|tick|untick|strike>`: `strike` takes it out.  [required]
+* `what <str>`: The words of the item.  [required]
 
 **Options**:
 
@@ -2236,6 +3764,127 @@ $ hz heinzel tool-activity [OPTIONS] {session_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel tool-places`
+
+List the places whose tools your Heinzels can use, and what each needs; none is asked.
+
+**Usage**:
+
+```console
+$ hz heinzel tool-places [OPTIONS]
+```
+
+**Options**:
+
+* `--session-id <str>`: The Heinzel whose yes stands on each row; none in Settings.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel topic`
+
+Read what was said in a topic, word for word, from its first day on.
+
+**Usage**:
+
+```console
+$ hz heinzel topic [OPTIONS] {topic}
+```
+
+**Arguments**:
+
+* `topic <str>`: The topic, a tag; with or without #.  [required]
+
+**Options**:
+
+* `--words <str>`: Only messages with all of these words.
+* `--before <str>`: Only messages older than this one.
+* `--limit <int>`: At most so many, the newest.  [default: 200]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel topic-follow`
+
+Let a Heinzel follow a topic, or follow it yourself: then you get a notice for each message there.
+
+**Usage**:
+
+```console
+$ hz heinzel topic-follow [OPTIONS] {topic}
+```
+
+**Arguments**:
+
+* `topic <str>`: The topic, a tag; with or without #.  [required]
+
+**Options**:
+
+* `--session-id <str>`: Which Heinzel; empty: you yourself.
+* `--stop / --no-stop`: Whether to stop following it, and the alerts for it.  [default: no-stop]
+* `--at-once / --no-at-once`: Whether each message wakes the Heinzel at once; otherwise it hears within ten minutes. Empty leaves it as it is.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel topic-write`
+
+Write into a topic: every Heinzel that follows it hears of it.
+
+**Usage**:
+
+```console
+$ hz heinzel topic-write [OPTIONS] {topic} {text}
+```
+
+**Arguments**:
+
+* `topic <str>`: The topic, a tag; with or without #.  [required]
+* `text <str>`: What you want to say there.  [required]
+
+**Options**:
+
+* `--request-id <str>`: An id of your own; the same again writes nothing new.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel topics`
+
+List the topics of your Heinzels: who follows each, and how much was said there.
+
+**Usage**:
+
+```console
+$ hz heinzel topics [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel topics-of`
+
+List the topics a Heinzel follows and those it writes to.
+
+**Usage**:
+
+```console
+$ hz heinzel topics-of [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel undo-change`
 
 Take one change back; the old words, times or look count again at once.
@@ -2259,6 +3908,28 @@ $ hz heinzel undo-change [OPTIONS] {session_id} {change_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel undo-dream`
+
+Take back one thing a night did; the note is as it was, and what went into it is back.
+
+**Usage**:
+
+```console
+$ hz heinzel undo-dream [OPTIONS] {session_id} {night} {number}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `night <str>`: The night, as `dreams` names it.  [required]
+* `number <int>`: The change, as `dreams` numbers it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel wake`
 
 Wake a Heinzelmännchen now: fetch its inputs, run the agent, save the draft; nothing is published.
@@ -2276,6 +3947,42 @@ $ hz heinzel wake [OPTIONS] {name}
 **Options**:
 
 * `--dry-run / --no-dry-run`: Only fetch the inputs and show the packet; run no agent.  [default: no-dry-run]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel web-search-standing`
+
+Show who searches the web for your Heinzels, and how many searches are left this month; asks nobody.
+
+**Usage**:
+
+```console
+$ hz heinzel web-search-standing [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel web-searches`
+
+Show what this Heinzel looked up in the web, and the search or the page it asks you to allow.
+
+**Usage**:
+
+```console
+$ hz heinzel web-searches [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2321,6 +4028,8 @@ $ hz mail [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `new`: (expert) Show new mail in your inbox, and...
+* `show`: (expert) Show one mail of the last days...
+* `whom`: (expert) Show whom an answer to a mail...
 
 ### `hz mail new`
 
@@ -2335,6 +4044,46 @@ $ hz mail new [OPTIONS]
 **Options**:
 
 * `--hours <int>`: How far back to look, in hours, at most three days.  [default: 24]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz mail show`
+
+(expert) Show one mail of the last days with its whole text.
+
+**Usage**:
+
+```console
+$ hz mail show [OPTIONS] {which}
+```
+
+**Arguments**:
+
+* `which <str>`: The mail, by its sign in `hz mail new`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz mail whom`
+
+(expert) Show whom an answer to a mail goes to, about what, and from which mailbox.
+
+**Usage**:
+
+```console
+$ hz mail whom [OPTIONS] {which}
+```
+
+**Arguments**:
+
+* `which <str>`: The mail, by its sign in `hz mail new`.  [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

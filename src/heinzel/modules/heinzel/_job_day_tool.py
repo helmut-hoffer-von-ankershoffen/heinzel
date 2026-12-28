@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._said_changes",
+    "heinzel.modules.heinzel._said_language",
 ]
 
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
@@ -22,6 +23,7 @@ from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, is_chosen, limit_of, set_limit
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, within
+from heinzel.modules.heinzel._said_language import language_of, say, times
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -46,9 +48,9 @@ NEW_THINKING: Final["JsonValue"] = {
 
 
 def named_fields(said: "Mapping[str, JsonValue]", *names: str) -> dict[str, Any]:
-    """What `said` names of a job; `auto` is no level, so that hz chooses again."""
+    """What `said` names of a job; `auto` is no level, so that hz chooses again; an empty skill is none."""
     fields = {name: said[name] for name in names if name in said}
-    return fields | ({"thinking": None} if fields.get("thinking") == "auto" else {})
+    return fields | {name: None for name, none in (("thinking", "auto"), ("skill", "")) if fields.get(name) == none}
 
 
 class Day(BaseModel):
@@ -67,7 +69,11 @@ def day_tool() -> "dict[str, JsonValue]":
         "name": "day_limit",
         "description": "What all your own jobs together may use in a day; then they pause until tomorrow. Only when "
         "your person speaks of money or a limit, or lets paused jobs go on. Less counts at once; anything else is a "
-        "card your person presses. To use nothing at all, pause your jobs with job_change.",
+        "card your person presses. To use nothing at all, pause your jobs with heinzel_change. Every Heinzel has such "
+        "a limit for its jobs, a new one too, and pauses when it is reached; only the run that reaches it may go a "
+        "little over. So if your person wants a job to cost no more than a sum, never say that a limit can't be set: "
+        "yours you set here, and for a new or another Heinzel they say the sum in its own chat, where it counts at "
+        "once.",
         "schema": {
             "type": "object",
             "properties": {
@@ -110,7 +116,7 @@ class DayTool:
         stays = usd == before.usd and is_chosen(self._crud, self._session)
         lower = usd if usd is not None and (before.usd is None or usd <= before.usd) and not stays else None
         if not go_on and (before.usd is None if day.no_limit else usd is None or stays):
-            msg = "Nothing would change: job_list says how the day stands"
+            msg = "Nothing would change: heinzel_read says how the day stands"
             raise HeinzelError(msg)
         if go_on or lower is None or heard:
             asked = DayAsk(usd=usd, no_limit=day.no_limit, go_on=go_on)
@@ -129,7 +135,13 @@ class DayTool:
 
 def _line(name: str, before: DayLimit, usd: float, *, paused: bool) -> str:
     """What is different about the limit of the Heinzel called `name`, which is `usd` now, in hz's words."""
-    was = dollars(before.usd) if before.usd is not None else "no limit"
-    waits = " They are paused until tomorrow." if paused else ""
-    now = "now. Before: " + was if usd != before.usd else "from now on, also when the usual amount changes"
-    return f"The jobs of {within(unmarked(name))} may use {dollars(usd)} a day {now}.{waits}"
+    language = language_of(name)
+    was = dollars(before.usd) if before.usd is not None else times(language, "no limit")
+    who = unmarked(name) if language == "German" else within(unmarked(name))
+    line = (
+        "The jobs of {who} may use {usd} a day now. Before: {old}."
+        if usd != before.usd
+        else "The jobs of {who} may use {usd} a day from now on, also when the usual amount changes."
+    )
+    waits = f" {say(language, 'They are paused until tomorrow.')}" if paused else ""
+    return f"{say(language, line, who=who, usd=dollars(usd), old=was)}{waits}"

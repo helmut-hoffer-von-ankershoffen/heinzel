@@ -16,6 +16,7 @@ from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, PAUSED, REMOVE
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import JobRights
+from heinzel.modules.heinzel._message_wakes import MessageWakes
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids, inner
 
 pytestmark = pytest.mark.unit
@@ -68,6 +69,15 @@ def ask_run(evidence, _world):
         may_run=lambda *_: give(evidence["job"]), access=lambda _: SimpleNamespace(may=give(evidence["may"]))
     )
     inner(JobRuns._turn, "verify", self=SimpleNamespace(_journal=journal), session=PIP, job=JOB, access=CALENDAR)()
+    return "passed"
+
+
+def ask_woken(evidence, _world):
+    """Asked again before every request of a turn that a message woke."""
+    events = [event(1, evidence["then"], None)] if evidence["then"] else []
+    repository = SimpleNamespace(control_read=lambda _: give(evidence["journal"]) or SimpleNamespace(events=events))
+    wakes = SimpleNamespace(_crud=SimpleNamespace(repository=repository))
+    inner(MessageWakes._answer, "verify", self=wakes, session=PIP)()
     return "passed"
 
 
@@ -181,6 +191,16 @@ GATES = [
             "it was paused": (("job",), HeinzelError("paused")),
             "what it may use was taken back": (("may",), []),
             "it may use something else now": (("may",), MAIL.may),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(MessageWakes._answer, "verify"),
+        ask=ask_woken,
+        good=lambda: Case(then=None, journal=None),
+        also={
+            "the Heinzel is retired": (("then",), RETIRED),
+            "the journal can't be read": (("journal",), HeinzelError("needs repair")),
         },
         refusal=HeinzelError,
     ),

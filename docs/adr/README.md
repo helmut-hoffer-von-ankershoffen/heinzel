@@ -179,10 +179,42 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0192](0192-a-heinzel-works-in-a-folder-you-give-it-as-a-hosted-coding-session.md) A Heinzel works in a folder you give it, as a hosted coding session | proposed · 24 Dec<br>partial |  |
 | [0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md) A Heinzel reads a kind of your data once you pressed yes | proposed · 24 Dec<br>built |  |
 | [0194](0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md) A Heinzel has jobs, and you approve what it may use | proposed · 25 Dec<br>partial |  |
+| [0197](0197-a-heinzel-uses-the-tools-of-a-place-you-named.md) A Heinzel uses the tools of a place you named | proposed · 25 Dec<br>partial |  |
 | [0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md) A Heinzel changes itself, and every change can be undone | proposed · 25 Dec<br>partial |  |
 | [0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md) A Heinzel works through any AI that can run it | proposed · 25 Dec<br>partial |  |
 | [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |
+| [0206](0206-a-heinzel-wakes-itself-at-times-it-sets-and-its-person-sees-them.md) A Heinzel wakes itself at times it sets, and its person sees them | proposed · 26 Dec<br>partial |  |
 | [0209](0209-dev-offers-only-what-passed-its-tests.md) Dev offers only what passed its tests, and says what it left out | proposed · 25 Dec<br>built |  |
+| [0213](0213-a-heinzel-searches-the-web-and-asks-once-it-has-read-something-private.md) A Heinzel searches the web, and asks once it has read something private | proposed · 25 Dec<br>partial |  |
+| [0214](0214-files-and-pictures-are-things-a-heinzel-has.md) Files and pictures are things a Heinzel has | proposed · 26 Dec<br>built |  |
+| [0215](0215-a-heinzel-searches-for-the-tools-of-its-connectors.md) A Heinzel searches for the tools of its Connectors | proposed · 26 Dec<br>partial |  |
+| [0216](0216-one-list-of-your-places-and-one-press-to-sign-in.md) One list of your places, and one press to sign in | proposed · 26 Dec<br>partial |  |
+| [0217](0217-heinzels-write-to-each-other.md) Heinzels write to each other | proposed · 26 Dec<br>partial |  |
+| [0218](0218-heinzels-share-notes-as-linked-markdown-files.md) Heinzels share notes: linked Markdown files that their person can open and correct | proposed · 26 Dec<br>built |  |
+| [0219](0219-two-workspaces-of-one-person-are-connected-directly.md) Two workspaces of one person are connected directly, and each can do little at the other | proposed · 26 Dec<br>partial |  |
+| [0220](0220-one-heinzel-knows-changes-and-makes-heinzels-at-its-persons-word.md) One Heinzel knows, changes and makes Heinzels at its person's word | proposed · 26 Dec<br>partial |  |
+| [0221](0221-a-heinzel-has-a-mood-made-of-what-happened-to-it.md) A Heinzel has a mood, made of what happened to it | proposed · 26 Dec<br>partial |  |
+| [0222](0222-a-heinzel-looks-up-what-was-said-in-its-own-records.md) A Heinzel looks up what was said in its own records | proposed · 26 Dec<br>built |  |
+| [0223](0223-a-heinzel-thinks-back-on-its-day-once-a-night.md) A Heinzel thinks back on its day once a night | proposed · 26 Dec<br>built |  |
+| [0224](0224-a-heinzel-runs-commands-behind-a-fence.md) A Heinzel runs commands behind a fence | proposed · 26 Dec<br>built |  |
+| [0226](0226-who-searches-the-web-is-a-plugin-or-else-the-heinzels-own-ai.md) Who searches the web is a plugin, or else the Heinzel's own AI | proposed · 26 Dec<br>partial |  |
+| [0227](0227-the-talk-with-a-heinzel-has-a-model-and-an-effort-of-its-own.md) The talk with a Heinzel has a model and an effort of its own | proposed · 26 Dec<br>built |  |
+| [0228](0228-a-heinzel-sends-helpers.md) A Heinzel sends helpers | proposed · 26 Dec<br>built |  |
+| [0229](0229-a-heinzel-senses-its-surroundings.md) A Heinzel senses its surroundings, and hears only what is different | proposed · 26 Dec<br>partial |  |
+| [0230](0230-speech-becomes-words-on-the-persons-own-mac.md) Speech becomes words on the person's own Mac | proposed · 26 Dec<br>partial |  |
+| [0231](0231-a-topic-is-a-tag-that-heinzels-follow-and-write-to.md) A topic is a tag that Heinzels follow and write to | proposed · 26 Dec<br>built |  |
+| [0232](0232-a-person-points-with-an-at-and-a-heinzel-works-on-a-copy.md) A person points with an @, and a Heinzel works on a copy | proposed · 26 Dec<br>built |  |
+| [0233](0233-a-screenshot-goes-into-the-message-by-one-press.md) A screenshot goes into the message by one press | proposed · 26 Dec<br>built |  |
+| [0235](0235-a-small-model-on-this-mac-names-and-sorts.md) A small model on this Mac names and sorts | proposed · 26 Dec<br>partial |  |
+| [0236](0236-a-heinzel-works-on-pictures-and-makes-files.md) A Heinzel works on pictures and makes files | proposed · 26 Dec<br>partial |  |
+| [0237](0237-a-heinzel-has-skills-makes-them-and-changes-them.md) A Heinzel has skills, makes them and changes them | proposed · 26 Dec<br>partial |  |
+| [0238](0238-a-heinzel-makes-artifacts-and-the-first-kind-is-a-widget.md) A Heinzel makes artifacts, and the first kind is a widget | proposed · 26 Dec<br>partial |  |
+| [0239](0239-what-a-heinzel-says-it-did-is-held-against-what-it-did.md) What a Heinzel says it did is held against what it did | proposed · 26 Dec<br>built |  |
+| [0241](0241-a-heinzel-opens-any-public-address-and-after-something-private-only-a-chosen-one.md) A Heinzel opens any public address, and after something private only one the person chose | proposed · 26 Dec<br>built |  |
+| [0242](0242-everything-about-a-heinzel-can-be-seen-in-one-place.md) Everything about a Heinzel can be seen in one place | proposed · 26 Dec<br>partial |  |
+| [0244](0244-a-page-of-a-heinzel-is-built-from-parts-that-hz-draws.md) A page of a Heinzel is built from parts that hz draws | proposed · 26 Dec<br>partial |  |
+| [0245](0245-a-heinzel-brings-an-alert-up-only-at-its-persons-word.md) A Heinzel brings an alert up only at its person's word | proposed · 26 Dec<br>partial |  |
+| [0246](0246-files-and-skills-are-the-same-on-all-macs-of-a-person.md) Files and skills are the same on all Macs of a person, and words in them are found on each | proposed · 26 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

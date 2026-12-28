@@ -485,11 +485,16 @@ def test_the_daemon_runs_a_contract_and_writes_a_receipt_naming_the_draft(kernel
     assert code == 0
     assert [j["job"] for j in jobs] == [
         "heinzel:job-runs-left",
+        "heinzel:alerts-later",
+        "heinzel:files-tidy",
+        "heinzel:messages-left",
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
+        "system.claude:servers-left",
         "system.daemon:pack-receipts",
         "system.notify:notices",
+        "system.runner.chat:clear-words",
         "system.state:push",
         "heinzel:me-weekly-digest",
     ]
@@ -535,8 +540,10 @@ def test_disabling_the_module_removes_its_jobs(make_kernel, contracts):
     assert [job["job"] for job in jobs] == [
         "org:calendar-reminders",
         "suggest:progress",
+        "system.claude:servers-left",
         "system.daemon:pack-receipts",
         "system.notify:notices",
+        "system.runner.chat:clear-words",
         "system.state:push",
     ]
 
@@ -558,11 +565,16 @@ def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, t
     assert listed["directories"][0]["path"] == str(user / "workflows")
     assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
         "heinzel:job-runs-left",
+        "heinzel:alerts-later",
+        "heinzel:files-tidy",
+        "heinzel:messages-left",
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
+        "system.claude:servers-left",
         "system.daemon:pack-receipts",
         "system.notify:notices",
+        "system.runner.chat:clear-words",
         "system.state:push",
     ]
     _, report = hz(kernel, "system", "doctor")
@@ -584,11 +596,16 @@ def test_one_bad_schedule_leaves_the_other_jobs_and_matrix_rows_and_fails_check(
     assert [(d["code"], d["field"]) for d in report["diagnostics"]] == [("HZC011", "hz.schedule")]
     assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
         "heinzel:job-runs-left",
+        "heinzel:alerts-later",
+        "heinzel:files-tidy",
+        "heinzel:messages-left",
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
+        "system.claude:servers-left",
         "system.daemon:pack-receipts",
         "system.notify:notices",
+        "system.runner.chat:clear-words",
         "system.state:push",
         "heinzel:me-weekly-digest",
     ]

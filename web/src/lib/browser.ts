@@ -9,3 +9,9 @@ export function isIOS(): boolean {
 export function isLocalServer(): boolean {
   return !isIOS() && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 }
+
+/** The name of the computer hz runs on, by the address this page came from; "" where the address holds none. */
+export function serverName(): string {
+  const { hostname } = window.location;
+  return hostname === "localhost" || /^[\d.]+$|:/.test(hostname) ? "" : (hostname.split(".")[0] ?? "");
+}

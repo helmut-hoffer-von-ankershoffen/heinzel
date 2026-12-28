@@ -1027,16 +1027,20 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
         "Electron (ubuntu-24.04)",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)",
-        *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")),
+        *(
+            f"End-to-end {s} (ubuntu-24.04)"
+            for s in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
+        ),
     }
     assert inventory["macOS tests"] == inventory["macOS apps and CLI end-to-end"] == "success"
     assert inventory["Upgrade in place (published to candidate, Linux)"] == "success"
     assert inventory["Coverage floor"] == inventory["Sonar ratings"] == "success"
 
 
-def test_the_second_mac_test_job_belongs_to_the_whole_mac_suite_only(focused_gate):
-    """ci.yml's macos-units runs beside macos-tests, except on a pull request whose Mac run is focused."""
-    tests, units = "macOS tests", "macOS unit and integration tests"
+@pytest.mark.parametrize("units", ["macOS unit and integration tests", "macOS unit tests"])
+def test_the_other_mac_test_jobs_belong_to_the_whole_mac_suite_only(focused_gate, units):
+    """ci.yml's macos-units and macos-units-second run beside macos-tests, except when a Mac run is focused."""
+    tests = "macOS tests"
     whole = focused_gate.selected_pr_inventory(SELECTED)
     assert (whole[tests], whole[units]) == ("success", "success")
     focused = {**SELECTED, "mac_affected": True}
@@ -1072,6 +1076,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
         }
     )
     assert surface["Lint, contracts and types"] == surface["macOS tests"] == "success"
+    assert surface["Web component tests (1/2)"] == surface["Web component tests (2/2)"] == "success"
     assert {surface[n] for n in ("Build", "Coverage", "Dependency audit")} == {"skipped"}
     assert surface["Plugin SDK candidate"] == "success"
     assert surface["Upgrade in place (published to candidate, Linux)"] == "skipped"
@@ -1084,7 +1089,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
         f"Test (ubuntu-24.04, Python 3.15, {level})": "success"
-        for level in ("unit-1", "unit-2", "unit-3", "integration-1", "integration-2", "integration-3", "integration-4")
+        for level in (*(f"unit-{n}" for n in range(1, 4)), *(f"integration-{n}" for n in range(1, 6)))
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
     assert release == {**focused_gate.expected_jobs("pull_request"), "Release candidate source": "skipped"}
@@ -1106,6 +1111,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
         "skipped-upgrade",
         "missing-linux-unit",
         "missing-macos-unit",
+        "missing-macos-unit-second",
         "missing-macos-tests",
         "missing-macos-integration",
     ],
@@ -1124,6 +1130,7 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
         "missing": jobs[-1]["name"],
         "missing-linux-unit": "Test (ubuntu-24.04, Python 3.15, unit-3)",
         "missing-macos-unit": "macOS unit and integration tests",
+        "missing-macos-unit-second": "macOS unit tests",
         "missing-macos-tests": "macOS tests",
         "missing-macos-integration": "macOS apps and CLI end-to-end",
     }

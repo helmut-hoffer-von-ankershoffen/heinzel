@@ -76,8 +76,8 @@ class FixtureConfig:
         raise AssertionError(msg)
 
 
-def setup_chat(current):
-    repo = PersonalSessionRepository(current)
+def setup_chat(current, **clock):
+    repo = PersonalSessionRepository(current, **clock)
     crud = SessionCrud(repo, lambda: SessionCosts(session_max_usd=2, message_max_usd=0.2))
     session = crud.new_chat("new").session_id
     crud.accept(session, MessageRequest(request_id="hello", text="Hello"))
@@ -556,7 +556,7 @@ def prompts(monkeypatch):
     original = _long_turn.run_turn
 
     async def recorded(model, deps, prompt, **kwargs):
-        seen.append(json.loads(prompt))
+        seen.append([json.loads(each) for each in prompt if isinstance(each, str)])
         return await original(model, deps, prompt, **kwargs)
 
     monkeypatch.setattr(_long_turn, "run_turn", recorded)
@@ -604,8 +604,7 @@ def test_the_next_answer_knows_what_a_left_turn_may_already_have_done(expired_ch
         writer.append("interactive.tool", key=f"{turn}-1", turn=turn, data={"tool": "mail:send", "status": "requested"})
     service.abandon(session, "hello")
     asyncio.run(service.answer(session, "later"))
-    note = next(item["text"] for item in prompts[0] if item["role"] == "system")
-    assert "uncertain outcome" in note
+    [note] = [item["text"] for item in prompts[0] if item["role"] == "system" and "uncertain outcome" in item["text"]]
     assert "mail:send" in note
 
 

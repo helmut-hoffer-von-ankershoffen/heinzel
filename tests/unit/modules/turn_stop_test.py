@@ -17,7 +17,7 @@ from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_pace import TurnPace
-from heinzel.modules.heinzel._turn_stop import STOP, StopWatch, TurnWork
+from heinzel.modules.heinzel._turn_stop import STOP, StopWatch, TurnWork, ask_to_stop
 from heinzel.testing._timing import scaled
 from tests.unit.modules.long_turn_test import (  # noqa: F401 - fixtures
     LOOK,
@@ -37,7 +37,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 def told(desk) -> list[dict]:  # noqa: F811
     """The conversation as the newest request gave it to the model."""
     parts = [part for message in desk.sent[-1] for part in message.parts if isinstance(part, UserPromptPart)]
-    return json.loads(str(parts[0].content))
+    return [json.loads(line) for line in str(parts[0].content).split("\n")]
 
 
 @pytest.fixture
@@ -77,9 +77,10 @@ def test_stop_ends_a_thinking_model_at_once_and_the_next_message_works(desk, run
     reply = run("long")
     assert thinking.wait(scaled(5))
     begun = time.monotonic()
-    assert desk.chat.stop(desk.session, "long").stopping
-    assert desk.chat.stop(desk.session, "long").stopping  # a second tap changes nothing
+    said = desk.chat.stop(desk.session, "long")
+    assert said.stopping
     message = reply.result(scaled(5))
+    assert said.answer == desk.chat.stop(desk.session, "long").answer == message  # a second tap changes nothing
     assert time.monotonic() - begun < scaled(2)
     assert (message.status, message.ending) == ("interrupted", "stopped")
     assert message.text.startswith("You stopped this answer.")
@@ -138,7 +139,8 @@ def test_what_was_written_stays(desk, run):  # noqa: F811
     # The next turn hears that this is half a sentence, though no tool was used.
     desk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(recorded, model_name=name)))
     assert run("next", "What turned?").result(scaled(5)).text == "The wind."
-    assert told(desk)[1] == {"role": "assistant", "text": "First, the wind turned", "ended_early": "stopped"}
+    before = [line for line in told(desk) if line["role"] == "assistant"]
+    assert before == [{"role": "assistant", "text": "First, the wind turned", "ended_early": "stopped"}]
 
 
 @pytest.fixture
@@ -319,7 +321,8 @@ def test_an_old_stop_does_not_end_the_answer_that_is_asked_for_again(desk, run, 
     from heinzel.modules.heinzel import _turn_stop
 
     desk.crud.accept(desk.session, MessageRequest(request_id="long", text="Do the long thing"))
-    assert desk.chat.stop(desk.session, "long").stopping  # the turn never began: its access was refused
+    # An hz before `_stop_now.py` only wrote the wish down, and the turn never began: its access was refused.
+    assert ask_to_stop(desk.crud.repository, desk.session, "long", "cli")
     monkeypatch.setattr(_turn_stop, "JUST_BEFORE", 0.0)  # that was a while ago
     thinking = threading.Event()
     hangs(desk, thinking)
@@ -328,8 +331,7 @@ def test_an_old_stop_does_not_end_the_answer_that_is_asked_for_again(desk, run, 
     assert not desk.chat.turn_state(desk.session, "long").stopping
     with pytest.raises(TimeoutError):
         reply.result(1)  # unscaled: longer than two looks for a wish to stop
-    assert desk.chat.stop(desk.session, "long").stopping  # a new one counts
-    assert desk.chat.turn_state(desk.session, "long").stopping
+    assert desk.chat.stop(desk.session, "long").answer.ending == "stopped"  # a new one counts
     assert reply.result(scaled(5)).ending == "stopped"
 
 

@@ -69,6 +69,12 @@ def test_the_runner_clis_install_as_casks_and_never_sign_in(make_kernel):
     assert all(found["system.runner", name].when == "feature" for name in ("claude", "codex"))
 
 
+def test_ripgrep_is_named_but_only_installed_when_somebody_asks_for_it(make_kernel):
+    let = declared(make_kernel(builtins=True))["heinzel", "rg"]
+    assert (let.when, let.needed, let.macos) == ("feature", None, Homebrew("ripgrep"))
+    assert "finds the same" in let.purpose
+
+
 @pytest.mark.parametrize(
     ("situation", "expected"),
     [

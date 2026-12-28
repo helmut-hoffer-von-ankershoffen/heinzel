@@ -16,6 +16,8 @@ COMMAND_FLAGS = _claude_code.COMMAND_FLAGS
 MODEL_FLAG = _claude_code.MODEL_FLAG
 CONTRACT_OPTIONS = _claude_code.CONTRACT_OPTIONS
 LEVEL_MODELS = _claude_code.LEVEL_MODELS
+EFFORT_FLAG = _claude_code.EFFORT_FLAG
+MODELS = _claude_code.MODELS
 command_flags = _claude_code.command_flags
 Denial = _claude_code.Denial
 SubscriptionDeniedError = _claude_code.SubscriptionDeniedError
@@ -27,6 +29,7 @@ remember_contract = _claude_code.remember_contract
 structured_result = _claude_code.structured_result
 require_no_model_override = _claude_code.require_no_model_override
 require_subscription_login = _claude_code.require_subscription_login
+subscription_signed_out = _claude_code.subscription_signed_out
 check_access = _claude_code.check_access
 
 # Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's

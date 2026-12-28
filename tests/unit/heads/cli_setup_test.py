@@ -569,7 +569,13 @@ def test_owners_without_a_step_are_the_modules_that_declare_tools_and_have_none(
 
     owners = prerequisite_owners(kernel, steps(kernel))
 
-    assert [record.qualname for record in owners] == ["system", "system.notify", "system.runner", "tools"]
+    assert [record.qualname for record in owners] == [
+        "heinzel",  # ripgrep, which only makes it faster
+        "system",
+        "system.notify",
+        "system.runner",
+        "tools",
+    ]
 
 
 def test_an_owner_without_a_step_whose_tools_work_says_nothing():

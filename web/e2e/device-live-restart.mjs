@@ -4,6 +4,7 @@
 
 import { createInterface } from "node:readline";
 import { chromium, webkit } from "playwright-core";
+import { appIsOpen } from "./chat-ready.mjs";
 import { visibleSplashCount, waitForDisconnectedSplash } from "./reconnect-observation.mjs";
 import { steady } from "./steady.mjs";
 import { until } from "./until.mjs";
@@ -61,7 +62,7 @@ try {
     note(`401 ${new URL(response.url()).pathname} with the ${which}`);
   });
   const failed = page.getByText(/Sign in again|Open the link/);
-  const ready = page.getByRole("contentinfo");
+  const ready = appIsOpen(page);
   const signedIn = async () =>
     Boolean(await steady(async () => (await ready.count()) > 0 && (await failed.count()) === 0));
   // The page's own session token: a window that outlived `hz ui` drops it once the new daemon refuses it, then reloads.

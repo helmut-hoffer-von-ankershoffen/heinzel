@@ -57,6 +57,7 @@ class ComingEntry(BaseModel):
     )
     start: AwareDatetime = Field(description="When it starts, in your time zone.")
     end: AwareDatetime = Field(description="When it ends; the next midnight for one that lasts all day.")
+    day: str = Field(default="", description="The day it starts, in words: Monday, 07 December.")
     all_day: bool = Field(default=False, description="Whether it lasts all day.")
     title: str = Field(description="Its title.")
     calendar: str = Field(default="", description="The calendar it stands in; empty when there is only one.")
@@ -176,6 +177,7 @@ def _lines(events: list[CalendarWeekEvent], asked: "list[CalendarSource]", span:
             state="over" if each.end <= now else "now" if each.start <= now else "coming",
             start=each.start.astimezone(now.tzinfo),
             end=each.end.astimezone(now.tzinfo),
+            day=f"{each.start.astimezone(now.tzinfo):%A, %d %B}",
             all_day=each.all_day,
             title=_line(each.title) or "(no title)",
             calendar=titles.get(each.calendar_id or "", ""),

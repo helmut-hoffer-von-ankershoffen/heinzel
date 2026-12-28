@@ -1,0 +1,84 @@
+"""The operations about how full a chat is, and about its summary (ADR 0203).
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._chat_room",
+    "heinzel.modules.heinzel._context_models",
+]
+
+import asyncio
+from typing import Annotated
+
+from pydantic import Field
+
+from heinzel import Module
+from heinzel.modules.heinzel._chat_room import LETTERS, ChatRoom
+from heinzel.modules.heinzel._context_models import ChatContext, ChatSummary
+from heinzel.modules.heinzel._session_models import SessionId
+from heinzel.spec._model import BaseModel
+
+Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
+
+
+class SumUpStopped(BaseModel):
+    """What came of a Stop."""
+
+    stopping: bool = Field(description="False: nothing was being summed up any more.")
+
+
+def register_context_operations(module: Module) -> None:
+    """Register what a person asks and does about how full a chat is."""
+    module.service(ChatRoom)
+
+    @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
+    def chat_context(service: ChatRoom, session_id: Identity) -> ChatContext:
+        """Show how full the AI's memory of a chat is, what fills it, and what the next question costs."""
+        return service.context(session_id)
+
+    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
+    def sum_up(service: ChatRoom, session_id: Identity) -> ChatContext:
+        """Sum up the older part of a chat now, so that it takes less room; the messages stay as they are."""
+        return asyncio.run(service.sum_up(session_id))
+
+    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
+    def sum_up_at(
+        service: ChatRoom,
+        session_id: Identity,
+        kb: Annotated[
+            int | None, Field(ge=1, le=1000, description="How long the talk may get, in kB; left out: by itself.")
+        ] = None,
+    ) -> ChatContext:
+        """Choose how long a chat may get before its older part is summed up; it holds from the next answer on."""
+        return service.sum_up_at(session_id, kb)
+
+    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
+    def stop_sum_up(service: ChatRoom, session_id: Identity) -> SumUpStopped:
+        """Stop the summary that is being written; the chat stays as it was."""
+        return SumUpStopped(stopping=service.stop(session_id))
+
+    @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
+    def chat_summary(service: ChatRoom, session_id: Identity) -> ChatSummary:
+        """Show what a Heinzel still knows of the older part of a chat, and what you added to it."""
+        return service.summary(session_id)
+
+    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
+    def add_to_summary(
+        service: ChatRoom,
+        session_id: Identity,
+        text: Annotated[str, Field(min_length=1, max_length=LETTERS, description="What is missing, in one line.")],
+    ) -> ChatSummary:
+        """Add what is missing in a chat's summary; the Heinzel reads it with every question from now on."""
+        return service.add(session_id, text)
+
+    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
+    def take_out_of_summary(
+        service: ChatRoom,
+        session_id: Identity,
+        line_id: Annotated[
+            str, Field(min_length=1, max_length=64, description="The line, as `chat-summary` names it.")
+        ],
+    ) -> ChatSummary:
+        """Take a line of yours out of a chat's summary again."""
+        return service.take_out(session_id, line_id)

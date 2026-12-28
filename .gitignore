@@ -22,6 +22,10 @@ reports/
 node_modules/
 src/heinzel/heads/web/static/
 src/heinzel/modules/system/notify/macos/HeinzelNotifier.app/
+src/heinzel/services/ai/mind/heinzel-mind
+src/heinzel/services/ai/mind/heinzel-mind.version
+src/heinzel/modules/heinzel/hearing/heinzel-hearing
+src/heinzel/modules/heinzel/hearing/heinzel-hearing.version
 web/test-results/
 # The documentation site `make docs-site` builds (ADR 0058).
 site/

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestMenuAction } from "@/about/menu";
 import { createDraftPath } from "@/lib/chatIntent";
 import { config, doctor, expert, noTeam, profile, shell } from "@/test/fixtures";
+import { lookInside } from "@/test/lookInside";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -126,7 +127,7 @@ describe("Shell", () => {
     try {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
       renderAt("/doctor?chat=hz-01ARZ3NDEKTSV4RRFFQ69G5FAV");
-      await waitFor(() => expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true"));
+      expect(await screen.findByRole("button", { name: "Back to the page" })).toBeInTheDocument();
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: initialWidth });
     }
@@ -140,9 +141,9 @@ describe("Shell", () => {
       renderAt("/heinzel");
       const user = userEvent.setup();
       await user.click(await screen.findByRole("tab", { name: "Chat" }));
-      await waitFor(() => expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true"));
+      expect(await screen.findByRole("button", { name: "Back to the page" })).toBeInTheDocument();
       // Only the query changes (`?create=1` on /heinzel): the pathname alone used to decide the tab.
-      await user.click(await screen.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ }));
+      await user.click(await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
       const switcher = await screen.findByRole("dialog", { name: "Your Heinzels" });
       await user.click(within(switcher).getByRole("button", { name: "New Heinzel" }));
       await waitFor(() => expect(screen.getByRole("tab", { name: "Page" })).toHaveAttribute("aria-selected", "true"));
@@ -151,7 +152,7 @@ describe("Shell", () => {
     }
   });
 
-  it("keeps Chat chosen on a phone when it is pressed right after About opens the Heinzel's page", async () => {
+  it("keeps Chat chosen on a phone when it is pressed right after the panel opens the Heinzel's page", async () => {
     mockApi({ ...answers, ...withHelmi });
     const initialWidth = window.innerWidth;
     try {
@@ -159,17 +160,14 @@ describe("Shell", () => {
       renderAt("/doctor");
       const user = userEvent.setup();
       await user.click(await screen.findByRole("tab", { name: "Chat" }));
-      await user.click(await screen.findByRole("button", { name: "More: search, about, tools, check-in" }));
-      await user.click(
-        within(await screen.findByRole("dialog", { name: "More" })).getByRole("button", { name: /^About / }),
-      );
+      await lookInside(/^All about /);
       // The very next press, before anything else settles: the person's choice of Chat wins over the new address.
-      await user.click(screen.getByRole("tab", { name: "Chat" }));
-      await screen.findByRole("heading", { level: 1, name: /, your Heinzel$/ });
+      await user.click(await screen.findByRole("tab", { name: "Chat" }));
+      await screen.findByRole("heading", { level: 1, name: "Helmi", hidden: true });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
-      expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("button", { name: "Back to the page" })).toBeInTheDocument();
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: initialWidth });
     }
@@ -344,7 +342,7 @@ describe("Desktop menu actions", () => {
     expect(screen.queryByRole("complementary", { name: "Chat" })).not.toBeInTheDocument();
     act(() => requestMenuAction("new-chat"));
     const reopened = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(await reopened.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ })).toBeInTheDocument();
+    expect(await reopened.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ })).toBeInTheDocument();
     // Closed, it opens the chat and focuses the composer once it is ready.
     await waitFor(() => expect(reopened.getByLabelText("Message Helmi")).toHaveFocus());
     // There is no general chat to start: New Chat never opens one.
@@ -358,11 +356,11 @@ describe("Desktop menu actions", () => {
       "/api/heinzel/session": { session_id: id, heinzel_id: id, name: "Personal Heinzel", messages: [] },
     });
     renderAt(`/doctor?chat=${id}`);
-    expect(await screen.findByRole("button", { name: /^Personal Heinzel, .+\. Switch Heinzel$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Personal Heinzel.*\. Switch Heinzel$/ })).toBeInTheDocument();
     act(() => requestMenuAction("new-chat"));
     // No Heinzel is listed: the message box that makes the first one takes the cursor.
-    await waitFor(() => expect(screen.getByRole("textbox", { name: /Say what you want done\.$/ })).toHaveFocus());
-    expect(screen.queryByRole("button", { name: /^Personal Heinzel, .+\. Switch Heinzel$/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "What should Helmi do for you?" })).toHaveFocus());
+    expect(screen.queryByRole("button", { name: /^Personal Heinzel.*\. Switch Heinzel$/ })).not.toBeInTheDocument();
     expect(calls.some((request) => request.url.endsWith("/heinzel/new-chat"))).toBe(false);
   });
 
@@ -396,6 +394,12 @@ describe("Desktop menu actions", () => {
 
         act(() => requestMenuAction(action));
         const reopened = screen.getByRole("tabpanel", { name });
+        if (action === "chat" && placement === "below") {
+          // The chat has the whole screen there, without the toolbar: its own way back shows the page again.
+          await user.click(screen.getByRole("button", { name: "Back to the page" }));
+          expect(await screen.findByRole("tab", { name: "Page", selected: true })).toBeInTheDocument();
+          continue;
+        }
         await user.click(screen.getByRole("button", { name: toolbarName, pressed: true }));
         if (placement === "below") {
           expect(reopened).toBeVisible();

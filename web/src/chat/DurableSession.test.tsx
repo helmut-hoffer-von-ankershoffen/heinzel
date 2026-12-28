@@ -13,17 +13,13 @@ import { frame } from "@/test/chat";
 import { dataRights } from "@/test/dataRights";
 import { config, shell } from "@/test/fixtures";
 import { openRecords } from "@/test/heinzelPage";
+import { lookInside } from "@/test/lookInside";
 import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
 const sessionId = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
-/** Search waits in the header's More (ADR 0157); About opens the Heinzel's page. Open one as a person does. */
-async function fromMore(item: "Search" | "What the tools did" | "Five-minute check-in" | RegExp) {
-  fireEvent.click(await screen.findByRole("button", { name: "More: search, about, tools, check-in" }));
-  fireEvent.click(within(await screen.findByRole("dialog", { name: "More" })).getByRole("button", { name: item }));
-}
 const snapshot = {
   session_id: sessionId,
   name: "Personal helper",
@@ -481,7 +477,7 @@ describe("personal conversation links", () => {
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     fireEvent.click(await panel.findByRole("button", { name: "Check proposal outcome without rerunning" }));
     expect(await panel.findByText(/proposal outcome is unknown/i)).toBeInTheDocument();
-    await fromMore("Five-minute check-in");
+    await lookInside("Check in every five minutes");
     expect(panel.getByRole("button", { name: "Propose check-in schedule" })).toBeDisabled();
     expect(calls.some((request) => new URL(request.url).pathname.endsWith("/chat/confirm"))).toBe(false);
     expect(calls.some((request) => new URL(request.url).pathname.endsWith("/heinzel/propose-check-in"))).toBe(false);
@@ -650,7 +646,9 @@ describe("personal conversation links", () => {
     fireEvent.change(await panel.findByLabelText(/^Message /), { target: { value: sentence } });
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     expect(await panel.findByText("Here are the proposed terms.")).toBeInTheDocument();
-    expect(panel.getByText("Subscription usage · cost unknown")).toBeInTheDocument();
+    // A plan pays, so there is no word of money, and hz knows nothing else about this answer.
+    expect(panel.queryByText(/cost|worth|plan covers/i, { selector: "[data-cost]" })).toBeNull();
+    expect(panel.queryByText("About this answer")).toBeNull();
     await openRecords();
     expect(await screen.findByText(/Contract v1: proposed/)).toBeInTheDocument();
     expect(screen.getByText("Keep notes current.")).toBeInTheDocument();
@@ -736,7 +734,7 @@ describe("personal conversation links", () => {
     });
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     const log = within(await panel.findByRole("region", { name: "What the tools did" }));
     fireEvent.click(await log.findByText("Without an answer on this page · 1 events"));
     expect(log.getByText("example:read · completed")).toBeVisible();
@@ -782,11 +780,12 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const answer = (await screen.findByText("A recorded answer")).closest<HTMLElement>("[data-message-speaker]");
     if (!answer) throw new Error("Missing answer");
-    const attached = within(answer).getByText(/Tool activity for this reply/);
+    fireEvent.click(within(answer).getByText("About this answer"));
+    const attached = await within(answer).findByText(/Tool activity for this reply/);
     fireEvent.click(attached);
     expect(within(answer).getByText("example:matching · denied")).toBeVisible();
     expect(within(answer).queryByText(/example:other/)).not.toBeInTheDocument();
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     const log = within(await screen.findByRole("region", { name: "What the tools did" }));
     expect(log.getByText(/^The latest 20 entries .+ Earlier ones may be missing\.$/)).toBeInTheDocument();
     // The newest turn first, each named by its answer.
@@ -828,29 +827,29 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const user = userEvent.setup();
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    const row = (await panel.findByText("3 steps · 3:12")).closest("[data-message-speaker]");
+    const row = (await panel.findByText("About this answer")).closest("[data-message-speaker]");
     let below = "";
     for (let next = row?.nextElementSibling; next; next = next.nextElementSibling) below += next.textContent;
     expect(below).toBe("");
     expect(panel.queryByText(/tool activity|check-in|What the tools did/i)).toBeNull();
     // The check-in opens where a running one stands, and goes again.
-    await fromMore("Five-minute check-in");
+    await lookInside("Check in every five minutes");
     const card = panel.getByRole("region", { name: "Five-minute check-in" });
     expect(card).toHaveFocus();
     expect(within(card).getByRole("button", { name: "Propose check-in schedule" })).toBeEnabled();
     await expectAccessible(document.body);
     await user.click(within(card).getByRole("button", { name: "Close the check-in" }));
     expect(panel.queryByRole("region", { name: "Five-minute check-in" })).toBeNull();
-    expect(panel.getByRole("button", { name: /^More: / })).toHaveFocus();
+    expect(panel.getByRole("button", { name: "Look inside" })).toHaveFocus();
     // The log lies over the chat; Escape gives the focus back.
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     expect(panel.getByRole("region", { name: "What the tools did" })).toHaveFocus();
     await expectAccessible(document.body);
     await user.keyboard("{Escape}");
     expect(panel.queryByRole("region", { name: "What the tools did" })).toBeNull();
-    await waitFor(() => expect(panel.getByRole("button", { name: /^More: / })).toHaveFocus());
+    await waitFor(() => expect(panel.getByRole("button", { name: "Look inside" })).toHaveFocus());
     // Tab never goes on behind it.
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     await user.tab({ shift: true });
     expect(panel.queryByRole("region", { name: "What the tools did" })).toBeNull();
   });
@@ -865,7 +864,7 @@ describe("personal conversation links", () => {
     const card = within(await screen.findByRole("region", { name: "Five-minute check-in" }));
     expect(card.getByText(status)).toBeInTheDocument();
     expect(card.queryByRole("button", { name: "Close the check-in" })).toBeNull();
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     expect(await screen.findByText("No tool was used in this chat yet.")).toBeInTheDocument();
   });
 
@@ -880,7 +879,7 @@ describe("personal conversation links", () => {
     });
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     expect(await panel.findByText("What the tools did could not be read.")).toBeInTheDocument();
     expect(panel.queryByText(/private:read/)).not.toBeInTheDocument();
   });
@@ -905,8 +904,9 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const answer = (await screen.findByText("Recorded answer")).closest<HTMLElement>("[data-message-speaker]");
     if (!answer) throw new Error("Missing answer");
+    fireEvent.click(await within(answer).findByText("About this answer"));
     expect(await within(answer).findByText("Approved read: first recorded result.")).toBeInTheDocument();
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     expect(screen.getByText(/Read without a visible reply: same exact result/)).toBeInTheDocument();
     expect(screen.getByText(/not event deduplication or complete history/)).toBeInTheDocument();
     expect(screen.queryByText(/private-fingerprint/)).not.toBeInTheDocument();
@@ -922,7 +922,7 @@ describe("personal conversation links", () => {
       },
     });
     renderAt(`/heinzel?chat=${sessionId}`);
-    await fromMore("What the tools did");
+    await lookInside("Everything it did here");
     expect(await screen.findByText("Input comparison history is unavailable.")).toBeInTheDocument();
     expect(screen.queryByText(/first recorded result/)).not.toBeInTheDocument();
   });
@@ -1646,7 +1646,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     fireEvent.click(await panel.findByRole("button", { name: "Review activation in chat" }));
-    fireEvent.click(await panel.findByRole("button", { name: "Don’t" }));
+    fireEvent.click(await panel.findByRole("button", { name: "Not now" }));
     fireEvent.click(await panel.findByRole("button", { name: "Review activation in chat" }));
     expect(await panel.findByRole("heading", { name: "Review this schedule change" })).toBeInTheDocument();
     const proposalCalls = calls.filter((request) =>
@@ -1981,8 +1981,9 @@ it("shows recorded activity and stored drafts without exposing tool bodies or in
   expect(screen.getByText("Waiting for approval", { exact: false })).toBeInTheDocument();
   expect(screen.getByText("Draft: A draft")).toBeInTheDocument();
   expect(screen.getByText("Approval for this durable action is not available here yet.")).toBeInTheDocument();
-  // The look is edited on the Heinzel's page, with the look editor of Meet your first Heinzelmännchen.
-  fireEvent.click(await screen.findByRole("radio", { name: /^Accessories/ }));
+  // The look is edited on the Heinzel's page, at its picture.
+  fireEvent.click(await screen.findByRole("button", { name: /^Change .+ look$/ }));
+  fireEvent.click(await screen.findByRole("radio", { name: /^Extras/ }));
   expect(screen.getByRole("checkbox", { name: "Scarf" })).toBeChecked();
 });
 
@@ -2001,7 +2002,7 @@ it("shows the Heinzel's chosen look in the header and before its replies, not be
   });
   const { container } = renderAt(`/?chat=${sessionId}`);
   // The face in the header sits in the switcher button, which carries the name.
-  const face = await screen.findByRole("button", { name: /^Personal helper, .+\. Switch Heinzel$/ });
+  const face = await screen.findByRole("button", { name: /^Personal helper.*\. Switch Heinzel$/ });
   const header = face.querySelector('svg[data-view="bust"]') as SVGElement;
   expect(header).not.toBeNull();
   expect(header.querySelector('[fill="#1E88E5"]')).not.toBeNull();
@@ -2013,7 +2014,7 @@ it("shows the Heinzel's chosen look in the header and before its replies, not be
   expect(reply).not.toHaveTextContent("assistant");
   const own = screen.getByText("Hello").closest("[data-message-speaker]") as HTMLElement;
   expect(own).toHaveAttribute("data-message-speaker", "you");
-  expect(own.querySelector("svg")).toBeNull();
+  expect(own.querySelector("svg[data-view]")).toBeNull(); // no face; the sign on the button below them is none
   await expectAccessible(container);
 });
 
@@ -2048,7 +2049,7 @@ it("reads as a chat: formatted replies, the sent message at once, and the Heinze
   });
   renderAt(`/?chat=${sessionId}`);
   // An empty conversation greets with the figure instead of a blank pane.
-  expect(await screen.findByText("Say hello to Bruno.")).toBeInTheDocument();
+  expect(await screen.findByText("What can I do for you?")).toBeInTheDocument();
   const composer = screen.getByLabelText(/^Message /);
   fireEvent.change(composer, { target: { value: "What now?" } });
   // Shift+Enter is a new line; Enter sends, as in every chat of the app.
@@ -2062,7 +2063,7 @@ it("reads as a chat: formatted replies, the sent message at once, and the Heinze
   const sent = screen.getByText("What now?").closest("[data-message-speaker]") as HTMLElement;
   expect(sent).toHaveAttribute("data-message-speaker", "you");
   expect(sent).toHaveTextContent("What now?");
-  expect(screen.queryByText("Say hello to Bruno.")).not.toBeInTheDocument();
+  expect(screen.queryByText("What can I do for you?")).not.toBeInTheDocument();
   await waitFor(() => expect(answer).not.toBeNull());
   await act(async () => answer?.(null));
   const reply = (await screen.findByText("the plan")).closest("[data-message-speaker]") as HTMLElement;
@@ -2145,16 +2146,14 @@ it("shows the reply as the Heinzel writes it, then only the final message from t
   fireEvent.keyDown(composer, { key: "Enter" });
   // The partial reply grows in a Heinzel bubble above the line; it is busy, not a live region.
   const partial = (await screen.findByText("Hello from")).closest("[data-streaming]") as HTMLElement;
-  const diagnosticsTrigger = screen.getByRole("button", { name: "Chat diagnostics" });
-  fireEvent.click(diagnosticsTrigger);
+  await lookInside("For programmers");
   expect(await screen.findByText("Preparation: 12 ms")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Internal/ }));
   expect(screen.getByText("doctor")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Back to chat diagnostics" }));
-  screen.getByRole("button", { name: "Close chat diagnostics" }).focus();
-  await userEvent.keyboard("{Enter}");
-  expect(screen.queryByRole("complementary", { name: "Chat diagnostics" })).not.toBeInTheDocument();
-  expect(diagnosticsTrigger).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Look inside" }));
+  expect(screen.queryByRole("region", { name: "Chat diagnostics" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Look inside" })).toHaveFocus();
   expect(partial).toHaveAttribute("data-message-speaker", "heinzel");
   expect(partial).toHaveAttribute("aria-busy", "true");
   expect(partial.closest("[aria-live]")).toBeNull();
@@ -2483,8 +2482,10 @@ it("holds source review while the reply is unsettled", async () => {
   await openRecords();
   fireEvent.change(await screen.findByLabelText("Read operation"), { target: { value: "calendar.events" } });
   expect(screen.getByRole("button", { name: "Prepare review" })).toBeEnabled();
-  fireEvent.change(screen.getByLabelText(/^Message /), { target: { value: "Suggest an interval" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  const box = screen.getByLabelText(/^Message /);
+  fireEvent.change(box, { target: { value: "Suggest an interval" } });
+  // The page has a box of its own: this is the chat's Send.
+  fireEvent.click(within(box.closest("form") as HTMLElement).getByRole("button", { name: "Send" }));
   await waitFor(() => expect(answerStarted).toBe(true));
   displayed = {
     ...snapshot,
@@ -2531,7 +2532,7 @@ it("opens and highlights a search match beyond the loaded conversation page", as
   renderAt(`/heinzel?chat=${sessionId}`);
   const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
   await panel.findByText("Hello");
-  await fromMore("Search");
+  await lookInside("Search this chat");
   const search = within(panel.getByRole("search", { name: "Search Heinzel chats" }));
   fireEvent.change(search.getByLabelText("Search messages"), { target: { value: "matching" } });
   fireEvent.click(search.getByRole("button", { name: "Search" }));
@@ -2578,13 +2579,13 @@ it("focuses a jumped-to message once per jump, returns focus to More on Escape",
   );
   const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
   await panel.findByText("Hello");
-  const more = panel.getByRole("button", { name: "More: search, about, tools, check-in" });
-  await fromMore("Search");
+  const more = panel.getByRole("button", { name: "Look inside" });
+  await lookInside("Search this chat");
   fireEvent.keyDown(panel.getByLabelText("Search messages"), { key: "Escape" });
   expect(panel.queryByRole("search")).not.toBeInTheDocument();
   expect(more).toHaveFocus();
   const jump = async () => {
-    await fromMore("Search");
+    await lookInside("Search this chat");
     fireEvent.change(panel.getByLabelText("Search messages"), { target: { value: "matching" } });
     fireEvent.click(panel.getByRole("button", { name: "Search" }));
     fireEvent.click(await panel.findByRole("button", { name: /Old matching message/ }));
@@ -2641,7 +2642,7 @@ it("opens an owner-search match in its exact helper without confirming any actio
   );
   const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
   await panel.findByText("Hello");
-  await fromMore("Search");
+  await lookInside("Search this chat");
   const search = within(panel.getByRole("search", { name: "Search Heinzel chats" }));
   fireEvent.click(search.getByRole("radio", { name: "All Heinzels" }));
   fireEvent.change(search.getByLabelText("Search messages"), { target: { value: "match" } });
@@ -2667,20 +2668,16 @@ it("opens an owner-search match in its exact helper without confirming any actio
   ]);
 });
 
-it("keeps search closed until More asks for it and ignores cursor text in the browser URL", async () => {
+it("keeps search closed until the side panel asks for it and ignores cursor text in the browser URL", async () => {
   const { calls } = mockApi({ ...shell, "/api/heinzel/session": () => snapshot });
   renderAt(`/heinzel?chat=${sessionId}&history=unexpected-cursor`);
   const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
   await panel.findByText("Hello");
   expect(panel.queryByRole("search")).not.toBeInTheDocument();
-  // Search waits in More; choosing it again closes it.
-  const more = panel.getByRole("button", { name: "More: search, about, tools, check-in" });
-  expect(more).toHaveAttribute("title", "More");
+  const more = panel.getByRole("button", { name: "Look inside" });
   expect(more).toHaveAttribute("aria-expanded", "false");
-  await fromMore("Search");
+  await lookInside("Search this chat");
   expect(await panel.findByRole("search", { name: "Search Heinzel chats" })).toBeInTheDocument();
-  await fromMore("Search");
-  expect(panel.queryByRole("search")).not.toBeInTheDocument();
   expect(
     calls.some((request) => {
       const url = new URL(request.url);
@@ -2704,7 +2701,7 @@ it.each(["contract-chat", "schedule-chat", "notification-chat", "connected-chat"
     );
     await waitFor(() => expect(router.state.location.pathname).toBe(`/heinzel/${sessionId}`));
     expect(new URLSearchParams(router.state.location.search).get(key)).toBe("0123456789abcdef");
-    expect(await screen.findByRole("heading", { name: "Personal helper, your Heinzel", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Personal helper", level: 1 })).toBeInTheDocument();
     expect(within(screen.getByRole("complementary", { name: "Chat" })).getByLabelText(/^Message /)).toBeVisible();
   },
 );
@@ -2734,7 +2731,7 @@ it("offers no composer for a retired Heinzel, only the way to its page", async (
     </Providers>,
   );
   const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
-  expect(await chat.findByText("Retired · Restore it on its page")).toBeInTheDocument();
+  expect(await chat.findByText("Retired · Bring it back on its page")).toBeInTheDocument();
   expect(chat.queryByLabelText(/^Message /)).not.toBeInTheDocument();
   fireEvent.click(chat.getByRole("button", { name: "Open Personal helper's page" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/heinzel/${sessionId}`));
@@ -2785,7 +2782,7 @@ it("discards previous authority diagnostics and ignores late stream measurements
   fireEvent.change(composer, { target: { value: "Hi" } });
   fireEvent.keyDown(composer, { key: "Enter" });
   await waitFor(() => expect(channel).toBeDefined());
-  fireEvent.click(screen.getByRole("button", { name: "Chat diagnostics" }));
+  await lookInside("For programmers");
   expect(await screen.findByText("Preparation: 813 ms")).toBeInTheDocument();
   expect(screen.getByText("private-server")).toBeInTheDocument();
   act(() => {
@@ -2797,7 +2794,7 @@ it("discards previous authority diagnostics and ignores late stream measurements
     channel?.enqueue(encoder.encode(diagnostic(913)));
     channel?.close();
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Chat diagnostics" }));
+  await lookInside("For programmers");
   expect(await screen.findByText(/Send a message to measure a turn/)).toBeInTheDocument();
   expect(screen.queryByText("Preparation: 913 ms")).not.toBeInTheDocument();
   expect(screen.queryByText("private-server")).not.toBeInTheDocument();

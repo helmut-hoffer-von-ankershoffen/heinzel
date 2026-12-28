@@ -22,7 +22,7 @@ def fg(monkeypatch):
     ("job", "suite"),
     [
         ("apps and CLI", "cli"),
-        *[("web", f"web-{n}") for n in (1, 3)],
+        *[("web", f"web-{n}") for n in (1, 3, 5, 6)],
         *[("supervised and web", suite) for suite in ("supervised", "web-2", "web-4")],
     ],
 )
@@ -76,6 +76,7 @@ def test_recovery_inventory_uses_authenticated_attempt_two_api(fg, defect):
     [
         "macOS tests",
         "macOS unit and integration tests",
+        "macOS unit tests",
         "macOS web end-to-end",
         "macOS supervised and web end-to-end",
     ],
@@ -244,11 +245,13 @@ def test_capacity_proof_refuses_unproven_recovery(fg, monkeypatch, defect, name)
 
 
 def test_a_recovered_mac_test_job_must_have_run_every_level(fg):
-    tests, units = fg._RECOVERY_STEPS["macOS tests"], fg._RECOVERY_STEPS["macOS unit and integration tests"]
+    names = ("macOS tests", "macOS unit and integration tests", "macOS unit tests")
+    tests, units, second = (fg._RECOVERY_STEPS[name] for name in names)
     for steps, starts in (
         (tests, ("Integration tests, sessions 1 and 3", "Tests that only exercise macOS behaviour")),
-        (units, ("Unit tests", "Integration tests, sessions 2 and 4")),
+        (units, ("Unit tests, first half", "Integration tests, sessions 2 and 4")),
+        (second, ("Unit tests, second half",)),
     ):
         assert all(any(step.startswith(start) for step in steps) for start in starts), starts
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert all(f"- name: {step}\n" in workflow for step in tests | units)
+    assert all(f"- name: {step}\n" in workflow for step in tests | units | second)

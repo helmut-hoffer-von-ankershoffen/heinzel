@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { appTakesInput, openAppWithSetupClosed, openDetails } from "./chat-ready.mjs";
+import { appTakesInput, openAppWithSetupClosed, openDetails, toChat } from "./chat-ready.mjs";
 
 const url = new URL(process.argv[2]);
 const token = /(?:^#|&)token=([^&]+)/.exec(url.hash)?.[1] ?? "";
@@ -39,18 +39,20 @@ try {
   await checkHeader(false);
   await openDetails(page);
   await message.fill("Make the hat blue, keep my other preferences");
-  await page.getByRole("button", { name: "Send" }).click();
-  // The Heinzel's page: the look editor of Meet your first Heinzelmännchen, and the chat's suggestion with Use it.
-  const editor = page.getByRole("region", { name: "Look and name" });
-  const suggestion = editor.getByText(/^Suggested in chat: /);
-  await suggestion.waitFor({ timeout: 30000 });
-  const hat = () =>
-    editor.getByRole("radiogroup", { name: "Hat" }).getByRole("radio", { checked: true }).getAttribute("aria-label");
+  await message.locator("xpath=ancestor::form").getByRole("button", { name: "Send" }).click();
+  // The Heinzel's page: the look editor of Meet your first Heinzelmännchen, and the chat's suggestion with Take it.
+  const editor = page.locator("main");
+  await editor.getByText(/ suggests to be .+, and to look like this\.$/).waitFor({ timeout: 30000 });
+  const hat = async () => {
+    const hats = editor.getByRole("radiogroup", { name: "Hat", exact: true });
+    if (!(await hats.isVisible())) await editor.getByRole("button", { name: /^Change .+ look$/ }).click();
+    return await hats.locator('button[role="radio"][aria-checked="true"][title]').getAttribute("aria-label");
+  };
   assert.equal(await hat(), "Green");
   const saved = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/heinzel/profile" && response.request().method() === "POST",
   );
-  await editor.getByRole("button", { name: "Use it" }).click();
+  await editor.getByRole("button", { name: "Take it" }).click();
   assert.equal((await saved).status(), 200);
   await editor.getByRole("button", { name: "Undo" }).waitFor();
   assert.equal(await hat(), "Blue");
@@ -64,8 +66,11 @@ try {
     await about;
     await route.continue();
   };
+  // Left first: the page still on screen would take the one hold with a request of its own.
+  const here = page.url();
+  await page.goto("about:blank");
   await page.route("**/api/org/show", held, { times: 1 });
-  await page.reload();
+  await page.goto(here);
   await appTakesInput(page);
   await message.or(chatTab).first().waitFor({ timeout: 30000 });
   if (!(await message.isVisible())) await chatTab.click();
@@ -85,11 +90,11 @@ try {
   const box = await header.boundingBox();
   assert.ok(box && box.width > 16 && box.x >= 0 && box.x + box.width <= 375);
   // Phone, Chat tab on /heinzel: creating a Heinzel from the chat switcher changes only the query, and still shows
-  // the draft on the Page tab.
+  // the box for the new one on the Page tab.
   const plain = new URL(url.href);
   plain.searchParams.delete("chat");
   await openAppWithSetupClosed(page, plain);
-  await chatTab.click();
+  await toChat(page);
   await page
     .getByRole("complementary", { name: "Chat" })
     .getByRole("button", { name: /\. Switch Heinzel$/ })
@@ -97,7 +102,7 @@ try {
   await page.getByRole("dialog", { name: "Your Heinzels" }).getByRole("button", { name: "New Heinzel" }).click();
   await page.waitForURL((next) => next.searchParams.get("create") === "1", { timeout: 10000 });
   const pageTab = page.getByRole("tab", { name: "Page", exact: true });
-  const draft = page.getByText("Your new Heinzel", { exact: true });
+  const draft = page.getByRole("textbox", { name: /^What should .+ do for you\?$/ });
   await draft.waitFor({ timeout: 10000 });
   const draftInView = async () => {
     const at = await draft.boundingBox();
@@ -106,8 +111,8 @@ try {
   const until = Date.now() + 10000;
   while (Date.now() < until && !((await pageTab.getAttribute("aria-selected")) === "true" && (await draftInView())))
     await page.waitForTimeout(200);
-  assert.equal(await pageTab.getAttribute("aria-selected"), "true", "the draft opens the Page tab");
-  assert.ok(await draftInView(), "the draft is in view");
+  assert.equal(await pageTab.getAttribute("aria-selected"), "true", "the box opens the Page tab");
+  assert.ok(await draftInView(), "the box is in view");
   assert.equal(new URL(page.url()).pathname, "/heinzel");
   console.log(JSON.stringify({ completed: true }));
 } catch (error) {

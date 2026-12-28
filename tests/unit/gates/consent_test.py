@@ -34,6 +34,7 @@ from heinzel.modules.heinzel import (
     _model_grants,
     _session_operations,
     _session_repository,
+    _taken_up,
     _user_chat,
 )
 from heinzel.modules.heinzel import _connected_read_set_approvals as _connected_sets
@@ -1209,6 +1210,18 @@ def ask_chat_answer(evidence, _world):
     return "passed"
 
 
+def ask_answer_without_a_page(evidence, _world):
+    """Whether hz itself may begin this answer: for its owner, and for what an app of theirs has sent."""
+    said = {"message_id": evidence["named"], "origin": evidence["origin"]}
+    events = [event("message.accepted", "message-m1", 1, said)] * evidence["times"]
+    repository = SimpleNamespace(
+        control_read=lambda _: SimpleNamespace(events=events), principal_id=evidence["whose"].id
+    )
+    waiting = _taken_up.TakenUp(None, SimpleNamespace(repository=repository), signed_in(evidence["who"]))
+    inner(_taken_up.TakenUp._answer, "verify", self=waiting, session="s", request="m1")()
+    return "passed"
+
+
 def ask_contract(evidence, world):
     review = SimpleNamespace(
         current=lambda *_: SimpleNamespace(model_dump=lambda **_named: evidence["now"]), accept=lambda *_: "accepted"
@@ -1289,6 +1302,25 @@ INSIDE = [
             "a call that may only read": (("who",), identity("self-chat", permissions=("private:read",))),
             "a message typed elsewhere": (("origin",), "web-session"),
             "no such message": (("message",), "m2"),
+            "the message is there twice": (("times",), 2),
+            "nothing was accepted": (("times",), 0),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(_taken_up.TakenUp._answer, "verify"),
+        ask=ask_answer_without_a_page,
+        good=lambda: Case(who=identity("daemon"), origin="web-device", times=1, named="m1", whose=OWNER),
+        parts=[("origin",), ("named",)],
+        also={
+            "nobody": (("who",), HeinzelError("no")),
+            "a person": (("who",), identity("web-session")),
+            "an agent": (("who",), identity("mcp-stdio")),
+            "another account": (("who",), identity("daemon", OTHER)),
+            "a call that may only read": (("who",), identity("daemon", permissions=("private:read",))),
+            "somebody else's chats": (("whose",), OTHER),
+            "an agent wrote it": (("origin",), "mcp-stdio"),
+            "a schedule wrote it": (("origin",), "daemon"),
             "the message is there twice": (("times",), 2),
             "nothing was accepted": (("times",), 0),
         },

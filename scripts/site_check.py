@@ -435,6 +435,7 @@ def house_without_help(browser: "Browser", base: str) -> None:
     """Without JavaScript every word is there; with reduced motion the drawing stands still, numbered, and answers."""
     context = browser.new_context(java_script_enabled=False, viewport={"width": PHONE_WIDTH, "height": 844})
     page = context.new_page()
+    offline(page, base)  # a badge host that hangs would hold up the front page
     page.goto(base)
     rooms = page.locator(".hz-plan:visible a[data-room]")
     require(rooms.count() > 0, "The drawing must show without JS")
@@ -442,6 +443,7 @@ def house_without_help(browser: "Browser", base: str) -> None:
     context.close()
     context = browser.new_context(reduced_motion="reduce", viewport={"width": 1440, "height": 960})
     page = context.new_page()
+    offline(page, base)  # a badge host that hangs would hold up the front page
     page.goto(base)
     page.locator(".hz-house[data-live]").scroll_into_view_if_needed()
     moving = "() => document.getAnimations().filter(a => a.effect.target.closest('.hz-house')).length"

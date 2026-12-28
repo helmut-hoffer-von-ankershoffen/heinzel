@@ -33,7 +33,7 @@ def worker(root, browser, channel):
     sys.modules["hatchling.builders.hooks.plugin.interface"] = interface
     hatch = load(REPO / "hatch_build.py")
     hatch._web = lambda: web
-    hatch._script = lambda _: types.SimpleNamespace(APP=root / "absent", current=lambda: True)
+    hatch._script = lambda _: types.SimpleNamespace(APP=root / "absent", current=lambda: True, HELPERS=())
     web.ROOT = root
     ready, active = root / "complete.html", root / "building"
     web.current = lambda *_: ready.is_file()

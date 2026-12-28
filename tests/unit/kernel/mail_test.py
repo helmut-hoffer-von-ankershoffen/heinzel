@@ -66,6 +66,7 @@ def test_headers_differing_only_in_case_are_joined_in_order():
             MailQuery(sender="meet.example", subject="Meeting summary", label="INBOX"),
         ),
         ('label:"Team mail"  subject:digest', MailQuery(subject="digest", label="Team mail")),
+        ("in:Sent subject:digest", MailQuery(subject="digest", sent=True)),
     ],
 )
 def test_queries_parse(query, expected):
@@ -83,6 +84,7 @@ def test_queries_parse(query, expected):
         ('subject:a"b', "must be terms like"),
         ("from:a.example from:b.example", "sets `from:` twice"),
         ('subject:"  "', "gives `subject:` no value"),
+        ("in:inbox", "must be `in:sent`"),
     ],
 )
 def test_malformed_queries_say_what_works(query, problem):
@@ -117,6 +119,12 @@ def message(sender: str | None, subject: str = "x", labels: tuple[str, ...] = ()
 )
 def test_matches(query, sender, subject, labels, expected):
     assert MailQuery.parse(query).matches(message(sender, subject, labels)) is expected
+
+
+@pytest.mark.parametrize(("sent", "expected"), [(True, True), (False, False), (None, False)])
+def test_only_what_the_service_itself_marks_as_sent_is_sent(sent, expected):
+    held = message("ada@example.com", labels=("Sent",)).model_copy(update={"sent": sent})
+    assert MailQuery.parse("in:sent").matches(held) is expected
 
 
 def test_a_query_built_directly_is_normalised_like_a_parsed_one():

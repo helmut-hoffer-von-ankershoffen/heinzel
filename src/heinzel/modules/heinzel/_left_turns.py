@@ -22,28 +22,63 @@ from heinzel.modules.heinzel._unanswered import never_answered
 
 HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
 """Where a person speaks for themselves; only from there a turn is set aside."""
-# These only ever read; running one again changes nothing.
-_READS = frozenset({"text.word_count", "hz.read", "connected_read", "connected_read_set", "unavailable"})
+# hz's own typed tools that only read, as a record names them; every other tool says it of itself.
+_READS = frozenset(
+    {
+        "agent:current",
+        "connected_read",
+        "connected_read_set",
+        "heinzel:list",
+        "heinzel:read",
+        "hz.read",
+        "job:list",
+        "message:list",
+        "note:read",
+        "note:search",
+        "playbook:list",
+        "playbook:preview",
+        "profile:current",
+        "schedule:current",
+        "source-set:current",
+        "source:current",
+        "tag:list",
+        "text.word_count",
+        "transcript:read",
+        "transcript:search",
+        "transcript:timeline",
+        "unavailable",
+    }
+)
 
 
 def tools_called(events: Iterable[SessionEvent], turn: str) -> list[str]:
-    """The tools a turn had asked for, one name for each call, without those that only read."""
+    """The tools a turn had asked for, one name for each call, without those that only read.
+
+    A tool says of itself whether it only reads, and the record of the call keeps that (`looks`).
+    """
+    own = [event for event in events if event.turn == turn]
+    looks = {_call(event) for event in own if event.data.get("looks") is True}
     names: list[str] = []
-    for event in events:
+    for event in own:
         name = event.data.get("tool")
         asked = "requested" if event.kind == "interactive.tool" else "completed"
         if (
-            event.turn == turn
-            and event.kind in {"interactive.tool", "interactive.skill-tool"}
+            event.kind in {"interactive.tool", "interactive.skill-tool"}
             and event.data.get("status") == asked
             and isinstance(name, str)
             and name not in _READS
+            and _call(event) not in looks
         ):
             names.append(name)
     return names
 
 
-def heard(event: SessionEvent, events: list[SessionEvent]) -> str:
+def _call(event: SessionEvent) -> str:
+    """Which call of its turn this event is about: its key without what became of the call."""
+    return (event.key or "").rpartition("-")[0]
+
+
+def heard(event: SessionEvent, events: Iterable[SessionEvent]) -> str:
     """What the next turn is told about one that was left: whether it ran, and what it may already have done."""
     if event.data.get("withdrawn") is True:
         return "The prior message was left unanswered by the person; nothing was done for it."

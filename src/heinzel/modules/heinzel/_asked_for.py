@@ -9,10 +9,17 @@ asks for no change.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._one_day",
+    "heinzel.modules.heinzel._task_times",
+]
+
 import re
 from typing import Final
 
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
+from heinzel.modules.heinzel._one_day import apart
+from heinzel.modules.heinzel._task_times import timeless
 
 _BEFORE: Final = r"\b(?:at|it|um|auf)\s+"
 _AFTER: Final = (
@@ -80,6 +87,10 @@ def _wished(clause: str) -> bool:
     return not _NO.search(clause)
 
 
+split, wished = _split, _wished
+"""The same for the files beside this one: one rule for a wish."""
+
+
 def _named(message: str) -> set[str]:
     """Every clock time that stands in the message, but for what it says no to: “not at 7 but at 8” names 8."""
     message = " | ".join(filter(_wished, _split(_LEFT_OUT.sub(" | ", message))))
@@ -91,7 +102,7 @@ def _named(message: str) -> set[str]:
 
 
 def _times(message: str, old: JobWhen, new: JobWhen) -> bool:
-    if old.days != new.days or new.every_minutes is not None or not new.times:
+    if apart(old) != apart(new) or old.days != new.days or new.every_minutes is not None or not new.times:
         return False
     named = _named(message)
     added, gone = set(new.times) - set(old.times), set(old.times) - set(new.times)
@@ -101,4 +112,5 @@ def _times(message: str, old: JobWhen, new: JobWhen) -> bool:
 
 def asks_for(message: str, old: HeinzelJob, new: HeinzelJob) -> bool:
     """Whether only clock times differ between two states of a job, and the message names each of them."""
-    return old.model_copy(update={"when": new.when}) == new and _times(message, old.when, new.when)
+    moved = old.model_copy(update={"when": new.when})  # a task that named the old time names none after it
+    return new in (moved, timeless(moved, old.when)) and _times(message, old.when, new.when)

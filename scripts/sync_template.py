@@ -233,9 +233,10 @@ def makefile() -> str:
     text = _without_desktop_recipes(text)
     # Heinzel Notifier, the core's macOS notifier app (ADR 0043): plugins have none.
     # Likewise the macOS-specific tests: the notifier, launchd service and Finder code are the core's.
-    text = re.sub(r"(?m)^(\.PHONY:.*?) notifier\b", r"\1", text)
+    # And its small programs for the Mac (ADR 0230).
+    text = re.sub(r"(?m)^(\.PHONY:.*?) notifier mac-helpers\b", r"\1", text)
     text = re.sub(
-        r"\n(?:notifier|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
+        r"\n(?:notifier|mac-helpers|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
         r":.*?\n(?:\t.*\n)+",
         "\n",
         text,
@@ -538,12 +539,7 @@ def ci_workflow() -> str:
     )
     text = text.replace("- name: Check the wheel ships the changelog", "- name: Check the wheel ships the package")
     # The web head's app (ADR 0039) and ATTRIBUTIONS.md, the notices of what it bundles: plugins have neither.
-    text = re.sub(
-        r"\n(?:      - if: needs\.changes\.outputs\.full_ci == 'true'\n        run:|      - run:) "
-        r"make test-web[^\n]*",
-        "",
-        text,
-    )
+    text = re.sub(r"\n  web-tests:\n.*?(?=\n  [a-z-]+:)", "", text, flags=re.DOTALL)
     text = _without_core_node_selection(_without_core_browser_setup(text))
     text = re.sub(r"\n      - run: make managed-backend-[^\n]*(?:\n        if: [^\n]*)?", "", text)
     # Only the core daemon uses the host's user service manager; plugins ship no such probe.
@@ -559,7 +555,7 @@ def ci_workflow() -> str:
     text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n").replace(
         "e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}", "e2e-screenshots-${{ matrix.os }}"
     )
-    # The five Mac jobs (the Notifier of ADR 0043 among them) are the core's.
+    # The six Mac jobs (the Notifier of ADR 0043 among them) are the core's.
     text = re.sub(r"\n  macos-tests:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
     # The Electron window and its native runtime are core-only; plugins carry no desktop app.
     text = re.sub(r"\n  electron:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
@@ -573,7 +569,8 @@ def ci_workflow() -> str:
     # Core supervised/browser partitions do not exist in plugins: keep one complete E2E job per OS.
     text = text.replace("End-to-end ${{ matrix.suite }} (", "End-to-end (")
     text = re.sub(
-        r"(?m)^        # Core E2E lanes:[^\n]*\n        suite: \[cli, supervised, web-1, web-2, web-3, web-4\]\n"
+        r"(?m)^        # Core E2E lanes:[^\n]*\n"
+        r"        suite: \[cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6\]\n"
         r"|^        env:\n          # Create the CLI test venv[^\n]*\n          UV_PYTHON_PREFERENCE: [^\n]*\n",
         "",
         text,
@@ -596,7 +593,9 @@ def ci_workflow() -> str:
     text = re.sub(r"\n      - name: Unpack Heinzel Notifier into the package\n[^\n]*\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships Heinzel Notifier\n[^\n]*\n[^\n]*", "", text)
     text = text.replace(
-        ", macos-tests, macos-units, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build]", ", build]"
+        ", macos-tests, macos-units, macos-units-second, macos-web, macos-supervised, macos-apps, macos-smoke,"
+        " electron, build]",
+        ", build]",
     )
     # Consumer compatibility belongs to core's public-contract release, never a plugin's own edit loop.
     text = re.sub(r"\n  (?:consumer-(?:plan|check)|plugins-browser):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
@@ -608,9 +607,11 @@ def ci_workflow() -> str:
         "batch-full",
         "changes",
         "site-tests",
+        "web-tests",
         "template",
         "macos-tests",
         "macos-units",
+        "macos-units-second",
         "macos-web",
         "macos-supervised",
         "macos-apps",

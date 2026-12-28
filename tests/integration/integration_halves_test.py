@@ -1,4 +1,4 @@
-"""CI runs the integration level as four lanes cut by measured cost; together they must run every test exactly once."""
+"""CI runs the integration level as lanes cut by measured cost; together they must run every test exactly once."""
 
 import subprocess
 import sys
@@ -12,19 +12,21 @@ from tests import conftest, integration_lanes
 pytestmark = pytest.mark.integration
 
 _ROOT = Path(__file__).resolve().parents[2]
-# The most a lane may cost over the cheapest one, as a share of the dearest: four lanes stay within 5% of each other.
+# The most a lane may cost over the cheapest one, as a share of the dearest: the lanes stay within 5% of each other.
 _SPREAD = 0.05
+# The sessions this platform's CI jobs run: five on Linux, four on the Mac.
+_LANES = integration_lanes.MAC_INTEGRATION_LANES if sys.platform == "darwin" else integration_lanes.INTEGRATION_LANES
 
 
 def _collect_all() -> dict[int, list[str]]:
-    """Collect lanes 1 to 4 and the whole level (0) side by side: five imports of the level, one wait."""
+    """Collect this host's lanes and the whole level (0) side by side: one import of the level each, one wait."""
     base = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-n", "0"]
-    base += ["-m", "(integration) and not perf", "--integration-shards=4"]
+    base += ["-m", "(integration) and not perf", f"--integration-shards={_LANES}"]
     runs = {
         lane: subprocess.Popen(
             [*base, f"--integration-half={lane}"], cwd=_ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
-        for lane in range(integration_lanes.INTEGRATION_LANES + 1)
+        for lane in range(_LANES + 1)
     }
     collected = {}
     for lane, process in runs.items():
@@ -49,7 +51,7 @@ def test_the_cost_table_names_exactly_the_integration_files(platform):
 
 
 @pytest.mark.parametrize("platform", integration_lanes.PLATFORMS)
-@pytest.mark.parametrize("shards", [2, 4])
+@pytest.mark.parametrize("shards", [2, 4, 5])
 def test_every_file_runs_in_one_session_and_the_sessions_cost_the_same(platform, shards):
     costs = integration_lanes.read_costs()[platform]
     files = conftest.integration_files()
@@ -74,20 +76,24 @@ def test_this_host_cuts_by_its_own_platform_and_the_heaviest_files_sit_in_differ
     platform = integration_lanes.platform_name()
     assert platform == ("macos" if sys.platform == "darwin" else "linux")
     costs = integration_lanes.read_costs()[platform]
-    heaviest = sorted(costs, key=lambda name: (-costs[name], name))[: integration_lanes.INTEGRATION_LANES]
-    assert sorted(conftest.integration_half(name, 4) for name in heaviest) == [1, 2, 3, 4]
+    heaviest = sorted(costs, key=lambda name: (-costs[name], name))[:_LANES]
+    assert sorted(conftest.integration_half(name, _LANES) for name in heaviest) == list(range(1, _LANES + 1))
 
 
 @pytest.mark.parametrize("platform", integration_lanes.PLATFORMS)
+@pytest.mark.parametrize("count", [4, 5])
 @pytest.mark.parametrize("added", ["integration/a_new_test.py", "integration/m_new_test.py", "unit/z_new_test.py"])
-def test_a_new_or_removed_file_keeps_the_lanes_level(platform, added):
+def test_a_new_or_removed_file_keeps_the_lanes_level(platform, added, count):
     """Round robin in sorted order moved about 47 files and the lane costs with any added file (bead 4okm1)."""
     costs = integration_lanes.read_costs()[platform]
     files = conftest.integration_files()
     grown = {**costs, added: max(costs.values()) / 4}
-    assert _spread(integration_lanes.loads(integration_lanes.lanes(sorted([*files, added]), grown), grown)) <= _SPREAD
+    assert (
+        _spread(integration_lanes.loads(integration_lanes.lanes(sorted([*files, added]), grown, count), grown))
+        <= _SPREAD
+    )
     shrunk = [name for name in files if name != max(costs, key=costs.__getitem__)]
-    assert _spread(integration_lanes.loads(integration_lanes.lanes(shrunk, costs), costs)) <= _SPREAD
+    assert _spread(integration_lanes.loads(integration_lanes.lanes(shrunk, costs, count), costs)) <= _SPREAD
 
 
 def test_a_file_missing_from_the_table_still_gets_a_lane_and_odd_session_counts_are_refused():
@@ -104,7 +110,7 @@ def test_a_file_missing_from_the_table_still_gets_a_lane_and_odd_session_counts_
 
 
 @pytest.mark.timeout(60)
-def test_real_collection_of_the_four_lanes_is_disjoint_and_equals_the_whole_level():
+def test_real_collection_of_the_lanes_is_disjoint_and_equals_the_whole_level():
     collected = _collect_all()
     whole = collected.pop(0)
     assert all(collected.values())

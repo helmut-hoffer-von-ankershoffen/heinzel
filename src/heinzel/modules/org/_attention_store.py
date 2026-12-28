@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.kernel import MaintenanceLocks
@@ -34,6 +34,7 @@ from heinzel.services.core._attention import Given, State
 from heinzel.services.core._attention_overlap import Picked
 from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, load, read_text, refused_once
 from heinzel.services.core._invitations import Known as Invited
+from heinzel.spec._model import BaseModel
 
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""

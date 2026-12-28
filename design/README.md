@@ -172,6 +172,9 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
    Content actions are outlined, chrome and list-row actions are ghost; the lead stands out by its words, never by a
    fill. The only filled action is the committing action of a dialog or inline confirmation: solid ink
    (`color-foreground` on `color-background`, `PaneAction primary` in a `words="all"` row), red when it destroys.
+   The round button at the end of a chat's field commits too: a disc of solid ink with an arrow that sends, and a
+   square in the same place that stops while an answer comes (2026-12-26). It has no words beside it, so its name says
+   which of the two it is.
    `color-primary` is never an action's fill: rust always means a state (the chosen segment or chip, a switch that
    is on, a count that wants attention, progress). A disabled action is the same button dimmed. Pages put at most two
    outlined icon+words actions in their header.

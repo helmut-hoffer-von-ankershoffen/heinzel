@@ -35,6 +35,7 @@ from heinzel.kernel._source_loading import SealedRuntime
 from heinzel.modules import org, suggest, telemetry
 from heinzel.modules.ai.access import _configured
 from heinzel.modules.heinzel import (
+    _about_a_card,
     _claude_subscription_model,
     _claude_verifier,
     _connected_read_set_inputs,
@@ -42,7 +43,12 @@ from heinzel.modules.heinzel import (
     _draft_workflow_publication,
     _history_fts,
     _item_evidence,
+    _job_look_again,
+    _local_model,
     _model_policy_operations,
+    _model_ready,
+    _never_answered,
+    _own_files,
     _render,
     _session_crud,
     _session_operations,
@@ -54,6 +60,8 @@ from heinzel.modules.heinzel import _service as _playbook_service
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
+from heinzel.modules.heinzel._crew import Crew
+from heinzel.modules.heinzel._skill_shared import SharedSkills
 from heinzel.modules.org import _attention_effects, _reminder_maintenance
 from heinzel.modules.system import _listed_releases, _startup_adoption, daemon, plugin, write
 from heinzel.modules.system.bookmark import _service as _bookmarks
@@ -85,6 +93,7 @@ from heinzel.modules.system.updater._update_core import UpdateCore
 from heinzel.modules.system.write import _service as _writes
 from heinzel.modules.team import _service as _team
 from heinzel.modules.work._adapter_mark import may_be_ended
+from heinzel.services.ai._local_mind import LocalMind
 from heinzel.services.core import _attention_choices, _claude_code
 from heinzel.services.core._config import Config
 from heinzel.services.core._notifications import Notifications
@@ -107,19 +116,47 @@ from heinzel.spec._playbook_declarations import PlaybookLet
 from tests._fail_closed import ROOT, Gate, holes, inner, script
 from tests._source_files import PARTS, part_of, python_files, text_of, tree_of
 from tests.unit.gates import (
+    alert_test,
     always_yes,
+    between_test,
+    command_test,
     consent_test,
     data_test,
+    dream_test,
     install_test,
+    job_places_test,
     job_test,
+    live_page_test,
+    make_test,
+    own_test,
     promote_test,
     release_test,
+    search_test,
+    skill_test,
     stores_test,
 )
 
 pytestmark = pytest.mark.unit
 
-TABLES = (release_test, promote_test, install_test, consent_test, data_test, job_test, stores_test)
+TABLES = (
+    alert_test,
+    live_page_test,
+    release_test,
+    promote_test,
+    install_test,
+    between_test,
+    command_test,
+    consent_test,
+    data_test,
+    dream_test,
+    job_test,
+    job_places_test,
+    make_test,
+    own_test,
+    search_test,
+    skill_test,
+    stores_test,
+)
 FIRST = frozenset(
     [
         "accept",
@@ -171,6 +208,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _desktop_update._refuse,
         _device_action._refuse,
         _render._ready,
+        SharedSkills.ready,
         _playbook_service._approve,
         _activity.verdict_for,
         _unreadable.refusal,
@@ -190,6 +228,8 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         script("web_build").allowed_licenses,
     ),
     "hands the same question to a gate in a table": (
+        _about_a_card.accept,
+        _session_crud.SessionCrud.accept,
         api.authorization_allowed,
         UpdateCore._verify_automatic_generation,
         UpdateCore._verified,
@@ -219,6 +259,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         ReleaseSource.accepted,
         ReleaseSource.accepted_wheel,
     ),
+    "always answers no: the look after a press reads nothing private": (_job_look_again.NothingPrivate.refusal,),
     "a look before the change: uv itself and the check of what it installed decide after it": (_there.require_there,),
     "writes down what was decided": (
         _schedule_plan.refuse,
@@ -235,6 +276,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
 
 OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     "checks a document, a picture, a tool or a limit": (
+        _never_answered.refuse_too_long,
         script("changelog_combines")._refuse_combine_lines,
         script("check_docs").allowed,
         script("notifier")._svg_ready,
@@ -276,11 +318,14 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _team.TeamService._refuse_second_team,
         _team._refuse_existing,
         _team._refuse_duplicate,
+        Crew.refuse_taken,
         _schedule_retry._network_ready,
         plugin._refuse_restart,
         daemon.allow_background,
         inner(_resident.ResidentService._wait, "ready"),
         _claude.ClaudeService._require_store,
+        LocalMind.ready,  # whether a model or a rule answers; an answer is a guess either way
+        _local_model.ready,  # why a helper can't have it; asked there, it says so again
         suggest.ready,  # whether the entry is shown: `suggest.send` asks the feature and the tracker itself
     ),
     "a lock or a state this process holds itself": (
@@ -289,6 +334,9 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _launcher_transition.LauncherTransition._require_locks,
         _store.LifecycleStore._require_lock,
         SessionWriter._require_active,
+    ),
+    "what gets something ready and decides nothing: whether a turn may use the model was asked before": (
+        _model_ready.ready_model,
     ),
 }
 
@@ -420,6 +468,11 @@ WHOLE = (
     Shown(
         _session_crud.SessionCrud.accept_within,
         "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery",
+    ),
+    Shown(
+        _own_files.require_own_files,
+        "unit/modules/heinzel_replaced_files_test.py::"
+        "test_a_question_waits_for_the_restart_and_is_answered_by_the_hz_that_starts",
     ),
     Shown(
         _unanswered.require_somebody_answers,

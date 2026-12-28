@@ -9,6 +9,7 @@ import json
 import math
 import re
 import sys
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Annotated, Literal, Self, cast, get_args
 from urllib.parse import urlsplit
@@ -200,7 +201,7 @@ ICONS: frozenset[str] = frozenset(get_args(Icon))
 Size = Literal["small", "medium", "wide"]
 """How much room a widget asks of the Today grid: one column, a roomier one, or two columns; the app may give less on a
 narrow screen. Left out, each kind has its own default."""
-Accessory = Literal["umbrella", "sunglasses", "scarf"]
+Accessory = Literal["umbrella", "sunglasses", "glasses", "scarf", "feather"]
 """What a Heinzelmännchen may wear or carry in a graphic widget; the web app draws each, and only these."""
 Slot = Literal["footer", "sidebar", "header", "today"]
 """Where the web app shows a contribution: the status bar under the screen, the bottom of the navigation sidebar, the
@@ -455,7 +456,7 @@ class ChartWidget(_Data):
 class Avatar(_Data):
     """A Heinzelmännchen drawn in a widget, dressed by data only."""
 
-    accessories: list[Accessory] = Field(
+    accessories: Sequence[Accessory] = Field(
         default_factory=list[Accessory],
         max_length=3,
         description="What it wears or carries: umbrella, sunglasses, scarf.",

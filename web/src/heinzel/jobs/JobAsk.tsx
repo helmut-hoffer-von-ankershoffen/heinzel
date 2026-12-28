@@ -1,6 +1,7 @@
 // The questions about a Heinzel's own words (ADR 0194, 0198), which it asks once it has read what a stranger may have
 // written: what would be new, beside what stands today, word for word and never folded, because the yes covers all of it.
 import { useId } from "react";
+import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import { type Piece, sideBySide } from "./sideBySide";
@@ -10,7 +11,7 @@ import { lines, seen } from "./words";
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
-  part: "task" | "when" | "title" | "tell" | "thinking" | "today";
+  part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "today";
   words: (job: HeinzelJob) => string;
 }[] = [
   { part: "task", words: ({ task }) => lines(task) },
@@ -18,6 +19,7 @@ const PARTS: readonly {
   { part: "title", words: ({ title }) => seen(title) },
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
   { part: "thinking", words: ({ thinking }) => t(`jobs.field.thinking.${thinking ?? "auto"}`) },
+  { part: "skill", words: ({ skill }) => (skill ? seen(skill) : t("jobs.field.skill.none")) },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
 ];
 
@@ -65,7 +67,8 @@ export function Part({ label, now, before }: { label: string; now: string; befor
 export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null }) {
   const changed = was ? PARTS.filter(({ words }) => words(job) !== words(was)) : [];
   // With nothing to compare with, the whole job stands there.
-  const shown = changed.length > 0 ? changed : PARTS;
+  const whole = PARTS.filter(({ part }) => part !== "skill" || job.skill);
+  const shown = changed.length > 0 ? changed : whole;
   return (
     <>
       {shown.map(({ part, words }) => (
@@ -76,7 +79,10 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
           before={was && changed.length > 0 ? words(was) : null}
         />
       ))}
-      {shown.length < PARTS.length && <p className="text-muted-foreground">{t("jobs.other.rest")}</p>}
+      <SkillNeeds skill={job.skill} />
+      {changed.length > 0 && changed.length < PARTS.length && (
+        <p className="text-muted-foreground">{t("jobs.other.rest")}</p>
+      )}
     </>
   );
 }

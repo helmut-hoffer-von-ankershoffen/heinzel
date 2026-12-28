@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from heinzel.modules.heinzel import _job_tools
+from heinzel.modules.heinzel import _said_changes, _said_language
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._said_changes import SAID, job_line, soon
 from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401 - the Heinzel, by its name
@@ -15,12 +15,13 @@ pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 ONE = "Done."
 
 
-def test_the_heinzel_is_on_again_and_one_line_says_it(helga):  # noqa: F811
+def test_the_heinzel_is_on_again_and_one_line_says_it(helga, monkeypatch):  # noqa: F811
     """The person had “Saved. The job … State: on. Before: paused.” and the model's own “Done: …” below it."""
+    monkeypatch.setattr(_said_changes, "left_today", lambda *_: [])  # what is left of today depends on the hour
     tools = helga.tools("turn-1")
     tools.dispatch("job_change", {"every_minutes": 120, "from": "07:00", "to": "22:00", "paused": True})
     assert tools.with_changes(ONE) == (
-        "Helga is paused. Its times once it is on again: every 2 hours from 07:00 to 22:00."
+        "Helga is paused. Its times once it is on again: every 2 hours from 07:00 to 22:00. Before: every day at 07:00."
     )
     tools = helga.tools("turn-2")
     heard = tools.dispatch("job_change", {"paused": False})
@@ -31,11 +32,12 @@ def test_the_heinzel_is_on_again_and_one_line_says_it(helga):  # noqa: F811
     assert heard.endswith(SAID)
 
 
-def test_what_the_model_has_to_say_besides_stays(helga):  # noqa: F811
+def test_what_the_model_has_to_say_besides_stays(helga, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(_said_changes, "left_today", lambda *_: [])  # what is left of a day has its own tests
     tools = helga.tools("turn-1")
     tools.dispatch("job_change", {"at": ["06:30"]})
     first, answer = tools.with_changes("And your train is late today.").split("\n\n")
-    assert first.startswith("Helga runs every day at 06:30 now. Next: ")
+    assert first.startswith("Helga runs every day at 06:30 now. Before: every day at 07:00. Next: ")
     assert first.endswith("06:30.")
     assert answer == "And your train is late today."
 
@@ -49,7 +51,8 @@ def test_without_a_change_the_one_word_stays_the_answer(helga):  # noqa: F811
     assert tools.with_changes("It is as it was.") == "It is as it was."
 
 
-def test_a_heinzel_with_two_jobs_names_the_one_that_is_different(helga):  # noqa: F811
+def test_a_heinzel_with_two_jobs_names_the_one_that_is_different(helga, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(_said_changes, "left_today", lambda *_: [])  # what is left of a day has its own tests
     helga("save-job", title="Evening brief", task="Say what is left.", at=["19:00"])
     tools = helga.tools("turn-1")
     tools.dispatch("job_change", {"job_id": BRIEF.job_id, "paused": True})
@@ -62,7 +65,7 @@ def test_the_end_of_an_answer_reads_nothing_any_more(helga, monkeypatch):  # noq
     tools.dispatch("job_change", {"at": ["06:30"]})
     tools.dispatch("role_change", {"role": "Look after my mornings."})
     monkeypatch.setattr(JobJournal, "_events", None)
-    monkeypatch.setattr(_job_tools, "profile_of", None)
+    monkeypatch.setattr(_said_language, "profile_of", None)
     assert tools.with_changes("Good morning.").startswith("Helga is there for something else now: ")
 
 
@@ -125,7 +128,7 @@ def test_the_model_hears_what_the_card_says_and_puts_a_wrong_one_right_itself(he
     [
         ({"every_minutes": 120, "from": "07:00", "to": "22:00"}, "Every 2 hours from 07:00 to 22:00"),
         ({"task": "Say it in Latin."}, "Anton would do that from the next time on"),
-        ({"state": "pause"}, "Anton would take a break"),
+        ({"state": "pause"}, "Anton would take a break, with no end set"),
         ({"state": "retire"}, "Anton would retire, and you can bring it back on its page"),
     ],
 )
@@ -146,3 +149,18 @@ def test_a_card_about_its_own_job_says_what_it_holds_too(helga):  # noqa: F811
     heard = helga.tools("turn-1", stranger=True).dispatch("job_change", {"at": ["06:30"]})
     assert "like “Every day at 06:30. One press and it counts.”" in heard
     assert "call this tool once more now" in heard
+
+
+@pytest.mark.parametrize(
+    ("message", "said"),
+    [
+        ("Pause Helga", "Helga is paused."),
+        ("Can you pause Helga?", "Helga is paused."),
+        ("Kannst du Helga pausieren?", "Helga macht Pause."),
+        ("Mach du mal Pause, Helga", "Helga macht Pause."),
+    ],
+)
+def test_a_word_of_both_languages_tells_none(helga, message, said):  # noqa: F811
+    tools = helga.tools("turn-1", message=message)
+    tools.dispatch("job_change", {"paused": True})
+    assert tools.with_changes(ONE).startswith(said)

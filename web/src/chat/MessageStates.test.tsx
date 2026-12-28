@@ -28,6 +28,7 @@ type Turn = {
   tools?: number;
   origin?: string;
   at?: string;
+  why?: string;
 };
 type Failure = { status: number; body: object };
 
@@ -112,6 +113,7 @@ function journal(
             status: turn.status,
             running: turn.running ?? false,
             tools: turn.tools ?? 0,
+            why: turn.why ?? "",
           }
         : unknown;
     },
@@ -142,7 +144,7 @@ const chat = async () => within(await screen.findByRole("complementary", { name:
 async function send(text: string) {
   const user = userEvent.setup();
   const panel = await chat();
-  await panel.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });
+  await panel.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
   await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
   await user.type(panel.getByLabelText("Message Helmi"), text);
   await user.click(panel.getByRole("button", { name: "Send" }));
@@ -172,13 +174,13 @@ describe("a message without an answer", () => {
     const { container } = renderAt("/doctor");
     const { panel } = await send("Check my notes");
     const failure = await panel.findByRole("alert");
-    expect(failure).toHaveTextContent(`✖ Not answered: ${reason}`);
+    expect(failure).toHaveTextContent(`Not answered: ${reason}`);
     await waitFor(() => expect(within(failure).getByRole("button", { name: "Try again" })).toBeEnabled());
     expect(within(failure).getAllByRole("button")).toHaveLength(2);
     expect(panel.getAllByText("Check my notes")).toHaveLength(1);
     expect(launched).toHaveLength(1);
     // Nobody works on it, whatever the list of Heinzels still says.
-    expect(panel.getByRole("button", { name: "Helmi, Waiting for you. Switch Heinzel" })).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Helmi, Waits for your word. Switch Heinzel" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -220,6 +222,43 @@ describe("a message without an answer", () => {
     expect(await panel.findByText(`Answer to ${words}`)).toBeInTheDocument();
     expect(turns.map((turn) => turn.status)).toEqual(["abandoned", "completed"]);
     expect(turns[1]?.id).toMatch(/^link-/);
+  });
+
+  it.each([
+    ["another device sent", false],
+    ["this tab sent without hearing why", true],
+  ])("says why of a message that %s", async (_who, own) => {
+    const why = "Claude Code is not signed in. Run `claude auth login`.";
+    journal([{ id: "typed-1", text: "Check my notes", status: "pending", why }]);
+    if (own) remember({ request_id: "typed-1", message: "Check my notes", accepted: true });
+    renderAt("/doctor");
+    await waitFor(() => expect(line("not-answered")).toHaveTextContent(`Not answered: ${why}`), { timeout: 15_000 });
+    expect(within(line("not-answered") as HTMLElement).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("can be left while its AI is signed out, which leaving needs nothing of", async () => {
+    const why = "Claude Code is not signed in.";
+    const { left } = journal([{ id: "typed-1", text: "Check my notes", status: "pending", why }], undefined, {
+      "/api/heinzel/level": {
+        ...{ session_id: helmi, level: "auto", provider: null, model: null, profile_revision: 1 },
+        ...{ runs_as: null, problem: why, limit: null },
+      },
+      "/api/ai/access/list": {
+        selected: "claude-code",
+        options: [
+          { name: "claude-code", title: "Claude Code", heinzels: true, status: "not signed in", fix: "", models: [] },
+        ],
+        uses: [],
+      },
+    });
+    remember({ request_id: "typed-1", message: "Check my notes", accepted: true });
+    renderAt("/doctor");
+    const panel = await chat();
+    await panel.findByText(/needs you to sign in/);
+    const leave = await panel.findByRole("button", { name: "Leave it" });
+    await waitFor(() => expect(leave).toBeEnabled());
+    await userEvent.click(leave);
+    await waitFor(() => expect(left).toHaveLength(1));
   });
 
   it("leaves it, and the chat goes on with the next message", async () => {
@@ -439,7 +478,7 @@ describe("a chat while hz is slow", () => {
     expect(document.querySelector("[data-working-line]")).toBeNull();
     expect(composer(panel)).toBeEnabled();
     expect(panel.getByRole("button", { name: "Send" })).toBeInTheDocument();
-    expect(panel.getByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ })).not.toHaveAccessibleName(/Working/);
+    expect(panel.getByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ })).not.toHaveAccessibleName(/Working/);
   });
 });
 
@@ -457,7 +496,7 @@ describe("a message that never reached hz", () => {
     renderAt("/doctor");
     const { panel, user } = await send("Good morning");
     const failure = await panel.findByRole("alert");
-    expect(failure).toHaveTextContent("✖ Not sent: hz could not be reached.");
+    expect(failure).toHaveTextContent("Not sent: hz could not be reached.");
     expect(panel.getByRole("button", { name: "Send" })).toBeDisabled();
     await user.click(within(failure).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(paths(calls, "/api/heinzel/answer-chat")).toHaveLength(1));

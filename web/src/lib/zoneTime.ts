@@ -18,14 +18,25 @@ export function knownZone(zone: string | undefined): boolean {
   return found;
 }
 
-const formatter = (zone: string | undefined, seconds: boolean) =>
-  new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: seconds ? "2-digit" : undefined,
-    hourCycle: "h23",
-  });
+const formatters = new Map<string, Intl.DateTimeFormat>();
+/**
+ * Kept for each zone: a browser needs longer to make one than to draw the message that shows its time. Not without a
+ * zone, for a computer that travels changes its own.
+ */
+function formatter(zone: string | undefined, seconds: boolean): Intl.DateTimeFormat {
+  const id = `${zone}|${seconds}`;
+  const made =
+    formatters.get(id) ??
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: seconds ? "2-digit" : undefined,
+      hourCycle: "h23",
+    });
+  if (zone) formatters.set(id, made);
+  return made;
+}
 
 /** `date`'s time of day as 17:04 in `zone` (this machine's by default); empty in a zone this browser doesn't know. */
 export function zoneTime(date: Date, zone?: string): string {

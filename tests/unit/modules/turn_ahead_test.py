@@ -10,7 +10,7 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.heads.web import _serve
 from heinzel.kernel import OperationLet
 from heinzel.modules import heinzel
-from heinzel.modules.heinzel import _level_operations, _turn_ahead, _user_chat
+from heinzel.modules.heinzel import _level_operations, _turn_access, _turn_ahead, _user_chat
 from heinzel.services.session._first_answer import FirstAnswer
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_runs_test import house
@@ -111,13 +111,14 @@ def test_opening_the_page_and_opening_a_chat_both_load(house, monkeypatch, app):
     operations = {let.name: let.func for let in heinzel.module.lets if isinstance(let, OperationLet)}
     kernel = SimpleNamespace(resolve={CurrentUser: None, _user_chat.UserChatService: house.chat}.__getitem__)
     operations["list"](SimpleNamespace(listing=lambda **_filters: None), kernel)
-    operations["level"](house.chat, house.crud, house.session)
+    monkeypatch.setattr(_level_operations, "wake_servers", lambda *_: None)
+    operations["level"](house.chat, house.crud, kernel, house.session)
     assert begun == ([(house.chat, None), (house.chat, house.session)] if app else [])
 
 
 def test_the_model_is_built_as_the_turn_builds_it_and_not_called(house, monkeypatch):
     built = []
-    monkeypatch.setattr(_user_chat, "build_model", lambda source, offer: built.append((source.name, offer.id)))
+    monkeypatch.setattr(_turn_access, "build_model", lambda source, offer: built.append((source.name, offer.id)))
     view = _level_operations.level_view(house.chat, house.crud, house.session)
     house.chat.build_ahead(house.session)
     assert built == [(view.runs_as.provider, view.runs_as.model)]

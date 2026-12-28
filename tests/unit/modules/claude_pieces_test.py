@@ -24,7 +24,7 @@ from heinzel.modules.heinzel._claude_pieces import (
     words,
 )
 from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
-from heinzel.modules.heinzel._engine import build_agent
+from heinzel.modules.heinzel._engine import LONGEST_ANSWER, build_agent
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_stop import ask_to_stop
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -269,7 +269,7 @@ def test_no_result_or_two_are_no_answer(lines):
 
 def run(tmp_path, answers, *, helps=HELP, watched=True):
     """One turn with these answers of Claude Code, each as the lines it prints; what it said and what was shown."""
-    policy, asked, events = admission(max_requests=6), [], Events()
+    policy, asked, events = admission(max_requests=6, max_output_bytes=128 * 1024), [], Events()
 
     def execute(command, *, on_line=None, env=None, limit=None, **_more):
         if command[-1] == "--version":
@@ -321,9 +321,9 @@ def test_the_result_counts_and_not_the_words_before_it(tmp_path):
 
 
 def test_an_answer_hz_refuses_is_gone_before_the_next_request(tmp_path):
-    long = in_words("x" * 8001)  # more than the person can be given
+    long = in_words("x" * (LONGEST_ANSWER + 1))  # more than the person can be given
     said, events, asked, pieces = run(
-        tmp_path, [[*written(long, size=99), result(long)], [*written(in_words(SKY)), result(in_words(SKY))]]
+        tmp_path, [[*written(long, size=999), result(long)], [*written(in_words(SKY)), result(in_words(SKY))]]
     )
     assert said == events.text() == SKY
     assert [shown for *_, shown in asked] == ["", ""]

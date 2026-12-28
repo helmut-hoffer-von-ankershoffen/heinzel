@@ -94,8 +94,9 @@ def test_no_shared_budget_is_larger_than_the_slowest_lane_needs():
     assert set(_budgets("test-e2e", None)) == {_round_up(MEASURED["margin"] * max(e2e))}
 
 
-def test_the_unit_step_deadline_outlasts_its_session_budget():
-    plan = printed("-n", "test-parallel", "PARALLEL_HOST_OS=Darwin", "TEST_LEVELS=unit")
+@pytest.mark.parametrize("level", ["unit", "unit-1", "unit-2"])
+def test_the_unit_step_deadline_outlasts_its_session_budget(level):
+    plan = printed("-n", "test-parallel", "PARALLEL_HOST_OS=Darwin", f"TEST_LEVELS={level}", "UNIT_SHARDS=2")
     [session] = re.findall(r"--session-timeout=(\d+)", plan)
     [step] = re.findall(r"STEP_TIMEOUT=(\d+)", plan)
     assert int(step) > int(session)
@@ -105,7 +106,7 @@ def test_linux_keeps_its_e2e_budget():
     assert "--session-timeout=600 " in _e2e_pytest("Linux")
 
 
-@pytest.mark.parametrize("suite", ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"])
+@pytest.mark.parametrize("suite", ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6"])
 @pytest.mark.parametrize("host", ["Darwin", "Linux"])
 def test_every_e2e_lane_step_deadline_outlasts_its_session_budget(host, suite):
     """The step wrapper's 600 s default killed the 0.9.78 candidate's macOS web-2 lane under its 750 s budget."""

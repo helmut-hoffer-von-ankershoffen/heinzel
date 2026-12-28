@@ -250,7 +250,7 @@ def test_a_heinzel_made_after_a_read_keeps_its_words_out_of_another_chat_too(pip
     [question] = questions(pip.crud.repository.control_read(pip.session).events)
     again = press(pip.crud, pip.session, question.id, "once")
     new = {"name": "Mo", "role": f"There for: {DINNER}", "title": "Dinner", "task": f"Say {DINNER}", "at": ["18:00"]}
-    turn(pip, again.request_id, ("mcp__hz__life_day", {}), ("heinzel_propose", new))
+    turn(pip, again.request_id, ("mcp__hz__life_day", {}), ("heinzel_make", {"heinzels": [new]}))
     with pip.user.local("web-session"):
         [ask] = pip.journal.standing(pip.session).asks
         assert ask.after_reading
@@ -267,7 +267,7 @@ def test_a_heinzel_made_after_a_read_keeps_its_words_out_of_another_chat_too(pip
     )
     with pip.user.local("self-chat"):
         pip.crud.accept(made, MessageRequest(request_id="from-chat", text="And?"))
-        pip.steps = [("job_change", {"every_minutes": 5})]
+        pip.steps = [("heinzel_change", {"every_minutes": 5})]
         asyncio.run(chat.answer_from_chat(made, "from-chat"))
     assert DINNER not in pip.said[0]
 
@@ -282,13 +282,13 @@ def test_words_a_page_put_into_a_new_heinzel_do_not_change_it_at_once(pip, did):
         "task": "Tick.",
         "at": ["18:00"],
     }
-    turn(pip, "day", ("mcp__hz__outside_look", {"words": "news"}), ("heinzel_propose", new))
+    turn(pip, "day", ("mcp__hz__outside_look", {"words": "news"}), ("heinzel_make", {"heinzels": [new]}))
     with pip.user.local("web-session"):
         [ask] = pip.journal.standing(pip.session).asks
         assert ask.after_reading
         made = pip.journal.answer(pip.session, ask.ask_id, ask.digest, yes=True).made
     pip.session = made
-    turn(pip, "later", ("job_change", {"every_minutes": 5}))
+    turn(pip, "later", ("heinzel_change", {"every_minutes": 5}))
     [job] = pip.journal.standing(made).jobs
     assert job.job.when.times == ["18:00"]
 

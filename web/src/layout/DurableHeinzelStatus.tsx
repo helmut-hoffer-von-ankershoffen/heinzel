@@ -100,6 +100,7 @@ export function DurableHeinzelStatus() {
                     <ActivityFace
                       appearance={session.appearance}
                       activity={session.activity}
+                      mood={session.mood}
                       className="size-6 shrink-0 overflow-hidden"
                     />
                     <span className="min-w-0 flex-1 truncate">{session.name}</span>

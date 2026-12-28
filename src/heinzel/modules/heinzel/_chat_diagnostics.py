@@ -9,6 +9,7 @@ import contextlib
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,7 @@ from pydantic_ai.capabilities.abstract import WrapModelRequestHandler
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models import ModelRequestContext
 
-from heinzel.kernel import Emit, FoundMcpServers, FoundTool, Kernel, clean_text
+from heinzel.kernel import Emit, FoundMcpDiagnostic, FoundMcpServers, FoundTool, Kernel, clean_text
 from heinzel.modules.heinzel._engine import TurnDeps
 
 if TYPE_CHECKING:
@@ -55,6 +56,8 @@ class TurnDiagnostics(AbstractCapability[TurnDeps]):
     mcp_tool_ms: float = 0
     _timing_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     cached_counts: dict[str, int | None] = field(default_factory=dict[str, int | None])
+    cached_letters: dict[str, int | None] = field(default_factory=dict[str, int | None])
+    look: Callable[[], list[FoundMcpDiagnostic] | None] | None = None
     requests: int = 0
     context: dict[str, Any] = field(default_factory=dict[str, Any])
     servers: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
@@ -69,6 +72,7 @@ class TurnDiagnostics(AbstractCapability[TurnDeps]):
         toolbox.measure = self.observe_tool
         if toolbox.external is not None:
             toolbox.external.observe = self.observe_gateway
+            self.look = toolbox.external.look
         for tool in toolbox.tools:
             found = getattr(tool, "found", None)
             if found is not None:
@@ -105,19 +109,22 @@ class TurnDiagnostics(AbstractCapability[TurnDeps]):
             row.update(gateway_tool_count=count, gateway_tools=details)
         return rows
 
-    def observe_connections(self, kernel: Kernel | None) -> None:
-        """Read passive connection status only; never start a server for the sidebar."""
+    def observe_connections(self, kernel: Kernel | None, off: frozenset[str] = frozenset()) -> None:
+        """Read passive connection status only, without the servers that are `off` in this chat; start none for it."""
         try:
             if kernel is None or not kernel.provides(FoundMcpServers):
                 return
             service = kernel.resolve(FoundMcpServers)
-            rows = service.diagnostics()
-            names: dict[str, list[tuple[str, bool, int | None]]] = {}
-            for row in rows or []:
-                names.setdefault(row.namespace.lower(), []).append((row.scope, row.running, row.known_tool_count))
+            # One reading serves this and the tools the turn begins with.
+            rows = self.look() if self.look is not None else service.diagnostics()
+            names: dict[str, list[tuple[str, bool, int | None, int | None]]] = {}
+            for row in (each for each in rows or [] if each.namespace not in off):
+                known = (row.known_tool_count, getattr(row, "known_tool_letters", None))
+                names.setdefault(row.namespace.lower(), []).append((row.scope, row.running, *known))
             unique = {key: values[0] for key, values in names.items() if len(values) == 1}
             self.status = {key: (value[0], value[1]) for key, value in unique.items()}
             self.cached_counts = {key: value[2] for key, value in unique.items()}
+            self.cached_letters = {key: value[3] for key, value in unique.items()}
             self.servers = [
                 {
                     "name": name,
@@ -128,12 +135,14 @@ class TurnDiagnostics(AbstractCapability[TurnDeps]):
                     "scope": scope,
                     "running": running,
                     "cached_tool_count": self.cached_counts.get(name),
+                    "cached_tool_letters": self.cached_letters.get(name),
                 }
                 for name, (scope, running) in self.status.items()
             ]
         except Exception:  # noqa: BLE001 - optional passive diagnostics must not affect a turn
             self.status = {}
             self.cached_counts = {}
+            self.cached_letters = {}
             self.servers = []
 
     def observe_tool(self, name: str, elapsed_ms: float) -> None:
@@ -221,6 +230,7 @@ class TurnDiagnostics(AbstractCapability[TurnDeps]):
                 "scope": scope,
                 "running": running,
                 "cached_tool_count": self.cached_counts.get(name),
+                "cached_tool_letters": self.cached_letters.get(name),
             }
             for name, (scope, running) in self.status.items()
             if name not in offered
@@ -276,22 +286,33 @@ async def prepare_toolbox(  # noqa: PLR0913
     emit: Emit | None,
     started: float,
     rights: "DataRights | None" = None,
+    off: frozenset[str] = frozenset(),
+    first: str = "",
 ) -> tuple["TurnToolbox | None", TurnDiagnostics | None]:
-    """Prepare the existing toolbox and, for a watching person, observe its timing without starting extra servers."""
+    """Prepare the existing toolbox and, for a watching person, observe its timing without starting extra servers.
+
+    `off` are the places the person switched off for this chat (`_chat_places`), `first` the one they added to the
+    message.
+    """
+    from heinzel.modules.heinzel._chat_places import servers_of, wish  # noqa: PLC0415 - as below
     from heinzel.modules.heinzel._direct_tools import turn_toolbox  # noqa: PLC0415 - only interactive turns need it
 
     diagnostic = TurnDiagnostics(emit, started_at=started) if attended and emit is not None else None
     tools_started = time.monotonic()
-    toolbox = (
-        await asyncio.to_thread(turn_toolbox, kernel, session, owner, attended=attended, rights=rights)
-        if kernel is not None
-        else None
-    )
+    servers, toolbox = frozenset[str](), None
+    if kernel is not None:
+        servers = await asyncio.to_thread(servers_of, kernel, off) if off else servers
+        more = {"off": servers} if servers else {}
+        toolbox = await asyncio.to_thread(
+            turn_toolbox, kernel, session, owner, attended=attended, rights=rights, **more
+        )
+        if first and toolbox is not None:
+            toolbox.wish = await asyncio.to_thread(wish, kernel, first, off)
     if diagnostic is not None:
         diagnostic.discovery_ms = (time.monotonic() - tools_started) * 1000
         if toolbox is not None:
             diagnostic.attach_toolbox(toolbox)
-            await asyncio.to_thread(diagnostic.observe_connections, kernel)
+            await asyncio.to_thread(diagnostic.observe_connections, kernel, servers)
         diagnostic.preparation_ms = (time.monotonic() - started) * 1000
         diagnostic.publish()
     return toolbox, diagnostic

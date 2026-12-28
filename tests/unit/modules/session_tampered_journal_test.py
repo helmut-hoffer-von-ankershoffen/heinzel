@@ -88,5 +88,5 @@ def test_sharing_pages_are_bounded(journal, cursor, limit):
 def test_attachments_are_refused_until_an_upload_is_retained(journal):
     service, session, _tamper = journal
     request = MessageRequest(request_id="m1", text="hello", attachment_ids=["f" * 32])
-    with pytest.raises(HeinzelError, match="Attachments need a retained upload"):
+    with pytest.raises(HeinzelError, match="no longer here"):
         service.accept(session, request)

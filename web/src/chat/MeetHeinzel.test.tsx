@@ -18,7 +18,6 @@ function show(onCreated: (id: string) => void = () => {}) {
   );
 }
 
-const hat = () => screen.getByRole("radio", { name: /^Hat/ });
 const nameField = () => screen.getByLabelText("What do you call it?") as HTMLInputElement;
 const figure = () => document.querySelector("svg[role=img]")?.outerHTML ?? "";
 
@@ -69,44 +68,70 @@ describe("Meet your first Heinzelmännchen", () => {
     expect(screen.getByRole("radio", { name: "Change the hat" })).toHaveAttribute("aria-checked", "true");
     const hats = screen.getByRole("radiogroup", { name: "Hat" });
     await user.click(within(hats).getByRole("radio", { name: "Blue" }));
-    expect(hat()).toHaveTextContent("Blue");
+    expect(within(hats).getByRole("radio", { name: "Blue" })).toBeChecked();
     const afterHat = figure();
     expect(afterHat).not.toBe(before);
-    const list = screen.getByRole("heading", { name: "Everything you can change" }).closest("section") as HTMLElement;
-    await user.click(within(list).getByRole("radio", { name: /^Build/ }));
-    await user.click(within(screen.getByRole("radiogroup", { name: "Build" })).getByRole("radio", { name: "Round" }));
-    expect(within(list).getByRole("radio", { name: /^Build/ })).toHaveTextContent("Round");
+    const list = screen.getByRole("radiogroup", { name: "What to change" });
+    await user.click(within(list).getByRole("radio", { name: "Figure" }));
+    const round = within(screen.getByRole("radiogroup", { name: "Figure" })).getByRole("radio", { name: "Round" });
+    await user.click(round);
+    expect(round).toBeChecked();
     expect(figure()).not.toBe(afterHat);
-    await user.click(within(list).getByRole("radio", { name: /^Accessories/ }));
+    await user.click(within(list).getByRole("radio", { name: "Extras" }));
     await user.click(screen.getByRole("checkbox", { name: "Scarf" }));
-    expect(within(list).getByRole("radio", { name: /^Accessories/ })).toHaveTextContent("Scarf");
+    expect(screen.getByRole("checkbox", { name: "Scarf" })).toBeChecked();
     expect(figure()).toContain("with a scarf".replace("with a ", "wearing a "));
+  });
+
+  it("chooses the hair, another kind of hat, a pattern and the colour of the trousers", async () => {
+    const user = userEvent.setup();
+    show();
+    const list = within(screen.getByRole("radiogroup", { name: "What to change" }));
+    const choose = async (group: string, choice: string) => {
+      const radio = within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name: choice });
+      await user.click(radio);
+      expect(radio).toBeChecked();
+    };
+    await choose("Kind of hat", "Top hat");
+    await user.click(list.getByRole("radio", { name: "Hair" }));
+    await choose("Hairstyle", "Braids");
+    await choose("Hair colour", "Black");
+    await user.click(list.getByRole("radio", { name: "Shirt" }));
+    await choose("Pattern", "Dots");
+    await user.click(list.getByRole("radio", { name: "Trousers" }));
+    await choose("Trousers", "Red-brown");
+    // Each stays while another part is open.
+    await user.click(list.getByRole("radio", { name: "Hat" }));
+    expect(screen.getByRole("radio", { name: "Top hat" })).toBeChecked();
   });
 
   it("moves between the parts with the arrow keys, one tab stop per group", async () => {
     const user = userEvent.setup();
     show();
-    const list = within(
-      screen.getByRole("heading", { name: "Everything you can change" }).closest("section") as HTMLElement,
-    ).getByRole("radiogroup", { name: "Everything you can change" });
+    const list = screen.getByRole("radiogroup", { name: "What to change" });
     const parts = within(list).getAllByRole("radio");
-    expect(parts.map((radio) => radio.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+    expect(parts.map((radio) => radio.tabIndex)).toEqual([0, ...Array<number>(8).fill(-1)]);
     parts[0]?.focus();
     await user.keyboard("{ArrowDown}");
-    const age = within(list).getByRole("radio", { name: /^Age/ });
-    expect(age).toHaveFocus();
-    expect(age).toHaveAttribute("aria-checked", "true");
-    expect(age.tabIndex).toBe(0);
-    expect(screen.getByRole("radio", { name: "Change the age" })).toHaveAttribute("aria-checked", "true");
-    await user.keyboard("{ArrowUp}{ArrowUp}");
-    expect(within(list).getByRole("radio", { name: /^Accessories/ })).toHaveFocus();
+    // The figure is too small for a place for the hair: Tab stops at its first part, and none of them is chosen.
+    expect(within(list).getByRole("radio", { name: "Hair" })).toHaveFocus();
+    const first = screen.getByRole("radio", { name: "Change the hat" });
+    expect([first.tabIndex, first.getAttribute("aria-checked")]).toEqual([0, "false"]);
+    await user.keyboard("{ArrowDown}");
+    const beard = within(list).getByRole("radio", { name: "Beard" });
+    expect(beard).toHaveFocus();
+    expect(beard).toHaveAttribute("aria-checked", "true");
+    expect(beard.tabIndex).toBe(0);
+    expect(screen.getByRole("radio", { name: "Change the beard" })).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}");
+    expect(within(list).getByRole("radio", { name: "Extras" })).toHaveFocus();
     await user.keyboard("{Home}");
     expect(within(list).getByRole("radio", { name: /^Hat/ })).toHaveFocus();
     const figureParts = screen.getByRole("radiogroup", { name: "The parts of the figure" });
     within(figureParts).getByRole("radio", { name: "Change the hat" }).focus();
     await user.keyboard("{End}");
-    expect(within(figureParts).getByRole("radio", { name: "Change the accessories" })).toHaveFocus();
-    expect(within(list).getByRole("radio", { name: /^Accessories/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(figureParts).getByRole("radio", { name: "Change the trousers" })).toHaveFocus();
+    expect(within(list).getByRole("radio", { name: "Trousers" })).toHaveAttribute("aria-checked", "true");
   });
 
   const made = { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] };

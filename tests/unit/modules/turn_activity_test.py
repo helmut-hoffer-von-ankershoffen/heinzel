@@ -7,6 +7,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_mark import OWN_WORDS, SAYS_ITSELF
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 
@@ -150,3 +151,35 @@ def test_skill_activity_requires_exact_private_proposal(activity, name, invalid)
         result = service.activity(session)
         assert [(item.tool, item.status) for item in result.items] == [(name, "completed")]
         assert "PRIVATE_SKILL_BODY" not in result.model_dump_json()
+
+
+def test_a_step_with_any_tool_a_turn_can_have_is_shown(activity):
+    """One name that nobody knew here took the whole list of a chat away for good."""
+    _current, crud, session, service = activity
+    turn = start(crud, session)
+    # Every tool a chat, a woken Heinzel, a run or a helper is offered stands in there (heinzel_turn_mark_test).
+    plain = {"connected_read", "connected_read_set"}
+    tools = {name for name in OWN_WORDS | SAYS_ITSELF if not name.startswith("mcp__")} - plain
+    recorded = sorted({name.replace("_", ":", 1) for name in tools} | plain | {"heinzel:made"})
+    assert {"widget", "todo", "file:make", "picture:change", "web:fetch", "wake:me", "message:send"} <= {*recorded}
+    refused = []
+    for number, name in enumerate(recorded):
+        with crud.repository.control_writer(session) as writer:
+            writer.append(
+                "interactive.tool", key=f"{turn}-{number}", turn=turn, data={"tool": name, "status": "completed"}
+            )
+        try:
+            assert service.activity(session, 1).items[0].tool == name
+        except HeinzelError:
+            refused.append(name)
+    assert not refused, "say in _turn_activity.py that these are tools of a turn"
+
+
+@pytest.mark.parametrize("name", ["Widget", "widget now", "https://example.org/", "", "gadget"])
+def test_a_name_that_no_tool_has_is_still_refused(activity, name):
+    _current, crud, session, service = activity
+    turn = start(crud, session)
+    with crud.repository.control_writer(session) as writer:
+        writer.append("interactive.tool", turn=turn, data={"tool": name, "status": "completed"})
+    with pytest.raises(HeinzelError, match="invalid provenance"):
+        service.activity(session)

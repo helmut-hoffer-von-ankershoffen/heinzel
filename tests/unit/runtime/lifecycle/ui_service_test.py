@@ -472,11 +472,22 @@ def test_a_whole_text_reaches_an_older_app_as_a_card_with_its_start(make_kernel)
 
 
 def test_a_heinzel_on_a_card_takes_exactly_the_choices_of_its_own_look():
+    from typing import get_args
+
     from heinzel import HeinzelLook
     from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
-    choices = {name: field.annotation for name, field in HeinzelAppearance.model_fields.items()}
-    assert {name: field.annotation for name, field in HeinzelLook.model_fields.items()} == choices
+    def choices(annotation):
+        # Each side has a name of its own for the same list of colours: what counts is what stands in it.
+        parts = [getattr(part, "__value__", part) for part in get_args(annotation) or [annotation]]
+        return [part if part is type(None) else get_args(part) or part for part in parts]
+
+    here, there = (
+        {name: choices(field.annotation) for name, field in look.model_fields.items()}
+        for look in (HeinzelLook, HeinzelAppearance)
+    )
+    assert here == there
+    assert "green" in here["trousers"][0]
     chosen = HeinzelAppearance(age="old", beard="long", hat="ochre", build="round", accessories=["scarf"])
     assert HeinzelLook.model_validate(chosen.model_dump()).model_dump() == chosen.model_dump()
 

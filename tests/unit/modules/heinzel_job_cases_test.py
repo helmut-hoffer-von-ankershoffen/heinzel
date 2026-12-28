@@ -143,12 +143,12 @@ MONDAY = HeinzelJob(
 )
 
 
-def test_the_time_goes_out_once_an_hour_and_the_run_is_offered_no_tool(pip):
+def test_the_time_goes_out_once_an_hour_and_the_run_is_offered_no_tool_but_the_web(pip):
     pip.report = "It is 13:00."
     [let], run = pip.run(HOURLY)
     assert (let.schedule, run.outcome, run.report) == ("0 * * * *", "done", pip.report)
     assert pip.notices.sent == [("The time", "It is 13:00.")]
-    assert pip.offered == set()
+    assert pip.offered == {"web_fetch"}  # which opens nothing once the run has read something private (ADR 0241)
 
 
 def test_a_private_morning_needs_no_folder_and_no_press(pip):

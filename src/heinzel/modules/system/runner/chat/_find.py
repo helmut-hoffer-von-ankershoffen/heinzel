@@ -13,6 +13,7 @@ from heinzel.modules.system.runner.chat._models import ChatSession
 from heinzel.services.core._durable_state import StateUnreadableError, read_text
 
 SESSION = "session.json"
+PROPOSALS = "proposals.jsonl"
 SESSION_ID_LENGTH = 16
 COPIES = 9
 EMPTY_GRACE = timedelta(days=1)
@@ -42,6 +43,29 @@ def naming(root: Path, session_id: str) -> tuple[list[tuple[Path, ChatSession]],
         except ValidationError:
             unread.append((path.parent.name, "it is damaged or from a newer hz"))
     return found, unread
+
+
+def bound_to(root: Path, heinzel: str, owner: str) -> list[str]:
+    """The folder names of the actions chats of one of `owner`'s Heinzels; one that can't be read is left out."""
+    return [
+        path.parent.name
+        for path, raw in naming(root, heinzel)[0]
+        if raw.context is not None
+        and (raw.context.kind, raw.context.ref) == ("heinzel", heinzel)
+        and (raw.personal_session_id, raw.personal_owner_id) == (heinzel, owner)
+    ]
+
+
+def with_proposals(root: Path, owner: str) -> list[tuple[str, str]]:
+    """The actions chats of all of `owner`'s Heinzels in which anything was ever proposed, each with its Heinzel."""
+    return [
+        (path.parent.name, raw.context.ref)
+        for path, raw in naming(root, "hz-")[0]
+        if raw.context is not None
+        and raw.context.kind == "heinzel"
+        and (raw.personal_session_id, raw.personal_owner_id) == (raw.context.ref, owner)
+        and (raw.actions or (path.parent / PROPOSALS).is_file())
+    ]
 
 
 def unread_chat(unread: list[tuple[str, str]]) -> NoReturn:

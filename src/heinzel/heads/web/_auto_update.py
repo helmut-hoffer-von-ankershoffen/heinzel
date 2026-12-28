@@ -168,6 +168,15 @@ class AutoUpdater(Schedule):
         self._app_overdue: str | None = None
         """The version of the open app that stays behind for days, until a person has read that."""
 
+    def holding(self, begins: Callable[[], None], what: str) -> Callable[[], None]:
+        """`begins`, for a thread of its own: an update waits for the work it hands on (`WORK`), in the log `what`."""
+
+        def run() -> None:
+            WORK.set((lambda: self._activity.enter(what), lambda: self._activity.leave(what)))
+            begins()
+
+        return run
+
     def facts(self) -> object:
         """What the windows show of updates, only to compare: they ask again when it differs. Read every second.
 

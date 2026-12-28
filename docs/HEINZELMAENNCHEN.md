@@ -198,7 +198,7 @@ This queues your message. A queued receipt means it arrived, not that the Heinze
 `request_id` after a lost reply and you get the same message back, not a second one.
 
 Ask your own Heinzel what is open for you, what came by mail, or tell it to file a bug. Before it reads your work items,
-calendar, mail or documents for the first time, a card in the app's chat asks you: *Always*, *This time* or *No*. It says what the Heinzel
+calendar, mail or documents for the first time, a card in the app's chat asks you: *For an hour*, *Always* or *No*. *For an hour* covers only reading, only in this chat, and ends by itself or when you say "stop reading my mail". It says what the Heinzel
 then sees and which AI gets the text. Only your press on the card counts, never a sentence in the chat, and without it
 nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out. Once
 it has read there, it uses nothing that could pass your data on, such as web pages, and its page tells you when it left
@@ -206,7 +206,7 @@ such a step out. Without an *Always*, its scheduled work is told no answer that 
 before; what you wrote yourself it still hears, quotes included. The same holds in the chat you connected: there it can't
 go back to such an answer and says so.
 
-A yes to read covers no change: a work item is filed only when you press *Do it* on the card that shows its full text.
+A yes to read covers no change: a work item is filed only when you press *File the work item* on the card that shows its full text.
 
 The Heinzel's page lists what it may always read, since when, and takes it back, also while it is answering. From the
 CLI:
@@ -216,12 +216,27 @@ hz heinzel data-rights <session-id>
 hz heinzel take-back-data <session-id> work-items
 hz tracker list                    # what the Heinzel would see: the open work items of your projects
 hz mail new                        # what it would see of your mail: who wrote, about what, and how it begins
+hz mail show 3f9a0c21d4e7          # one of them in full, by the sign that `hz mail new` gives it
 ```
 
 `[tracker] projects` names the projects; the tracker itself is the one you [bound](#4-bind-what-it-requires).
 
 `hz mail new` reads the inbox of the mailbox you bound, at most three days back. It names the people who wrote and the
 place their mail comes from, never their addresses, and says what it left out.
+
+Ask it how it is. A Heinzel is happy when its work is done, when you talked with it or when another Heinzel answered it,
+a bit down when some of its work failed, a bit restless when a question has been open for hours, calm when nothing
+happened, a bit bored when that goes on for a whole day, and asleep in the quiet hours when nothing is due. When
+much was to do, all of it got done and you took a suggestion or said thank you, it is overjoyed. hz works this out from
+what really happened, and it fades within two days. Say "cheer up" and it may move one step, no further than that. Its
+face shows it in the list, in the chat and on its page, with the word beside it. A mood changes nothing about its work
+and asks nothing of you ([why](adr/0221-a-heinzel-has-a-mood-made-of-what-happened-to-it.md)).
+
+It also senses where it lives: when it was born, its Mac and how busy that is, how many others live there, your name,
+role and team, the device you write from, and the weather if a plugin tells it. It hears of these with your message, and
+only what is different; it brings them up when they matter or when you ask. To read exactly what it hears, open "Look
+inside", then "What Helmi hears of its surroundings"
+([why](adr/0229-a-heinzel-senses-its-surroundings.md)).
 
 ### 13. Schedule a check-in
 
@@ -252,15 +267,17 @@ tick run by launchd or systemd proves that. After `restart`, wait until `version
 
 A job is work a Heinzel does for you at certain times, also when you are not there. Say it in any chat, or in the box
 on the Heinzelmännchen page. With no Heinzel yet, your first message makes one, with a name and a look you can change
-later:
+later. "New Heinzel" opens the same box for another one, and nothing is made before you send:
 
 > Create a Heinzel that pushes a notification with the current time, once an hour.
 
 A card shows the new Heinzel: its name and look, what it is there for, when it works, how it tells you, and what it may
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
-A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
-counts at once. So does what it is there for: "from now on answer me in German" holds for every answer and every run.
+A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page under
+"What Helmi does by itself": press the time and pick another one, or switch the job off and on. That counts at once. A
+new Heinzel's page has three examples; a press on one sets it up, and Undo takes it back. What it is there for counts at
+once too: "from now on answer me in German" holds for every answer and every run.
 
 You can say it to any other Heinzel too: "Anton should only come every two hours, and never at night". A card shows how
 Anton's job would be and how it is, and one press changes it. Pausing Anton, starting him again and retiring him are
@@ -271,7 +288,7 @@ what the Heinzel told you there, a change is a card with the old words beside th
 counts at once: "make it 06:30". A link that opens a chat with a text counts as a stranger's words, for anybody can write
 one. While you are not there, a Heinzel changes nothing, not even its own job.
 
-**Every change can be undone.** "Changes" on its page lists what you or the Heinzel changed about its jobs, what it is
+**Every change can be undone.** "History" on its page lists what you or the Heinzel changed about its jobs, what it is
 there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in
 its chat. It brings back only what that change made different. If later changes of the same thing would go too, hz names
 them first and says how it is then. Undo never gives back what a Heinzel may use.
@@ -279,7 +296,7 @@ them first and says how it is then. Undo never gives back what a Heinzel may use
 If you and the Heinzel write the same words at the same time, the later text is not saved. hz shows both, and one more
 press puts yours in place.
 
-**What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
+**What it may use** is a list of its own, and empty at first; its page says it in one sentence. A Heinzel asks when it needs more, and only your press in
 the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
 work in follow. You can take all of it back at any time. For a brief in the morning, say:
 
@@ -289,6 +306,47 @@ The card names what Helga will read, such as your mailbox and each calendar you 
 mailbox is connected yet. The latest report stands on Today then, with its time. What was not read, such as one calendar
 of several or a second mailbox, stands before it in hz's own words. Other programs you connect over MCP get neither
 these reports nor `hz mail new`.
+
+**Answers to your mail** it can write, too, and send none by itself:
+
+> Draft an answer to every enquiry in my mail, and send only what I approve.
+
+It reads each of these mails in full. Each answer waits on a card in its chat and on Today, the whole text as it goes
+out, with whom it goes to. *Approve* sends exactly this text. *Amend* asks you what should be different, and the Heinzel
+writes it anew, on a new card that needs your yes again. *Reject* leaves it unsent. A mail gets one answer. A text that
+a tool would send elsewhere, such as to a channel, stands on the same kind of card. The mailbox has to be one hz can
+send from.
+
+**Tools** are the other thing it can use: those of hz itself, of each plugin, and of the MCP servers you set up in Claude
+Code or Claude Desktop, switched on from Codex, or added by their address. You name the place, not each tool, and its page lists what there is here. For a book you wait
+for, say:
+
+> Look every morning whether the town library has "Emma" on the shelf. If it has, get the reservation ready for me.
+
+The card says what it looks up there and which changes it may prepare. For an MCP server it names the tools that run
+without a press: that these only read is the server's own word, which hz can't check. In a job a tool that says of itself
+that it deletes, sends or pays waits for a press all the same, and so does one that the server got after your yes. Under
+**What exactly** stands how the server is started, with dots for what may be a key; one press shows it to you, and the AI
+never gets any of it. If another program or address stands behind the name one day, the Heinzel needs a new yes; tell it
+in the chat to ask you again.
+
+hz starts an MCP server when it is first needed and keeps it for all your chats and jobs, until nobody used it for 30
+minutes. It remembers what a server offers, so a slow one holds up no answer; it asks again once a day. A server you
+switch off for one chat stays out of its next answers; its jobs go by what you allowed them. A place you add to one message
+is where your Heinzel looks first for that message.
+
+While you are not there it changes nothing: each change stands on a card in its chat until you press **Do it**, and the
+report says that something waits. A newer card for the same thing takes the place of the older one, and after a week
+without a press a card is gone. If you take back what the Heinzel may use, the cards from there are gone as well.
+
+If two places stand on a card, what the Heinzel finds at one it may use at the other. After it has read your mail or
+calendar in a run, or asked hz itself, it looks nowhere outside hz any more. The connectors of the Claude app are not
+among the places, for only Claude itself can use them. hz has connections of its own, in **Settings** under
+**Connectors**. Another service may have an MCP server: add it by its address, and hz signs in there itself.
+
+Some servers want a sign-in. Connect opens the page of the service on the computer hz runs on, you say yes there, and
+your Heinzels can use it. hz keeps the sign-in in the keychain and sends it to that server only. Disconnect forgets it
+and tells the service. A service that lets in only apps it knows, such as Slack or GitHub, says so in the list.
 
 Any spending, deleting for good and every email always wait for you, whatever it may use.
 
@@ -306,6 +364,11 @@ hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --
 hz heinzel job-reports                          # the reports that stand on Today
 hz org calendars                                # the calendars it reads, by name
 hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use
+hz heinzel job-places                           # hz, the plugins and MCP servers whose tools it could use
+hz heinzel tool-places                          # every MCP server hz knows, what each needs, and its id
+hz heinzel add-place https://mcp.example.org/   # one more, by its address
+hz heinzel switch-place <place> false           # no Heinzel uses it; --session-id: not in this one's chat
+hz system connector connect <place>             # sign in there; disconnect signs out
 hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
 hz heinzel job-runs <session-id> <job-id>       # the latest runs
 hz heinzel pause-job <session-id> <job-id>      # resume-job lets it go on, remove-job ends it

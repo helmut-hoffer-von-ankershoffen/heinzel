@@ -15,6 +15,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
+from tests.e2e._question import question_in
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 
@@ -25,11 +26,9 @@ SIZES = ("1280x844", "820x1180", "390x844")
 
 async def in_pieces(messages, info):
     """Answer with the question, a few letters at a time, so that somebody can type meanwhile."""
-    from pydantic_ai.messages import ModelRequest, UserPromptPart
     from pydantic_ai.models.function import DeltaToolCall
 
-    parts = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts]
-    question = json.loads(next(part.content for part in parts if isinstance(part, UserPromptPart)))[-1]["text"]
+    question = question_in(messages)
     answer = json.dumps({"report": "Answered", "summary": f"You asked: {question} Here is my answer, word by word."})
     for start in range(0, len(answer), 12):
         name = info.output_tools[0].name if start == 0 else None

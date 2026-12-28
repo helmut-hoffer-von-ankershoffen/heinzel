@@ -24,6 +24,7 @@ from pydantic_ai.messages import (
     TextPart,
     ToolCallPart,
     ToolReturnPart,
+    ToolSearchReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.models import Model, ModelRequestParameters
@@ -202,7 +203,13 @@ class ReservedModel(WrapperModel):
             msg = "The model request limit has been reached"
             raise HeinzelError(msg)
         settings = dict(model_settings or {})
-        if set(settings) - {"max_tokens"} or model_request_parameters.native_tools:
+        # hz's own tool search runs here, not at the provider (ADR 0215).
+        hosted = [
+            tool
+            for tool in model_request_parameters.native_tools
+            if (getattr(tool, "kind", None), getattr(tool, "strategy", None)) != ("tool_search", "custom")
+        ]
+        if set(settings) - {"max_tokens"} or hosted:
             msg = "This request uses unsupported provider settings or hosted tools"
             raise HeinzelError(msg)
         output = settings.get("max_tokens")
@@ -215,9 +222,9 @@ class ReservedModel(WrapperModel):
         for message in messages:
             if isinstance(message, ModelRequest):
                 for part in message.parts:
-                    if not isinstance(
-                        part, (SystemPromptPart, UserPromptPart, ToolReturnPart, RetryFeedbackPart)
-                    ) or not isinstance(part.content, str):
+                    text = isinstance(part, ToolSearchReturnPart) or isinstance(getattr(part, "content", None), str)
+                    known = (SystemPromptPart, UserPromptPart, ToolReturnPart, RetryFeedbackPart)
+                    if not isinstance(part, known) or not text:  # a search's answer is names, sent as text
                         msg = "This pricing policy supports text-only input"
                         raise HeinzelError(msg)
             elif isinstance(cast("object", message), ModelResponse):

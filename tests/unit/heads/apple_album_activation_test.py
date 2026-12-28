@@ -35,5 +35,5 @@ def test_share_reaches_the_system_sheet_only_after_input_and_for_a_vetted_link()
     assert "NSSharingServicePicker" in navigation
     assert "UIActivityViewController" in navigation
     assert 'name: "heinzelShare"' in SCRIPT
-    assert "share, workspaceAudio" in SCRIPT
+    assert "share, addFiles: true, screenshot, workspaceAudio" in SCRIPT
     assert 'removeScriptMessageHandler(forName: "heinzelShare"' in navigation

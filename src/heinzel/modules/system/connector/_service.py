@@ -28,16 +28,18 @@ from heinzel.services.core._health_runs import HealthLook
 from heinzel.services.core._looks import Looks, reader
 
 PROBLEMS = (Status.DEGRADED, Status.DOWN)
-_BRANDS = {"github": "GitHub", "gitlab": "GitLab"}
+_BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab"}
 
 
 def title_of(name: str, summary: str) -> str:
     """A module's name as its authors write it: the casing its summary uses (`GitHub`), a known brand, or `Zoom`."""
     words = name.rpartition(".")[2].replace("-", " ").replace("_", " ")
+    if brand := _BRANDS.get(words.lower()):
+        return brand
     found = re.search(rf"\b{re.escape(words)}\b", summary, re.IGNORECASE)
     if found and found[0] != found[0].lower():
         return found[0]
-    return _BRANDS.get(words.lower(), words[:1].upper() + words[1:])
+    return words[:1].upper() + words[1:]
 
 
 def login_of(checks: Iterable[Check]) -> Login | None:
@@ -244,9 +246,9 @@ class ConnectorService:
         )
 
     def title(self, name: str) -> str:
-        """The name for people of module `name`; `name` itself if no module has it."""
+        """The name for people of the module or place `name`; `name` itself if there is none."""
         record = next((r for r in self._kernel.modules if r.qualname == name), None)
-        return title_of(name, record.module.summary) if record is not None else name
+        return title_of(name, record.module.summary) if record is not None else self._sign_ins.title(name) or name
 
     def access(self, name: str, *, live: bool) -> Access:
         """`name`'s sign-in, account and grants, offline unless `live`, and its latest sign-in run here.

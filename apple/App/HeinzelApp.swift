@@ -1333,6 +1333,8 @@ struct ConnectionView: View {
 
     @State private var pendingSwitch: PendingSwitch?
     @State private var switchSequence = 0
+    /// The chat the next workspace begins with, for a Heinzel that was picked in another one's list.
+    @State private var arrivalChat: (origin: URL, heinzel: String)?
     @State private var connectingOrigin: URL?
     @State private var connectionAttempt: UUID?
     private enum WorkspaceEntry: Equatable {
@@ -2662,6 +2664,43 @@ struct ConnectionView: View {
     private static var inFront: Bool { UIApplication.shared.applicationState == .active }
     #endif
 
+    private var machineIdentity: ThisMacIdentity {
+        #if os(macOS)
+        thisMac
+        #else
+        ThisMacIdentity()
+        #endif
+    }
+
+    /// Every workspace this app is signed in to, for a page of the owner's own.
+    private func machines(shownAt endpoint: Endpoint) -> [MachineWorkspace] {
+        #if os(macOS)
+        let name = Self.machineName ?? "This Mac", localSession = service.localSession
+        #else
+        let name: String? = nil, localSession: Endpoint? = nil
+        #endif
+        return MachineGallery.workspaces(shown: endpoint, recent: recentWorkspaces, thisMac: machineIdentity,
+                                         thisMacName: name, localSession: localSession)
+    }
+
+    /// Goes to another workspace and begins there in the chat of one of its Heinzels.
+    private func go(to target: MachineWorkspace, chat heinzel: String) async {
+        arrivalChat = (target.origin, heinzel)
+        defer { arrivalChat = nil }
+        #if os(macOS)
+        if target.local {
+            _ = await startLocal()
+            return
+        }
+        #endif
+        await connectRecent(target.origin.absoluteString)
+    }
+
+    private func page(_ target: Endpoint) -> WorkspacePage {
+        WorkspacePage(endpoint: target, id: switchSequence,
+                      chat: arrivalChat.flatMap { $0.origin == target.origin ? $0.heinzel : nil })
+    }
+
     private func workspacePage(_ page: WorkspacePage, obscured: Bool) -> some View {
         let endpoint = page.endpoint
         let revision = page.id
@@ -2717,14 +2756,14 @@ struct ConnectionView: View {
             directoryMerge(recentWorkspaces).rows.count > 1
         }, machineWorkspaces: {
             guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision else { return [] }
-            #if os(macOS)
-            let identity = thisMac, name = Self.machineName ?? "This Mac", localSession = service.localSession
-            #else
-            let identity = ThisMacIdentity(), name: String? = nil, localSession: Endpoint? = nil
-            #endif
-            return MachineGallery.workspaces(shown: endpoint, recent: recentWorkspaces, thisMac: identity,
-                                             thisMacName: name, localSession: localSession)
-        }, isEnrollmentViewCurrent: {
+            return machines(shownAt: endpoint)
+        }, openChatElsewhere: { address, heinzel in
+            guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision, !connecting,
+                  let target = MachineGallery.other(address, among: machines(shownAt: endpoint), thisMac: machineIdentity)
+            else { return false }
+            Task { await go(to: target, chat: heinzel) }
+            return true
+        }, startChat: page.chat, isEnrollmentViewCurrent: {
             #if os(iOS)
             self.endpoint == endpoint && loadRevision == revision && !choosingWorkspace && !showingColdStart && Self.inFront
             #else
@@ -3944,7 +3983,7 @@ struct ConnectionView: View {
                   loadRevision == previousRevision else { return }
             let staged = !initialStartup && (endpoint != target || confirmedOrigin != target.origin)
             switchSequence = max(loadRevision, switchSequence) + 1
-            let selection = PendingSwitch(page: WorkspacePage(endpoint: target, id: switchSequence),
+            let selection = PendingSwitch(page: page(target),
                                           previousEndpoint: previousEndpoint, previousRevision: previousRevision,
                                           remember: remember, source: source, cloudSignInRejected: cloudSignInRejected,
                                           menuRevision: menuRevision)
@@ -4524,7 +4563,7 @@ struct ConnectionView: View {
             guard connectionAttempt == attempt, !Task.isCancelled, endpoint == previousEndpoint,
                   loadRevision == previousRevision else { return nil }
             switchSequence = max(loadRevision, switchSequence) + 1
-            let selection = PendingSwitch(page: WorkspacePage(endpoint: target, id: switchSequence),
+            let selection = PendingSwitch(page: page(target),
                                           previousEndpoint: previousEndpoint, previousRevision: previousRevision,
                                           remember: false, source: nil, cloudSignInRejected: false,
                                           menuRevision: menuRevision, startsLocal: true)
@@ -5450,6 +5489,7 @@ extension LocalService {
         let socket = bridge.socket
         browserBridge = ({ socket.offer() }, { socket.connect(origin: $0) }, { socket.isOpen })
         bridge.recoverAtLaunch()
+        AreaScreenshot.clear()
     }
 
     /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.

@@ -28,6 +28,7 @@ vi.mock("@/api/queries", () => ({
           ],
           adapters: [
             { adapter: "maple", capability: "calendar", distribution: "sample-maple", module: "maple" },
+            { adapter: "brave-search", capability: "web-search", distribution: "heinzel-brave", module: "brave" },
             { adapter: "oak", capability: "mail", distribution: "sample-oak", module: "oak" },
             {
               adapter: "drive",
@@ -339,6 +340,19 @@ describe("Schema setting metadata", () => {
 });
 
 describe("Declared installed choices", () => {
+  it("names a service as people do, never by its adapter and package", () => {
+    render(
+      <SchemaValue
+        label="Web search"
+        schema={{ type: "string", "x-options": { source: "adapters", capability: "web-search", none: "none" } }}
+        value="brave-search"
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("option", { name: "Brave Search" })).toHaveValue("brave-search");
+  });
+
   it("filters capability adapters and saves explicit None as the declared sentinel", async () => {
     const onChange = vi.fn();
     render(
@@ -350,8 +364,8 @@ describe("Declared installed choices", () => {
         onChange={onChange}
       />,
     );
-    expect(screen.getByRole("option", { name: /maple/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /oak/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Sample Maple" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /oak/i })).not.toBeInTheDocument();
     await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Provider" }), "none");
     expect(onChange).toHaveBeenCalledWith("none");
   });
@@ -380,7 +394,7 @@ describe("Declared installed choices", () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getByRole("option", { name: "not set: oak serves it until you choose" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "not set: Sample Oak serves it until you choose" })).toBeInTheDocument();
     unmount();
     render(
       <SchemaValue
@@ -440,11 +454,11 @@ describe("Declared installed choices", () => {
     );
     const group = screen.getByRole("group", { name: "Documents" });
     expect(group).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: /drive/ })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: /wiki/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Sample Drive" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Sample Wiki" })).not.toBeChecked();
     // A list of switches offers no "None": switching every one off is none.
     expect(screen.queryByRole("checkbox", { name: "None" })).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("checkbox", { name: /wiki/ }));
+    await userEvent.setup().click(screen.getByRole("checkbox", { name: "Sample Wiki" }));
     expect(onChange).toHaveBeenCalledWith(["drive", "wiki"]);
     rerender(
       <SchemaValue
@@ -455,9 +469,9 @@ describe("Declared installed choices", () => {
         onChange={onChange}
       />,
     );
-    expect(screen.getByRole("checkbox", { name: /wiki/ })).toBeChecked();
-    expect(screen.getByText(/drive, the first, is the default/)).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("checkbox", { name: /drive/ }));
+    expect(screen.getByRole("checkbox", { name: "Sample Wiki" })).toBeChecked();
+    expect(screen.getByText(/Sample Drive, the first, is the default/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("checkbox", { name: "Sample Drive" }));
     expect(onChange).toHaveBeenLastCalledWith(["wiki"]);
   });
 
@@ -483,14 +497,14 @@ describe("Declared installed choices", () => {
     );
     const warning = screen.getByText("Links refused: two connectors claim the same host");
     expect(warning.textContent?.length).toBeLessThanOrEqual(60);
-    expect(screen.getByText("drive.example.test: drive, plain")).toBeVisible();
+    expect(screen.getByText("drive.example.test: Sample Drive, Sample Plain")).toBeVisible();
     expect(warning).not.toHaveAttribute("title");
   });
 
   it("reads a saved none as every documents connector off", () => {
     render(<SchemaValue label="Documents" schema={documents} value="none" disabled={false} onChange={vi.fn()} />);
-    expect(screen.getByRole("checkbox", { name: /drive/ })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: /wiki/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Sample Drive" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Sample Wiki" })).not.toBeChecked();
     expect(screen.queryByText(/is the default/)).not.toBeInTheDocument();
   });
 
@@ -529,7 +543,7 @@ describe("Declared installed choices", () => {
         onChange={onChange}
       />,
     );
-    await userEvent.setup().click(screen.getByRole("checkbox", { name: /wiki/ }));
+    await userEvent.setup().click(screen.getByRole("checkbox", { name: "Sample Wiki" }));
     expect(onChange).toHaveBeenLastCalledWith(["drive", "wiki"]);
   });
 

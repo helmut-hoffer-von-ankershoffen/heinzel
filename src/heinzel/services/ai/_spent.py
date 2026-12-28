@@ -43,6 +43,22 @@ def price_of(
     return list_price(ModelResponse(parts=[], usage=usage, model_name=model), provider)
 
 
+def price_of_counts(  # noqa: PLR0913, PLR0917 - the four counts of an answer
+    model: str, provider: str | None, fresh: int, cache_read: int, cache_write: int, output: int
+) -> float | None:
+    """`list_price` of an answer of `model` with these counts, the cache apart from what was read anew."""
+    from pydantic_ai.messages import ModelResponse  # noqa: PLC0415 - a heavy import, only when a price is asked for
+    from pydantic_ai.usage import RequestUsage  # noqa: PLC0415
+
+    usage = RequestUsage(
+        input_tokens=fresh + cache_read + cache_write,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+        output_tokens=output,
+    )
+    return list_price(ModelResponse(parts=[], usage=usage, model_name=model), provider)
+
+
 def list_price(response: "ModelResponse", provider: str | None) -> float | None:
     """What `response` costs in US dollars at the list prices of `provider`; None when nobody knows."""
     if provider is None:

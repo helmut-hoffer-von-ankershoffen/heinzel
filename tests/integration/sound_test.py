@@ -29,7 +29,8 @@ PLUGINS = ("heinzel_acme", "heinzel_sound_demo")
 ACME = ("heinzel_acme", "heinzel_acme_payments", "heinzel_acme_lisbon", "heinzel_acme_payments_checkout")
 TOKEN = "s3ssion-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
-FRAMES = f"{web.STRICT}; frame-src https://www.youtube-nocookie.com https://www.youtube.com"
+PAGE = f"{web.STRICT}; frame-src 'self'; {web.MEDIA_SELF}"
+FRAMES = f"{web.STRICT}; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com"
 FRAMED = f"{FRAMES}; {web.MEDIA_SELF}"
 STREAM = {"kind": "stream", "stream": {"provider": "youtube", "video": "abcdefghijk"}}
 TRACKS = [
@@ -166,7 +167,7 @@ def test_invalid_sound_settings_fall_back_to_off_even_with_singularity_installed
     assert (listed["selected"], listed["effective"], listed["volume"]) == ("off", "off", 50)
     assert "isn't valid" in listed["note"]
     assert listed["next"] == ["hz system config reveal user"]
-    assert client(hzk, static).get("/").headers["content-security-policy"] == web.CSP
+    assert client(hzk, static).get("/").headers["content-security-policy"] == PAGE
 
 
 def test_a_project_file_cannot_pick_a_soundscape_or_its_settings(kernel, tmp_path, monkeypatch):
@@ -336,7 +337,7 @@ def test_audio_is_refused_to_another_host_or_site(kernel, headers):
 
 def test_the_page_admits_the_streams_frame_origin_only_while_a_stream_is_in_effect(kernel, static):
     web_client = client(kernel(), static)
-    assert web_client.get("/").headers["content-security-policy"] == web.CSP  # off: no frame at all
+    assert web_client.get("/").headers["content-security-policy"] == PAGE  # off: no frame at all
     hz(kernel(), "system", "sound", "use", "fixture-radio")
     page = web_client.get("/contracts")
     assert page.headers["content-security-policy"] == FRAMED
@@ -345,9 +346,9 @@ def test_the_page_admits_the_streams_frame_origin_only_while_a_stream_is_in_effe
     assert web_client.get("/api/system/sound/list", headers=AUTH).headers["content-security-policy"] == web.CSP
     assert web_client.get("/favicon.svg").headers["content-security-policy"] == web.CSP
     hz(kernel(), "system", "sound", "use", "demo")
-    assert web_client.get("/").headers["content-security-policy"] == web.CSP  # layered: no frame
+    assert web_client.get("/").headers["content-security-policy"] == PAGE  # layered: no frame
     configure('[system.theme]\nname = "acme"\n[system.sound]\nname = "demo"\nfollow_theme = true\n')
-    assert web_client.get("/").headers["content-security-policy"] == web.CSP
+    assert web_client.get("/").headers["content-security-policy"] == PAGE
 
 
 def test_follow_my_theme_to_a_stream_admits_its_frame_origin(kernel, static):
@@ -358,7 +359,7 @@ def test_follow_my_theme_to_a_stream_admits_its_frame_origin(kernel, static):
 
 def test_an_arbitrary_module_never_changes_frame_permissions(kernel, static):
     unrelated = Module("unforeseen", "An unrelated provider.")
-    assert client(kernel(extra=(unrelated,)), static).get("/").headers["content-security-policy"] == web.CSP
+    assert client(kernel(extra=(unrelated,)), static).get("/").headers["content-security-policy"] == PAGE
     hzk = kernel("heinzel_sound_demo", extra=(unrelated,))
     hz(hzk, "system", "sound", "use", "fixture-radio")
     assert client(hzk, static).get("/").headers["content-security-policy"] == FRAMED
@@ -371,12 +372,12 @@ def test_the_page_admits_no_frame_when_the_sound_service_fails(kernel, static, m
         raise RuntimeError
 
     monkeypatch.setattr(SoundService, "stream_provider", broken)
-    assert client(kernel(), static).get("/").headers["content-security-policy"] == web.CSP
+    assert client(kernel(), static).get("/").headers["content-security-policy"] == PAGE
 
 
 def test_the_page_admits_no_frame_for_a_provider_the_head_does_not_know(kernel, static, monkeypatch):
     monkeypatch.setattr(SoundService, "stream_provider", lambda _: "evil.example")
-    assert client(kernel(), static).get("/").headers["content-security-policy"] == web.CSP
+    assert client(kernel(), static).get("/").headers["content-security-policy"] == PAGE
 
 
 def test_no_audio_and_no_frame_when_the_sound_module_is_off(kernel, static, monkeypatch):
@@ -384,7 +385,7 @@ def test_no_audio_and_no_frame_when_the_sound_module_is_off(kernel, static, monk
     hzk = kernel()
     web_client = client(hzk, static)
     monkeypatch.setattr(hzk, "provides", lambda kind: False)
-    assert web_client.get("/").headers["content-security-policy"] == web.CSP
+    assert web_client.get("/").headers["content-security-policy"] == PAGE
     assert web_client.get("/sound-assets/demo/layer-0.opus").status_code == 404
 
 
@@ -425,10 +426,10 @@ def test_a_stale_native_audio_entry_in_features_is_ignored_without_error(kernel,
 @pytest.mark.parametrize(
     ("name", "policy"),
     [
-        ("off", web.CSP),
-        ("demo", web.CSP),
+        ("off", PAGE),
+        ("demo", PAGE),
         ("fixture-radio", FRAMED),
-        ("fixture-album", f"{web.STRICT}; {MEDIA}"),
+        ("fixture-album", f"{web.STRICT}; frame-src 'self'; {MEDIA}"),
         ("both", f"{FRAMES}; {MEDIA}"),
     ],
 )
@@ -454,7 +455,7 @@ def test_a_failing_media_lookup_keeps_the_streams_frame(kernel, static, monkeypa
 def test_the_page_admits_no_media_origin_the_head_does_not_know(kernel, static, monkeypatch):
     configure('[system.sound]\nname = "fixture-album"\n')
     monkeypatch.setattr(SoundService, "media_origins", lambda _: ("https://evil.example",))
-    assert client(kernel("heinzel_sound_demo"), static).get("/").headers["content-security-policy"] == web.CSP
+    assert client(kernel("heinzel_sound_demo"), static).get("/").headers["content-security-policy"] == PAGE
 
 
 @pytest.mark.parametrize("broken", [b"[hz\n", b'title = "\xe9"\n'], ids=["not TOML", "not UTF-8"])
@@ -464,7 +465,7 @@ def test_a_broken_configuration_leaves_layered_files_served_and_the_page_strict(
     assert web_client.get("/sound-assets/demo/layer-0.opus").status_code == 200
     (user_config_dir() / "config.toml").write_bytes(broken)  # it breaks while the server serves
     assert web_client.get("/sound-assets/demo/layer-0.opus").status_code == 200
-    assert web_client.get("/").headers["content-security-policy"] == web.CSP
+    assert web_client.get("/").headers["content-security-policy"] == PAGE
 
 
 def test_only_the_core_sound_service_can_open_a_media_origin(settings, static):
@@ -484,7 +485,7 @@ def test_only_the_core_sound_service_can_open_a_media_origin(settings, static):
         origin=Origin(distribution="heinzel-test", version="1.0.0", builtin=False),
     )
     hzk = Kernel(settings, [record], config=Config(files=(), data={}))
-    assert web.page_csp(hzk) == web.CSP
+    assert web.page_csp(hzk) == PAGE
 
 
 def test_a_media_origin_is_matched_whole_never_as_a_prefix(kernel, static, monkeypatch):
@@ -493,7 +494,7 @@ def test_a_media_origin_is_matched_whole_never_as_a_prefix(kernel, static, monke
     monkeypatch.setattr("heinzel.modules.system.sound._service.MEDIA_ORIGINS", origins)
     configure('[system.sound]\nname = "fixture-album"\n')
     policy = client(kernel("heinzel_sound_demo"), static).get("/").headers["content-security-policy"]
-    assert policy == f"{web.STRICT}; {MEDIA}"
+    assert policy == f"{web.STRICT}; frame-src 'self'; {MEDIA}"
 
 
 def test_the_list_names_tracks_in_words(kernel, monkeypatch):
@@ -533,10 +534,10 @@ def test_desktop_album_policy_only_admits_the_fixed_film_locations(kernel, stati
     digest = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126"
     policy = browser.get("/", headers=header).headers["content-security-policy"]
     assert (
-        policy == f"{web.CSP} https://latent-heinzels.heinzel.team/media/sha256/{digest}.mp4 "
+        policy == f"{PAGE} https://latent-heinzels.heinzel.team/media/sha256/{digest}.mp4 "
         f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4 "
         f"https://latent-heinzels.com/media/sha256/{digest}.mp4 "
         f"https://hard-felt.com/media/sha256/{digest}.mp4 heinzel-album://film/{digest}.mp4"
     )
-    assert browser.get("/", headers={"user-agent": "OtherHeinzelAlbum/1"}).headers["content-security-policy"] == web.CSP
+    assert browser.get("/", headers={"user-agent": "OtherHeinzelAlbum/1"}).headers["content-security-policy"] == PAGE
     assert browser.get("/favicon.svg", headers=header).headers["content-security-policy"] == web.CSP

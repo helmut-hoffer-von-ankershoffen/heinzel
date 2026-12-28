@@ -64,10 +64,17 @@ export function expireDrafts(now: number = Date.now()): void {
   });
 }
 
+const forgets = new Set<() => void>();
+/** What else a page keeps in its memory for one person: forgotten with the messages. */
+export const onSignOut = (forget: () => void): void => void forgets.add(forget);
+
 let signedOut = false;
 /** Said at every change of who is signed in: while nobody is, a message on its way is not written down again. */
 export function noteSignIn(signedIn: boolean): void {
-  if (!signedIn) forgetDrafts();
+  if (!signedIn) {
+    forgetDrafts();
+    for (const forget of forgets) forget();
+  }
   signedOut = !signedIn;
 }
 export const writingStopped = (): boolean => signedOut;

@@ -320,6 +320,8 @@ WHOLE_PROCESS = {
     "modules/ui/browser/cookie/_sites.py:_rules": "reads a list that ships with hz; a failed read is not kept",
     "modules/system/notify/_push_seal.py:_suite": "builds a cipher; a failed import raises and is not kept",
     "modules/system/client/_workspace_version.py:_fixed_machine": "what this computer is, shown only",
+    "modules/heinzel/_senses.py:_model": "what this Mac is; a failed read raises and is not kept",
+    "modules/heinzel/_page_fetch.py:_read_roots": "a list that comes with macOS; a failed read raises and is not kept",
     "modules/ai/access/_discovery.py:_opener": "builds what sends a request; asks nobody",
     "modules/system/daemon/_ledger.py:_parsed": "a file, kept until it changes; a failed read raises and is not kept",
     "modules/system/daemon/_receipt_packs.py:_looked_at": "a file, kept until it changes; a failed read is not kept",
@@ -331,7 +333,9 @@ WHOLE_PROCESS = {
 def test_nothing_new_is_kept_until_the_process_ends():
     found = set()
     for path in sorted((ROOT / "src/heinzel").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if "cache" not in (text := path.read_text(encoding="utf-8")):  # both names hold it, and most files don't
+            continue
+        for node in ast.walk(ast.parse(text)):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 names = {ast.unparse(one).split("(")[0].rsplit(".", 1)[-1] for one in node.decorator_list}
                 if names & {"cache", "lru_cache"}:

@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import { afterEach, expect, it } from "vitest";
 import { routes } from "@/App";
 import { Providers, queryClient } from "@/app/providers";
+import { Shell } from "@/layout/Shell";
+import { useOpenChat } from "@/lib/chatIntent";
 import type { ViewEntry } from "@/plugins/Views";
 import { base } from "@/test/chat";
 import { mockApi } from "@/test/render";
@@ -33,7 +36,7 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-function mountedRouter(path: string, views: ViewEntry[] = []) {
+function mountedRouter(path: string, views: ViewEntry[] = [], pages = routes) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
   sessionStorage.setItem("hz.token", "test-token");
   mockApi({
@@ -43,7 +46,7 @@ function mountedRouter(path: string, views: ViewEntry[] = []) {
     "/api/heinzel/sessions": { sessions: [] },
     "/api/heinzel/session": { session_id: session, heinzel_id: session, name: "Personal helper", messages: [] },
   });
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const router = createMemoryRouter(pages, { initialEntries: [path] });
   render(
     <Providers client={queryClient()}>
       <RouterProvider router={router} />
@@ -80,9 +83,34 @@ it.each(["Chat", "Page", "Terminal"])(
     await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("panel")).toBeNull());
     expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(session);
     expect(new URLSearchParams(router.state.location.search).get("keep")).toBe("present");
-    await user.click(status);
+    // On a phone the chat has the whole screen, and its own way back brings the tabs.
+    if (native === "Chat") await user.click(await screen.findByRole("button", { name: "Back to the page" }));
+    await user.click(await screen.findByRole("tab", { name: contributed.title }));
     await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("panel")).toBe(contributed.id));
     expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(session);
     expect(new URLSearchParams(router.state.location.search).get("keep")).toBe("present");
   },
 );
+
+function Asks() {
+  const open = useOpenChat();
+  return (
+    <button type="button" onClick={() => open(session)}>
+      Ask
+    </button>
+  );
+}
+
+it("stays on the page when somebody goes back to it right after the press that opened a chat", async () => {
+  const router = mountedRouter("/", [], [{ element: <Shell />, children: [{ index: true, element: <Asks /> }] }]);
+  const ask = await screen.findByRole("button", { name: "Ask" });
+  await act(async () => {
+    ask.click();
+    // The next press comes as a task of its own; the address the first one changed must be read by then.
+    await new Promise((done) => setTimeout(done, 0));
+    screen.getByRole("button", { name: "Back to the page" }).click();
+  });
+  await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(session));
+  expect(screen.getByRole("tab", { name: "Page" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("button", { name: "Back to the page" })).toBeNull();
+});

@@ -35,6 +35,6 @@ class ClaudeVerifier:
             self._check()
             and executable == self._path
             and digest == self._digest
-            and flags in {command_flags(policy.model), pieces_flags(policy.model)}
+            and flags in {command_flags(policy.model, policy.effort), pieces_flags(policy.model, policy.effort)}
             and policy == self._policy
         )

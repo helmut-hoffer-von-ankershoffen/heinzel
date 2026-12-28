@@ -65,14 +65,15 @@ const WORD: Record<SchemaAccessOption["status"], MessageKey> = {
   error: "aiAccess.state.error",
 };
 
-export function AiAccessSetting() {
+/** `setUp`: the option whose set-up is open from the start, for whoever looked for its key. */
+export function AiAccessSetting({ setUp }: { setUp?: string } = {}) {
   const client = useQueryClient();
   const access = useAiAccess();
   const change = useSetAiAccess();
   const check = useTestAiAccess();
   const labelId = useId();
-  const [setting, setSetting] = useState<SchemaAccessOption | null>(null);
   const options = access.data?.options ?? [];
+  const [setting, setSetting] = useState(() => options.find((option) => option.name === setUp) ?? null);
   const note = change.error?.message ?? change.data?.note ?? access.data?.note;
   const tested = check.data;
   return (

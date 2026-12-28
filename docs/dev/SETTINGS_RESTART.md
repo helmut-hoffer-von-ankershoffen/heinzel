@@ -41,11 +41,15 @@ set of modules truly needs a restart.
 | `capabilities.code_host` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.directory` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.documents` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
+| `capabilities.local_model` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.mail` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.meetings` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.tracker` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `capabilities.team_graph` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
+| `capabilities.web_search` | yes | The choice is bound to its adapter once, when the server starts. Rereading it is a follow-up. |
 | `ai.daily_budget_usd` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `ai.on_this_mac` | no | Read again before each piece of work a small model does. |
+| `ai.model_on_this_mac` | no | Read again before each piece of work a small model does. |
 | `ai.access.gateway_title` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `ai.access.gateway_summary` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `ai.access.gateway_status_command` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
@@ -76,6 +80,9 @@ set of modules truly needs a restart.
 | `heinzel.chat_minutes` | no | Read again with every chat turn. |
 | `heinzel.chat_history_kb` | no | Read again with every chat turn. |
 | `heinzel.retention_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `heinzel.shared_folder` | no | Read again whenever a Heinzel or the page opens the shared folder. |
+| `heinzel.searches_month_max` | no | Read again before every search. |
+| `heinzel.searches_ask_first` | no | Read again before every search. |
 | `org.handle` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.role` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.timezone` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

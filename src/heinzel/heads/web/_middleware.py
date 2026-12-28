@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 from fastapi import Response
 
+from heinzel.heads.web import _made_frame
+
 if TYPE_CHECKING:
     from heinzel.heads import web
     from heinzel.kernel._head_view import HeadKernel
@@ -29,7 +31,7 @@ def page_csp(kernel: HeadKernel, *, desktop_album: bool = False) -> str:
     a media origin only while tracks on one are (ADR 0166). No origin comes from
     plugin, user, or configuration input.
     """
-    origins: list[str] = []
+    origins = ["'self'"]  # the shut-in page of a widget (`_made_frame`); no other page of ours lets itself be framed
     try:
         provider = kernel.resolve(web.SoundAssets).stream_provider() if kernel.provides(web.SoundAssets) else None
     except Exception:  # noqa: BLE001 - fail closed: the page loads with the strict CSP, sound just can't stream
@@ -82,6 +84,8 @@ def secure(response: Response, path: str) -> None:
         response.headers[header] = own
     if response.status_code != web.OK:
         return
+    if path == _made_frame.PATH:
+        _made_frame.shut_in(response)
     if path.startswith(web.SOUND_ROUTE + "/"):
         response.headers[header] = web.SOUND_CSP  # an audio file opened on its own loads and runs nothing
     if path.startswith(web.plugin_icons.ICON_ROUTE + "/"):

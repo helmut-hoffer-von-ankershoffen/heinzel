@@ -22,6 +22,8 @@ const TITLES = {
   directory: "Directory",
 };
 const choice = (capability) => page.getByRole("combobox", { name: TITLES[capability], exact: true });
+/** What Settings calls the adapters of documents, where one plugin brings two and another one. */
+const NAMES = { "bridge-docs": "Bridge Docs", "bridge-wiki": "Bridge Wiki", other: "Other" };
 // The switches themselves, inside the row that is labelled Documents too.
 const documents = () => page.locator('fieldset[aria-label="Documents"]');
 
@@ -43,7 +45,7 @@ async function openConnectors() {
 async function documentsOn() {
   return documents().evaluate((row) =>
     Array.from(row.querySelectorAll('input[type="checkbox"]:checked'), (box) =>
-      (box.labels?.[0]?.textContent ?? "").split(" · ")[0].trim(),
+      (box.labels?.[0]?.textContent ?? "").trim(),
     ),
   );
 }
@@ -53,15 +55,10 @@ async function bind(capability, adapter) {
   let row;
   if (capability === "documents") {
     // Switch the wanted one on first, then the others off, so it is never none in between.
-    await documents()
-      .getByRole("checkbox", { name: new RegExp(`^${adapter} ·`) })
-      .check();
+    await documents().getByRole("checkbox", { name: NAMES[adapter], exact: true }).check();
     for (const other of await documentsOn())
-      if (other !== adapter)
-        await documents()
-          .getByRole("checkbox", { name: new RegExp(`^${other} ·`) })
-          .uncheck();
-    assert.deepEqual(await documentsOn(), [adapter]);
+      if (other !== NAMES[adapter]) await documents().getByRole("checkbox", { name: other, exact: true }).uncheck();
+    assert.deepEqual(await documentsOn(), [NAMES[adapter]]);
     row = page.locator("li").filter({ has: documents() });
   } else {
     await choice(capability).selectOption(adapter);
@@ -85,7 +82,7 @@ async function bind(capability, adapter) {
 async function expectBound(expected) {
   await openConnectors();
   for (const [capability, adapter] of Object.entries(expected))
-    if (capability === "documents") assert.deepEqual(await documentsOn(), [adapter], capability);
+    if (capability === "documents") assert.deepEqual(await documentsOn(), [NAMES[adapter]], capability);
     else assert.equal(await choice(capability).inputValue(), adapter, capability);
 }
 
@@ -94,7 +91,7 @@ try {
   // Nothing configured: the only installed chat adapter serves chat while nothing is configured, and the choice says so.
   assert.equal(await choice("chat").inputValue(), "");
   await page
-    .getByRole("option", { name: "not set: bridge serves it until you choose" })
+    .getByRole("option", { name: "not set: Test serves it until you choose" })
     .first()
     .waitFor({ state: "attached" });
 

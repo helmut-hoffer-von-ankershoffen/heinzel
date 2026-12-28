@@ -1,10 +1,13 @@
 """The daemon jobs of chats and drafts: a Heinzel's jobs, check-in notices, older schedules, release draft workflows."""
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._artifact_refresh",
     "heinzel.modules.heinzel._autonomous_schedule",
+    "heinzel.modules.heinzel._command_operations",
     "heinzel.modules.heinzel._draft_workflow_operations",
     "heinzel.modules.heinzel._draft_workflow_publication",
     "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._own_runs",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -16,10 +19,13 @@ from datetime import datetime, timedelta
 from pydantic import JsonValue
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Kernel, Notifications
+from heinzel.modules.heinzel._artifact_refresh import page_lets
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules, ScheduleBinding
+from heinzel.modules.heinzel._command_operations import command_jobs
 from heinzel.modules.heinzel._draft_workflow_operations import run_workflow, workflow_jobs
 from heinzel.modules.heinzel._draft_workflow_publication import DraftWorkflowPublication
 from heinzel.modules.heinzel._job_runs import JobRuns, job_lets
+from heinzel.modules.heinzel._own_runs import OwnRuns, own_lets
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 
@@ -29,9 +35,12 @@ def session_jobs(kernel: Kernel, sessions: SessionCrud | None, schedules: Autono
     jobs: list[JobLet] = []
     if sessions is not None:
         jobs.extend(check_in_jobs(kernel, sessions))
+        jobs.extend(command_jobs(kernel, sessions))
+        jobs.extend(page_lets(kernel, sessions))
         if schedules is not None:
             jobs.extend(autonomous_jobs(kernel, sessions, schedules))
             jobs.extend(job_lets(kernel, sessions, JobRuns(kernel, sessions, schedules.chat)))
+            jobs.extend(own_lets(kernel, sessions, OwnRuns(kernel, sessions, schedules.chat)))
     if kernel.provides(DraftWorkflowPublication):
         host = kernel.resolve(DraftWorkflowPublication)
         jobs.extend(draft_job(host, session, request) for session, request in workflow_jobs(host))

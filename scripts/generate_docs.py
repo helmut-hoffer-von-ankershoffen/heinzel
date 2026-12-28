@@ -24,15 +24,19 @@ Usage: uv run python scripts/generate_docs.py [--check | --references]
 import importlib.util
 import inspect
 import json
-import subprocess
+import os
 import sys
 import tomllib
+from functools import cache
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 import typer
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined, to_jsonable_python
+from typer.cli import get_docs_for_click
+from typer.core import MARKUP_MODE_KEY
 
 from heinzel import Config, HealthLet, Kernel, Settings, SettingsLet, SetupLet, TelemetryEntry
 from heinzel.heads._served_tools import bind_served_tools
@@ -40,7 +44,7 @@ from heinzel.heads.cli import build
 from heinzel.kernel import discover, env_prefix
 from heinzel.modules.graph import TeamGraphDocument
 from heinzel.modules.heinzel._models import SCHEMA_VERSION, Frontmatter
-from heinzel.modules.system._tools import mcp_reference, served_mcp_tools, tools
+from heinzel.modules.system._tools import ToolInfo, mcp_reference, served_mcp_tools, tools
 from heinzel.modules.system.config._schema import reference_hints, setting_schemas
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,8 +108,12 @@ does not inherit it.
 """
 
 
+@cache
 def kernel() -> Kernel:
-    """The built-in modules alone, with default settings: the same output on every machine."""
+    """The built-in modules alone, with default settings: the same output on every machine.
+
+    One for the whole run: each one builds the whole MCP server to list its tools, about a fifth of the run.
+    """
     config = Config.empty()
     records = discover(plugins=False)[0]
     built = Kernel(config.settings(Settings, "hz"), records, config=config)
@@ -125,19 +133,21 @@ def end_help_at_form_feed(group: typer.Typer) -> typer.Typer:
     return group
 
 
-#: The app `typer ... utils docs` documents; built at import, as Typer expects a module-level app.
+#: The app the CLI reference documents.
 app = end_help_at_form_feed(build(kernel(), plain=True))
 
 
 def cli_reference() -> str:
-    """Typer's Markdown reference of the CLI."""
-    result = subprocess.run(
-        [sys.executable, "-m", "typer", "scripts.generate_docs", "utils", "docs", "--name", "hz",
-         "--title", "CLI reference"],
-        capture_output=True, text=True, check=True, timeout=60, cwd=DOCS.parent,
-        env={"PYTHONPATH": str(DOCS.parent), "COLUMNS": "120", "TERM": "dumb", "PATH": ""},
-    )  # fmt: skip
-    return result.stdout.rstrip() + "\n"
+    """Typer's Markdown reference of the CLI, as `typer ... utils docs` prints it, without a second interpreter.
+
+    That one imported heinzel and built the app again, and the check has a time limit.
+    """
+    group = typer.main.get_command(app)
+    ctx = typer.Context(group, obj={MARKUP_MODE_KEY: app.rich_markup_mode})
+    # Rich wraps help to the terminal's width: the same environment on every machine.
+    with mock.patch.dict(os.environ, {"COLUMNS": "120", "TERM": "dumb", "PATH": ""}, clear=True):
+        result = get_docs_for_click(obj=group, ctx=ctx, name="hz", title="CLI reference")
+    return result.strip() + "\n"
 
 
 def configuration_reference() -> str:
@@ -173,10 +183,16 @@ def _anchor(qualname: str) -> str:
     return qualname.replace(".", "")
 
 
+@cache
+def operations_in_every_head() -> list[ToolInfo]:
+    """Every operation, described once for both references that list them."""
+    return tools(kernel())
+
+
 def module_catalog() -> str:
     """A section per module: summary, operations in every head, settings and health checks."""
     k = kernel()
-    entries = tools(k)
+    entries = operations_in_every_head()
     lines = [MODULES_HEADER, "| Module | What it does |", "| --- | --- |"]
     lines += [f"| [`{r.qualname}`](#{_anchor(r.qualname)}) | {r.module.summary} |" for r in k.modules]
     lines.append("")
@@ -363,7 +379,9 @@ def main() -> int:
     outputs = {
         DOCS / "MODULES.md": module_catalog(),
         DOCS / "CLI_REFERENCE.md": cli_reference(),
-        DOCS / "MCP_REFERENCE.md": mcp_reference(tools(kernel(), head="mcp"), served_mcp_tools(kernel())),
+        DOCS / "MCP_REFERENCE.md": mcp_reference(
+            [e for e in operations_in_every_head() if e.heads.mcp], served_mcp_tools(kernel())
+        ),
         DOCS / "CONFIGURATION.md": configuration_reference(),
         DOCS / "schemas" / f"contract-frontmatter-{SCHEMA_VERSION}.json": contract_schema(),
         DOCS / "schemas" / "team-graph-1.json": model_schema(

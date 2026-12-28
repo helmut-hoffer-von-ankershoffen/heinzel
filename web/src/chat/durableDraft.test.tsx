@@ -168,3 +168,18 @@ it("does not offer the words another window is sending as a draft", () => {
   });
   expect(hook.result.current.state.text).toBe("Typed since");
 });
+
+it("keeps a message that is only a photo, and none that is nothing at all", () => {
+  const photo = { ...{ id: "one", kind: "picture" as const, name: "Bed.jpg", bytes: 9, preview: "" } };
+  const things = [{ ...photo, says: "", sent: false, here: true, change: false }];
+  const first = renderHook(() => useDurableDraft("session-photo"));
+  act(() => {
+    first.result.current.update({ pending: { request_id: "r-1", message: "", things, place_first: "known:pubmed" } });
+  });
+  first.unmount();
+  const again = renderHook(() => useDurableDraft("session-photo")).result.current.state.pending;
+  expect(again).toMatchObject({ message: "", things, place_first: "known:pubmed" });
+  const key = "hz.durable.composer.session-photo";
+  localStorage.setItem(key, (localStorage.getItem(key) ?? "").replace(JSON.stringify(things), "[]"));
+  expect(renderHook(() => useDurableDraft("session-photo")).result.current.recoveryBlocked).toBe(true);
+});

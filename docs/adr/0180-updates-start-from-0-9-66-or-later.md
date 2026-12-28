@@ -55,6 +55,10 @@ Chosen option: **remove it**, because nothing left to upgrade can use it.
   its restart. Its manifests are read too, and it keeps working: new files ask only what it holds. `RESTART_FIRST` says
   what has to wait for the restart: the meeting countdown, an update from a chosen source and the Mac app's cookie
   import. `updater._plugin_attestation` stays importable and unused for it, like the two names above.
+- A turn of a Heinzel never begins in a process whose files another one has replaced (`_own_files.py`): old classes and
+  new files side by side ended it in the middle, and what the person wrote later waited behind it. The question stays
+  sent, hz restarts at once and answers it. A process that updates itself has loaded all of hz before and goes on. One
+  before 0.9.99rc40 knows no such restart: it says that hz has to be started again, and the question is answered then.
 - Updating from 0.9.66 or later, and talking to its servers and apps, stays supported.
 - Removing a reader never deletes what it read: such files stay where they are, unread.
 - Recovery of an update interrupted on a current release is unchanged.

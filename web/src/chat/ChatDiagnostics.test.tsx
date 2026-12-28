@@ -1,7 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { useState } from "react";
-import { expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
 import { ChatDiagnostics, diagnosticsEvent } from "./ChatDiagnostics";
 
 const event = {
@@ -28,74 +26,6 @@ const event = {
   ],
 };
 
-function Chat({ closed }: { closed?: () => void }) {
-  const [open, setOpen] = useState(false);
-  const close = () => {
-    closed?.();
-    setOpen(false);
-  };
-  return (
-    <div>
-      <button type="button" onClick={() => setOpen(!open)}>
-        Measure
-      </button>
-      {open && <ChatDiagnostics turns={[]} onClose={close} />}
-      <form data-testid="lower">
-        <textarea aria-label="Message" />
-      </form>
-    </div>
-  );
-}
-
-it("closes on Escape wherever the focus is, and gives it back to its button", async () => {
-  const user = userEvent.setup();
-  const closed = vi.fn();
-  render(<Chat closed={closed} />);
-  const button = screen.getByRole("button", { name: "Measure" });
-  await user.click(button);
-  const pane = screen.getByRole("complementary", { name: "Chat diagnostics" });
-  expect(pane).toHaveFocus();
-  await user.keyboard("{Escape}");
-  expect(pane).not.toBeInTheDocument();
-  expect(button).toHaveFocus();
-
-  // Also for someone who writes in the message box while it measures.
-  await user.click(button);
-  await user.click(screen.getByRole("textbox", { name: "Message" }));
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("complementary", { name: "Chat diagnostics" })).not.toBeInTheDocument();
-  expect(closed).toHaveBeenCalledTimes(2);
-});
-
-it("stands between the head and the message box, also when that grows", async () => {
-  let height = 75;
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    if (this.dataset.testid === "lower") return new DOMRect(0, 1000 - height, 384, height);
-    return new DOMRect(0, 0, 384, this.tagName === "BUTTON" ? 40 : 1000);
-  });
-  let grown = () => {};
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      constructor(callback: () => void) {
-        grown = callback;
-      }
-      observe() {}
-      disconnect() {}
-    },
-  );
-  render(<Chat />);
-  fireEvent.click(screen.getByRole("button", { name: "Measure" }));
-  const pane = screen.getByRole("complementary", { name: "Chat diagnostics" });
-  expect(pane.style.top).toBe("40px");
-  expect(pane.style.bottom).toBe("75px");
-  height = 240;
-  act(() => grown());
-  expect(pane.style.bottom).toBe("240px");
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
 it("shows gateway discovery separately from directly offered descriptors", () => {
   const snapshot = diagnosticsEvent({
     ...event,
@@ -112,7 +42,7 @@ it("shows gateway discovery separately from directly offered descriptors", () =>
     ],
   });
   if (!snapshot) throw new Error("Expected gateway diagnostics");
-  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} onClose={vi.fn()} />);
+  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} />);
   expect(screen.getByText("Offered servers · 0")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /weather/ }));
   expect(screen.getByText("Gateway tools at last discovery: 7")).toBeInTheDocument();
@@ -163,7 +93,7 @@ it.each([
     servers: [{ name: "weather", internal: false, offered: false, tool_count: null, tools: [], running }],
   });
   if (!snapshot) throw new Error("Expected diagnostics");
-  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} onClose={vi.fn()} />);
+  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} />);
   fireEvent.click(screen.getByRole("button", { name: /weather/ }));
   expect(screen.getByText("Not measured yet")).toBeInTheDocument();
   expect(screen.getByText(new RegExp(status))).toBeInTheDocument();
@@ -173,7 +103,7 @@ it("shows measured timings, context and the offered tools of each server", () =>
   const snapshot = diagnosticsEvent(event);
   expect(snapshot).not.toBeNull();
   if (!snapshot) throw new Error("Expected diagnostics");
-  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} onClose={vi.fn()} />);
+  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} />);
   expect(screen.getByText("Preparation: 23 ms")).toBeInTheDocument();
   expect(screen.getByText("Provider requests: 420 ms (1)")).toBeInTheDocument();
   expect(screen.getByText("Input tokens: 200 / 1000")).toBeInTheDocument();
@@ -189,7 +119,7 @@ it("shows measured timings, context and the offered tools of each server", () =>
 it("does not present missing values as measured and refuses malformed snapshots", () => {
   expect(diagnosticsEvent({ ...event, provider_ms: -1 })).toBeNull();
   expect(diagnosticsEvent({ ...event, servers: [{ name: "x", tools: [null] }] })).toBeNull();
-  render(<ChatDiagnostics turns={[]} onClose={vi.fn()} />);
+  render(<ChatDiagnostics turns={[]} />);
   expect(screen.getByText(/Send a message to measure a turn/)).toBeInTheDocument();
 });
 
@@ -203,7 +133,6 @@ it("allows a person to inspect an earlier turn without replacing the latest meas
         { id: "one", snapshot: first },
         { id: "two", snapshot: second },
       ]}
-      onClose={vi.fn()}
     />,
   );
   expect(screen.getByText("Preparation: 77 ms")).toBeInTheDocument();
@@ -219,7 +148,7 @@ it("shows configured servers with unknown tool counts and sampled status", () =>
     ],
   });
   if (!snapshot) throw new Error("Expected diagnostics");
-  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} onClose={vi.fn()} />);
+  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} />);
   fireEvent.click(screen.getByRole("button", { name: /my_server/ }));
   expect(screen.getByText("No tools directly offered to the provider in this request.")).toBeInTheDocument();
   expect(screen.getByText("Gateway tool count: not measured in this turn.")).toBeInTheDocument();
@@ -235,7 +164,7 @@ it("distinguishes tool categories and passive cached counts from offered tools",
     servers: [{ name: "weather", internal: false, offered: false, tool_count: null, tools: [], cached_tool_count: 7 }],
   });
   if (!snapshot) throw new Error("Expected diagnostics");
-  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} onClose={vi.fn()} />);
+  render(<ChatDiagnostics turns={[{ id: "one", snapshot }]} />);
   expect(screen.getByText("Internal tool calls: 12 ms")).toBeInTheDocument();
   expect(screen.getByText("MCP discovery: 100 ms")).toBeInTheDocument();
   expect(screen.getByText("MCP tool calls: 25 ms")).toBeInTheDocument();

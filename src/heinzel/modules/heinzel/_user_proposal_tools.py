@@ -13,7 +13,7 @@ __lazy_modules__ = [
 import hashlib
 import json
 from collections.abc import Callable
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -72,9 +72,21 @@ _SCHEMAS: dict[str, type[_Request]] = {
 }
 
 
-def user_proposal_schemas() -> list[dict[str, JsonValue]]:
-    """Only bounded host-controlled private proposal operations; no resource access or execution."""
-    return [{"name": name, "schema": schema.model_json_schema()} for name, schema in _SCHEMAS.items()]
+_NOT_OFFERED: Final = frozenset({"profile:current", "profile:propose", "skill:propose-draft"})
+"""What `heinzel_read` and `heinzel_change` do (ADR 0220), and `skill_write` (ADR 0237): a model that sees both takes
+the one with the card."""
+
+
+def user_proposal_schemas(*, offered: bool = False) -> list[dict[str, JsonValue]]:
+    """Only bounded host-controlled private proposal operations; no resource access or execution.
+
+    `offered`: without the ones a model is not told of, which still work.
+    """
+    return [
+        {"name": name, "schema": schema.model_json_schema()}
+        for name, schema in _SCHEMAS.items()
+        if not offered or name not in _NOT_OFFERED
+    ]
 
 
 class UserProposalTools:

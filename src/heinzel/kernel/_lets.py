@@ -81,6 +81,8 @@ from heinzel.spec._lets import (
     served_modes,
     settings_parameters,
 )
+from heinzel.spec._world import World as _World
+from heinzel.spec._world import WorldLet as _WorldLet
 
 # Keep the historical star-import namespace, including imported helper types.
 Mapping = _Mapping
@@ -98,6 +100,8 @@ Let = _Let
 ServiceLet = _ServiceLet
 SetupLet = _SetupLet
 SetupPhase = _SetupPhase
+World = _World
+WorldLet = _WorldLet
 
 LOGIN_TEXT = _HEALTH_LOGIN_TEXT
 Check = _HealthCheck
@@ -156,6 +160,8 @@ __all__ = [
     "SetupPhase",
     "Status",
     "StrEnum",
+    "World",
+    "WorldLet",
     "clean_text",
     "dataclass",
     "datetime",

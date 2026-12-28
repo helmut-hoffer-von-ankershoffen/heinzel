@@ -123,7 +123,11 @@ def open_tab(
     browser: Browser,
     url: Annotated[str | None, Field(description="A public https:// address to open; empty for a blank tab.")] = None,
 ) -> BrowserTab:
-    """Open a new browser tab of your own, signed in wherever the person is, on a public https address."""
+    """Open a browser tab of your own, for a page that needs the person's sign-in, a click or JavaScript.
+
+    The tab is signed in wherever the person is and takes a public https address. A page that anybody can read needs no
+    tab: read it from the web.
+    """
     return browser.open(url)
 
 

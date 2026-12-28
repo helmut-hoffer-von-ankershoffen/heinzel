@@ -230,7 +230,7 @@ def test_an_operation_that_names_no_kind_is_asked_about_by_what_it_needs(make_ke
     kernel = make_kernel(builtins=True, diary=silent(ran, whole_module=whole_module))  # noqa: F811
 
     class Served:
-        def serves(self, _requirement: object) -> tuple[str, None]:
+        def serves(self, _requirement: object, _module: str | None = None) -> tuple[str, None]:
             return "a calendar", None
 
     kernel.bind(CapabilityView, Served())  # type: ignore[arg-type]

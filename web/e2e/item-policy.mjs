@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
+import { pressOnCard } from "./chat-ready.mjs";
 import { journeyServer } from "./vite-server.mjs";
 
 const require = createRequire(import.meta.url);
@@ -142,7 +143,7 @@ try {
           await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
           false,
         );
-        await card.getByRole("button", { name: "Do it" }).click();
+        await pressOnCard(card.getByRole("button", { name: "Do it" }));
         await page.getByText(/Approved; the daemon must be running/).waitFor();
         assert.equal(confirms, 1);
         assert.deepEqual(errors, []);

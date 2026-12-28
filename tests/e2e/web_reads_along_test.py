@@ -59,7 +59,8 @@ if sys.argv[1:] == ['--help']:
  print({HELP!r}); raise SystemExit
 {inspect.getsource(request_of)}
 heard=[part['message'] for message in request_of(sys.argv, sys.stdin.read())['messages'] for part in message]
-asked=[each['text'] for told in heard for each in json.loads(told) if each['role'] == 'user'][-1]
+lines=[line for told in heard for text in (told if isinstance(told, list) else [told]) for line in text.splitlines()]
+asked=[each['text'] for each in map(json.loads, lines) if each['role'] == 'user'][-1]
 name=next((n for n in ('garden','twice','poem') if n in asked), 'else')
 for line in open({str(folder)!r}+'/'+name+'.jsonl', encoding='utf-8'):
  if '--include-partial-messages' in sys.argv or '"type": "result"' in line:

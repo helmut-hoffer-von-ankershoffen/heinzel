@@ -104,8 +104,10 @@ def test_an_operation_gets_what_the_card_showed(world, got, arguments):
     card, kept, command = pressed(chat, turn.box)
     [sent] = got
     assert kept == sent == {"text": "?", "parts": None, "who": "?"} | without_unseen(arguments)
-    assert {name.lower() for name in card} == set(sent)
-    for name, value in sent.items():
+    # All of it but `parts` when there are none: that is what the operation takes by itself.
+    shown = {name: value for name, value in sent.items() if (name, value) != ("parts", None)}
+    assert {name.lower() for name in card} == set(shown)
+    for name, value in shown.items():
         assert same(card[name.capitalize()], value), name
         assert "⟨" not in card[name.capitalize()][0]  # nothing is left that would have to be written out
     assert show_unseen(command) == command
@@ -160,3 +162,15 @@ def test_everything_the_other_texts_are_cleaned_of_is_found_here_too():
     hidden = [each for each in known if CONTROL_CHARACTER_PATTERN.match(each)]
     assert len(hidden) > 180
     assert [each for each in hidden if without_unseen(each) != ""] == []
+
+
+def test_a_message_that_goes_to_nobody_makes_no_card(world):
+    chat, post = world
+    turn = chat.begin("first")
+    external = {tool.name: tool.function for tool in turn.box.pydantic_tools(pictures=False, record=lambda *_: None)}
+    call = external["mcp__external__call"]
+    said = call(server="post", name="mcp__post__send", arguments={"to": "", "text": "Hello"})
+    assert "Ask your person whom it goes to" in said
+    assert chat.kernel.resolve(ChatService)._store.load(turn.box.actions).actions == []
+    assert call(server="post", name="mcp__post__send", arguments={"to": "Emma", "text": "Hello"}).startswith("Not run")
+    assert post.got == []

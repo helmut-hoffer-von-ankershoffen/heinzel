@@ -24,12 +24,17 @@ ARTIFACTS = f"actions/runs/{RUN}/artifacts?per_page=100"
 OTHER = "f" * 40
 SPLIT = {
     "Test (ubuntu-24.04, Python 3.15, unit)": 3,
-    "Test (ubuntu-24.04, Python 3.15, integration)": 4,
+    "Test (ubuntu-24.04, Python 3.15, integration)": 5,
 }
 """One job each in the recorded run; so many side by side since then."""
 ADDED = {
     "Plugins in the browser": "Public contract consumers",
     "macOS unit and integration tests": "macOS tests",
+    "macOS unit tests": "macOS tests",
+    "End-to-end web-5 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "End-to-end web-6 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "Web component tests (1/2)": "Lint, contracts and types",
+    "Web component tests (2/2)": "Lint, contracts and types",
 }
 """No jobs of the recorded run, and the recorded one beside which each runs today."""
 
@@ -37,9 +42,9 @@ ADDED = {
 def as_today(listing):
     """The recorded job listing as today's workflow makes it, each added job with its own ID: a job that was split is
     several, and the added ones run beside theirs."""
-    for name, beside in ADDED.items():
+    for number, (name, beside) in enumerate(ADDED.items(), 1):
         its = next(job for job in listing["jobs"] if job["name"] == beside)
-        listing["jobs"].append(deepcopy(its) | {"name": name, "id": its["id"] * 10 + 1})
+        listing["jobs"].append(deepcopy(its) | {"name": name, "id": its["id"] * 10 + number})
         listing["total_count"] += 1
     for name, count in SPLIT.items():
         whole = next(job for job in listing["jobs"] if job["name"] == name)

@@ -75,6 +75,18 @@ describe("Markdown in the app (GitHub-flavoured)", () => {
     expect(screen.getByText("Where it is now")).toBeVisible();
   });
 
+  it("opens a page of Settings over the chat the link is in", () => {
+    render(
+      <MemoryRouter initialEntries={["/heinzel/hz-1?chat=hz-1"]}>
+        <Prose>{"Put it in [here](/?settings=web-search)."}</Prose>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "here" })).toHaveAttribute(
+      "href",
+      "/heinzel/hz-1?chat=hz-1&settings=web-search",
+    );
+  });
+
   it("says beside the words of a report's link where it leads, unless they say so", () => {
     const { container } = report(
       "[Your bank](https://bank.example.net/a) <https://example.org/plan> [mybank.example](https://bank.example) " +
@@ -155,7 +167,7 @@ describe("Markdown in the app (GitHub-flavoured)", () => {
     const sent: string[] = [];
     connectTerminal((text) => sent.push(text));
     show(`\`\`\`sh\n${command}\n\`\`\``);
-    const button = screen.getByRole("button", { name: `Put into the terminal, without running it: ${command}` });
+    const button = screen.getByRole("button", { name: `Put into terminal, without running it: ${command}` });
     expect(button).toHaveTextContent("Put into terminal");
     await userEvent.setup().click(button);
     connectTerminal(null);
@@ -216,4 +228,14 @@ it("runs no command of an answer that was cut off, for it may be half of one", (
   expect(screen.queryByRole("button", { name: /terminal|^Run/i })).toBeNull();
   expect(screen.getAllByRole("button", { name: "Copy the code" })).toHaveLength(2);
   expect(container.querySelectorAll("a")).toHaveLength(1);
+});
+
+it("leads from a note's name to its page", () => {
+  const { container } = render(
+    <MemoryRouter>
+      <Prose>{"Noted: [Choir practice](/heinzel/note/n-1). See [the team](/team)."}</Prose>
+    </MemoryRouter>,
+  );
+  expect(container).toHaveTextContent("Noted: Choir practice.");
+  expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/heinzel/note/n-1", "/team"]);
 });

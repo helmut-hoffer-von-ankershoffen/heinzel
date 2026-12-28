@@ -9,6 +9,7 @@ import { applyTheme, followSystem } from "@/layout/theme";
 import { grabStrips } from "@/lib/grabStrips";
 import { expireDrafts } from "@/lib/keptDrafts";
 import { focusPressedButtons } from "@/lib/pressFocus";
+import { steadyPress } from "@/lib/steadyPress";
 import { captureInstallPrompt } from "@/pwa/install";
 import { registerServiceWorker } from "@/pwa/register";
 import { askEarly } from "@/splash/Splash";
@@ -20,6 +21,7 @@ import "../public/boot-retry.js";
 
 grabStrips(); // a card with several pages turns when the mouse pulls it
 focusPressedButtons(); // before any handler of the app: a pressed button has the focus in WebKit too
+steadyPress(); // no button of a question takes a press meant for what stood there a moment ago
 expireDrafts(); // what was kept for longer than a day goes, whichever chat it was in
 
 // The menu bar panels load only their surface (the calendar, or the quick entry and calendar): no pairing, service worker or boot retry of its own; the app

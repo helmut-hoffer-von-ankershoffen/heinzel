@@ -23,6 +23,7 @@ const ALLOWED: Record<string, string> = {
   "durable.daemonCadence": "expert diagnostic of the daemon cadence; follow-up: a Fix button that reinstalls it",
   "onboarding.confirm": "the onboarding confirms a command the person chose to run in the app's terminal panel",
   "onboarding.notifications.notLoaded": "follow-up: replace with a Check again button",
+  "wrongAi.command": "signs in to the AI's own program, which has no sign-in here; follow-up: a button that begins it",
   "help.commandsIntro": "the help page lists commands on purpose",
   "help.stuckBody": "the help page's last resort; follow-up: a Run doctor button",
   "token.missingTitle": "no session yet: the app cannot run anything for a page without its token",
@@ -37,7 +38,6 @@ const ALLOWED: Record<string, string> = {
   "run.dialogTitle": "the terminal panel's own controls",
   "run.review": "the terminal panel's own controls",
   "run.aria": "the terminal panel's own controls",
-  "run.putAria": "the terminal panel's own controls",
   "device.paired": "names the server whose link paired this browser",
   "device.forgetHint": "names the server whose link pairs this browser again",
 };

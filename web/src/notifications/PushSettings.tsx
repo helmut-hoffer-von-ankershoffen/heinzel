@@ -8,8 +8,8 @@ import { keys } from "@/api/keys";
 import { useSetSetting } from "@/api/queries";
 import { deviceToken } from "@/api/token";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
-import { Switch } from "@/layout/SettingControls";
 import {
   answersFromNotifications,
   chosenScopes,

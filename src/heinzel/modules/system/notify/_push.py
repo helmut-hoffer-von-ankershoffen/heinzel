@@ -651,10 +651,20 @@ class Pusher:
                     refused.append(device.device)
                 elif answer is RelayAnswer.SENT and device.platform == "macos":
                     to_mac.append(notice.id)
-            if refused:
+            if chosen:
                 with self.ledger.locked() as state:
-                    claims.not_taken(state["sent"], notice.id, refused, now)
+                    claims.answered(state["sent"], notice.id, refused, now)
         return pushed, sorted(set(to_mac))
+
+    def has_a_phone(self) -> bool:
+        """Whether an iPhone or iPad is registered that a push may go to."""
+        return any(device.platform == "ios" for device in self.pushable())
+
+    def leaves_to_phone(self, notice: Notice, wanted: Callable[[NoticeKind], bool], now: datetime) -> bool:
+        """Whether an iPhone or iPad has this notice or gets it now; `send` asks the same before it pushes."""
+        with self.ledger.locked() as state:
+            before = state["sent"].get(notice.id)
+        return self.has_a_phone() and claims.is_there(notice, before, now, WINDOW, wanted=wanted(notice.kind))
 
     def again_at(self, now: datetime) -> datetime | None:
         """When a push the relay did not take is tried again; None when none waits for that."""

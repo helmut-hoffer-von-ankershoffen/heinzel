@@ -7,13 +7,14 @@ import pytest
 from heinzel.modules.system.bookmark import _fetch
 from heinzel.modules.system.bookmark._fetch import (
     MAX_SVG_BYTES,
-    _RefusedError,
+    RefusedError,
     fetch_favicon,
     icon_links,
     keepable,
     public_address,
     smallest_ico,
 )
+from heinzel.services.core import _outside
 
 pytestmark = pytest.mark.unit
 
@@ -36,19 +37,19 @@ def ico(*images: tuple[int, bytes]) -> bytes:
     ["127.0.0.1", "10.0.0.8", "192.168.1.2", "169.254.169.254", "::1", "fe80::1%en0", "fd00::1", "100.64.0.1"],
 )
 def test_a_site_resolving_to_any_non_public_address_is_never_contacted(address):
-    with pytest.raises(_RefusedError):
+    with pytest.raises(RefusedError):
         public_address("icons.fixture.net", 443, lambda _host, _port: ["93.184.215.14", address])
 
 
 def test_a_public_site_is_connected_to_by_its_checked_address():
     assert public_address("icons.fixture.net", 443, lambda _host, _port: ["93.184.215.14"]) == "93.184.215.14"
-    with pytest.raises(_RefusedError):
+    with pytest.raises(RefusedError):
         public_address("icons.fixture.net", 443, lambda _host, _port: [])
 
 
 def test_only_https_without_sign_in_details_is_fetched():
     for url in ("http://icons.fixture.net/", "https://user:pw@icons.fixture.net/", "file:///etc/hosts", "https:///"):
-        with pytest.raises(_RefusedError):
+        with pytest.raises(RefusedError):
             _fetch._open(url, 1000, lambda _host, _port: ["93.184.215.14"])
 
 
@@ -57,7 +58,7 @@ def test_a_loopback_site_fails_before_any_connection(monkeypatch):
         msg = "connected"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(_fetch.socket, "create_connection", no_connection)
+    monkeypatch.setattr(_outside.socket, "create_connection", no_connection)
     assert fetch_favicon("https://intranet.fixture.net", 6000, lambda _host, _port: ["127.0.0.1"]) is None
 
 
@@ -121,7 +122,7 @@ def test_the_site_is_asked_for_its_named_icon_then_favicon_ico(monkeypatch):
     def fake_open(url, limit, _lookup):
         asked.append(url)
         if url not in answers:
-            raise _RefusedError(url)
+            raise RefusedError(url)
         media, body = answers[url]
         assert len(body) <= limit
         return url, body, media.split(";")[0]

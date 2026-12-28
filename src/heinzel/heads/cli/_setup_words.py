@@ -7,9 +7,9 @@ HELP = (
 )
 MODULE_HELP = "Set up only this module, by qualified name (`hz setup clock`); every module when left out."
 PRIVACY = (
-    "hz keeps your profile and answers on this machine only, readable by you alone. Joining a team puts your handle, "
-    "GitHub login and role in its roster; your name and email stay off every repository, and hz records nothing "
-    "about how much you do."
+    "hz keeps your profile and answers on this machine, readable by you alone; your Heinzels' jobs tell your name to "
+    "your AI. Joining a team puts your handle, GitHub login and role in its roster; your name and email stay off "
+    "every repository, and hz records nothing about how much you do."
 )
 RESTART_HELP = "Forget which steps finished and go through every one again."
 ANSWERS_HELP = (

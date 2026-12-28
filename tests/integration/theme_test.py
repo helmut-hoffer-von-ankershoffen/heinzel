@@ -534,6 +534,8 @@ def test_signals_carry_the_daypart_in_the_persons_zone_and_what_a_plugin_publish
         "timezone": "Europe/Lisbon",
         "sources": ["acme"],
         "refresh": 60,
+        "temperature": None,
+        "town": None,
     }
     _, rendered = hz(acme("heinzel_acme"), "system", "theme", "signals", json_output=False)
     assert "Weather: rain" in str(rendered)

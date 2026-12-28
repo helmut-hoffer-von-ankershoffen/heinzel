@@ -1,0 +1,136 @@
+// When a Heinzel wakes itself (ADR 0206): one row for each entry, in hz's own words, among its jobs. It opens to the
+// words the Heinzel wakes with, and to what its person can do: pause it and remove it. What hz set for every Heinzel can
+// only be paused.
+import { AlarmClock, ChevronDown, Moon, Pause, RotateCw, Trash2 } from "lucide-react";
+import { type RefObject, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { AfterReading } from "@/heinzel/jobs/QuestionCard";
+import { momentWords } from "@/heinzel/jobs/when";
+import { lines, seen } from "@/heinzel/jobs/words";
+import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
+import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { type OwnTime, useChangeOwn } from "./queries";
+
+const SUMMARY =
+  "grid min-h-14 cursor-pointer list-none grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 p-3 [&::-webkit-details-marker]:hidden";
+
+/** What the line does not say: when it comes next, or what keeps it. */
+export function stands({ state, next_at, by_person }: OwnTime, zone: string | undefined): string | null {
+  if (state === "waits") return t("own.waits");
+  if (by_person) return t("own.byYou");
+  return next_at ? t("own.next", { when: momentWords(next_at, zone) }) : null;
+}
+
+/** One entry as a row of what a Heinzel does by itself (`page/Timetable.tsx`). */
+export function OwnRow({
+  sessionId,
+  entry,
+  zone,
+  waits,
+  opened = false,
+  heading,
+}: {
+  sessionId: string;
+  entry: OwnTime;
+  zone: string | undefined;
+  /** Why nothing comes at its time now. */
+  waits: string | null;
+  /** A link led to it. */
+  opened?: boolean;
+  /** Where the keyboard goes on once the entry is gone. */
+  heading: RefObject<HTMLElement | null>;
+}) {
+  const change = useChangeOwn(sessionId);
+  const [removing, setRemoving] = useState(false);
+  const back = useRef<HTMLElement>(null);
+  const line = seen(entry.line);
+  const paused = entry.state === "paused";
+  const more = (!paused && waits) || stands(entry, zone);
+  const Icon = entry.standing ? Moon : AlarmClock;
+  return (
+    <li
+      data-comes={entry.entry_id}
+      className={cn("text-sm sm:text-base", entry.standing && "text-foreground/80 sm:text-sm")}
+    >
+      <details open={opened} className="group">
+        <summary className={SUMMARY}>
+          <Icon aria-hidden className="size-5 justify-self-center" />
+          <span className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+            <span className={cn(!entry.standing && "font-medium")}>{line}</span>
+            {more && <span className="text-foreground/80">{more}</span>}
+          </span>
+          <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open:rotate-180" />
+        </summary>
+        <div className="flex min-w-0 flex-col gap-3 px-3 pb-4">
+          {entry.standing && <p>{t("own.standing")}</p>}
+          {entry.after_reading && <AfterReading />}
+          {entry.prompt && (
+            <figure className="flex flex-col gap-0.5">
+              <figcaption className="text-xs font-medium text-muted-foreground">{t("own.prompt")}</figcaption>
+              <blockquote className="border-l-2 border-border pl-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {lines(entry.prompt)}
+              </blockquote>
+            </figure>
+          )}
+          <div data-row-actions="" className="flex flex-wrap items-center gap-2">
+            {entry.state !== "missed" && (
+              <Button
+                type="button"
+                data-pane-action
+                disabled={change.isPending}
+                aria-label={t(paused ? "own.resumeLabel" : "own.pauseLabel", { line })}
+                onClick={() => change.mutate({ entry_id: entry.entry_id, change: paused ? "resume" : "pause" })}
+              >
+                {paused ? <RotateCw aria-hidden /> : <Pause aria-hidden />}
+                {t(paused ? "jobs.resume" : "jobs.pause")}
+              </Button>
+            )}
+            {!entry.standing && (
+              <Button
+                type="button"
+                data-pane-action
+                disabled={change.isPending}
+                aria-label={t("own.removeLabel", { line })}
+                onClick={(event) => {
+                  back.current = event.currentTarget;
+                  setRemoving(true);
+                }}
+              >
+                <Trash2 aria-hidden />
+                {t("jobs.remove")}
+              </Button>
+            )}
+          </div>
+          {change.isError && <p role="alert">{reasonOf(change.error)}</p>}
+        </div>
+      </details>
+      {removing && (
+        <ConfirmDialog
+          title={t("own.removeTitle")}
+          confirm={t("jobs.remove")}
+          cancel={t("own.keep")}
+          opener={back}
+          busy={change.isPending}
+          destructive
+          onCancel={() => setRemoving(false)}
+          onConfirm={() =>
+            change.mutate(
+              { entry_id: entry.entry_id, change: "remove" },
+              {
+                onSuccess: () => {
+                  back.current = heading.current;
+                  setRemoving(false);
+                },
+                onError: () => setRemoving(false),
+              },
+            )
+          }
+        >
+          <p className="[overflow-wrap:anywhere]">{line}</p>
+        </ConfirmDialog>
+      )}
+    </li>
+  );
+}

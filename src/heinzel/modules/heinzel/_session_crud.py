@@ -5,12 +5,15 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._key_limit",
-    "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._message_page",
+    "heinzel.modules.heinzel._model_names",
+    "heinzel.modules.heinzel._mood_journal",
+    "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._session_state",
+    "heinzel.modules.heinzel._thing_journal",
     "heinzel.modules.heinzel._unanswered",
 ]
 
@@ -35,11 +38,10 @@ from heinzel.kernel._approval import (
     arguments_hash,
     consume_approval,
 )
-from heinzel.modules.heinzel._activity import OVERLOAD_QUEUE, ActivityFacts, activity, recently, run_counts
-from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader
+from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
+from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, sent_by
 from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
-from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._message_page import (
     INVALID_CURSOR,
@@ -50,6 +52,9 @@ from heinzel.modules.heinzel._message_page import (
     encoded,
     message_page,
 )
+from heinzel.modules.heinzel._model_names import with_run
+from heinzel.modules.heinzel._mood_journal import mood_in
+from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
@@ -90,6 +95,7 @@ from heinzel.modules.heinzel._session_models import (
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._session_state import session_state
+from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.modules.heinzel._unanswered import require_somebody_answers
 from heinzel.spec._model import BaseModel
 
@@ -99,8 +105,7 @@ _ORIGIN = TypeAdapter(MessageOrigin)
 _REQUEST = TypeAdapter(RequestId)
 _SESSION_ID = TypeAdapter(SessionId)
 _REVISION = TypeAdapter(int)
-MAX_PAGE = 200
-MAX_RECENT_HISTORY = 50
+MAX_PAGE, MAX_RECENT_HISTORY = 200, 50
 HASH_LENGTH = 64
 
 
@@ -520,15 +525,8 @@ class SessionCrud(ApprovalIssuer):
         return self.snapshot(session_id)
 
     def accept(self, session_id: str, request: MessageRequest) -> MessageAccepted:
-        """Record the exact inbox request before model work, preserving request identity across lost replies.
-
-        Raises:
-            HeinzelError: If uploads are not retained or a replay changes accepted content.
-        """
+        """Record the exact inbox request before model work, preserving request identity across lost replies."""
         request = MessageRequest.model_validate_json(request.model_dump_json())
-        if request.attachment_ids:
-            msg = "Attachments need a retained upload before they can be sent in this conversation"
-            raise HeinzelError(msg)
         with self.repository.control_writer(session_id) as writer:
             return self.accept_within(session_id, request, writer)
 
@@ -578,10 +576,11 @@ class SessionCrud(ApprovalIssuer):
         else:
             origin = _ORIGIN.validate_python(self.repository.authentication, strict=True)
             require_somebody_answers(origin)
-            kept: dict[str, JsonValue] = {"message_id": request.request_id, "request_hash": digest, "origin": origin}
+            along = ThingJournal(self, session_id).to_send(request.attachment_ids, request.pointed) | request.steers()
+            along |= {"message_id": request.request_id, "request_hash": digest, "origin": origin, **sent_by()}
             body = immutable_body(writer, "inbox", request.model_dump(mode="json"), control=True)
-            kept |= body.model_dump(mode="json")
-            event = writer.append("message.accepted", key=f"message-{request.request_id}", data=kept)
+            said = along | marked(body.model_dump(mode="json"))
+            event = writer.append("message.accepted", key=f"message-{request.request_id}", data=said)
         return MessageAccepted(
             request_id=request.request_id, session_id=session_id, disposition="queued", inbox_position=event.seq
         )
@@ -1294,9 +1293,7 @@ class SessionCrud(ApprovalIssuer):
                 state = state.model_copy(update={"status": target})
                 body = immutable_body(writer, "schedule", state.model_dump(mode="json"), control=True)
                 writer.append(
-                    f"schedule.{action}",
-                    key=key,
-                    data={"request_hash": request_hash, **body.model_dump(mode="json")},
+                    f"schedule.{action}", key=key, data={"request_hash": request_hash, **body.model_dump(mode="json")}
                 )
         return self.snapshot(session_id)
 
@@ -1670,21 +1667,12 @@ class SessionCrud(ApprovalIssuer):
             if request.request_id != message_id:
                 msg = "This accepted message's identity no longer matches its checkpoint"
                 raise HeinzelError(msg)
-            return SessionMessage(
-                id=request.request_id,
-                seq=event.seq,
-                role="user",
-                origin=origin,
-                text=request.text,
-                attachment_ids=request.attachment_ids,
-                at=event.ts,
-                status="pending",
-            )
+            return request.as_message(event.seq, origin, event.ts)
         message = SessionMessage.model_validate_json(_json(value))
         if message.id != message_id:
             msg = "This reply's immutable message identity no longer matches its checkpoint"
             raise HeinzelError(msg)
-        return SessionMessage.model_validate({**message.model_dump(), "seq": event.seq})
+        return with_run(message, event.seq)
 
     def snapshot(self, session_id: str, *, cursor: str | None = None, limit: int = 50) -> SessionSnapshot:
         """Read profile and an ordered inbox page while a long main turn owns its separate writer lock.
@@ -1706,7 +1694,7 @@ class SessionCrud(ApprovalIssuer):
         approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
         page = message_page(session_id, [event for event in events if event.kind in _VISIBLE_KINDS], place, limit)
         projected = for_its_reader(self, session_id, events, page.events)
-        head = queue_head(events, self.repository.principal_id)
+        head = waiting_head(self, session_id, events)
         if isinstance(place, SearchJumpCursor) and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
             raise HeinzelError(msg)
@@ -1724,7 +1712,7 @@ class SessionCrud(ApprovalIssuer):
             last_seq=events[-1].seq if events else 0,
             messages=projected,
             queue_head=self.read_message(session_id, head) if head else None,
-            set_aside=left_messages(events, projected),
+            set_aside=left_messages(self, session_id, events, projected),
             costs=costs_so_far(costs, events, self.clock()),
             has_more=page.later is not None,
             next_cursor=page.later,
@@ -1763,17 +1751,9 @@ class SessionCrud(ApprovalIssuer):
             schedule = self._schedule_view(head.session, events)
             approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
             state = session_state(schedule, retired=is_retired(events))
-            runs = run_counts(events, now)
+            runs = run_counts(answerable(self, head.session, events), now)
             # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
             waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)
-            facts = ActivityFacts(
-                paused=state == "paused",
-                stuck=runs.last_run_failed,
-                waiting_for_you=waiting > 0,
-                overloaded=runs.queued_runs >= OVERLOAD_QUEUE,
-                working=runs.running,
-                proud=recently(runs.last_approved_at, now),
-            )
             summaries.append(
                 SessionSummary(
                     session_id=head.session,
@@ -1788,7 +1768,8 @@ class SessionCrud(ApprovalIssuer):
                     queued_runs=runs.queued_runs,
                     last_run_failed=runs.last_run_failed,
                     last_approved_at=runs.last_approved_at,
-                    activity=activity(facts),
+                    activity=activity(activity_facts(runs, now, paused=state == "paused", waiting=waiting > 0)),
+                    mood=mood_in(self, head.session, now, events=events) if state != "retired" else None,
                 )
             )
         return SessionList(

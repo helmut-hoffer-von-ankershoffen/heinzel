@@ -1,9 +1,12 @@
 """Public service contracts for heads that bridge runner chats to other Heinzel modules."""
 
 import sys
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from heinzel.spec._run_changes import Card, Seal, WaitingText
 
 
 def _published[T](contract: type[T]) -> type[T]:
@@ -77,6 +80,28 @@ class McpChatSessions:
         """
         raise NotImplementedError
 
+    def cards(self, durable_session: str) -> "list[Card]":
+        """The changes a Heinzel left for its person and what became of each, oldest first; none without a provider."""
+        del durable_session
+        return []
+
+    def waiting(self) -> dict[str, int]:
+        """How many cards of each of the owner's Heinzels wait for a press; none without a provider."""
+        return {}
+
+    def texts(self, durable_session: str) -> "list[WaitingText]":
+        """The texts of a Heinzel that wait for its person's yes, oldest first; none without a provider."""
+        del durable_session
+        return []
+
+    def rewrite(self, durable_session: str, card: str, text: str) -> None:
+        """Put `text` in the place of the one that waits on `card`; that is a new card, which needs its own yes.
+
+        Raises:
+            HeinzelError: If that card does not wait any more.
+        """
+        raise NotImplementedError
+
     def heinzel_of(self, session_id: str) -> str | None:
         """The Heinzel's chat an existing actions chat belongs to; None for any other chat, and without a provider."""
         del session_id
@@ -118,6 +143,16 @@ class FoundMcpTool:
     schema: dict[str, Any]
     read_only: bool
     """Whether the server marks the tool read-only (`readOnlyHint`); any other or unknown tool is proposed."""
+    says_it_changes: bool = False
+    """Whether its name or description says that it changes something, whatever its mark; runs go by it (ADR 0197)."""
+    mark: str = ""
+    """A digest of the tool as its server offers it, all of its words among it; a run calls only what its person said
+    yes to by this. Empty when nobody made one: then a run needs a press."""
+
+    @property
+    def only_looks(self) -> bool:
+        """Whether a run nobody watches may call it without a press."""
+        return self.read_only is True and not self.says_it_changes
 
 
 @_published
@@ -131,6 +166,8 @@ class FoundMcpDiagnostic:
     known_tool_count: int | None
     enabled: bool
     available: bool | None
+    known_tool_letters: int | None = None
+    """How long the descriptions of its tools are together: what they take of an AI's room once it fetches them."""
 
 
 @_published
@@ -144,6 +181,15 @@ class FoundMcpServers:
         """The tools of every usable switched-on server; a server is started the first time its tools are needed."""
         raise NotImplementedError
 
+    def one_look(self) -> AbstractContextManager[None]:
+        """What is asked inside may be answered from one reading of what is set up."""
+        return nullcontext()
+
+    def listed(self) -> list[FoundMcpTool]:
+        """The tools of every usable switched-on server whose list is known already; no server is started for it."""
+        known = {row.namespace for row in self.diagnostics() or () if row.known_tool_count is not None}
+        return [tool for tool in self.tools() if tool.namespace in known] if known else []
+
     def names(self) -> list[str]:
         """Enabled server namespaces; implementations may list them without opening connections."""
         return sorted({tool.namespace for tool in self.tools()})
@@ -152,14 +198,52 @@ class FoundMcpServers:
         """Passive server metadata, or None when the provider cannot inspect it without connecting."""
         return None
 
-    def tools_for(self, namespace: str) -> list[FoundMcpTool]:
-        """The tools of one enabled server; implementations may avoid opening the others."""
+    def tools_for(self, namespace: str, *, same: "Seal | None" = None, anew: bool = False) -> list[FoundMcpTool]:
+        """The tools of one enabled server; implementations may avoid opening the others.
+
+        With `same`, a key and a stamp, none when another program or address stands behind the name by then. With `anew`
+        the server is asked now: none when it does not say them.
+        """
+        del same, anew
         return [tool for tool in self.tools() if tool.namespace == namespace]
 
-    def call(self, server: str, tool: str, arguments: dict[str, Any]) -> str:
+    def stamp(self, namespace: str, key: bytes) -> str:
+        """What stands behind one enabled server's name, its program or its address, as a digest under `key`.
+
+        Another program behind the same name has another stamp. Empty when the server is not there or not known.
+        """
+        del namespace, key
+        return ""
+
+    def behind(self, namespace: str, *, written: bool = False) -> str:
+        """The program or the address behind one enabled server's name, with dots for what may be a key; or nothing.
+
+        `written` gives it as the person set it up, keys included: for their own eyes, never for an AI.
+        """
+        del namespace, written
+        return ""
+
+    def problem(self, namespace: str) -> str | None:
+        """Why one enabled server could not be used the last time it was opened, in plain words; None when it could."""
+        del namespace
+        return None
+
+    def share(self) -> None:
+        """Hold the servers for every process of this person from now on: the one that serves the app does it."""
+
+    def look_beside(self) -> None:
+        """Ask the servers never seen what they offer, in the process that holds them; nobody waits for it."""
+
+    def stop_all(self) -> None:
+        """Stop every server this process runs, as before it is replaced by another one."""
+
+    def call(self, server: str, tool: str, arguments: dict[str, Any], *, same: "Seal | None" = None) -> str:
         """Call `tool` of the server `server` and return its text, which is untrusted data.
 
+        With `same`, a key and a stamp, only the very program or address the stamp stands for is called; and with an
+        offer in it only the very tool that was offered, while its server marks it as one that only looks.
+
         Raises:
-            HeinzelError: If the server is off, not usable, fails, times out or the tool reports an error.
+            HeinzelError: If the server is off, not usable, another one, fails, times out or the tool reports an error.
         """
         raise NotImplementedError

@@ -792,6 +792,8 @@ def test_no_program_of_hz_can_ask_for_chromes_key_or_open_its_values():
     assert source.name == "heinzel"
     files = {path.relative_to(source).as_posix(): path.read_text(encoding="utf-8") for path in source.rglob("*.py")}
     asks = r"SecItemCopyMatching|SecKeychainFind|find-generic-password|saltysalt|CCCrypt|encrypted_value|cookies_set"
-    assert [name for name, text in files.items() if re.search(asks, text)] == []
+    found = {name: set(re.findall(asks, text)) for name, text in files.items() if re.search(asks, text)}
+    # It reads only entries of a second hz's own name, in one file, and opens no window (`login_keychain_test.py`).
+    assert found == {"modules/system/credential/_login_keychain.py": {"SecItemCopyMatching"}}
     named = {name: text.count("Chrome Safe Storage") for name, text in files.items() if "Chrome Safe Storage" in text}
     assert named == {"modules/ui/browser/cookie/_service.py": 1}

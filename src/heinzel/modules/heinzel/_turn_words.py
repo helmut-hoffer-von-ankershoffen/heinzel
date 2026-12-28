@@ -4,12 +4,17 @@ Used when the model can't write the closing answer itself. Everything in it come
 never from a tool's result. A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._turn_done",
+]
+
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
 
 from heinzel import SessionEvent
+from heinzel.modules.heinzel._turn_done import UNNAMED, in_words, quoted
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._turn_pace import TurnPace
@@ -32,12 +37,45 @@ Step = tuple[str, str]
 _SHOWN = 12
 _SAID: Mapping[str, tuple[str, str]] = {
     "heinzel:propose": ("Suggested a new Heinzel", "Suggest a new Heinzel"),
-    "heinzel:change": ("Suggested a change of another Heinzel", "Suggest a change of another Heinzel"),
+    "heinzel:change": ("Suggested a change of a Heinzel", "Change a Heinzel"),
+    "heinzel:changed": ("Changed a Heinzel", "Change a Heinzel"),
+    "heinzel:list": ("Looked who is here", "Look who is here"),
+    "heinzel:made": ("Made a new Heinzel", "Make a new Heinzel"),
+    "heinzel:make": ("Made a new Heinzel", "Make a new Heinzel"),
+    "heinzel:read": ("Looked at a Heinzel", "Look at a Heinzel"),
     "access:ask": ("Asked to use more of your data", "Ask to use more of your data"),
     "job:change": ("Changed one of its jobs", "Change one of its jobs"),
     "job:list": ("Looked at its jobs", "Look at its jobs"),
     "job:tell": ("Sent you a notice", "Send you a notice"),
+    "think:change": ("Changed how hard it thinks", "Change how hard it thinks"),
+    "file:make": ("Made or changed a file", "Make or change a file"),
+    "picture:change": ("Worked on a picture", "Work on a picture"),
+    "message:list": ("Read what the Heinzels wrote to each other", "Read what the Heinzels wrote to each other"),
+    "message:send": ("Wrote to another Heinzel", "Write to another Heinzel"),
+    "run": ("Ran commands on this Mac", "Run commands on this Mac"),
+    "order:again": ("Was asked once more to do it", "Be asked once more to do it"),
+    "note:delete": ("Deleted a note", "Delete a note"),
+    "note:read": ("Read a note", "Read a note"),
+    "note:search": ("Looked through the notes", "Look through the notes"),
+    "note:write": ("Wrote a note", "Write a note"),
+    "tag:follow": ("Followed a tag", "Follow a tag"),
+    "tag:join": ("Made two tags one", "Make two tags one"),
+    "tag:list": ("Looked at the tags", "Look at the tags"),
+    "mood:set": ("Said how it is", "Say how it is"),
+    "todo": ("Saw to its checklist", "See to its checklist"),
+    "wake:me": ("Saw to its own schedule", "See to its own schedule"),
     "role:change": ("Changed what it is there for", "Change what it is there for"),
+    "hz:place-tools": ("Looked what a place can do", "Look what a place can do"),
+    "hz:place-look": ("Looked something up", "Look something up"),
+    "hz:place-change": ("Prepared a change for you", "Prepare a change for you"),
+    "hz:mail-answer": ("Wrote an answer to a mail for you", "Write an answer to a mail for you"),
+    "hz:texts-waiting": ("Read the texts that wait for you", "Read the texts that wait for you"),
+    "hz:text-rewrite": ("Wrote a text anew", "Write a text anew"),
+    "web:fetch": ("Read a page in the web", "Read a page in the web"),
+    "widget": ("Made or changed a widget", "Make or change a widget"),
+    "transcript:read": ("Read what was said there", "Read what was said there"),
+    "transcript:search": ("Looked up what was said", "Look up what was said"),
+    "transcript:timeline": ("Looked back on its life", "Look back on its life"),
 }
 """A turn's own steps about jobs, as what it did and as what it did not. A record has the name with a colon, which every
 version reads; the model calls the tool `heinzel_propose`."""
@@ -92,10 +130,17 @@ def reason_of(ending: TurnEnding, pace: "TurnPace", problem: str = "") -> str:
     return reasons.get(ending) or problem.rstrip(". ") or "the AI's answer could not be read"
 
 
-def _listed(names: Sequence[str], *, done: bool = False) -> list[str]:
+def _listed(names: Sequence[str], *, done: bool = False, about: Mapping[str, list[str]] | None = None) -> list[str]:
     counted = Counter(names)
     lines = [
-        f"- {plain(name, done=done)}" + (f" ({count} times)" if count > 1 else "") for name, count in counted.items()
+        f"- {plain(name, done=done)}"
+        + (f" ({count} times)" if count > 1 else "")
+        + (
+            f": {in_words([quoted(each) for each in about[name]])}"
+            if about and about.get(name) and name not in UNNAMED
+            else ""
+        )
+        for name, count in counted.items()
     ]
     more = len(lines) - _SHOWN
     return [*lines[:_SHOWN], *([f"- and {more} more"] if more > 0 else [])]
@@ -113,12 +158,18 @@ def closing_text(  # noqa: PLR0913, PLR0917 - what ended the turn, what it did a
     problem: str = "",
     unknown: str = "",
     then: str = 'Say "Go on" to carry on from here.',
+    names: Mapping[str, list[str]] | None = None,
 ) -> str:
     """The closing answer hz writes itself: the reason, the recorded steps, and how to go on (`then`).
+
+    `names`: what the finished steps made, wrote or ran, by the step's name, so that nobody does it twice. What is noted
+    hz says above the answer (`with_changes`).
 
     A step without an end is a read that was dropped, or a change that `unknown` names. Once a suggestion stands on its
     card there is nothing to go on with: a second one would follow.
     """
+    if ending == "stopped" and not unknown and all(status == "requested" for _name, status in steps):
+        return "You stopped this answer. Nothing was done yet."
     done = [name for name, status in steps if status == "completed"]
     waiting = [name for name, status in steps if status == "proposed"]
     missed = [name for name, status in steps if status in {"failed", "denied"}]
@@ -131,7 +182,7 @@ def closing_text(  # noqa: PLR0913, PLR0917 - what ended the turn, what it did a
         else f"This turn ended before the work was finished: {reason_of(ending, pace, problem)}."
     ]
     if done:
-        blocks.append("\n".join(["Done:", "", *_listed(done, done=True)]))
+        blocks.append("\n".join(["Done:", "", *_listed(done, done=True, about=names)]))
     if waiting:
         blocks.append("\n".join(["Waiting for your approval:", "", *_listed(waiting)]))
     if missed:

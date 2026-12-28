@@ -302,6 +302,9 @@ from heinzel.kernel.look._contributions import (
     WidgetView,
     WidgetViews,
 )
+from heinzel.spec._local_model import LocalModel, LocalModelAnswer, LocalModelNow
+from heinzel.spec._web_search import SearchService, WebResult, WebSearch, WebSearchError
+from heinzel.spec._world import World, WorldLet
 
 __all__ = [
     "AI_MODELS_INTERFACE",
@@ -431,6 +434,9 @@ __all__ = [
     "LiveTime",
     "LiveUntil",
     "LoadedSkill",
+    "LocalModel",
+    "LocalModelAnswer",
+    "LocalModelNow",
     "LocalWebRuntime",
     "Login",
     "Mail",
@@ -498,6 +504,7 @@ __all__ = [
     "ReviewedLinkChannel",
     "RunCommand",
     "RunOperation",
+    "SearchService",
     "SectionReplacement",
     "SelfAnswer",
     "SelfMessage",
@@ -570,6 +577,9 @@ __all__ = [
     "UsageLog",
     "VerifiedChannelReply",
     "ViewLet",
+    "WebResult",
+    "WebSearch",
+    "WebSearchError",
     "Widget",
     "WidgetAction",
     "WidgetHeinzel",
@@ -580,6 +590,8 @@ __all__ = [
     "Withheld",
     "WorkingLocation",
     "WorkingLocationType",
+    "World",
+    "WorldLet",
     "__version__",
     "asked_afresh",
     "capability_read_schema",

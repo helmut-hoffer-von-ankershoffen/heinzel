@@ -60,6 +60,7 @@ the kinds it understands.
 | `RequirementLet` | `Module(..., requires=["tracker:read"])` (read only); operations and jobs take `requires=[...]`, and a read-only operation that degrades without its own takes `optional=True` | the kernel's capability handles and the doctor check of `hz system capability` ([ADR 0028](adr/0028-integrations-are-capability-adapters.md)) |
 | `StatusLet`, `ActionLet`, `WidgetLet`, `NavLet` | `@module.status`, `module.action`, `@module.widget`, `module.nav` | the web app: footer, header, Today and sidebar ([extension guide](PLUGINS.md)) |
 | `ThemeLet`, `SoundscapeLet`, `SignalLet` | `module.theme`, `module.soundscape`, `@module.signals` | the look and sound of the app ([Themes](THEMES.md)) |
+| `WorldLet` | `@module.world` | every Heinzel, at the start of a talk: the world its person's work belongs to ([ADR 0229](adr/0229-a-heinzel-senses-its-surroundings.md)) |
 | `SignInLet` | `@module.sign_in` | the Connect button of a connector ([author guide](PLUGIN_AUTHORING.md#connectors)) |
 
 A new kind of let extends Heinzelmännchen without changing existing heads. Contracts are data, not lets: the `heinzel`

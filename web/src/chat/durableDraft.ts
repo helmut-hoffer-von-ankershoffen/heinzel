@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SchemaPointed } from "@/api/client";
 import { token } from "@/api/token";
+import { areThings } from "@/chat/add/things";
+import type { Thing } from "@/chat/add/types";
+import { arePointed, areSigns, moved, type Sign, signsOf, standing } from "@/chat/at/signs";
 import { registerReloadHold, registerUpdatePreparation } from "@/features/runtime/updates/work";
 import { DRAFT_KEPT_MS, expireDrafts, keptOnDisk, DRAFT_PREFIX as PREFIX, writingStopped } from "@/lib/keptDrafts";
 
@@ -24,9 +28,19 @@ const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 export type DurableRequest = {
   request_id: string;
   message: string;
+  /** The photos, files and folders that go with it; with one of them it may be without words. */
+  things?: Thing[];
+  /** The connector the person picked for it (`place` of the list): the Heinzel looks there first. */
+  place_first?: string;
+  /** What its words point at with an "@", and where each stands. */
+  pointed?: SchemaPointed[];
   /** When it was sent, by this window's clock. Its words left the composer then; an older version kept them there too. */
   at?: string;
   accepted?: boolean;
+  /** Sent while an answer was on its way: hz knows it as such, and only the same request is the same message. */
+  steers?: boolean;
+  /** Nobody had read it when the person pressed Stop; false once they said that it goes out. */
+  held?: boolean;
   outcome?: "subscription_usage_limit";
   /** Why it got no answer, in one sentence, so that the line under it still says so after a reload. */
   reason?: string;
@@ -38,9 +52,13 @@ export const COMPOSER_LENGTH = 4000;
 const MAX_KEPT = 64_000;
 export type DurableComposerState = {
   text: string;
+  /** The chosen things in `text`; none is the same as an empty list. */
+  signs?: Sign[];
   pending: DurableRequest | null;
   agentPending: DurableRequest | null;
   checkInRequest: string | null;
+  /** Words sent while an answer was on its way, until hz said that they were heard or answered; mostly absent. */
+  meanwhile?: DurableRequest[];
 };
 
 type SavedComposer = { version: 1; session_id: string; saved_at?: number } & DurableComposerState;
@@ -53,11 +71,15 @@ function isRequest(value: unknown): value is DurableRequest {
     typeof request.request_id === "string" &&
     REQUEST_ID.test(request.request_id) &&
     typeof request.message === "string" &&
-    request.message.length > 0 &&
+    (request.things === undefined || areThings(request.things)) &&
+    (request.pointed === undefined || arePointed(request.pointed)) &&
+    (request.place_first === undefined || typeof request.place_first === "string") &&
+    (request.message.length > 0 || Boolean(request.things?.length)) &&
     request.message.length <= MAX_KEPT &&
     (request.reason === undefined || typeof request.reason === "string") &&
     (request.at === undefined || (typeof request.at === "string" && !Number.isNaN(Date.parse(request.at)))) &&
     (request.accepted === undefined || typeof request.accepted === "boolean") &&
+    (request.steers === undefined || typeof request.steers === "boolean") &&
     (request.outcome === undefined || (request.outcome === "subscription_usage_limit" && request.accepted === true))
   );
 }
@@ -82,15 +104,18 @@ function read(key: string, sessionId: string): { state: DurableComposerState; er
       (saved.pending !== null && !isRequest(saved.pending)) ||
       (saved.agentPending !== null && !isRequest(saved.agentPending)) ||
       (saved.checkInRequest !== null &&
-        (typeof saved.checkInRequest !== "string" || !REQUEST_ID.test(saved.checkInRequest)))
+        (typeof saved.checkInRequest !== "string" || !REQUEST_ID.test(saved.checkInRequest))) ||
+      (saved.meanwhile !== undefined && !(Array.isArray(saved.meanwhile) && saved.meanwhile.every(isRequest)))
     )
       return { state: empty(), error: true };
     return {
       state: {
         text: saved.text,
+        ...(areSigns(saved.signs) ? { signs: standing(saved.text, saved.signs) } : {}),
         pending: saved.pending ?? null,
         agentPending: saved.agentPending ?? null,
         checkInRequest: saved.checkInRequest ?? null,
+        ...(saved.meanwhile?.length ? { meanwhile: saved.meanwhile } : {}),
       },
       error: false,
     };
@@ -100,7 +125,7 @@ function read(key: string, sessionId: string): { state: DurableComposerState; er
 }
 
 function hasWork(state: DurableComposerState): boolean {
-  return Boolean(state.text || state.pending || state.agentPending || state.checkInRequest);
+  return Boolean(state.text || state.pending || state.agentPending || state.checkInRequest || state.meanwhile?.length);
 }
 
 function write(key: string, sessionId: string, state: DurableComposerState): void {
@@ -130,6 +155,14 @@ export const withWords = (draft: string, message: string): string =>
     : draft.trim()
       ? joined(message, draft)
       : message;
+
+/** The draft with a message hz never got in it again, and what both point at. */
+export function givenBack(now: DurableComposerState, pending: DurableRequest): Partial<DurableComposerState> {
+  const text = withWords(now.text, pending.message);
+  const signs = text === now.text ? (now.signs ?? []) : moved(now.text, text, now.signs ?? []);
+  const had = signsOf(pending.message, pending.pointed);
+  return { pending: null, text, signs: standing(text, [...had, ...signs]) };
+}
 
 /** The draft once `message` has left it: what was added under it meanwhile stays, as does a draft of its own. */
 export function withoutWords(draft: string, message: string): string {
@@ -238,7 +271,9 @@ export function useDurableDraft(sessionId: string) {
       if (recoveryBlocked) return false;
       // As a function it sees what is kept now, also what a card or a Shortcut added since this chat was drawn.
       const patch = typeof change === "function" ? change(stateRef.current) : change;
-      const next = { ...stateRef.current, ...patch };
+      const now = stateRef.current;
+      const next = { ...now, ...patch };
+      if (patch.text !== undefined && !patch.signs) next.signs = moved(now.text, patch.text, now.signs ?? []);
       stateRef.current = next;
       setState(next);
       try {
@@ -290,7 +325,7 @@ export function useDurableDraft(sessionId: string) {
       const { state: saved, error } = read(key, sessionId);
       if (error) return;
       // Only the text: a message the other window is sending is its own to answer, not a failure of this one.
-      const next = { ...stateRef.current, text: besideMessage(saved) };
+      const next = { ...stateRef.current, text: besideMessage(saved), signs: saved.signs ?? [] };
       stateRef.current = next;
       setState(next);
     };
@@ -314,7 +349,10 @@ export function useDurableDraft(sessionId: string) {
       registerReloadHold(() => {
         const current = stateRef.current;
         return (
-          (!locked.current && current.text.trim() !== "") || current.pending !== null || current.agentPending !== null
+          (!locked.current && current.text.trim() !== "") ||
+          current.pending !== null ||
+          current.agentPending !== null ||
+          !!current.meanwhile?.length
         );
       }),
     [],

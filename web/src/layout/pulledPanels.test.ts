@@ -59,6 +59,33 @@ describe("the panel's top rows below the page", () => {
     stop();
   });
 
+  it("take a chat that has the whole screen along, down to the page and up again", () => {
+    const { scroller, choose, stop } = setUp("chat");
+    const panel = find("#panel");
+    const shift = () => panel.style.transform;
+    choose.mockImplementation((wanted: boolean) => {
+      panel.dataset.active = wanted ? "chat" : "page";
+      if (wanted) panel.dataset.chatAlone = "true";
+      else delete panel.dataset.chatAlone;
+    });
+    choose(true);
+    choose.mockClear();
+    pull(find("b"), 0, 150, { held: () => expect(shift()).toBe("translateY(150px)") });
+    expect([shift(), choose.mock.calls]).toEqual(["", []]);
+    pull(find("b"), 0, 250);
+    expect([shift(), choose.mock.calls]).toEqual(["", [[false]]]);
+    // From the row of tabs at the foot of the page.
+    panel.getBoundingClientRect = () => new DOMRect(0, 550, 390, 50);
+    scroller.scrollTop = 850;
+    const tabs = find(".workspace-tabs button");
+    pull(tabs, 0, -100, { held: () => expect(shift()).toBe("translateY(450px)") });
+    expect([shift(), choose.mock.lastCall]).toEqual(["", [false]]);
+    pull(tabs, 0, -300);
+    expect([shift(), choose.mock.lastCall]).toEqual(["", [true]]);
+    expect(scroller.scrollTop).toBe(850);
+    stop();
+  });
+
   it("bring it up from the end of the page, where only the tabs stand", () => {
     const { scroller, choose, stop } = setUp("page");
     scroller.scrollTop = 840;

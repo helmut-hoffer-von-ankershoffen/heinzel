@@ -10,6 +10,8 @@ export const keys = {
   },
   _web: { mcp: ["_web", "mcp"], mcpHarness: ["_web", "mcp", "harness"], mcpOwned: ["_web", "mcp", "owned"] },
   ai: {
+    onThisMacAll: ["ai", "on-this-mac"],
+    onThisMac: (on: boolean) => ["ai", "on-this-mac", on] as const,
     access: {
       all: ["ai", "access"],
       key: ["ai", "access", "key"],
@@ -37,9 +39,43 @@ export const keys = {
       show: (view: string, session: string, before: Part) =>
         ["heinzel", "captured-write-activity", view, session, before] as const,
     },
+    chatModel: (session: string) => ["heinzel", "chat-model", session] as const,
     chatTurnSteps: (session: string, turn: Part, step?: Part) =>
       ["heinzel", "chat-turn-steps", session, turn, step] as const,
     changes: (session: string) => ["heinzel", "changes", session] as const,
+    /** What all of them do by themselves in so many days. */
+    coming: (days: number) => ["heinzel", "coming", days] as const,
+    home: (session: string) => ["heinzel", "home", session] as const,
+    life: (session: string) => ["heinzel", "life", session] as const,
+    mind: (session: string) => ["heinzel", "mind", session] as const,
+    skills: {
+      all: ["heinzel", "skills"],
+      lists: ["heinzel", "skills", "list"],
+      list: (away: boolean) => ["heinzel", "skills", "list", away] as const,
+      one: (name: string, number: number | null) => ["heinzel", "skills", "one", name, number] as const,
+    },
+    /** What Heinzels made: widgets on Today and in the top bar. */
+    artifacts: ["heinzel", "artifacts"],
+    artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
+    nights: (session: string) => ["heinzel", "nights", session] as const,
+    ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
+    /** What is on the alert screen now, and what each Heinzel may bring up on it. */
+    alerts: ["heinzel", "alerts"],
+    alertRights: (session: string) => ["heinzel", "alert-rights", session] as const,
+    folders: (path: Part) => ["heinzel", "folders", path] as const,
+    toolPlaces: {
+      all: ["heinzel", "tool-places"],
+      of: (session?: string) => ["heinzel", "tool-places", session ?? null] as const,
+    },
+    /** What was given to it in this chat. */
+    heard: (session: string, newest: Part) => ["heinzel", "heard", session, newest] as const,
+    things: {
+      all: (session: string) => ["heinzel", "things", session] as const,
+      of: (session: string, newest: Part) => ["heinzel", "things", session, newest] as const,
+    },
+    pointList: (session: string, words: string) => ["heinzel", "point-list", session, words] as const,
+    thingView: (session: string, thing: string, page: number, size: "large" | "small") =>
+      ["heinzel", "thing-view", session, thing, page, size] as const,
     chatTurnState: (session: string, request: Part) => ["heinzel", "chat-turn-state", session, request] as const,
     connectedReadOptions: (session: string) => ["heinzel", "connected-read-options", session] as const,
     connectedReadReview: (session: string, request: Part) =>
@@ -62,13 +98,77 @@ export const keys = {
     },
     connectedReadSetContext: (session: string) => ["heinzel", "connected-read-set-context", session] as const,
     connectedReadState: (session: string) => ["heinzel", "connected-read-state", session] as const,
+    /** What runs beside this chat's answers; `newest` is the newest message, so each answer brings it anew. */
+    /** What a Heinzel has done, as its lists and as one opened entry of them. */
+    done: {
+      all: (session: string) => ["heinzel", "done", session] as const,
+      files: (session: string, words: string) => ["heinzel", "done", session, "files", words] as const,
+      changes: (session: string, one: string) => ["heinzel", "done", session, "changes", one] as const,
+      file: (session: string, one: string) => ["heinzel", "done", session, "file", one] as const,
+      works: (session: string, words: string) => ["heinzel", "done", session, "works", words] as const,
+      work: (session: string, one: string) => ["heinzel", "done", session, "work", one] as const,
+      calls: (session: string, words: string, tool: string, failed: boolean) =>
+        ["heinzel", "done", session, "calls", words, tool, failed] as const,
+      call: (session: string, one: number) => ["heinzel", "done", session, "call", one] as const,
+    },
+    commands: (session: string, newest: Part) => ["heinzel", "commands", session, newest] as const,
+    /** Whether any Heinzel may run commands here, and what runs. */
+    commandsOfAll: ["heinzel", "commands"],
+    /** What it wrote to others and got from them in the last `days`. */
+    crewMessages: (session: string, days: number, newest: Part) =>
+      ["heinzel", "messages", session, days, newest] as const,
     dataRights: {
       all: (session: string) => ["heinzel", "data-rights", session] as const,
       at: (session: string, newest: Part) => ["heinzel", "data-rights", session, newest] as const,
     },
+    webSearches: {
+      all: (session: string) => ["heinzel", "web-searches", session] as const,
+      at: (session: string, newest: Part) => ["heinzel", "web-searches", session, newest] as const,
+    },
+    notes: {
+      all: ["heinzel", "notes"],
+      list: (words: string, tag: string, away: boolean, limit: number) =>
+        ["heinzel", "notes", "list", words, tag, away, limit] as const,
+      one: (note: string) => ["heinzel", "notes", "one", note] as const,
+      graph: ["heinzel", "notes", "graph"],
+    },
+    /** Who changed which file of the shared folder. */
+    noteFiles: ["heinzel", "note-files"],
+    /** Who talks with whom, and what two of them said. */
+    crewNet: (days: number | null, session: string | null, newest: string) =>
+      ["heinzel", "crew-net", days, session, newest] as const,
+    crewTalk: (line: string, days: number | null, limit: number) =>
+      ["heinzel", "crew-talk", line, days, limit] as const,
+    topics: {
+      all: ["heinzel", "topics"],
+      one: (topic: string, words: string, limit: number) => ["heinzel", "topics", "one", topic, words, limit] as const,
+      /** What one Heinzel follows and where it writes. */
+      ofAll: ["heinzel", "topics", "of"],
+      of: (session: string) => ["heinzel", "topics", "of", session] as const,
+    },
+    /** What it has to do. */
+    todo: (session: string) => ["heinzel", "todo", session] as const,
+    webSearchStanding: ["heinzel", "web-search-standing"],
     discover: ["heinzel", "discover"],
+    /** What the chat's side panel reads; `newest` is the newest message, so each answer brings it anew. */
+    inside: {
+      all: (session: string) => ["heinzel", "inside", session] as const,
+      of: (session: string, newest: Part) => ["heinzel", "inside", session, newest] as const,
+    },
+    /** How full its room is with this chat, and with what. */
+    roomAll: ["heinzel", "room"],
+    room: {
+      all: (session: string) => ["heinzel", "room", session] as const,
+      of: (session: string, newest: Part) => ["heinzel", "room", session, newest] as const,
+      summary: (session: string, at: string | null) => ["heinzel", "room", session, "summary", at] as const,
+    },
+    chatToolsAll: ["heinzel", "chat-tools"],
+    chatTools: (session: string, place: Part) => ["heinzel", "chat-tools", session, place] as const,
+    /** The folders its person gave it. */
+    givenFolders: (session: string) => ["heinzel", "given-folders", session] as const,
     graph: ["heinzel", "graph"],
     inputSnapshotHistory: (session: string) => ["heinzel", "input-snapshot-history", session] as const,
+    jobPlaces: ["heinzel", "job-places"],
     jobs: (session: string) => ["heinzel", "jobs", session] as const,
     jobRuns: {
       all: (session: string) => ["heinzel", "job-runs", session] as const,
@@ -105,6 +205,8 @@ export const keys = {
     /** One durable session; a history page adds its cursor (`session(id)` alone also covers every page). */
     session: (session: string, ...page: string[]) => ["heinzel", "session", session, ...page] as const,
     sessions: ["heinzel", "sessions"],
+    neighbours: ["heinzel", "neighbours"],
+    workspaces: ["heinzel", "workspaces"],
     show: (name: string) => ["heinzel", "show", name] as const,
     toolActivity: {
       all: (session: string) => ["heinzel", "tool-activity", session] as const,
@@ -131,6 +233,8 @@ export const keys = {
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
     connector: {
+      /** The press that starts a sign-in; the cards and rows of one connector share it. */
+      connect: (name: string, epoch: number) => ["system", "connector", "connect", name, epoch] as const,
       access: (name: string | null, epoch: number, live = false) =>
         ["system", "connector", "access", name, epoch, live] as const,
       /** Every connector's access, to refetch after a sign-in changed what it holds. */
@@ -171,6 +275,8 @@ export const keys = {
         durable: (id: string, authority: Part, session: string) =>
           ["system", "runner", "chat", "show", id, "durable", authority, session] as const,
         show: (id: string) => ["system", "runner", "chat", "show", id] as const,
+        /** A Heinzel's chats with cards and what each card became. */
+        ofHeinzel: (session: string) => ["system", "runner", "chat", "heinzel-actions", session] as const,
       },
     },
     theme: {

@@ -74,8 +74,10 @@ export function useOpenChat() {
       const next = new URLSearchParams(params);
       clearChatLink(next);
       next.set("chat", id);
+      next.delete("create"); // who was being made is there now, or somebody else is talked to
       // The same link again would be a navigation, and one takes back the scroll to the chat.
-      if (next.toString() !== params.toString()) setParams(next);
+      // At once, like the chat below: an address read later would bring back a chat somebody has just left.
+      if (next.toString() !== params.toString()) setParams(next, { flushSync: true });
       // Shown at once: a hidden box takes no focus, and a phone opens its keyboard only within the press.
       flushSync(() => window.dispatchEvent(new Event(OPEN_CHAT)));
       requestComposerFocus();
@@ -84,7 +86,7 @@ export function useOpenChat() {
   );
 }
 
-/** The new Heinzel's draft on its page (`?create=1`), keeping the linked personal conversation (`?chat=`). */
+/** The box for a new Heinzel on their page (`?create=1`), keeping the linked personal conversation (`?chat=`). */
 export function createDraftPath(current: URLSearchParams) {
   const next = new URLSearchParams();
   const chat = current.get("chat");

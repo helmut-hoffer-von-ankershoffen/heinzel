@@ -1,33 +1,73 @@
 // Every string the app shows, in one catalogue (ADR 0039): adding a language is a file, not a refactor.
 // The English messages live per area in ./messages/; this file assembles them and holds `t` and `format`.
 import { activity } from "./messages/activity";
+import { add } from "./messages/add";
+import { alerts } from "./messages/alerts";
+import { answers } from "./messages/answers";
+import { at } from "./messages/at";
 import { calendar } from "./messages/calendar";
 import { changes } from "./messages/changes";
 import { chat } from "./messages/chat";
+import { crew } from "./messages/crew";
+import { folders } from "./messages/folders";
 import { heinzel } from "./messages/heinzel";
+import { inside } from "./messages/inside";
+import { insideCrew } from "./messages/insideCrew";
+import { insideDone } from "./messages/insideDone";
+import { jobPlaces } from "./messages/jobPlaces";
 import { jobs } from "./messages/jobs";
+import { letters } from "./messages/letters";
+import { made } from "./messages/made";
+import { night } from "./messages/night";
+import { notes } from "./messages/notes";
 import { notify } from "./messages/notify";
 import { onboarding } from "./messages/onboarding";
+import { own } from "./messages/own";
+import { places } from "./messages/places";
 import { plugins } from "./messages/plugins";
 import { point } from "./messages/point";
 import { runtime } from "./messages/runtime";
 import { settings } from "./messages/settings";
 import { shell } from "./messages/shell";
+import { skills } from "./messages/skills";
+import { todo } from "./messages/todo";
+import { topics } from "./messages/topics";
+import { workspaces } from "./messages/workspaces";
 
 const en = {
   ...activity,
+  ...add,
+  ...answers,
+  ...at,
   ...calendar,
   ...changes,
   ...chat,
+  ...crew,
+  ...todo,
+  ...topics,
+  ...insideCrew,
+  ...notes,
   ...heinzel,
+  ...jobPlaces,
+  ...letters,
+  ...folders,
+  ...inside,
+  ...insideDone,
   ...jobs,
+  ...made,
+  ...night,
   ...notify,
   ...onboarding,
+  ...own,
+  ...alerts,
+  ...places,
   ...plugins,
   ...point,
   ...runtime,
   ...settings,
   ...shell,
+  ...skills,
+  ...workspaces,
 } as const;
 
 export type MessageKey = keyof typeof en;

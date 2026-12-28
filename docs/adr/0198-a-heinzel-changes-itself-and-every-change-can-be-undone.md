@@ -91,7 +91,9 @@ all is well, and one press when it is not.
     Heinzel ask back. In Anton's own chat it still happens at once.
 12. **After a change there is one line, and it is hz's own.** "Helga is on again: every 2 hours from 07:00 to 22:00.
     Next: 19:00." says what stands now, in the words of her page, with the Undo below it; words that were replaced stand
-    beside the new ones. The model hears this very line and is told not to repeat it. When it has nothing to add, its
+    beside the new ones, and the times from before too, so that "undo that" in the next message finds them. Of a text
+    only what is different is quoted, at most 120 letters: a note that was added is "Helga has noted: ...". The line
+    speaks German or English like the person's last message, or the one before when that is only "6:15". The model hears this very line and is told not to repeat it. When it has nothing to add, its
     answer is one agreed word, which hz leaves out. hz does not judge whether an answer only repeats. The model also
     hears what a card says: one that is not what the person asked for it replaces at once, before they have to ask again.
 

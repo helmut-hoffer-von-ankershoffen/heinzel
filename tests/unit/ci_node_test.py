@@ -207,6 +207,7 @@ def test_python_cells_and_apple_build_select_locked_node():
     for mac, run in (
         ("macos-tests", "make test-parallel"),
         ("macos-units", "make test-parallel"),
+        ("macos-units-second", "make test-parallel"),
         ("macos-apps", "make build-apple-ci"),
     ):
         steps = jobs[mac]["steps"]
@@ -217,7 +218,8 @@ def test_python_cells_and_apple_build_select_locked_node():
         assert commands.index("bash scripts/bootstrap-pyyaml.sh") < node
         assert sync < next(i for i, step in enumerate(steps) if step.get("run") == run)
     for name, job in jobs.items():
-        if name not in {"test", "coverage-tests", "coverage", "macos-tests", "macos-units", "macos-apps"}:
+        macs = {"macos-tests", "macos-units", "macos-units-second", "macos-apps"}
+        if name not in {"test", "coverage-tests", "coverage", *macs}:
             assert not any("scripts/ci_node.py" in step.get("run", "") for step in job.get("steps", [])), name
 
 

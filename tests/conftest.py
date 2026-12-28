@@ -3,6 +3,7 @@ test from the developer's HZ_* variables, config and state (`hz_isolation`) are 
 
 import functools
 import importlib.util
+import logging
 import math
 import os
 import re
@@ -112,6 +113,15 @@ def pytest_configure_nowhere(config: pytest.Config) -> None:
         os.environ[name] = str(place / name.lower())
 
 
+@pytest.hookimpl(specname="pytest_sessionfinish")
+def pytest_sessionfinish_saves_coverage(session: pytest.Session) -> None:
+    """A worker saves what it measured before it reports its end. Coverage saves on its own only when the process
+    exits, and pytest-xdist kills a worker that takes longer than 10 s for that: every test green, its lines lost."""
+    coverage = sys.modules.get("coverage")
+    if hasattr(session.config, "workerinput") and coverage and (measuring := coverage.Coverage.current()):
+        measuring.save()
+
+
 def _home_variables(item: pytest.Item) -> tuple[str, ...]:
     """What the guard checks: HOME and the HZ directories; e2e lanes keep their HOME, so only the HZ ones there."""
     return OWN_DIRECTORIES if item.get_closest_marker("e2e") is not None else ("HOME", *OWN_DIRECTORIES)
@@ -185,6 +195,14 @@ def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test finds the developer's GitHub or Google login, time zone or Claude Code (or asks gh and gws)."""
     monkeypatch.setattr(discovery, "discover", discovery.Discovered)
     monkeypatch.setattr(discovery, "_run", lambda args: None)  # and no later caller reaches the real CLIs
+
+
+@pytest.fixture(autouse=True)
+def _no_surroundings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No Heinzel of a test senses the load, the model or the name of the machine the tests run on (ADR 0229)."""
+    from heinzel.modules.heinzel import _senses
+
+    monkeypatch.setattr(_senses, "_in_the_background", lambda _read: None)
 
 
 @pytest.fixture(autouse=True)
@@ -421,17 +439,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--integration-half",
         type=int,
-        choices=(0, 1, 2, 3, 4),
+        choices=range(integration_lanes.INTEGRATION_LANES + 1),
         default=0,
-        help="Run one session of the integration level (CI's integration-1 to integration-4); 0 runs all.",
+        help="Run one session of the integration level (CI's integration-1 to integration-5); 0 runs all.",
     )
     parser.addoption(
         "--integration-shards",
         type=int,
-        choices=(2, 4),
+        choices=(2, integration_lanes.MAC_INTEGRATION_LANES, integration_lanes.INTEGRATION_LANES),
         default=2,
-        help="Into how many sessions --integration-half cuts the level: 4 lanes (CI's Test jobs), or 2 parts of two "
-        "lanes each (CI's Coverage tests).",
+        help="Into how many sessions --integration-half cuts the level: 5 lanes (CI's Linux Test jobs), 4 (CI's Mac "
+        "jobs), or 2 parts of two of those four each (CI's Coverage tests).",
     )
     parser.addoption(
         "--unit-lane",
@@ -439,6 +457,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         choices=range(integration_lanes.UNIT_LANES + 1),
         default=0,
         help="Run one lane of the unit level (CI's unit-1 to unit-3); 0 runs all.",
+    )
+    parser.addoption(
+        "--unit-shards",
+        type=int,
+        choices=(integration_lanes.MAC_UNIT_LANES, integration_lanes.UNIT_LANES),
+        default=integration_lanes.UNIT_LANES,
+        help="Into how many lanes --unit-lane cuts the level: 3 (CI's Linux Test jobs), or 2 (CI's Mac jobs).",
     )
 
 
@@ -478,9 +503,9 @@ def integration_half(relative: str, shards: int = 2) -> int:
 
 
 @functools.cache
-def _unit_partition() -> dict[str, int]:
+def _unit_partition(shards: int) -> dict[str, int]:
     costs = integration_lanes.read_costs(integration_lanes.UNIT_COSTS)["linux"]
-    return integration_lanes.lanes(integration_lanes.unit_files(_ROOT), costs, integration_lanes.UNIT_LANES)
+    return integration_lanes.lanes(integration_lanes.unit_files(_ROOT), costs, shards)
 
 
 def _outside_unit_lane(collection_path: Path, config: pytest.Config, lane: int) -> bool | None:
@@ -494,7 +519,11 @@ def _outside_unit_lane(collection_path: Path, config: pytest.Config, lane: int) 
         return None
     if level != "unit":
         return True
-    return True if _unit_partition()[collection_path.relative_to(_ROOT / "tests").as_posix()] != lane else None
+    shards = config.getoption("unit_shards")
+    if lane > shards:
+        message = f"--unit-lane={lane}: the level is cut into {shards} lanes"
+        raise pytest.UsageError(message)
+    return True if _unit_partition(shards)[collection_path.relative_to(_ROOT / "tests").as_posix()] != lane else None
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
@@ -629,6 +658,24 @@ def pytest_configure(config: pytest.Config) -> None:
             config.pluginmanager.register(_Diagnostics(), "heinzel-e2e-immediate-diagnostics")
         elif os.environ.get("CI"):
             config.pluginmanager.register(_FailureNames(), "heinzel-immediate-failure-names")
+
+
+class _WithReason(logging.Formatter):
+    """A failed test says why something broke: hz logs that in a field, and pytest shows only the words."""
+
+    def __init__(self, as_before: logging.Formatter) -> None:
+        super().__init__()
+        self._as_before = as_before
+
+    def format(self, record: logging.LogRecord) -> str:
+        reason = getattr(record, "error", None)
+        return self._as_before.format(record) + (f" ({reason})" if reason else "")
+
+
+@pytest.hookimpl(specname="pytest_configure", trylast=True)
+def pytest_configure_reasons(config: pytest.Config) -> None:
+    if (shown := getattr(config.pluginmanager.get_plugin("logging-plugin"), "report_handler", None)) is not None:
+        shown.setFormatter(_WithReason(shown.formatter))
 
 
 class _MonotonicSessionCap:

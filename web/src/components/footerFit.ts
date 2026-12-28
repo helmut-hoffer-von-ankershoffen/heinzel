@@ -36,6 +36,15 @@ export function fitFooter(
 export type FooterWordMeasure = { id: string; expanded: number; compact: number; rank: number };
 
 /**
+ * The widths of a control with and without its word, from how it stands now. A button never gets narrower than `least`:
+ * counted narrower while its word stands, the bar gave the room to another word, took it back, and so on without end.
+ */
+export function wordWidths(width: number, word: number, worded: boolean, least: number) {
+  const compact = worded ? Math.max(least, width - word) : width;
+  return { compact, expanded: worded ? width : compact + word };
+}
+
+/**
  * Which controls say their name beside their icon: by rank, each as long as every control still stands in the bar with
  * it. A word never costs another control its place.
  */

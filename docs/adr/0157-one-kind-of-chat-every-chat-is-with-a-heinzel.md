@@ -117,6 +117,64 @@ happened, in one sentence, with "Try again" and "Leave it". The chat goes on eit
 - A turn that still runs can be neither tried again nor left. hz tells (`running` in `chat-turn-state`) because the turn
   holds the conversation, and the chat says "Still answering…" until its answer is there.
 - A message of the background service, or one whose words are no longer kept, can only be left.
+- The tab that sent the message keeps the reason. For every other device the process that answered keeps the sentence
+  in its memory, and `chat-turn-state` gives it as `why`. It is not in the journal: after a restart of hz the line there
+  says only "Not answered".
+- When nobody is signed in to the AI, the chat says so before the first message, with the command that signs in where
+  there is one, and also before there is any Heinzel. Only a plain "not signed in" counts; an AI that doesn't say is
+  tried as before.
 
 Considered: a retry of the uncertain turn itself (rejected: it could do the same thing twice without anybody knowing)
 and keeping the checkbox (rejected: the two buttons are the decision, and a question before each gets clicked away).
+
+**Amendment: words sent while a Heinzel works reach it at its next step.** The composer held the next message until the
+answer was there, so "not Friday" came after the week was sorted. Now Enter sends it while the answer is written. The
+message is recorded like any other and says `steer`; before each request to the AI the running turn looks for one,
+gives it its end (`heard_in` names the turn) and hands the words on. The message says "Will be read at the next step",
+then "Read while it worked".
+
+- The record decides who comes first, so a message is heard by the turn that runs or gets its own answer, never both.
+- When no further step comes, it is the next message, as before, also after a reload of the page.
+- When an answer ends and no page asks for the next one within four seconds, hz begins it itself, with the rights of the
+  call that asked for the last, but as one that nobody watches (ADR 0193). A phone that was put away after two messages
+  finds both answered. After a Stop hz begins nothing that was written before it. What still waits when hz starts again,
+  as after each update, is taken up once in the same way, when it is younger than a day.
+- Only a person's own turn hears it, and only words they typed: the text of a link waits for its own answer. So does a
+  message with files. A turn that is being stopped hears nothing any more, and Stop stays where it was.
+- What nobody had read when the person pressed Stop does not begin a new answer. It says "Not read yet", with "Send now"
+  and "Take back", which puts the words into the composer again. It holds nothing up: what the person writes next takes
+  it along.
+
+Considered: ending the running request to hand the words over at once (rejected: what it had read and written would be
+paid for and lost, and a step seldom takes long).
+
+**Amendment: a message written into a run waits for its end.** A run is the Heinzel's own work: a job at its time, a
+message from another Heinzel. It holds the conversation like an answer does, so what the person wrote meanwhile was
+taken and then refused, and every message after it as well. Now the request for the answer waits for the run. The page
+shows the message as sent, and one line says "Bruno is finishing something, then answers you".
+
+- A run is not cut off for a message. When it takes more than ten seconds the page offers Stop, which ends the run and
+  not the person's message: that is answered next.
+- Whatever ends the run, its own answer, an error, a Stop or a process that is gone, hz then looks for what waits, by
+  the rules above: a page has four seconds to ask, then hz answers once, as one that nobody watches. What several
+  messages said, sent for the next step, goes into one answer; else each gets its own, in their order.
+- Of runs in a row the next lets the person's message go first, for fifteen seconds at most. No run is left out.
+- The field and Send stay free while a run is shown.
+
+Considered: letting a run hear the person as an answer does (rejected: a run works with the rights of its job, and what
+it reports is not an answer) and cutting the run off (rejected: what it had begun would be lost or done twice).
+
+**Amendment: an answer that had only looked goes on by itself.** "A turn that began is never run again" was too careful
+for a turn whose tools had all only read: nothing of it can happen twice, and still a restart of hz left "Not answered"
+under a question about the calendar. Such a turn now goes on from its last kept step, at most five times and within a
+day, as soon as a window of the chat sees that hz is back. Which tool only reads is what the tool declares, kept with
+each call. A single call that may have changed something, or whose end nobody knows, and it is as before.
+
+- It goes on with the rights of the person who asks when a window of the chat is open. When none has asked within half a
+  minute after the start, hz goes on by itself, as one that nobody watches, unless the turn had read something of the
+  person's data: they may have allowed that for this once, so it waits for them.
+- What it had read binds it as before the restart, for that stands in what it takes up.
+- After five times something is wrong that another try won't mend, such as an answer that ends hz each time.
+
+Considered: beginning anew instead (rejected: a long look around would be paid for twice) and going on after changes
+with a check of each (rejected: hz can't tell for every tool whether its change took effect).

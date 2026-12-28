@@ -31,6 +31,7 @@ def shop() -> Module:
         place: str | None = None,
         coupon: str | None = None,
         kind: str = "letter",
+        colours: tuple[str, ...] = (),
     ) -> None:
         """Order something from `shop`; this may cost money."""
 
@@ -80,13 +81,24 @@ def test_no_value_is_left_out_that_decides_what_happens(kernel):
         "What": "Paper",
         "Gift wrap": "No",
         "Notes (2)": "Red\nSmall",
-        "Place": "nothing",
         "Coupon": "empty",
         "Kind": "letter",
     }
-    assert {each.name for each in card[2] if each.own} == {"Place", "Coupon"}  # a coupon called "empty" is not that
+    # Without a place it does the same, so nobody has to read of it; an empty coupon is not what it takes by itself.
+    assert {each.name for each in card[2] if each.own} == {"Coupon"}  # a coupon called "empty" is not that
     assert card[:2] == ("order something from shop", "This may cost money.")
     assert spoken(kernel, action("shop", "nfc"))[:2] == ("NFC tags", "Write one.")
+
+
+def test_an_empty_value_is_only_left_out_where_it_changes_nothing(kernel):
+    """What clears something, or has to be there, is on the card also when it is empty."""
+    card = spoken(kernel, action("shop", "order", what="", notes=[], kind="", gift_wrap=None))
+    assert {each.name: each.value for each in card[2] if each.own} == {
+        "What": "empty",
+        "Gift wrap": "nothing",
+        "Notes": "empty",
+        "Kind": "empty",
+    }
 
 
 @pytest.mark.parametrize(
@@ -151,7 +163,7 @@ def test_a_found_server_s_tool_is_named_as_such_and_can_t_write_the_sentence(ker
     card = spoken(
         kernel, action("mcp:claude:1", "send\nit", tool="mcp__post__send\nit", body={"to": ["a"]}, hidden="a\u202eb")
     )
-    assert card[0] == "use “send it” of the connected server “post”"
+    assert card[0] == "use “send it” of the connected server “Post”"
     assert values(card)["Body"].startswith("{\n")
     assert values(card)["Hidden"] == "a⟨U+202E⟩b"
 

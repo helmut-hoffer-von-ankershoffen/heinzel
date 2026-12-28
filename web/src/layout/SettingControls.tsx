@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { api, type SchemaSettingInfo, unwrap as unwrapResponse } from "@/api/client";
 import { useConfig, useSetSetting } from "@/api/queries";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { useAutoUpdateHeld } from "@/features/runtime/updates/autoUpdateApi";
 import { CHANNEL_KEY } from "@/features/runtime/updates/channel";
 import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
@@ -18,39 +19,6 @@ import { inWords } from "./settingsSections";
 import { UpdateChannelRow } from "./UpdateChannelRow";
 
 const label = inWords;
-
-type SwitchProps = { id?: string; labelledBy?: string; on: boolean; disabled: boolean; onToggle: () => void };
-
-export function Switch({ id, labelledBy, on, disabled, onToggle }: SwitchProps) {
-  return (
-    <button
-      id={id}
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-labelledby={labelledBy}
-      disabled={disabled}
-      onClick={onToggle}
-      // On touch the hit area grows to 44 px around the same 40 x 24 switch; the row's layout stays.
-      className="relative flex h-6 w-10 shrink-0 items-center justify-center disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-0.5 pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:content-['']"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "relative block h-6 w-10 shrink-0 rounded-full transition-colors",
-          on ? "bg-switch" : "bg-accent",
-        )}
-      >
-        <span
-          className={cn(
-            "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
-            on && "translate-x-4",
-          )}
-        />
-      </span>
-    </button>
-  );
-}
 
 /** The text `hz system config set` takes for a value: TOML for numbers, booleans and lists, a string as it is. */
 function asConfig(value: unknown): string {

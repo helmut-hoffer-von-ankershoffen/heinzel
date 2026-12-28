@@ -32,13 +32,38 @@ const SETTLE = 700;
 /**
  * The panel below the page: its top rows bring it up over the page, and down until the page is all there is. While the
  * page is chosen only the row of tabs stands there; `choose` says that a panel is wanted (true) or the page.
+ *
+ * A chat has the whole screen instead, before the page, so there is nothing to scroll: it moves as a sheet does.
  */
 export function pullPanel(workspace: HTMLElement, scroller: HTMLElement, choose: (panel: boolean) => void): () => void {
   let from = 0;
   let page = false;
   /** Ends the scroll that is under way: arrived, or given up. */
   let arrive: ((there: boolean) => void) | null = null;
+  /** Where a chat that has the whole screen stood as it was taken, from the top. */
+  let stood = 0;
   const chosen = () => workspace.dataset.active !== "page";
+  const alone = () => workspace.dataset.chatAlone !== undefined;
+  const put = (top: number | null) => {
+    workspace.style.transition = "";
+    workspace.style.transform = top ? `translateY(${top}px)` : "";
+  };
+  /** The chat glides to `top`, and then the page is chosen where that is below it. */
+  const glide = (top: number, page: boolean) => {
+    const done = (event?: Event) => event?.target === workspace && arrive?.(true);
+    const timer = window.setTimeout(() => arrive?.(true), SETTLE);
+    arrive = (there) => {
+      arrive = null;
+      window.clearTimeout(timer);
+      workspace.removeEventListener("transitionend", done);
+      put(null);
+      if (there && page) choose(false);
+    };
+    workspace.addEventListener("transitionend", done);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return arrive(true);
+    workspace.style.transition = "transform 250ms ease-out";
+    workspace.style.transform = `translateY(${top}px)`;
+  };
   const up = () => Math.min(workspace.offsetTop, scroller.scrollHeight - scroller.clientHeight);
   const down = () => Math.max(0, workspace.offsetTop - scroller.clientHeight);
   const stop = pulls(workspace, {
@@ -49,12 +74,19 @@ export function pullPanel(workspace: HTMLElement, scroller: HTMLElement, choose:
     take: () => {
       from = scroller.scrollTop;
       page = !chosen();
+      stood = page ? workspace.getBoundingClientRect().top - scroller.getBoundingClientRect().top : 0;
     },
     follow: (by) => {
       if (by < 0 && !chosen()) choose(true);
+      if (alone()) return put(between(0, stood + by, page ? stood : scroller.clientHeight));
       scroller.scrollTop = between(Math.min(from, down()), from - by, Math.max(from, up()));
     },
     letGo: (way) => {
+      if (alone()) {
+        const goes = way === 0 ? page : way > 0;
+        return glide(goes ? (page ? stood : scroller.clientHeight) : 0, goes);
+      }
+      put(null);
       const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const top = way === 0 ? from : way > 0 ? down() : up();
       scroller.scrollTo({ top, behavior: still ? "auto" : "smooth" });

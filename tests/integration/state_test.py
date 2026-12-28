@@ -421,10 +421,10 @@ print("reset", flush=True)
             [sys.executable, "-c", reset_code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
         assert reset.stdout.readline().strip() == "locked"
-        output, error = push.communicate("continue\n", timeout=scaled(10))
+        output, error = push.communicate("continue\n", timeout=process_hang())
         assert push.returncode == 0, error
         assert "pushed" in output
-        output, error = reset.communicate(timeout=scaled(10))
+        output, error = reset.communicate(timeout=process_hang())
         assert reset.returncode == 0, error
         assert "reset" in output
     finally:

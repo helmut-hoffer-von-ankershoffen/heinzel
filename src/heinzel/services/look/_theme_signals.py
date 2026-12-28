@@ -41,6 +41,14 @@ class ThemeSignals(BaseModel):
     weather: Weather | None = Field(default=None, description="The weather now, e.g. `rain`.")
     sunrise: AwareDatetime | None = Field(default=None, description="Today's sunrise where the person is.")
     sunset: AwareDatetime | None = Field(default=None, description="Today's sunset where the person is.")
+    temperature: float | None = Field(
+        default=None, ge=-90, le=60, description="How warm it is outside now, in degrees Celsius, for the Heinzels."
+    )
+    town: str | None = Field(
+        default=None,
+        max_length=60,
+        description="The town whose weather this is, for the Heinzels: its name alone, never an address.",
+    )
 
 
 def _at(day: datetime, moment: time) -> datetime:

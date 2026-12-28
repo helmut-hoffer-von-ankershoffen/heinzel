@@ -1,7 +1,7 @@
 // The app's chat (ADR 0157, 0045), beside or below every screen, Home included. Every chat is with a Heinzel (canvas
 // "Chat sidebar redesign"): the panel opens the Heinzel in the link (`?chat=hz-…`, a notification's or a search's),
-// else the last one you talked to in this browser, else your first that is not retired; with none yet, the first message
-// makes one. Its conversation lives in hz, so it survives a reload. There is no general chat any more: earlier
+// else the one whose page is open, else the last one you talked to in this browser, else your first that is not
+// retired; with none yet, the first message makes one. Its conversation lives in hz, so it survives a reload. There is no general chat any more: earlier
 // general-chat sessions stay on disk untouched and unused (no migration, owner 2026-11-14).
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation, useSearchParams } from "react-router";
@@ -10,6 +10,7 @@ import { standing } from "@/api/standing";
 import { DurableSession } from "@/chat/DurableSession";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
 import { FirstHeinzel } from "@/chat/FirstHeinzel";
+import { BareHead } from "@/chat/inside/WayBack";
 import { settleFirstHeinzel } from "@/chat/startRequest";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -37,33 +38,47 @@ export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => vo
   if (durableId) return chat(durableId);
   if (heinzels.isPending)
     return (
-      <p role="status" className="p-3 text-sm text-muted-foreground">
-        {t("state.loading")}
-      </p>
+      <>
+        <BareHead />
+        <p role="status" className="p-3 text-sm text-muted-foreground">
+          {t("state.loading")}
+        </p>
+      </>
     );
   // A failed refresh of a list that is already here never takes the open chat away.
   if (heinzels.isError && !standing(heinzels).shown)
     return (
-      <div role={splashUp ? "status" : "alert"} className="space-y-2 p-3 text-sm">
-        <p>{t("oneChat.loadError")}</p>
-        <Button type="button" variant="outline" onClick={() => void heinzels.refetch()}>
-          {t("oneChat.retry")}
-        </Button>
-      </div>
+      <>
+        <BareHead />
+        <div role={splashUp ? "status" : "alert"} className="space-y-2 p-3 text-sm">
+          <p>{t("oneChat.loadError")}</p>
+          <Button type="button" variant="outline" onClick={() => void heinzels.refetch()}>
+            {t("oneChat.retry")}
+          </Button>
+        </div>
+      </>
     );
-  const fallback = defaultHeinzel(heinzels.data?.sessions ?? [], rememberedHeinzel());
+  // On a Heinzel's page the chat is that Heinzel's: else words meant for it go to the one talked to before.
+  const [, itsPage] = /^\/heinzel\/(hz-[^/]+)$/.exec(pathname) ?? [];
+  const sessions = heinzels.data?.sessions ?? [];
+  const here = sessions.some((one) => one.session_id === itsPage && one.state !== "retired") ? itsPage : undefined;
+  const fallback = here ?? defaultHeinzel(sessions, rememberedHeinzel());
   if (fallback) return chat(fallback);
   return (
     <FirstHeinzel
       onClose={onCollapse}
       boxBeside={beside && pathname === "/heinzel"}
       onCreated={(sessionId) =>
-        setParams((current) => {
-          const next = new URLSearchParams(current);
-          clearChatLink(next);
-          next.set("chat", sessionId);
-          return next;
-        })
+        setParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            clearChatLink(next);
+            next.set("chat", sessionId);
+            return next;
+          },
+          // At once: the list may show the chat first, and a press there would go on from an address without it.
+          { flushSync: true },
+        )
       }
     />
   );

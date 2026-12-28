@@ -4,8 +4,8 @@
 
 import { useId } from "react";
 import { useConfig, useSetSetting } from "@/api/queries";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
-import { Switch } from "@/layout/SettingControls";
 import { useAutoUpdateHeld, useAutoUpdateStatus } from "./autoUpdateApi";
 
 /** The setting in effect: on unless someone turned it off (its default is on). */

@@ -1,0 +1,336 @@
+// The alert screen (ADR 0245): one screen for everything, three answers, and no press that was meant for something
+// else. Made-up data: Helmi watches the topic #mood, Pip a price.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderPage } from "@/test/heinzelPage";
+import { pip, unsaid } from "@/test/jobs";
+import { expectAccessible, mockApi } from "@/test/render";
+import { AlertRights } from "./AlertRights";
+import { AlertScreen, SHIELD_MS } from "./AlertScreen";
+import { type AlertsUp, type AlertView, nextLook } from "./queries";
+
+const alert = (more: Partial<AlertView> = {}): AlertView => ({
+  alert_id: "alert-1",
+  right_id: "right-1",
+  session_id: pip,
+  name: "Helmi",
+  appearance: { age: "grown", build: "regular", beard: null, hat: "teal", shirt: null, accessories: [], ...unsaid },
+  key: "topic:mood",
+  what: "New in #mood",
+  title: "#mood",
+  line: "a bit tired, but content",
+  writer: "Nele",
+  opens: "topic:mood",
+  route: "/heinzel/topic/mood",
+  at: "2026-03-04T06:25:00Z",
+  notice: "notice-1",
+  before: [],
+  more: 0,
+  ...more,
+});
+const second = alert({
+  alert_id: "alert-2",
+  right_id: "right-2",
+  title: "Price",
+  line: "",
+  writer: null,
+  notice: null,
+});
+
+function show(...up: AlertView[]) {
+  let now = up;
+  let failing = false;
+  const answers: { alert_ids: string[]; answer: string }[] = [];
+  const page = {
+    ...mockApi({
+      "/api/heinzel/alerts": () => {
+        if (failing) throw new TypeError("Failed to fetch");
+        return { up: now, next: null } satisfies AlertsUp;
+      },
+      "/api/heinzel/answer-alerts": async (request: Request) => {
+        const said = (await request.clone().json()) as { alert_ids: string[]; answer: string };
+        answers.push(said);
+        now = now.filter((each) => !said.alert_ids.includes(each.alert_id));
+        return { up: now, next: null };
+      },
+      "/api/heinzel/end-alert-right": () => {
+        now = [];
+        return { session_id: pip, rights: [] };
+      },
+      "/api/system/notify/ack": { delivered: ["notice-1"] },
+    }),
+    ...renderPage(
+      <>
+        <button type="button">Under it</button>
+        <AlertScreen />
+      </>,
+    ),
+  };
+  return {
+    ...page,
+    answers,
+    come: (...more: AlertView[]) => (now = more),
+    fail: (now: boolean) => (failing = now),
+  };
+}
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const screenUp = () => screen.findByRole("alertdialog");
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  sessionStorage.setItem("hz.token", "test-token");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  document.querySelector("[data-made-up]")?.remove();
+});
+
+it("shows who has something, quotes the writer, and says it was seen", async () => {
+  const { calls } = show(alert());
+  const up = await screenUp();
+  expect(up).toHaveAccessibleName("Helmi has something for you");
+  expect(up).toHaveTextContent("Nele writes:“a bit tired, but content”");
+  await waitFor(() => expect(calls.some(({ url }) => url.includes("ack") && url.includes("notice-1"))).toBe(true));
+  await expectAccessible(up);
+});
+
+it("lists what several people wrote in one topic, each under its own name", async () => {
+  const before = [
+    { writer: "Ada", line: "wide awake", at: "2026-03-04T06:24:40Z" },
+    { writer: "Pip", line: "<b>hungry</b>", at: "2026-03-04T06:24:20Z" },
+  ];
+  show(alert({ before, more: 2 }));
+  const up = await screenUp();
+  const lines = within(up)
+    .getAllByRole("listitem")
+    .map((each) => each.textContent);
+  expect(lines.slice(1)).toEqual([
+    "Nele: “a bit tired, but content”",
+    "Ada: “wide awake”",
+    "Pip: “<b>hungry</b>”",
+    "and 2 more",
+  ]);
+  expect(within(up).getAllByText("#mood")).toHaveLength(1);
+  await expectAccessible(up);
+});
+
+it("chooses no button and takes no press for the first 700 ms", async () => {
+  const { answers } = show(alert());
+  const up = await screenUp();
+  expect(up).toHaveFocus();
+  for (const name of ["Open", "Later", "Got it"]) press(name);
+  expect(answers).toEqual([]);
+  await wait(SHIELD_MS);
+  press("Got it");
+  await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "got-it" }]));
+});
+
+it("keeps the page under it from the presses right after it closed", async () => {
+  show(alert());
+  await screenUp();
+  await wait(SHIELD_MS);
+  press("Later");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByTestId("alert-shield")).toBeInTheDocument();
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  screen.getByText("Under it").dispatchEvent(enter);
+  expect(enter.defaultPrevented).toBe(true);
+  await wait(SHIELD_MS);
+  expect(screen.queryByTestId("alert-shield")).toBeNull();
+});
+
+it("opens the place of one and puts the others off, so that they do not cover it", async () => {
+  const { answers, router } = show(alert(), second);
+  const up = await screenUp();
+  expect(within(up).getAllByRole("listitem")).toHaveLength(2);
+  await wait(SHIELD_MS);
+  press("Open: #mood");
+  await waitFor(() => expect(answers.map((each) => each.answer)).toEqual(["later", "open"]));
+  expect(answers[0]?.alert_ids).toEqual(["alert-2"]);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/heinzel/topic/mood"));
+});
+
+it("stays the top one when the browser closes it on a second Escape", async () => {
+  const { answers } = show(alert());
+  const up = (await screenUp()) as HTMLDialogElement;
+  const pressed = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  act(() => void up.dispatchEvent(pressed));
+  expect(pressed.defaultPrevented).toBe(true);
+  expect(answers).toEqual([]);
+  screen.getByText("Under it").focus();
+  act(() => up.close()); // what the browser does then
+  await waitFor(() => expect(up.open).toBe(true));
+  expect(up).toHaveFocus();
+  await wait(SHIELD_MS);
+  fireEvent.keyDown(up, { key: "Escape" });
+  await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "later" }]));
+});
+
+it.each(["card", "dialog", "question"])("waits while a %s asks for a yes", async (kind) => {
+  const asks = document.createElement(kind === "dialog" ? "dialog" : "section");
+  if (kind === "card") asks.setAttribute("data-asks-you", "");
+  else if (kind === "dialog") asks.setAttribute("open", "");
+  else {
+    asks.setAttribute("role", "alertdialog");
+    asks.setAttribute("aria-modal", "true");
+  }
+  asks.setAttribute("data-made-up", "");
+  document.body.append(asks);
+  const { calls } = show(alert());
+  await waitFor(() => expect(calls.some(({ url }) => url.includes("/heinzel/alerts"))).toBe(true));
+  await wait(2_000);
+  expect(screen.queryByText("Helmi has something for you")).toBeNull();
+  expect(calls.some(({ url }) => url.includes("ack"))).toBe(false);
+  asks.remove();
+  await wait(600);
+  expect(await screenUp()).toBeVisible();
+});
+
+it("goes to an alert's place when the Mac app's own window says Open", async () => {
+  const { answers, router } = show(alert());
+  await screenUp();
+  act(() => void window.dispatchEvent(new CustomEvent("hz:alert-open", { detail: { alert_id: "alert-1" } })));
+  await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "open" }]));
+  expect(router.state.location.pathname).toBe("/heinzel/topic/mood");
+});
+
+it("rests its buttons again when a piece joins the topic that is up", async () => {
+  const { come, answers } = show(alert());
+  await screenUp();
+  await wait(SHIELD_MS);
+  come(
+    alert({ line: "awake", at: "2026-03-04T06:26:00Z", before: [{ writer: "Ada", line: "tired", at: alert().at }] }),
+  );
+  act(() => void window.dispatchEvent(new CustomEvent("hz:notices")));
+  await screen.findByText("“tired”");
+  press("Got it");
+  expect(answers).toEqual([]);
+});
+
+it("knows every place that sends a person's yes", () => {
+  const src = join(__dirname, "..");
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".tsx") && !file.includes(".test."))
+    .map((file) => ({ file, text: readFileSync(join(src, file), "utf8") }));
+  const marked = files.filter(({ text }) => text.includes("data-asks-you=") && !text.includes("asksSomething"));
+  const cards = marked.map(({ file }) => file.replace(/^.*\/|\.tsx$/g, ""));
+  const sends = /chat\/confirm"|answer-(ask|data-question|web-search)"|useAnswer(Ask|Data|Web|Made)\w*\(/;
+  const without = files
+    .filter(({ file, text }) => sends.test(text) && !marked.some((each) => each.file === file))
+    .filter(({ text }) => !cards.some((card) => text.includes(`<${card}`)) && !text.includes("<ConfirmDialog"))
+    .map(({ file }) => file);
+  // Its cards are those of SessionCards, which gets the press handed down.
+  expect(without).toEqual(["chat/DurableSession.tsx"]);
+});
+
+it("rests its buttons again when something new joins", async () => {
+  const { come, answers } = show(alert());
+  await screenUp();
+  await wait(SHIELD_MS);
+  come(second, alert());
+  act(() => void window.dispatchEvent(new CustomEvent("hz:notices")));
+  await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+  press("Got it");
+  expect(answers).toEqual([]);
+});
+
+it.each([
+  ["one", [alert()]],
+  ["several", [alert(), second]],
+])("calls every button by the words one sees on it, with %s up", async (_, up) => {
+  show(...up);
+  const buttons = within(await screenUp()).getAllByRole("button");
+  expect(buttons.length).toBeGreaterThan(3);
+  for (const button of buttons)
+    expect(button).toHaveAccessibleName(expect.stringContaining(button.textContent || "no words"));
+});
+
+it("stops these alerts from the screen itself", async () => {
+  const { calls } = show(alert());
+  await screenUp();
+  await wait(SHIELD_MS);
+  press("Stop these alerts: New in #mood");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(calls.some(({ url }) => url.includes("end-alert-right"))).toBe(true);
+});
+
+it("stays as it is when hz can't be told that its notice was seen", async () => {
+  const lost = vi.fn();
+  process.on("unhandledRejection", lost);
+  try {
+    show(alert());
+    const answers = globalThis.fetch;
+    const asked = vi.fn();
+    vi.stubGlobal("fetch", async (request: Request) => {
+      if (!request.url.includes("/system/notify/ack")) return answers(request);
+      asked();
+      throw new TypeError("fetch failed");
+    });
+    await screenUp();
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    await wait(SHIELD_MS);
+    await new Promise((done) => setImmediate(done)); // Node names a lost promise after the task it was lost in
+    expect(lost).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+  } finally {
+    process.off("unhandledRejection", lost);
+  }
+});
+
+it("looks again by itself after a look that failed, so what came just then is not missed", async () => {
+  const { come, fail, calls } = show();
+  await waitFor(() => expect(calls.some(({ url }) => url.includes("/heinzel/alerts"))).toBe(true));
+  come(alert());
+  fail(true);
+  act(() => void window.dispatchEvent(new CustomEvent("hz:notices")));
+  await wait(25_000);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fail(false);
+  await wait(11_000);
+  expect(await screenUp()).toHaveTextContent("#mood");
+});
+
+it("looks again when one comes back, often while something is up, and else only when told", () => {
+  const now = Date.parse("2026-03-04T06:00:00Z");
+  expect(nextLook({ up: [], next: null }, now)).toBe(false);
+  expect(nextLook({ up: [], next: "2026-03-04T06:10:00Z" }, now)).toBe(600_100);
+  expect(nextLook({ up: [], next: "2026-05-04T06:10:00Z" }, now)).toBe(86_400_000);
+  expect(nextLook({ up: [alert()], next: null }, now)).toBe(5_000);
+});
+
+it("says until when an alert asked for in the evening comes at any hour", async () => {
+  const right = { right_id: "right-1", key: "topic:mood", what: "New in #mood", at_night: false, since: alert().at };
+  const soon = new Date(Date.now() + 3_600_000).toISOString();
+  mockApi({
+    "/api/heinzel/alert-rights": {
+      session_id: pip,
+      rights: [
+        { ...right, awake_until: soon },
+        { ...right, right_id: "right-2", what: "New in #garden", awake_until: alert().at },
+      ],
+    },
+  });
+  renderPage(<AlertRights sessionId={pip} name="Helmi" />);
+  expect(await screen.findByText("New in #garden")).toBeVisible();
+  expect(screen.getAllByText(/^At any hour until /)).toHaveLength(1);
+});
+
+it("lists on the Heinzel's page what it may bring up, and takes it back there", async () => {
+  let rights = [{ right_id: "right-1", key: "topic:mood", what: "New in #mood", at_night: true, since: alert().at }];
+  mockApi({
+    "/api/heinzel/alert-rights": () => ({ session_id: pip, rights }),
+    "/api/heinzel/end-alert-right": () => {
+      rights = [];
+      return { session_id: pip, rights };
+    },
+  });
+  const { container } = renderPage(<AlertRights sessionId={pip} name="Helmi" />);
+  expect(await screen.findByText("Also outside your working hours")).toBeVisible();
+  await expectAccessible(container);
+  press("Take it back: New in #mood");
+  const left = await screen.findByText("To have an alert again, say so in the chat.");
+  await waitFor(() => expect(left).toHaveFocus());
+});

@@ -1,6 +1,6 @@
 // Where each part of Settings lives: every setting in exactly one obvious place, by what people think about (docs/
 // dev/SETTINGS_UX.md), not by the module that declares it. Preferences are how the app looks and tells you things;
-// Customize is the AI, the tools it connects to, plugins and skills; Organisation is you and your team; This computer
+// What Heinzels use is the AI, the tools they connect to, skills and plugins; Organisation is you and your team; This computer
 // is the daemon, the files, what comes from Claude and updates. A module gets its own entry only where it adds a page
 // of its own; installed providers declare their own pages and semantic icons.
 import {
@@ -11,6 +11,7 @@ import {
   FileCog,
   Globe,
   KeyRound,
+  Link2,
   type LucideIcon,
   Palette,
   Plug,
@@ -26,6 +27,7 @@ import {
 import type { SchemaNavEntry, SchemaPluginInfo } from "@/api/client";
 import { ICONS } from "@/components/Contributions";
 import { type AppIcon, ownIcon } from "@/components/PluginIcon";
+import type { MessageKey } from "@/i18n";
 
 export const FILES = "files";
 export const FROM_CLAUDE_PAGE = "from-claude";
@@ -38,6 +40,7 @@ export const BINDINGS = "capabilities";
 export const group = (section: string) => section.split(".")[0] ?? section;
 
 const BRANDS: Record<string, string> = {
+  brave: "Brave Search",
   github: "GitHub",
   gitlab: "GitLab",
   hz: "hz",
@@ -113,7 +116,12 @@ export type Page = {
   provider?: string | null;
   /** The one status line of a layer page: "Site layer of Acme". */
   status?: string;
+  /** What this is, for somebody who has never heard the word. */
+  lead?: MessageKey;
 };
+
+/** The settings of the core for searching the web: they stand with the connectors, not with the contracts. */
+export const WEB_SEARCH_SETTINGS = ["heinzel.searches_ask_first", "heinzel.searches_month_max"];
 
 export const PAGES: Page[] = [
   {
@@ -153,7 +161,8 @@ export const PAGES: Page[] = [
     title: "Connectors",
     icon: Plug,
     heading: "customize",
-    owns: [],
+    owns: WEB_SEARCH_SETTINGS,
+    keywords: "mcp server tools sign in connect app and service account",
   },
   {
     id: PLUGINS,
@@ -168,6 +177,7 @@ export const PAGES: Page[] = [
     icon: WandSparkles,
     heading: "customize",
     owns: ["system.skill", "system.agent"],
+    lead: "settings.skillsLead",
     keywords: "agent skills folders",
   },
   {
@@ -193,6 +203,14 @@ export const PAGES: Page[] = [
     heading: "computer",
     owns: ["system.credential"],
     keywords: "credentials secrets keychain tokens",
+  },
+  {
+    id: "workspaces",
+    title: "Workspaces",
+    icon: Link2,
+    heading: "computer",
+    owns: [],
+    keywords: "connect another mac code pair share notes messages cut",
   },
   {
     id: "web-server",

@@ -1,14 +1,21 @@
 // The routes and the app root.
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { createBrowserRouter, Navigate, type RouteObject, RouterProvider, useSearchParams } from "react-router";
+import { createBrowserRouter, Navigate, type RouteObject, useSearchParams } from "react-router";
+// The one of "react-router" leaves out `flushSync` without a word (useOpenChat).
+import { RouterProvider } from "react-router/dom";
 import { subscribeAuthority, token } from "@/api/token";
 import { Providers, queryClient } from "@/app/providers";
 import { askMeetings } from "@/calendar/meetings";
 import { CopyCommand } from "@/components/common";
 import { ErrorBoundary, RouteError } from "@/components/ErrorScreen";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
+import { SkillPage } from "@/heinzel/skills/SkillPage";
+import { SkillsPage } from "@/heinzel/skills/SkillsPage";
+import { Week } from "@/heinzel/week/Week";
 import { t } from "@/i18n";
 import { Shell } from "@/layout/Shell";
+import { NotePage } from "@/notes/NotePage";
+import { Notes } from "@/notes/Notes";
 import { Bookmarks } from "@/pages/Bookmarks";
 import { Contract } from "@/pages/Contract";
 import { Contracts } from "@/pages/Contracts";
@@ -22,6 +29,7 @@ import { OrgChart, Team } from "@/pages/Organisation";
 import { NotFound, Profile } from "@/pages/Profile";
 import { InstalledPage } from "@/plugins/Views";
 import { isRemoteWorkspace, RemoteWorkspaceSignIn, Splash, SplashGone } from "@/splash/Splash";
+import { TopicPage } from "@/topics/TopicPage";
 
 /** `/settings?q=…` from older links: Home with the settings dialog open, searching. */
 function SettingsLink() {
@@ -39,6 +47,13 @@ export const routes: RouteObject[] = [
       { path: "settings", element: <SettingsLink /> },
       { path: "notifications", element: <Navigate replace to="/?panel=notifications" /> },
       { path: "heinzel", element: <Heinzelmaennchen /> },
+      { path: "heinzel/skills", element: <SkillsPage /> },
+      { path: "heinzel/skill/:name", element: <SkillPage /> },
+      { path: "heinzel/week", element: <Week /> },
+      { path: "heinzel/notes", element: <Notes /> },
+      { path: "heinzel/note/:id", element: <NotePage /> },
+      { path: "heinzel/topics", element: <Notes shows="topics" /> },
+      { path: "heinzel/topic/:topic", element: <TopicPage /> },
       { path: "heinzel/:id", element: <HeinzelPage /> },
       { path: "contracts", element: <Contracts /> },
       { path: "contracts/:name", element: <Contract /> },

@@ -1,0 +1,22 @@
+// Topics: what the Heinzels and the person say to whoever follows.
+export const topics = {
+  "topics.title": "Topics",
+  "topics.intro": "Whoever follows a topic hears what is said there. A topic is also a tag of your notes.",
+  "topics.none": "There is no topic yet. Tell a Heinzel to follow one, for example #choir.",
+  "topics.back": "All topics",
+  "topics.nobody": "Nobody follows it yet",
+  "topics.follows1": "{names} follows it",
+  "topics.follow": "{names} follow it",
+  "topics.messages1": "1 message",
+  "topics.messages": "{count} messages",
+  "topics.followers": "Who follows it",
+  "topics.youHear": "You get a notice for each message",
+  "topics.atOnce": "At once (otherwise within ten minutes)",
+  "topics.search": "Search what was said",
+  "topics.talk": "What was said in #{topic}",
+  "topics.older": "Show older ones",
+  "topics.noneFound": "Nothing fits.",
+  "topics.empty": "Nothing was said here yet.",
+  "topics.write": "Write to #{topic}",
+  "topics.send": "Send",
+} as const;

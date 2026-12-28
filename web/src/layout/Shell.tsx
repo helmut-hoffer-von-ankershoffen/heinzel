@@ -5,8 +5,10 @@ import { createPortal } from "react-dom";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { AboutDialog } from "@/about/AboutDialog";
 import { type MenuAction, onMenuAction } from "@/about/menu";
+import { AlertScreen } from "@/alerts/AlertScreen";
 import { useConfig } from "@/api/queries";
 import { AudioVisualizer } from "@/audio/AudioVisualizer";
+import { CHAT_LEAST, type ChatPlace, ChatPlaceContext, INSIDE, setInside, useInsideShown } from "@/chat/inside/place";
 import { AvatarThemeProvider } from "@/components/AvatarTheme";
 import { FOOTER_RELOCATED } from "@/components/FooterLayout";
 import { OperationDialog } from "@/components/OperationDialog";
@@ -22,8 +24,9 @@ import { usePaneFocus } from "@/lib/paneFocus";
 import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
 import { pullAway } from "@/lib/pullAway";
-import { clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
+import { CONTENT_MIN, clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
 import { OPEN_TERMINAL } from "@/lib/terminal";
+import { useMedia } from "@/lib/useMedia";
 import { useWidth } from "@/lib/useWidth";
 import { cn } from "@/lib/utils";
 import { useVisualViewport } from "@/lib/viewport";
@@ -331,8 +334,7 @@ function Layout() {
     audioHost.className = "h-full";
   }, [audioInBar, showAudioVisualizer, audioHost]);
   useLayoutEffect(() => () => audioHost.remove(), [audioHost]);
-  const sidebarLimit = sidebarMax(windowWidth, areaWidth);
-  const sidebarShown = clampSidebar(sidebarWidth, windowWidth, areaWidth);
+  const insideShown = useInsideShown();
   const besideHeader = useRef<HTMLDivElement>(null);
   const belowHeader = useRef<HTMLDivElement>(null);
   const [headerHost] = useState(() => document.createElement("div"));
@@ -427,10 +429,48 @@ function Layout() {
   // A layout effect, so it precedes a page's own scroll to a part of itself and the scroll to a workspace panel.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the route is what triggers it
   useLayoutEffect(() => {
+    pageTop.current = 0;
     for (const box of [scroller.current, mainContent.current]) if (box) box.scrollTop = 0;
   }, [route]);
   const full = terminalOpen && terminalFull && selectedPanel === "terminal";
-  const flowingWorkspace = !beside && !full;
+  // A chat below the page takes the whole screen: its own bar and field, and one press back to the page.
+  const chatAlone = !beside && selectedPanel === "chat";
+  const flowingWorkspace = !beside && !full && !chatAlone;
+  const sidebarLimit = sidebarMax(windowWidth, areaWidth);
+  const sidebarShown = clampSidebar(sidebarWidth, windowWidth, areaWidth);
+  // The chat's side panel stands to the left of it and the chat stays where it is: the page gets narrower for it, or
+  // makes place where it would keep less than its least, and for a finger always.
+  const touch = useMedia("(pointer: coarse)");
+  const pageWidth = areaWidth - sidebarShown;
+  const panel = beside
+    ? !touch && pageWidth - INSIDE >= CONTENT_MIN
+      ? "left"
+      : "page"
+    : areaWidth >= CHAT_LEAST + INSIDE
+      ? "right"
+      : "sheet";
+  const insideWidth = panel === "page" ? pageWidth : INSIDE;
+  const insideRoom = beside && insideShown && selectedPanel === "chat" ? insideWidth : 0;
+  const pageGone = insideRoom > 0 && panel === "page";
+  const chatPlace = useMemo<ChatPlace>(
+    () => ({ back: chatAlone ? () => setActivePanel("page") : undefined, panel, width: insideWidth }),
+    [chatAlone, panel, insideWidth],
+  );
+  // Whoever goes to another page wants to see it.
+  const insideOver = useRef(false);
+  insideOver.current = pageGone;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the route is what triggers it
+  useLayoutEffect(() => {
+    if (insideOver.current) setInside(false);
+  }, [route]);
+  const pageTop = useRef(0);
+  useLayoutEffect(() => {
+    if (!chatAlone) return;
+    const box = scroller.current;
+    return () => {
+      if (box) box.scrollTop = pageTop.current;
+    };
+  }, [chatAlone]);
   const workspaceShown =
     chatOpen ||
     terminalOpen ||
@@ -523,7 +563,7 @@ function Layout() {
 
   useLayoutEffect(() => {
     if (!scrollTarget) return;
-    if (beside || full) {
+    if (beside || full || chatAlone) {
       stopFollow();
       setScrollTarget(null);
       setPageHold(null);
@@ -566,7 +606,7 @@ function Layout() {
       setScrollTarget(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [beside, full, pageHold, scrollTarget, selectedPanel, stopFollow]);
+  }, [beside, full, chatAlone, pageHold, scrollTarget, selectedPanel, stopFollow]);
 
   const hasChatLink = params.has("chat") || params.has("chat-context");
   const selectPanel = useCallback(
@@ -658,6 +698,7 @@ function Layout() {
       const next = new URLSearchParams(current);
       if (section === null) {
         next.delete("settings");
+        next.delete("connect"); // the field for another connector, open on that page
         next.delete("calendarIntent");
         next.delete("q");
       } else next.set("settings", section);
@@ -853,9 +894,12 @@ function Layout() {
       )}
       <div ref={area} inert={inlineOpen} className="workspace-area relative flex min-w-0 flex-1 flex-col">
         <NotPairedNotice />
-        <div ref={belowHeader} hidden={beside || full} className="shrink-0" />
+        <div ref={belowHeader} hidden={beside || full || chatAlone} className="shrink-0" />
         <div
           ref={scroller}
+          onScroll={() => {
+            if (!chatAlone && scroller.current) pageTop.current = scroller.current.scrollTop;
+          }}
           className={cn(
             // Vertical only: a child wider than the column must never let the whole workspace pan sideways on a phone.
             "workspace-scroll relative flex min-h-0 min-w-0 flex-1 overflow-x-clip overscroll-y-contain",
@@ -864,8 +908,8 @@ function Layout() {
         >
           <div
             ref={pageContent}
-            inert={full}
-            aria-hidden={full || undefined}
+            inert={full || chatAlone || pageGone}
+            aria-hidden={full || chatAlone || pageGone || undefined}
             className={cn("flex min-w-0 flex-col", flowingWorkspace ? "min-h-full shrink-0" : "min-h-0 flex-1")}
           >
             <div ref={besideHeader} hidden={!beside} className="shrink-0" />
@@ -895,9 +939,13 @@ function Layout() {
               ref={workspace}
               data-placement={beside ? "beside" : "below"}
               data-active={selectedPanel}
+              data-chat-alone={chatAlone || undefined}
               style={{
                 ...(pageHold !== null && selectedPanel === "page" ? { minHeight: pageHold } : undefined),
-                ...(beside && !full ? { width: sidebarShown } : undefined),
+                // Where the panel takes the page's place, the page keeps its width below it.
+                ...(beside && !full
+                  ? { width: sidebarShown + insideRoom, marginLeft: pageGone ? -insideRoom : undefined }
+                  : undefined),
               }}
               className={cn(
                 "workspace-panel flex flex-col bg-background",
@@ -906,7 +954,7 @@ function Layout() {
                 flowingWorkspace &&
                   ["browser", "chat", "terminal", "calendar"].includes(selectedPanel ?? "") &&
                   "h-full",
-                full
+                full || chatAlone
                   ? "absolute inset-0"
                   : beside
                     ? "relative shrink-0 border-l border-border"
@@ -916,18 +964,22 @@ function Layout() {
               )}
             >
               {beside && !full && (
-                <SidebarResizer
-                  width={sidebarShown}
-                  max={sidebarLimit}
-                  onChange={(next, final) => {
-                    const clamped = clampSidebar(next, window.innerWidth, areaWidth);
-                    setSidebarWidth(clamped);
-                    if (final) writeSidebarWidth(clamped);
-                  }}
-                />
+                // At the chat's own edge, also with its panel before it.
+                <div className="absolute inset-y-0" style={{ left: insideRoom }}>
+                  <SidebarResizer
+                    width={sidebarShown}
+                    max={sidebarLimit}
+                    onChange={(next, final) => {
+                      const clamped = clampSidebar(next, window.innerWidth, areaWidth);
+                      setSidebarWidth(clamped);
+                      if (final) writeSidebarWidth(clamped);
+                    }}
+                  />
+                </div>
               )}
               <WorkspacePanels
                 flowing={flowingWorkspace}
+                alone={chatAlone}
                 active={selectedPanel}
                 onSelect={selectPanel}
                 panels={[
@@ -939,7 +991,9 @@ function Layout() {
                           title: t("chat.title"),
                           content: (
                             <aside aria-label={t("chat.title")} className="h-full min-h-0">
-                              <ChatPanel beside={beside} onCollapse={() => setChatOpen(false)} />
+                              <ChatPlaceContext value={chatPlace}>
+                                <ChatPanel beside={beside} onCollapse={() => setChatOpen(false)} />
+                              </ChatPlaceContext>
                             </aside>
                           ),
                         },
@@ -1096,6 +1150,7 @@ function Layout() {
       <ViewSlot slot="background" />
       <SoundEngine />
       <SearchPalette open={searchOpen} onOpenChange={setSearchOpen} />
+      <AlertScreen />
       <Onboarding />
       <OperationDialog />
       <AboutDialog />

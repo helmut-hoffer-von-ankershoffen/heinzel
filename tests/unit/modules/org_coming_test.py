@@ -60,6 +60,7 @@ def test_in_the_evening_the_day_that_is_over_is_no_empty_day(choice):  # noqa: F
         ("Choir", "coming"),
     ]
     assert found.today == "Nothing more today; 4 entries of today are over."
+    assert [each.day for each in found.entries] == [*["Monday, 07 December"] * 4, "Tuesday, 08 December"]
     assert (found.since, found.until) == (MIDNIGHT, MIDNIGHT + 2 * DAY)
     assert found.covers == (
         "Monday, 07 December, 00:00 to Tuesday, 08 December, 24:00, in Default, Second. It is now Monday, 19:45. "

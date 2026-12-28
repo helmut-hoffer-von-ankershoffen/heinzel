@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._data_hour",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_activity",
@@ -16,18 +17,18 @@ __lazy_modules__ = [
 import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from typing import TYPE_CHECKING, Final, Literal, cast
+from datetime import UTC, datetime
+from typing import Any, Final, Literal, cast
+
+from pydantic import JsonValue
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._data_hour import begun, clock_words, hours, until
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.spec._private_data import DATA_KINDS, DataKind, DataRead
-
-if TYPE_CHECKING:
-    from pydantic import JsonValue
 
 ASKED: Final = "data.asked"
 """The person was asked whether the Heinzel may read a kind of their data, in the turn the record names."""
@@ -48,8 +49,9 @@ KEPT_IN: Final = "data.kept-in"
 """A turn nobody watched went without a tool, for what it had read could have gone out with the call."""
 RETIRED: Final = "heinzel.retired"
 
-Answer = Literal["always", "once", "no"]
-Standing = Literal["always", "once", "no", "taken-back"]
+Answer = Literal["always", "hour", "once", "no"]
+"""`once` is what the card offered before the hour; what was pressed then means what it meant."""
+Standing = Literal["always", "hour", "once", "no", "taken-back"]
 WORDS: Final[Mapping[DataKind, str]] = {
     "work-items": "work items",
     "mail": "mail",
@@ -59,6 +61,7 @@ WORDS: Final[Mapping[DataKind, str]] = {
 """The kinds in plain words, for the model and in the message a press leaves in the conversation."""
 _PRESSED: Final[Mapping[Answer, str]] = {
     "always": "Yes, you may always read my {data}.",
+    "hour": "Yes, you may read my {data} in this chat until {until}.",
     "once": "Yes, you may read my {data} this time.",
     "no": "No, please don't read my {data}.",
 }
@@ -108,8 +111,9 @@ def _kind(event: SessionEvent) -> DataKind | None:
 def standing(events: Iterable[SessionEvent], turn: str, kind: DataKind) -> Standing | None:
     """What the person's newest word about `kind` says for `turn`; None when they said nothing that holds in it.
 
-    Always holds in every turn, This time and No in the one answer they belong to. Retiring the Heinzel takes all of it
-    back. What was taken back while the turn ran is told apart, for then the person is not asked again at once.
+    Always holds in every turn, This time and No in the one answer they belong to. An hour is told only in the answer it
+    was pressed for: whether it covers a turn is `_data_hour.covers`, which looks at more. Retiring the Heinzel takes
+    all of it back. What was taken back while the turn ran is told apart: the person is not asked again at once.
     """
     said: Standing | None = None
     begun = False
@@ -215,10 +219,28 @@ def note_kept_in(repository: SessionRepository, session: str, turn: str) -> None
         writer.append(KEPT_IN, key=f"data-kept-in-{_digest(turn)}", turn=turn)
 
 
-def note(repository: SessionRepository, session: str, turn: str, kind: DataKind, what: str) -> None:
-    """Record that `turn` asked for `kind`, or went without it; the same call again changes nothing."""
+def note(  # noqa: PLR0913, PLR0917 - whose turn asked for what
+    repository: SessionRepository,
+    session: str,
+    turn: str,
+    kind: DataKind,
+    what: str,
+    over: Mapping[str, JsonValue] | None = None,
+) -> None:
+    """Record that `turn` asked for `kind`, or went without it; the same call again changes nothing.
+
+    `over`: what a yes for an hour would be about beside the kind (`_data_hour.Around`).
+    """
+    key = question_id(turn, kind)
     with repository.control_writer(session) as writer:
-        writer.append(what, key=question_id(turn, kind), turn=turn, data={"kind": kind})
+        if not any((each.kind, each.key) == (what, key) for each in repository.control_read(session).events):
+            writer.append(what, key=key, turn=turn, data={**(over or {}), "kind": kind})
+
+
+def _said(answer: Answer, kind: DataKind, kept: Mapping[str, JsonValue]) -> str:
+    """The press in words; an hour names the time it ends, as it was kept."""
+    ends = until(kept) if answer == "hour" else None
+    return _PRESSED[answer].format(data=WORDS[kind], until=clock_words(ends) if ends is not None else "")
 
 
 def press(crud: SessionCrud, session: str, question: str, answer: Answer) -> MessageRequest | None:
@@ -238,9 +260,8 @@ def press(crud: SessionCrud, session: str, question: str, answer: Answer) -> Mes
         if asked is None or asked.turn is None or (kind := _kind(asked)) is None:
             msg = "This Heinzel asked no such question"
             raise HeinzelError(msg)
-        answers: dict[str | None, Answer] = {
-            e.key: cast("Answer", e.data.get("answer")) for e in events if e.kind == ANSWERED
-        }
+        kept: dict[str | None, Mapping[str, Any]] = {e.key: e.data for e in events if e.kind == ANSWERED}
+        answers: dict[str | None, Answer] = {key: cast("Answer", data.get("answer")) for key, data in kept.items()}
         if answers.get(question, answer) != answer:
             msg = "This question has another answer already; you can change it on the Heinzel's page"
             raise HeinzelError(msg)
@@ -249,25 +270,23 @@ def press(crud: SessionCrud, session: str, question: str, answer: Answer) -> Mes
             if not any(open_.id == question for open_ in questions(events)):
                 msg = "The conversation went on, so this question is closed; the Heinzel asks again when it needs to"
                 raise HeinzelError(msg)
-            writer.append(
-                ANSWERED,
-                key=question,
-                turn=interactive_turn_id(request),
-                data={"kind": kind, "answer": answer, **who},
-            )
+            hour = begun(asked, crud.clock()) if answer == "hour" else {}
+            kept[question] = data = {**hour, "kind": kind, "answer": answer, **who}
+            writer.append(ANSWERED, key=question, turn=interactive_turn_id(request), data=data)
             answers[question] = answer
         together = [e for e in events if e.kind == ASKED and e.turn == asked.turn]
         if any(e.key not in answers for e in together):
             return None
-        said = [_PRESSED[answers[e.key]].format(data=WORDS[k]) for e in together if (k := _kind(e))]
+        said = [_said(answers[e.key], k, kept[e.key]) for e in together if (k := _kind(e))]
         message = MessageRequest(request_id=request, text=" ".join(said))
         crud.accept_within(session, message, writer)
         return message
 
 
-def take_back(repository: SessionRepository, session: str, kind: DataKind) -> None:
-    """Take an Always back; nothing when there is none."""
+def take_back(repository: SessionRepository, session: str, kind: DataKind, now: datetime | None = None) -> None:
+    """Take an Always or an hour back; nothing when there is none."""
     who: dict[str, JsonValue] = {"owner": repository.principal_id, "origin": repository.authentication}
     with repository.control_writer(session) as writer:
-        if kind in always_since(repository.control_read(session).events):
+        events = repository.control_read(session).events
+        if kind in always_since(events) or kind in hours(events, now or datetime.now(UTC)):
             writer.append(TAKEN_BACK, data={"kind": kind, **who})

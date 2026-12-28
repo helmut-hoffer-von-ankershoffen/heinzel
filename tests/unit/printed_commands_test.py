@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, OperationLet
 from heinzel.heads import bootstrap
 from heinzel.kernel import Kernel, Settings, command_words, discover, exposed
 from heinzel.services.core._config_problem import tables_of
@@ -44,6 +44,17 @@ def test_every_command_hz_shows_exists_with_its_options_and_arguments(root, part
     assert len(found) > 200, "the collector lost its texts"
     wrong = [f"{one}\n    {why}" for one in found if (why := problem(one, root))]
     assert not wrong, "hz tells people to type these:\n" + "\n".join(wrong)
+
+
+def test_a_command_only_a_press_starts_is_named_by_its_card_alone(kernel):
+    for name in _printed_commands.PRESSED:
+        module, _, operation = name.partition(" ")
+        [found] = [
+            each for record, each in kernel.lets(OperationLet) if record.qualname == module and each.name == operation
+        ]
+        assert not found.heads, "a person can type it: it stands in the tree of commands"
+        shown = {one.file for part in PARTS for one in printed(part) if name in one.text}
+        assert shown == {"src/heinzel/modules/heinzel/_job_answers.py"}
 
 
 @pytest.mark.parametrize("part", PARTS)

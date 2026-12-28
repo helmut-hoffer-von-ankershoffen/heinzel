@@ -15,6 +15,7 @@ import { HideToast, TodayHiddenWidgets } from "@/components/HiddenWidgets";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { useReportsFollowRuns } from "@/heinzel/jobs/todayReports";
 import { useWaitingAsks, WaitingAsks } from "@/heinzel/jobs/WaitingAsks";
+import { MadeCards } from "@/heinzel/made/MadeCards";
 import { t } from "@/i18n";
 import { expiredSignIn, SignInFor } from "@/layout/SignInProblem";
 import type { ShellContext } from "@/layout/shellContext";
@@ -121,8 +122,9 @@ export function Home() {
         <div className="mb-1 flex empty:hidden">
           <TodayHiddenWidgets />
         </div>
-        <WaitingAsks shown={waiting.shown} />
+        <WaitingAsks {...waiting} />
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3 empty:hidden">
+          <MadeCards />
           {!shell?.calendarOpen && <MeetingTile onOpen={shell?.openCalendar} />}
           <TodayNotifications />
           {cards.map((card) => (

@@ -8,8 +8,9 @@ from pydantic import BaseModel
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _older_in_memory
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_times import by_day, clock_times, crons, runs_a_week, when_in_words
+from heinzel.modules.heinzel._said_changes import job_line, would
 from heinzel.services.core._restart_first import RESTART_FIRST
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401 - the Heinzel, by its name
 
@@ -61,3 +62,14 @@ def test_the_times_of_a_job_are_read_as_before(said):
     older, now = OlderTimes(**said), JobWhen(**said)
     for reads in (when_in_words, clock_times, crons, runs_a_week, by_day):
         assert reads(older) == reads(now)
+
+
+def test_a_change_is_confirmed_beside_the_classes_of_an_hz_that_had_talked_before():
+    """0.9.99rc84 knew no end of a pause: the change was saved, its line failed, and the turn stayed open for ever."""
+    job = HeinzelJob(job_id="blog", title="Look after my blog", task="Look.", when=JobWhen(times=["08:00"]))
+    before = SimpleNamespace(job=job, paused=False)
+    shorter = SimpleNamespace(job=job.model_copy(update={"task": "Say it in one line."}), paused=False)
+    assert "Say it in one line." in job_line("Anton", before, shorter, only=True)
+    assert "is paused." in job_line("Anton", before, SimpleNamespace(job=job, paused=True), only=True)
+    asked = SimpleNamespace(was=None)
+    assert would("Berta", asked, SimpleNamespace(state="pause", job=job)) == "Berta would take a break, with no end set"

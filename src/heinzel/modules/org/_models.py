@@ -181,7 +181,8 @@ class OrgSettings(ModuleSettings):
         default=None,
         title="Name",
         json_schema_extra={"x-live": True},  # the profile rereads it
-        description="Your name, from your Google or GitHub sign-in. It stays on this computer, never in a repository.",
+        description="Your name, from your Google or GitHub sign-in. hz keeps it on this computer, never in a "
+        "repository. The jobs of your Heinzels tell it to your AI, so that it knows you in what it reads.",
     )
     email: str | None = Field(
         default=None,
@@ -257,7 +258,7 @@ class Profile(BaseModel):
     working_hours_set: bool = Field(description="Whether you chose the working hours; false while the default holds.")
     github: str | None = Field(description="Your GitHub login.")
     coding_agent: CodingAgent | None = Field(description="The coding agent you draft with.")
-    name: str | None = Field(description="Your name; on this machine only.")
+    name: str | None = Field(description="Your name; kept on this machine, and told to your AI by your Heinzels' jobs.")
     email: str | None = Field(description="Your work email; on this machine only.")
     complete: bool = Field(description="Whether handle, role and time zone are set.")
     missing: list[str] = Field(description="Settings still missing, e.g. org.handle.")

@@ -6,6 +6,7 @@ decision-makers: owner (behaviour), architect (shape)
 amends: 0045, 0162
 amends-0045: the approval card says in plain words who wants to do what, the command moves into its details
 amends-0162: a private operation that names its kind of data is offered to the owner's Heinzel, a read after the person's yes and a write as a proposal
+amended-by: 0197, 0214
 related: 0049, 0068, 0099, 0115, 0141, 0146, 0160, 0186, 0192
 ---
 
@@ -55,7 +56,7 @@ text can imitate.
    is written into the conversation's journal, and the model hears only that the person is being asked. A missing
    connector is said before the question, for it is no secret and a yes would be wasted.
 4. **The card is hz's.** "Pip wants to read your work items.", one line that says what the Heinzel then sees and which AI
-   gets it, and *Always*, *This time*, *No*, none of them preselected. The journal keeps the kind; every word comes from
+   gets it, and *For an hour*, *Always*, *No*, none of them preselected. The journal keeps the kind; every word comes from
    hz. A question is open until it is answered or the person writes something else in hz; at most one for each kind.
 5. **The answer is a press.** One operation takes it, from the signed-in app (`web-session`, `web-device`) and nowhere
    else: not over MCP, not with an API token, not on the command line, never from an agent. It names the question, and
@@ -63,8 +64,17 @@ text can imitate.
    the question stays open, and the Heinzel says there that it is answered on the card in the app.
 6. **Then the Heinzel goes on.** hz writes the press into the conversation as the person's message ("Yes, you may read my
    work items this time.") and answers it. Several questions of one turn go on together, after the last one.
-   *This time* holds in exactly that answer, *Always* until it is taken back, and *No* for that answer, so that the
-   Heinzel does not ask twice for the same thing; a later message may bring the question again.
+   *Always* holds until it is taken back, and *No* for that answer, so that the Heinzel does not ask twice for the same
+   thing; a later message may bring the question again. *This time*, which the card offered first, held in exactly that
+   answer: the same question came with nearly every message, and people pressed *Always* to be rid of it. What was
+   pressed then keeps its meaning.
+   *For an hour* covers reading one kind in one chat for 60 minutes from the press, in answers to what the person wrote
+   at the app. It covers no run, wake, helper, other Heinzel or connected chat, no text that was passed on to the chat,
+   and no change; a helper that such an answer waits for reads with it, one that goes on alone doesn't. The journal
+   keeps when it began and ends, what AI the question was asked for, which company gets the text, and which connectors
+   could serve the kind then: another AI, another company or a connector that came later asks anew, and so does a clock
+   that stands before the press. A second account inside the same connector is no new source. It ends early when the person takes it back on the page, says so in the chat, or retires the
+   Heinzel. It is looked up at every read, as *Always* is.
 7. **Always is shown and taken back on the Heinzel's page**, with its date. The right is looked up at every call and once
    more before the result is handed over, so taking it back also ends it for a running turn. What the model has read by
    then stays read. Retiring the Heinzel ends *Always* too, as it ends the approval of its schedules; once restored it
@@ -93,10 +103,18 @@ text can imitate.
    it shows the Heinzel nothing, and waits on the approval card whatever its `agents=` says. A write that may save on a
    click (ADR 0186) is the person's own click and never an agent's.
 10. **The approval card speaks plainly, and what it shows is what is kept and sent**: "Pip wants to file a work item in
-    your tracker.", every value in full with its name, *Do it* and *Don't*. hz makes the sentence from the operation's
-    declaration, or takes one of its own where that only describes the command line; command, ids and operation names
-    are in the details.
-    - Every argument is there, an empty one as "empty" and null as "nothing", in a look that no value has.
+    your tracker.", every value in full with its name, a press that names the act, such as *File the work item*, and *Not
+    now*. hz makes the sentence from the operation's declaration, or takes one of its own where that only describes the
+    command line. A found server's tool whose whole name is a plain one, such as `create_event`, is called by what it
+    does, and the card says through which server; for what hz has no word for, the press is *Do it*.
+    Command, ids and the names of operations and tools are in the details, which are there when the card itself doesn't
+    say all of it.
+    - What can't be carried out has no such press: a mail that nobody would get says so, in place of the empty field,
+      and asks for whom it is.
+    - What a found server did hz can't take back itself. For the calendar one press asks the Heinzel to, which makes a
+      card of its own; a sent mail says beforehand that it can't be taken back.
+    - Every argument is there, an empty one as "empty" and null as "nothing", in a look that no value has. Only a
+      field that nobody filled in, and that the operation leaves empty by itself, stands in the details alone.
     - Characters nobody sees are taken out once, when the change is proposed, also in nested values, and so are blanks at
       a line's end; an emoji keeps what joins it. A found server gets its arguments unchanged, so there the card writes
       such a character out. A list says how many entries it has, so that no text with line breaks passes for one.

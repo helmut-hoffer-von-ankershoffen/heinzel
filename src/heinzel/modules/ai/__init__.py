@@ -17,10 +17,19 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Adapters, AiAccess, Module, UsageLog
+from heinzel import Adapters, AiAccess, Check, Kernel, Module, Progress, UsageLog
 from heinzel.kernel import CapabilityView
 from heinzel.modules.ai._models import EffortChoice, ModelChoice, ModelList
 from heinzel.modules.ai._models import models as listed
+from heinzel.modules.ai._on_this_mac import (
+    OnThisMac,
+    SwitchedMind,
+    fetch_and_wait,
+    render_on_this_mac,
+    the_open_model,
+)
+from heinzel.modules.ai._on_this_mac import check as mind_check
+from heinzel.modules.ai._on_this_mac import on_this_mac as mind_now
 from heinzel.modules.ai._usage import (
     AiSettings,
     Dimension,
@@ -31,11 +40,13 @@ from heinzel.modules.ai._usage import (
     UsageTotal,
     report,
 )
+from heinzel.services.ai._local_mind import LocalMind
 
 module = Module("ai", "How hz reaches AI, and what it spends: tokens and cost per run.", inspects=["ai-access:read"])
 module.settings(AiSettings)
 module.service(UsageLedger)
 module.service(UsageLog, UsageLedger)  # runs record through the protocol; nothing imports this module
+module.service(LocalMind, SwitchedMind)  # headings, topics and moods, worked out on this computer (ADR 0235)
 
 
 PERIODS: dict[Period, str] = {"today": "Today", "week": "Last 7 days", "month": "This month"}
@@ -122,4 +133,63 @@ def models(options: Adapters[AiAccess], view: CapabilityView) -> ModelList:
     return listed(options, view)
 
 
-__all__ = ["AiSettings", "EffortChoice", "ModelChoice", "ModelList", "UsageLedger", "UsageReport", "module"]
+Metered = Annotated[bool, Field(description="Download on a phone's connection too, which may cost you.")]
+
+
+@module.operation(render=render_on_this_mac, heads={"cli", "web"}, audience="everyday")
+def on_this_mac(kernel: Kernel, mind: LocalMind, settings: AiSettings) -> OnThisMac:
+    """Say which model on this Mac makes headings and topics, or why rules do, and how far a download is."""
+    return mind_now(kernel, mind, settings)
+
+
+@module.operation(read_only=False, heads={"cli"}, audience="everyday", agents="never", render=render_on_this_mac)
+def get_model(
+    kernel: Kernel, mind: LocalMind, settings: AiSettings, progress: Progress, metered: Metered = False
+) -> OnThisMac:
+    """Download the small open model to this Mac, or go on where it stopped, and wait until it is ready.
+
+    Raises:
+        HeinzelError: If no plugin brings one, or it can't be made ready; the message says why.
+    """
+    fetch_and_wait(the_open_model(kernel), progress, metered=metered)
+    return mind_now(kernel, mind, settings)
+
+
+@module.operation(read_only=False, heads={"web"}, audience="everyday", agents="never")
+def fetch_model(kernel: Kernel, mind: LocalMind, settings: AiSettings, metered: Metered = False) -> OnThisMac:
+    """Begin to download the small open model, or go on with it; `on-this-mac` says how far it is.
+
+    Raises:
+        HeinzelError: If no plugin brings one.
+    """
+    the_open_model(kernel).fetch(metered=metered)
+    return mind_now(kernel, mind, settings)
+
+
+@module.operation(read_only=False, heads={"cli", "web"}, audience="everyday", agents="never", render=render_on_this_mac)
+def remove_model(kernel: Kernel, mind: LocalMind, settings: AiSettings) -> OnThisMac:
+    """Remove the small open model from this Mac and give its space back; a download that runs is stopped.
+
+    Raises:
+        HeinzelError: If no plugin brings one.
+    """
+    the_open_model(kernel).remove()
+    return mind_now(kernel, mind, settings)
+
+
+@module.health
+def health(mind: LocalMind) -> list[Check]:
+    """Who makes headings and topics on this computer; the rules do the same work, so it is never a fault."""
+    return [mind_check(mind)]
+
+
+__all__ = [
+    "AiSettings",
+    "EffortChoice",
+    "ModelChoice",
+    "ModelList",
+    "OnThisMac",
+    "UsageLedger",
+    "UsageReport",
+    "module",
+]

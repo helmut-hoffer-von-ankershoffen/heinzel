@@ -5,8 +5,8 @@ it is expected in (a dotfiles link inside your home directory is fine, a link to
 `O_NOFOLLOW`, only as a regular file, and with a size limit. Secrets are never kept: an entry's environment and headers
 are reduced to their names, and the models have no field for a value (ADR 0062).
 
-The exception is `Scanner.want`: the scan keeps the requested servers' raw entries in `Scanner.captured` for a
-launch or diagnostic cache check. These entries stay in the temporary scanner and are never stored.
+The exception is `Scanner.want`: the scan keeps the requested servers' raw entries in `Scanner.captured`, for a launch,
+a diagnostic cache check or to tell places apart. These entries stay in the temporary scanner and are never stored.
 """
 
 import contextlib
@@ -132,6 +132,10 @@ def _name(text: str) -> str:
     return clean_text(text).replace("\n", " ").strip()[:120]
 
 
+read_inside, shown_name = _read, _name
+"""The same for the other places hz finds servers in."""
+
+
 @dataclass(frozen=True, slots=True)
 class Captured:
     """One server's raw entry, with the file it came from, kept only while hz starts that server (ADR 0162)."""
@@ -152,8 +156,8 @@ class Scanner:
     skills: list[FoundSkill] = field(default_factory=list[FoundSkill])
     skipped: list[Skipped] = field(default_factory=list[Skipped])
     connectors: int = 0
-    want: frozenset[str] = frozenset()
-    """Only these server IDs have raw entries captured; empty for an ordinary listing."""
+    want: frozenset[str] | None = frozenset()
+    """Only these server IDs have raw entries captured; empty for an ordinary listing, None for all of them."""
     captured: dict[str, "Captured"] = field(default_factory=dict[str, "Captured"], repr=False)
     _enabled: set[str] = field(default_factory=set[str])
     _approvals: dict[Path, dict[str, Any]] = field(default_factory=dict[Path, dict[str, Any]])
@@ -190,6 +194,10 @@ class Scanner:
             if isinstance(entry, dict):
                 self._server(_name(name), cast("dict[str, Any]", entry), path, source, origin)
 
+    def add(self, name: str, entry: dict[str, Any], path: Path, source: ServerSource) -> None:
+        """Add a server another app's settings have, or the person's own list, in the form Claude's entries have."""
+        self._server(name, entry, path, source, None)
+
     def _server(self, name: str, entry: dict[str, Any], path: Path, source: ServerSource, origin: str | None) -> None:
         """Reduce one entry to a `FoundServer`: names, never values."""
         command = entry.get("command") if isinstance(entry.get("command"), str) else None
@@ -223,7 +231,7 @@ class Scanner:
         executable = Path(command).name if command else None
         own = executable in OWN or any(a in OWN for a in arguments)
         identity = ":".join(part for part in (source, origin, name) if part)
-        if identity in self.want and identity not in self.captured:
+        if (self.want is None or identity in self.want) and identity not in self.captured:
             approved = source != "code-project" or self._approved(name, path.parent)
             self.captured[identity] = Captured(
                 entry=json.loads(json.dumps(entry)), path=path, origin=origin, approved=approved
@@ -304,6 +312,7 @@ class Scanner:
         entry: dict[str, Any] = {
             "type": "stdio",
             **{k: v for k, v in config.items() if k in {"command", "args", "env"}},
+            "version": doc.get("version"),  # another one may be another program: a yes to it is bound to this
         }
         self._server(_name(str(label)), entry, path, "desktop-extension", None)
         self._sensitive = set()

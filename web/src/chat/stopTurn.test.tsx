@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { base } from "@/test/chat";
 import { dataRights } from "@/test/dataRights";
+import { lookInside } from "@/test/lookInside";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -14,8 +15,22 @@ const at = "2026-11-14T09:00:00Z";
 
 type Row = { id: string; role: string; text: string; ending?: string; status?: string; origin?: string };
 
-/** `held`: the answer that was stopped comes only on `release`. `refused`: the first attempt ends before it began. */
-function server({ turn = null as string | null, hears = true, held = false, refused = false } = {}) {
+/**
+ * `held`: the answer that was stopped comes only on `release`. `refused`: the first attempt ends before it began.
+ * `finishing`: what has begun and ends first. `hangs`: the request for the answer never comes back, only Stop does.
+ * `slow`: hz takes the message only on `accept`.
+ */
+function server({
+  turn = null as string | null,
+  hears = true,
+  held = false,
+  refused = false,
+  finishing = "",
+  hangs = false,
+  slow = false,
+} = {}) {
+  let accept = () => {};
+  const taken = slow ? new Promise<void>((resolve) => (accept = resolve)) : Promise.resolve();
   const messages: Row[] = turn ? [{ id: turn, role: "user", text: "Sort my week", origin: "cli" }] : [];
   const stops: string[] = [];
   let running = turn;
@@ -52,6 +67,7 @@ function server({ turn = null as string | null, hears = true, held = false, refu
     },
     "/api/heinzel/chat": async (request: Request) => {
       const body = await request.clone().json();
+      await taken;
       messages.push({ id: body.request_id, role: "user", text: body.message, origin: "web-session" });
       running = body.request_id;
       return { session_id: helmi, request_id: body.request_id, disposition: "accepted", inbox_position: 1 };
@@ -64,6 +80,8 @@ function server({ turn = null as string | null, hears = true, held = false, refu
         running = null;
         return { status: 400, body: { error: "Claude Code is not signed in." } };
       }
+      if (!messages.some((row) => row.id === `reply-${request_id}`)) messages.push(reply(request_id));
+      if (running === request_id) running = null;
       return { session_id: helmi, request_id, message: { seq: 99, at, ...reply(request_id) } };
     },
     "/api/heinzel/chat-turn-state": (request: Request) => {
@@ -83,11 +101,12 @@ function server({ turn = null as string | null, hears = true, held = false, refu
         messages.push(reply(request_id));
         if (!held) running = null;
       }
-      if (!held) release();
-      return { session_id: helmi, request_id, stopping: true };
+      if (!held && !hangs) release();
+      const answer = held || refuse ? null : { seq: 99, at, ...reply(request_id) };
+      return { session_id: helmi, request_id, stopping: true, answer, finishing: finishing ? [finishing] : [] };
     },
   });
-  return { calls, stops, messages, release };
+  return { calls, stops, messages, release, accept: () => accept() };
 }
 
 /** Why the newest answer ended, under it; the words are said in a live region too. */
@@ -153,8 +172,7 @@ describe("stopping an answer", () => {
     const panel = await chat();
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
     await user.type(panel.getByLabelText("Message Helmi"), "Sort my week");
-    await user.click(panel.getByRole("button", { name: /^More: / }));
-    await user.click(await panel.findByRole("button", { name: "What the tools did" }));
+    await lookInside("Everything it did here");
     // The answer begins behind the open pane, as when a Shortcut sends the text (ADR 0170).
     (panel.getByLabelText("Message Helmi").closest("form") as HTMLFormElement).requestSubmit();
     await waitFor(() => expect(panel.getByRole("button", { name: "Stop", hidden: true })).toBeEnabled());
@@ -164,6 +182,55 @@ describe("stopping an answer", () => {
     await user.keyboard("{Escape}");
     await ending("Stopped by you");
     expect(stops).toHaveLength(1);
+  });
+
+  it("counts from the press on Send, before hz has the message, and needs nothing but its own answer", async () => {
+    const { stops, messages, accept, release } = server({ slow: true, hangs: true });
+    renderAt(`/doctor?chat=${helmi}`);
+    const { user, panel } = await send("Sort my week");
+    await user.click(await panel.findByRole("button", { name: "Stop" }));
+    expect(panel.getByText(/^Stopping…/, { selector: "[data-doing]" })).toBeInTheDocument();
+    expect(stops).toEqual([]); // hz can't stop what it does not know yet
+    accept();
+    await ending("Stopped by you");
+    expect(stops).toEqual([messages[0]?.id]);
+    expect(panel.getByLabelText("Message Helmi")).toBeEnabled();
+    await user.type(panel.getByLabelText("Message Helmi"), "Only Monday");
+    await user.click(panel.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(messages.at(-1)).toMatchObject({ role: "user", text: "Only Monday" }));
+    release(); // the stopped request comes back at last, and the new answer with it: each is shown once
+    await waitFor(() => expect(panel.getAllByText("Two days are sorted.")).toHaveLength(2));
+    expect(panel.getAllByText("Sort my week")).toHaveLength(1);
+  });
+
+  it("names the change that ends first, and sends the next message by itself once it has", async () => {
+    const { stops, messages, release } = server({ held: true, finishing: "Save the note" });
+    renderAt(`/doctor?chat=${helmi}`);
+    const { user, panel } = await send("Sort my week");
+    await user.click(await panel.findByRole("button", { name: "Stop" }));
+    await panel.findByText("Stopping, once this is done: Save the note");
+    await user.type(panel.getByLabelText("Message Helmi"), "Only Monday");
+    await user.click(panel.getByRole("button", { name: "Send" }));
+    expect(panel.getByLabelText("Message Helmi")).toHaveValue("Only Monday");
+    expect(messages.filter((row) => row.role === "user")).toHaveLength(1);
+    release();
+    await waitFor(() => expect(messages.at(-1)).toMatchObject({ role: "user", text: "Only Monday" }));
+    expect(panel.getByLabelText("Message Helmi")).toHaveValue("");
+    expect(messages.filter((row) => row.text === "Only Monday")).toHaveLength(1);
+    expect(stops).toHaveLength(1);
+  });
+
+  it("keeps the next message when it is changed again before the change has ended", async () => {
+    const { messages, release } = server({ held: true, finishing: "Save the note" });
+    renderAt(`/doctor?chat=${helmi}`);
+    const { user, panel } = await send("Sort my week");
+    await user.click(await panel.findByRole("button", { name: "Stop" }));
+    await user.type(panel.getByLabelText("Message Helmi"), "Only Monday{Enter} and Tue");
+    release();
+    await ending("Stopped by you");
+    await waitFor(() => expect(panel.getByRole("button", { name: "Send" })).toBeEnabled());
+    expect(panel.getByLabelText("Message Helmi")).toHaveValue("Only Monday and Tue");
+    expect(messages.filter((row) => row.role === "user")).toHaveLength(1);
   });
 
   it("says to a screen reader that it stops, and then that it was stopped", async () => {
@@ -180,6 +247,17 @@ describe("stopping an answer", () => {
     release();
     await waitFor(() => expect(region).toHaveTextContent("Stopped by you"));
     expect(said()).toBe(region);
+  });
+
+  it("says once that nothing came of it, and leaves out hz's own sentence about that", async () => {
+    const { messages } = server();
+    messages.push({ id: "old", role: "user", text: "Sort my week", origin: "web-session" });
+    const text = "You stopped this answer. Nothing was done yet.";
+    messages.push({ id: "r", role: "assistant", text, status: "interrupted", ending: "stopped" });
+    renderAt(`/doctor?chat=${helmi}`);
+    await ending("Stopped by you");
+    expect(screen.queryByText(text)).toBeNull();
+    expect((await chat()).getByRole("button", { name: "Go on" })).toBeEnabled();
   });
 
   it("does not say it of an answer that was stopped before the chat was opened", async () => {

@@ -567,15 +567,16 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
     if runner == "macos-latest":
         required["Build"] += ("Unpack Heinzel Notifier into the package", "Check the wheel ships Heinzel Notifier")
         required[candidate.MAC_UNITS] = (
-            "Unit tests (4 workers, stop at the first failure)",
+            "Unit tests, first half (4 workers, stop at the first failure)",
             "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)",
         )
+        required[candidate.MAC_UNITS_SECOND] = ("Unit tests, second half (4 workers, stop at the first failure)",)
         required["macOS tests"] = (
             "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
             "Build Heinzel Notifier for the real-launch tests",
             "Tests that only exercise macOS behaviour (marker macos_specific)",
         )
-        required["macOS web end-to-end"] = ("Run make test-e2e SUITE=web-1", "Run make test-e2e SUITE=web-3")
+        required["macOS web end-to-end"] = tuple(f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6))
         required[candidate.MAC_SUPERVISED] = (
             "Run make test-e2e SUITE=supervised",
             "Run make test-e2e SUITE=web-2",
@@ -617,7 +618,9 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
             "Run make managed-backend-setup",
             "Run make managed-backend-check",
             "Run make typecheck",
-            "Run make test-web",
+        )
+        required.update(
+            (name, (f"Run make test-web WEB_PART={name.split('(')[1][:-1]}",)) for name in candidate.WEB_TESTS
         )
         required["Plugin SDK candidate"] = ("Build core artifacts for isolated consumer checks",)
         required["Upgrade in place (published to candidate, Linux)"] = (

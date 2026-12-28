@@ -20,6 +20,8 @@ pytestmark = pytest.mark.integration
 runner = CliRunner()
 STUCK = threading.Event()
 PACKING = "system.daemon:pack-receipts"
+SERVERS = "system.claude:servers-left"
+WORDS = "system.runner.chat:clear-words"
 """hz's own job, which is there with every other one."""
 
 
@@ -78,9 +80,11 @@ def test_tick_runs_due_jobs_writes_receipts_and_logs(kernel, calls, settings):
     ran = {run["job"]: run["disposition"] for run in report["runs"]}
     # Packing is due every three hours, so a test run at that minute sees it too; it has nothing to pack here.
     assert ran.pop(PACKING, "skipped") == "skipped"
-    assert ran == {"example:minutely": "rendered"}
+    assert ran.pop(WORDS, "skipped") in {"skipped", "rendered"}  # the same, once a day
+    assert ran == {"example:minutely": "rendered", SERVERS: "rendered"}
     assert calls == ["minutely"]
-    assert len(list((settings.data_dir / "receipts").glob("*.json"))) == 1
+    named = [each.read_text() for each in (settings.data_dir / "receipts").glob("*.json")]
+    assert len([each for each in named if WORDS not in each]) == 2  # of the job, and of the first look for servers
     logs = json.loads(hz(kernel, "system", "daemon", "logs", "--lines", "5", "--json").output)
     assert logs[-1]["message"] == f"tick done: {len(report['runs'])} run(s)"
     assert "tick done" in hz(kernel, "system", "daemon", "logs").output
@@ -104,14 +108,14 @@ def test_rendered_tick_jobs_and_dry_run(kernel, settings):
     assert "Nothing was due" in hz(kernel, "system", "daemon", "tick").output
     assert "Jobs" in hz(kernel, "system", "daemon", "jobs").output
     listed = json.loads(hz(kernel, "system", "daemon", "jobs", "--json").output)
-    assert [job["job"] for job in listed] == ["example:minutely", PACKING]
+    assert [job["job"] for job in listed] == ["example:minutely", SERVERS, PACKING, WORDS]
 
 
 def test_pause_resume_and_status(kernel, calls):
     assert json.loads(hz(kernel, "system", "daemon", "pause", "--json").output) == {"paused": True}
     assert "Paused" in hz(kernel, "system", "daemon", "tick").output
     status = json.loads(hz(kernel, "system", "daemon", "status", "--json").output)
-    assert (status["installed"], status["paused"], status["jobs"]) == (False, True, 2)
+    assert (status["installed"], status["paused"], status["jobs"]) == (False, True, 4)
     assert json.loads(hz(kernel, "system", "daemon", "resume", "--json").output) == {"paused": False}
     assert calls == []
 
@@ -138,7 +142,9 @@ def test_tick_says_another_tick_is_running(kernel, settings):
 def test_the_packing_of_receipts_is_a_job_like_any_other_also_where_nothing_else_is(make_kernel, without_workflow):
     """Housekeeping is ordinary jobs (ADR 0020, decision 10): who looks here sees it, and what is wrong with it."""
     kernel = make_kernel(builtins=True, settings_=without_workflow)
-    [job] = json.loads(hz(kernel, "system", "daemon", "jobs", "--json").output)
+    jobs = {each["job"]: each for each in json.loads(hz(kernel, "system", "daemon", "jobs", "--json").output)}
+    assert set(jobs) == {SERVERS, PACKING, WORDS}
+    job = jobs[PACKING]
     assert (job["job"], job["problem"], job["last_disposition"]) == (PACKING, None, None)
     assert "none is deleted" in " ".join(job["summary"].split())
 

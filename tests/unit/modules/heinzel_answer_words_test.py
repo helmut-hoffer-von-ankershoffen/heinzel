@@ -1,5 +1,8 @@
 """What a Heinzel is told about how to answer: true about what it can do, as long as asked, and “du” in German."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from heinzel.modules.heinzel._answer_words import ANSWERING, DU
@@ -17,3 +20,17 @@ def test_the_chat_hears_all_of_it_and_a_run_how_to_say_you(tmp_path):
     with house.user.local("cli"):
         chat(house)
     assert ANSWERING in house.instructions
+
+
+def test_the_chat_draws_every_block_the_instructions_name():
+    widgets = (Path(__file__).parents[3] / "web" / "src" / "chat" / "answer" / "Widgets.tsx").read_text("utf-8")
+    drawn = widgets[widgets.index("export const FENCES") :]
+    named = re.findall(r"```(\w+)", ANSWERING)
+    assert named == ["draft", "chart", "bars"]
+    assert all(f"{name}: " in drawn for name in named)
+
+
+def test_what_a_connected_server_read_is_drawn_at_once():
+    """Told only after a widget had failed, a small model gave a list instead of the chart it was asked for."""
+    drawn = ANSWERING.partition("Only a server they connected can't feed a widget: ")[2]
+    assert drawn.startswith("draw what you read there at once in a block")

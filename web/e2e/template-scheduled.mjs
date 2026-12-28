@@ -8,6 +8,7 @@ import {
   openOrCreateHeinzelWithMessage,
   openRecords,
   openStepsTaken,
+  pressOnCard,
   recurringTurns,
 } from "./chat-ready.mjs";
 
@@ -46,8 +47,8 @@ try {
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await terms.getByText("Review proposed terms").click();
   await terms.getByText(/Inspect the approved source/).waitFor();
-  await terms.getByRole("button", { name: "Review these terms" }).click();
-  await terms.getByRole("button", { name: "Do it", exact: true }).click();
+  await pressOnCard(terms.getByRole("button", { name: "Review these terms" }));
+  await pressOnCard(terms.getByRole("button", { name: "Do it", exact: true }));
   await terms.getByText("These exact terms were accepted.").waitFor();
   const panel = page.getByRole("region", { name: "Connected read review" });
   await panel.getByLabel("Read operation").selectOption("calendar.events");
@@ -55,16 +56,16 @@ try {
   await panel.getByLabel("Lookback seconds").fill("60");
   await panel.getByLabel("Lookahead seconds").fill("600");
   // The display time zone is a picker (hlhg): open it, search, take the match, as a person does.
-  await panel.getByRole("button", { name: /^Display time zone:/ }).click();
+  await pressOnCard(panel.getByRole("button", { name: /^Display time zone:/ }));
   await page.getByRole("combobox", { name: "Search time zones" }).fill("Europe/Berlin");
   await page.getByRole("combobox", { name: "Search time zones" }).press("Enter");
   await panel.getByRole("button", { name: /^Display time zone: Berlin · Europe\/Berlin/ }).waitFor();
   await panel.getByLabel("Fixed arguments (JSON)").fill("{}");
-  await panel.getByRole("button", { name: "Prepare review" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Prepare review" }));
   await panel.getByText("Account: account-one").waitFor();
-  await panel.getByRole("button", { name: "Review access" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Review access" }));
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
-  await panel.getByRole("button", { name: "Do it", exact: true }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Do it", exact: true }));
   await panel.getByText(/Recorded state: approved/).waitFor();
   const schedule = recurringTurns(page);
   await schedule.getByText("Recurring Heinzel turns", { exact: true }).click();
@@ -76,8 +77,8 @@ try {
   await notices.check();
   await schedule.getByLabel("Notification deduplication").selectOption("revision");
   await schedule.getByLabel("Requests per turn").fill("4");
-  await schedule.getByRole("button", { name: "Propose recurring turns" }).click();
-  await schedule.getByRole("button", { name: "Review this schedule" }).click();
+  await pressOnCard(schedule.getByRole("button", { name: "Propose recurring turns" }));
+  await pressOnCard(schedule.getByRole("button", { name: "Review this schedule" }));
   const review = schedule.getByRole("heading", { name: "Review Heinzel schedule" }).locator("../..");
   await review.waitFor();
   await review.getByText(/300/).first().waitFor({ state: "visible" });
@@ -95,7 +96,7 @@ try {
   for (let i = 0; i < 600 && !existsSync(join(directory, "preconfirm-result.json")); i++)
     await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(JSON.parse(readFileSync(join(directory, "preconfirm-result.json"), "utf8")).zero_effects, true);
-  await schedule.getByRole("button", { name: "Do it", exact: true }).click();
+  await pressOnCard(schedule.getByRole("button", { name: "Do it", exact: true }));
   await schedule
     .getByText("Approved; the daemon must be running. A first turn may run in the current interval after approval.", {
       exact: true,

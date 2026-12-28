@@ -1090,7 +1090,8 @@ function MachineWidgetBody({ widget, run }: { widget: Widget; run: (effect: Effe
   return <WidgetBody widget={widget} run={run} />;
 }
 
-function WidgetBody({
+/** What a card shows, by its shape; `run` does what a press in it means. */
+export function WidgetBody({
   widget: given,
   active = true,
   run,
@@ -1285,7 +1286,7 @@ function RemoteCard({ entry }: { entry: RemoteEntry }) {
 
 /** How much of the Today grid a widget takes: what it asks for, else what its kind needs. The spans widen with the
  *  grid's own width (container queries), so beside the chat a wide widget never claims a column that isn't there. */
-const SIZES = {
+export const SIZES = {
   small: "",
   medium: "@[31rem]:col-span-2",
   wide: "@[31rem]:col-span-2 @4xl:col-span-3",

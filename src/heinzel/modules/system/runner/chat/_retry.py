@@ -61,7 +61,27 @@ def completed_retry(chat: ChatSession, text: str, request_id: str | None) -> Cha
     raise HeinzelError(msg)
 
 
+REVIEWS = frozenset(
+    {
+        "publish-draft-workflow",
+        "share-draft-link",
+        "approve-model-grant",
+        "accept-agent-contract",
+        "execute-captured-write",
+        "deliver-channel-item",
+        "approve-connected-read",
+        "approve-connected-read-set",
+        "approve-agent-schedule",
+        "queue-agent-notification",
+    }
+)
+"""The operations of `heinzel` a personal chat holds as reviews of their own."""
+INTERRUPTED = (
+    "This confirmation stopped before its result was saved. The action was not repeated. "
+    "Inspect the current state before making a new proposal."
+)
 _RECORDED = {
+    "post-answer": "hz found it among the mails you sent.",
     "queue-agent-notification": "The notification was queued; it was not repeated or confirmed shown.",
     "schedule-control": "The exact schedule change is recorded. It was not run again.",
     "approve-connected-read": "The exact connected read approval is recorded. It was not run again.",
@@ -70,6 +90,25 @@ _RECORDED = {
     "accept-agent-contract": "The exact contract acceptance is recorded. It was not run again.",
     "share-draft-link": "The reviewed document link acknowledgement is recorded.",
 }
+
+
+_TOLD = {
+    "run-command": "It runs in the background, and your Heinzel hears what comes out.",
+    "approve-model-grant": "The model policy approval was recorded. No model request was started.",
+    "approve-connected-read": "The connected read approval was recorded. No requested data was read.",
+    "approve-connected-read-set": "The connected read approval was recorded. No requested data was read.",
+    "approve-agent-schedule": "The agent schedule approval was recorded. No external access was granted.",
+    "accept-agent-contract": "The contract acceptance was recorded. No schedule or access was activated.",
+}
+
+
+def told(module: str, operation: str, value: object) -> str | None:
+    """What a confirmed review says in words of its own; None for anything that says what it returned."""
+    if module == "heinzel" and operation == "queue-agent-notification":
+        if value == "recorded":
+            return "The notification was queued; it may be held by local policy and is not confirmed shown."
+        return "The notification outcome is uncertain; it was not repeated."
+    return _TOLD.get(operation) if module == "heinzel" else None
 
 
 def recorded(operation: str) -> str:

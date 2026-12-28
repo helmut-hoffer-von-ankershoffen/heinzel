@@ -41,6 +41,30 @@ export async function openChatJourney() {
 export const heinzelComposer = (page) =>
   page.getByRole("complementary", { name: "Chat" }).getByRole("textbox", { name: /^Message / });
 
+/** On a phone the chat has the whole screen, without the bar and the tabs of the page: this leads back to it. */
+export const backToPage = (page) => page.getByRole("button", { name: "Back to the page", exact: true });
+
+/** What only the signed-in app shows: its bottom bar, or the way back from a newcomer's chat that has the whole
+ * window, where there is no room for it beside the page. */
+export const appIsOpen = (page) => page.getByRole("contentinfo").or(backToPage(page)).first();
+
+/** Show the chat of a phone, by its tab. Where it stands beside the page, or is shown already, nothing is pressed. */
+export async function toChat(page) {
+  const tab = page.getByRole("tab", { name: "Chat", exact: true });
+  if (!(await tab.count())) return;
+  await tab.press("Enter");
+  await backToPage(page).waitFor({ timeout: scaled(30000) });
+}
+
+/** Show the page of a phone: back from the chat, or by its tab when something else stands below. */
+export async function toPage(page) {
+  if (await backToPage(page).isVisible()) await backToPage(page).press("Enter");
+  const tab = page.getByRole("tab", { name: "Page", exact: true });
+  if (!(await tab.count())) return;
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.press("Enter");
+  await page.getByRole("tab", { name: "Page", exact: true, selected: true }).waitFor({ timeout: scaled(30000) });
+}
+
 /** With no Heinzel yet: the quiet button under the chat's message box, to the form that names the first one. */
 export const chooseFirst = (page) =>
   page
@@ -48,56 +72,45 @@ export const chooseFirst = (page) =>
     .getByRole("button", { name: "Choose a name and a look first", exact: true });
 
 /** Open the Heinzel's page (`/heinzel/:id`) beside its chat, once; `openRecords` unfolds its reviews, terms and turns. */
-// The chat's More → About opens it. Then wait for the page's heading, keep the chat in reach on a phone, and restyle a
-// select the WebKit quirk below hides.
+// "All about ..." in the chat's side panel opens it. Then wait for the page's heading, show the chat again on a phone, and
+// restyle a select the WebKit quirk below hides.
 /**
- * Open the Heinzel's page beside its chat. On a phone, where Page and Chat are tabs, `show` picks the one to end on:
- * the chat (default), with the page above it so both are in reach, or the page alone when a check needs the page's
- * controls inside the viewport.
+ * Open the Heinzel's page beside its chat. On a phone, where one of them has the whole screen, `show` picks the one to
+ * end on: the chat (default), or the page when a check needs the page's controls.
  */
 export async function openDetails(page, { show = "chat" } = {}) {
-  const chat = page.getByRole("complementary", { name: "Chat" });
   await heinzelComposer(page).waitFor({ timeout: scaled(30000) });
-  const heading = page.getByRole("heading", { level: 1, name: /, your Heinzel$/ });
-  const opened = !(await heading.isVisible());
-  const before = new URL(page.url()).pathname;
-  if (opened) {
-    await chat.getByRole("button", { name: "More: search, about" }).click();
-    await page
-      .getByRole("dialog", { name: "More" })
-      .getByRole("button", { name: /^About / })
-      .click();
-  }
+  const heading = page.locator("main").getByRole("heading", { level: 1 });
+  // On a phone the page may be there already, out of sight behind the chat.
+  const there = /^\/heinzel\/hz-/.test(new URL(page.url()).pathname);
+  // A new address shows the page on a phone by itself, just after it is rendered: wait for that, press nothing.
+  if (!there) await openInside(page, /^All about /, { waits: false });
+  // It stands beside the chat, or alone on a phone.
+  else if (!(await heading.isVisible())) await toPage(page);
   await heading.waitFor({ timeout: scaled(30000) });
-  // On a phone a new address selects the Page tab; with Chat selected the page stays above the chat, both in reach.
-  // That selection runs just after the page renders (before any tap of a person's, which React handles after it), so
-  // when About opened the page, wait for it to land before choosing Chat; else a slow runner chooses first and loses.
-  // Only a route change selects Page. After a reload the heading can still be rendering when `opened` is decided, so
-  // About is tapped on the page's own address: nothing navigates and Page is never selected (bead v606j). Wait for
-  // the selection only when the address changed.
-  const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
-  const pageTab = page.getByRole("tab", { name: "Page", exact: true });
-  const navigated = new URL(page.url()).pathname !== before;
-  if (navigated && (await pageTab.count()))
-    await page.getByRole("tab", { name: "Page", exact: true, selected: true }).waitFor({ timeout: scaled(30000) });
-  if (show === "chat" && (await chatTab.count()) && !(await heinzelComposer(page).isVisible())) {
-    await chatTab.press("Enter");
-    await page.getByRole("tab", { name: "Chat", exact: true, selected: true }).waitFor();
-  }
-  if (show === "page" && (await pageTab.count()) && (await pageTab.getAttribute("aria-selected")) !== "true") {
-    await pageTab.press("Enter");
-    await page.getByRole("tab", { name: "Page", exact: true, selected: true }).waitFor();
-  }
-  if (show === "chat") await heinzelComposer(page).waitFor();
+  if (show === "chat") {
+    if (!(await heinzelComposer(page).isVisible())) await toChat(page);
+    await heinzelComposer(page).waitFor();
+  } else await toPage(page);
   await restyleSelects(page, "openDetails");
+}
+
+/** Pausing, resuming and retiring it, behind the last line of its page: open it where it is closed. */
+export async function openRetire(page) {
+  const section = page.getByRole("region", { name: "Retire", exact: true });
+  const line = page.getByRole("button", { name: /^(Pause or retire|Resume or retire|Retire) /, expanded: false });
+  if (!(await section.isVisible())) await line.click();
+  await section.waitFor();
+  return section;
 }
 
 /**
  * Unfold "Older records" at the foot of the Heinzel's page, as a person does, and leave it open when it is. The fold is
- * there as soon as one record holds something. A key press needs no position, so a chat that still scrolls can't move
+ * there as soon as one record holds something. On a phone it ends on the page: `toChat` leads back. A key press needs no position, so a chat that still scrolls can't move
  * the fold from under it.
  */
 export async function openRecords(page) {
+  await toPage(page); // they stand on the page, which a phone shows alone
   const fold = page.getByRole("region", { name: "Older records" }).locator("details").first();
   await fold.waitFor({ timeout: scaled(30000) });
   if (!(await fold.evaluate((node) => node.open))) await fold.locator("summary").first().press("Enter");
@@ -249,8 +262,13 @@ export async function revealChat(page) {
     const root = document.getElementById("root");
     return root !== null && !root.hasAttribute("inert");
   });
-  await page.getByRole("tab", { name: "Chat", exact: true }).press("Enter");
-  await page.getByRole("tab", { name: "Chat", exact: true, selected: true }).waitFor();
+  // A phone that showed the chat before shows it again, and has no tab then.
+  await page
+    .getByRole("tab", { name: "Chat", exact: true })
+    .or(backToPage(page))
+    .first()
+    .waitFor({ timeout: scaled(30000) });
+  await toChat(page);
   await page.getByRole("tabpanel", { name: "Chat", exact: true }).waitFor();
 }
 
@@ -288,6 +306,23 @@ export async function openAppWithSetupClosed(page, url) {
   await appTakesInput(page);
 }
 
+/** Press a button of a card that asks for something, as a person does: once it stands still and could be read. hz takes no
+ * press on it in the half second after it came or moved by itself (web/src/lib/steadyPress.ts). */
+export async function pressOnCard(button, press = () => button.click()) {
+  await button.scrollIntoViewIfNeeded();
+  let place = "";
+  let since = Date.now();
+  while (Date.now() - since < 700) {
+    const { x, y } = (await button.boundingBox()) ?? {};
+    if (`${x} ${y}` !== place) {
+      place = `${x} ${y}`;
+      since = Date.now();
+    }
+    await button.page().waitForTimeout(50);
+  }
+  await press();
+}
+
 /**
  * Tick a checkbox by keyboard and wait until it is checked. After a reload the panels above it still load and move it:
  * a click's mousedown can land on the box and its mouseup on what moved under the pointer, so the click goes to their
@@ -296,6 +331,15 @@ export async function openAppWithSetupClosed(page, url) {
 export async function tick(box) {
   if (!(await box.isChecked())) await box.press("Space");
   await box.and(box.page().locator(":checked")).waitFor();
+}
+
+/** What came late to the page is drawn. A page out of sight behind a phone's chat scrolls in itself and pushes nothing. */
+export async function pageHasGrown(page, priorHeight) {
+  await page.waitForFunction((height) => {
+    const content = document.getElementById("content");
+    return content.closest("[inert]") !== null || content.getBoundingClientRect().height > height;
+  }, priorHeight);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 /** Neither the splash nor a dialog holds the app inert. */
@@ -361,7 +405,7 @@ export async function revokeAfterReload(page, panel) {
   await openDetails(page);
   await openRecords(page);
   await panel.getByText(/Recorded state: approved/).waitFor();
-  await panel.getByRole("button", { name: "Revoke this grant" }).click();
+  await pressOnCard(panel.getByRole("button", { name: "Revoke this grant" }));
   await panel.getByText(/Recorded state: revoked/).waitFor();
   assert.equal(await panel.evaluate((node) => node.scrollWidth > node.clientWidth), false);
 }
@@ -411,10 +455,17 @@ export async function checkUntilKept(checkbox, unlocks, { timeout = 15000 } = {}
   throw new Error(`the checkbox did not stay checked: ${last}`);
 }
 
-/** Open one entry of the chat's More menu: what stands below no answer is found there. */
-export async function openFromMore(page, name) {
-  await page.getByRole("button", { name: /^More: search/ }).click();
-  await page.getByRole("dialog", { name: "More" }).getByRole("button", { name, exact: true }).click();
+/**
+ * Press one line of the chat's side panel, which opens for it: "Search this chat", "Everything it did here", "Check in
+ * every five minutes", "All about ...". Where the panel covers the chat it makes room, and that is waited for.
+ */
+export async function openInside(page, name, { waits = true } = {}) {
+  const button = page.getByRole("button", { name: "Look inside", exact: true });
+  const panel = page.getByRole("complementary", { name: /^Inside / });
+  if (!(await panel.isVisible())) await button.click();
+  const covers = (await panel.getAttribute("data-form")) !== "column";
+  await panel.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }).click();
+  if (covers && waits) await panel.waitFor({ state: "detached" });
 }
 
 /** Open the steps under every answer: the exact record of its tools stands below their plain words. */
@@ -422,4 +473,19 @@ export async function openStepsTaken(page) {
   const closed = page.locator("[data-steps-taken] > details:not([open]) > summary");
   await closed.first().waitFor({ timeout: 30_000 });
   while (await closed.count()) await closed.first().click();
+}
+
+/** A chat the walk answers by itself has nothing to ask: without these, a notice that they could not be loaded stands
+ * under its newest message. */
+export async function asksNothing(page, session_id) {
+  const answers = {
+    jobs: { session_id, role: "", jobs: [], access: { may: [] }, asks: [], problem: null, readable: [], sources: [] },
+    "data-rights": { session_id, allowed: [], questions: [], asks: [], missed: [], kept_in: null },
+    "web-searches": { session_id, question: null, turns: [] },
+  };
+  for (const [name, json] of Object.entries(answers))
+    await page.route(
+      (url) => url.pathname === `/api/heinzel/${name}`,
+      (route) => route.fulfill({ json }),
+    );
 }

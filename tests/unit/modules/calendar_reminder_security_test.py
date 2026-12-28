@@ -38,6 +38,16 @@ def verified_calendar_installation(tmp_path, monkeypatch):
     )
 
 
+def test_an_hz_with_a_keychain_name_of_its_own_installs_no_worker_that_would_lose_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(supervisor.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(supervisor, "_run", lambda cmd: pytest.fail(f"started {cmd}"))
+    monkeypatch.setenv("HZ_KEYCHAIN_NAME", "heinzel-try-out")
+    with pytest.raises(HeinzelError, match="HZ_KEYCHAIN_NAME"):
+        supervisor.install()
+    assert not list(tmp_path.rglob("*.plist"))
+    assert not list(tmp_path.rglob("*.service"))
+
+
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_supervisor_pins_profile_paths_and_never_reports_or_removes_another_profile(tmp_path, monkeypatch, platform):
     executable = tmp_path / "tool" / "hz"

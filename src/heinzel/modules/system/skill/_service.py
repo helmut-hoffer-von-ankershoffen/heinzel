@@ -27,6 +27,7 @@ from heinzel.modules.system.skill._models import (
     SkillSettings,
     SkillView,
 )
+from heinzel.spec._skill_declarations import SkillFolders
 
 PERSONAL = "personal"
 
@@ -86,10 +87,11 @@ class SkillService(Skills):
     def catalog(self) -> Catalog:
         """Each skill by name; of several offering one name, the most specific source wins.
 
-        General to specific: a plugin outside the person's stack, the core, a layer of the stack (the team over the
-        site and the orgs, those over the company), the person's own directory. So a plugin outside the stack never
-        hides a core skill. An org and the site offering one name, with nothing more specific offering it, is a
-        conflict nobody decided (ADR 0040): the name is left out and reported.
+        General to specific: what the person's Heinzels wrote (ADR 0237), which hides nothing; a plugin outside the
+        person's stack, the core, a layer of the stack (the team over the site and the orgs, those over the company),
+        the person's own directory. So a plugin outside the stack never hides a core skill. An org and the site
+        offering one name, with nothing more specific offering it, is a conflict nobody decided (ADR 0040): the name
+        is left out and reported.
         """
         stack = self._kernel.layer_stack()
         rank = {name: index for index, name in enumerate(stack.names)}
@@ -104,6 +106,8 @@ class SkillService(Skills):
                 candidates.append(((0, 0), Offered(let.skill, let.directory, "plugin", record)))
         personal, problems = self._personal()
         candidates += [((3, 0), offered) for offered in personal]
+        # Last of all: one that a Heinzel wrote never takes the place of any other.
+        candidates += [((-1, 0), offered) for offered in self._kept_elsewhere(problems)]
         by_name: dict[str, list[tuple[tuple[int, int], Offered]]] = {}
         for priority, offered in sorted(candidates, key=lambda pair: (-pair[0][0], -pair[0][1], pair[1].module or "")):
             by_name.setdefault(offered.skill.name, []).append((priority, offered))
@@ -151,6 +155,18 @@ class SkillService(Skills):
             except ValueError as exc:
                 problems.append(str(exc))
         return offered, problems
+
+    def _kept_elsewhere(self, problems: list[str]) -> list[Offered]:
+        """The skills the person's Heinzels write and share (ADR 0237); they are the person's own too."""
+        if not self._kernel.provides(SkillFolders):
+            return []
+        offered = list[Offered]()
+        for directory in self._kernel.resolve(SkillFolders).ready():
+            try:
+                offered.append(Offered(read_skill(directory), directory, "personal", None))
+            except ValueError as exc:
+                problems.append(str(exc))
+        return offered
 
     def chat_allowed(self) -> list[str]:
         """The skills the chat may use: `[system.skill] chat`, or the core's when it isn't set."""

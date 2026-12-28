@@ -96,16 +96,19 @@ def test_pages_are_refused_to_another_host_or_site_too(client):
 
 
 def test_every_response_carries_the_csp_and_the_other_security_headers(client):
-    responses = [
-        client.get("/"),
-        client.get("/doctor"),
+    # The app's own page may show hz's shut-in page of a widget in a frame, and nothing else may be framed (ADR 0238).
+    pages = [client.get("/"), client.get("/doctor")]
+    others = [
         client.get("/assets/app-1234.js"),
         client.get("/api/notes/title", headers=AUTH),
         client.get("/api/notes/title"),
         client.get("/", headers={"Host": "attacker.example.test:8000"}),
     ]
-    for response in responses:
-        assert response.headers["Content-Security-Policy"] == web.CSP
+    assert {page.headers["Content-Security-Policy"] for page in pages} == {
+        f"{web.STRICT}; frame-src 'self'; {web.MEDIA_SELF}"
+    }
+    assert {other.headers["Content-Security-Policy"] for other in others} == {web.CSP}
+    for response in [*pages, *others]:
         assert response.headers["X-Content-Type-Options"] == "nosniff"
         assert response.headers["Referrer-Policy"] == "no-referrer"
         assert response.headers["X-Frame-Options"] == "DENY"

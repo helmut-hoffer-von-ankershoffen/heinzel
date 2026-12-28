@@ -9,6 +9,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_done",
+    "heinzel.modules.heinzel._turn_now",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_words",
 ]
@@ -25,6 +27,8 @@ from heinzel.kernel import Emit, Kernel, exposed
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
+from heinzel.modules.heinzel._turn_done import UNNAMED
+from heinzel.modules.heinzel._turn_now import SAY
 from heinzel.modules.heinzel._turn_stop import stop_wanted
 from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.spec._model import BaseModel
@@ -39,16 +43,35 @@ _WORDS: Mapping[str, str] = {
     "conversation:summary": "Sum up the older conversation",
     "connected_read": "Read an approved source",
     "connected_read_set": "Read the approved sources",
+    "date:count": "Count the days",
+    "file:find": "Look for words in your files",
+    "file:make": "Make or change a file",
+    "file:read": "Read a file you gave it",
+    "heinzel:change": "Change a Heinzel",
+    "heinzel:list": "Look who is there",
+    "heinzel:make": "Make new Heinzels",
     "heinzel:propose": "Suggest a new Heinzel",
+    "heinzel:read": "Look at one Heinzel",
+    "hz:helper": "Ask a sub-Heinzel",
+    "hz:tool-search": "Look for a tool",
     "job:change": "Change one of its jobs",
     "job:list": "Look at its jobs",
     "job:tell": "Send you a notice",
+    "message:list": "Read what the Heinzels wrote to each other",
+    "message:send": "Write to another Heinzel",
     "mcp:external-call": "Use a tool of an MCP server",
     "mcp:external-schema": "Read how a tool works",
     "mcp:external-servers": "Look at your MCP servers",
     "mcp:external-tools": "Look for a tool",
+    "order:again": "hz asked once more to have it done",
+    "note:delete": "Delete a note",
+    "note:read": "Read a note",
+    "note:search": "Look through the notes",
+    "note:write": "Write a note",
+    "mood:set": "Say how it is",
     "notification:propose": "Suggest a notice",
     "notification:send": "Send a notice",
+    "picture:change": "Work on a picture",
     "playbook:list": "Look through the playbooks",
     "playbook:preview": "Read a playbook",
     "playbook:propose": "Suggest a playbook",
@@ -56,23 +79,46 @@ _WORDS: Mapping[str, str] = {
     "profile:propose": "Suggest a name and look",
     "schedule:current": "Read this Heinzel's schedule",
     "schedule:propose": "Suggest a schedule",
+    "think:change": "Change how hard it thinks",
+    "processes": "Look at its commands",
     "role:change": "Change what it is there for",
+    "run": "Run commands on this Mac",
     "skill:propose-draft": "Suggest a skill",
     "source:current": "Read this Heinzel's source",
     "source:propose": "Suggest a source",
     "source-set:current": "Read this Heinzel's sources",
     "source-set:propose": "Suggest sources",
+    "tag:follow": "Follow a tag",
+    "tag:join": "Make two tags one",
+    "tag:list": "Look at the tags",
+    "todo": "See to its checklist",
+    "wake:me": "See to its own schedule",
+    "transcript:read": "Read what was said there",
+    "transcript:search": "Look up what was said",
+    "transcript:timeline": "Look back on its life",
+    "web:fetch": "Read a page in the web",
+    "widget": "Make or change a widget",
+    "web:read": "Open a page it found",
+    "web:search": "Search the web",
     "unavailable": "Ask for a tool that is not there",
 }
 """The turn's own tools, which are no operations of a module."""
+_FETCH = "web:fetch"
 _UNKNOWN = "Use a tool hz does not know"
 """An operation whose plugin is gone, or a name somebody made up: its words are never shown."""
 _LONGEST = 120
 """A title is one line, whatever a plugin calls its operation."""
 
 
-def own_step(name: str) -> str:
-    """The name a call of one of the turn's own tools goes by; the model may ask for one that is not there."""
+def own_step(name: str, arguments: Mapping[str, object] | None = None) -> str:
+    """The name a call of one of the turn's own tools goes by; the model may ask for one that is not there.
+
+    For an address it is the line itself, with the site that is read.
+    """
+    if name.replace("_", ":", 1) == _FETCH and arguments:
+        from heinzel.modules.heinzel._web_fetch import reading_line  # noqa: PLC0415 - only a turn that opens one
+
+        return f"{SAY}{reading_line(arguments.get('address'))}"
     return next((known for known in (name, name.replace("_", ":", 1)) if known in _WORDS), "unavailable")
 
 
@@ -106,7 +152,7 @@ class Titles:
 
     def __call__(self, name: str) -> str:
         """The words for the activity name `name`: hz's own or an operation's title, never the name itself."""
-        words = _WORDS.get(name) or self._summaries().get(name)
+        words = name.removeprefix(SAY) if name.startswith(SAY) else _WORDS.get(name) or self._summaries().get(name)
         if words is None:
             words = _WORDS["mcp:external-call"] if name.startswith("mcp:") else _UNKNOWN
         return words if len(words) <= _LONGEST else words[: _LONGEST - 1].rstrip() + "…"
@@ -160,6 +206,13 @@ def turn_steps(events: Iterable[SessionEvent], turn: str, titles: Titles, *, run
                     "seconds": max(0.0, (event.ts - begun.at).total_seconds()),
                 }
             )
+        if isinstance(about := event.data.get("about"), str) and status == "completed" and name not in UNNAMED:
+            # What was searched for, or which server's tool hz offered and the Heinzel used (ADR 0215).
+            if name == _FETCH:
+                found[call] = begun.model_copy(update={"title": f"Reading {about}"[:_LONGEST]})
+                continue
+            before = "Looked for a tool" if name == "hz:tool-search" else begun.title.partition(": ")[0]
+            begun = begun.model_copy(update={"title": f"{before}: {about}"[:_LONGEST]})
         found[call] = begun
     return list(found.values())
 

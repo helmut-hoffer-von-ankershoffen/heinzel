@@ -30,18 +30,26 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** That somebody signed in within the last half minute, to which vendor and as whom; else null. */
-export function useSignedIn(): string | null {
+function useLast(saidFor: number): Done | null {
   const done = useSyncExternalStore(subscribe, () => last);
   const [now, setNow] = useState(() => Date.now());
-  const left = done ? done.at + SAID_FOR - now : 0;
+  const left = done ? done.at + saidFor - now : 0;
   useEffect(() => {
     if (!done) return;
     setNow(Date.now());
-    const id = window.setTimeout(() => setNow(Date.now()), Math.max(0, done.at + SAID_FOR - Date.now()) + 50);
+    const id = window.setTimeout(() => setNow(Date.now()), Math.max(0, done.at + saidFor - Date.now()) + 50);
     return () => window.clearTimeout(id);
-  }, [done]);
-  if (!done || left <= 0) return null;
+  }, [done, saidFor]);
+  return done && left > 0 ? done : null;
+}
+
+/** Only the name for people of what somebody signed in to a moment ago; else null. */
+export const useSignedInTo = (saidFor = SAID_FOR): string | null => useLast(saidFor)?.title ?? null;
+
+/** That somebody signed in within the last half minute, to which vendor and as whom, as a sentence; else null. */
+export function useSignedIn(): string | null {
+  const done = useLast(SAID_FOR);
+  if (!done) return null;
   const { title, account } = done;
   return account ? t("signIn.doneAs", { title, account }) : t("signIn.done", { title });
 }

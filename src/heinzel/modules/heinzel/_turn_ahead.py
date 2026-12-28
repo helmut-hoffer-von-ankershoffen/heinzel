@@ -48,12 +48,6 @@ ASKED: Final = threading.Event()
 """A turn has begun in this process: from then on it does by itself what a rehearsal would do for it."""
 
 
-def turn_begins() -> float:
-    """Somebody asks something now: nothing is rehearsed any more. Returns the moment, by the monotonic clock."""
-    ASKED.set()
-    return time.monotonic()
-
-
 def load_engine() -> None:
     """Import what every answer of a chat runs on; whoever comes second waits for the rest of it only."""
     with _loading:
@@ -65,6 +59,17 @@ def load_engine() -> None:
             _interactive_turn,  # pyright: ignore[reportUnusedImport]
             _reply_stream,  # pyright: ignore[reportUnusedImport]
         )
+
+
+def turn_begins() -> float:
+    """Somebody asks something now: nothing is rehearsed any more, and what an answer runs on is there.
+
+    Returns the moment it began, by the monotonic clock.
+    """
+    ASKED.set()
+    began = time.monotonic()
+    load_engine()
+    return began
 
 
 def _load(chat: Answers, session: str | None) -> bool:

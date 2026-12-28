@@ -19,7 +19,7 @@ DOCS = Path(__file__).resolve().parents[2] / "docs"
 
 
 @pytest.fixture(scope="module")
-def built_ins() -> Kernel:
+def built_ins(tmp_path_factory) -> Kernel:
     # A module-scoped fixture is built before the per-test `hz_isolation`, so it would read the developer's HZ_*
     # variables (a disabled module, a log level) and list other operations than the committed references: scrub them.
     with pytest.MonkeyPatch.context() as env:
@@ -28,6 +28,9 @@ def built_ins() -> Kernel:
         config = Config.empty()
         kernel = Kernel(config.settings(Settings, "hz"), discover(plugins=False)[0], config=config)
         bind_served_tools(kernel)
+        # The first list of the tools reads the skills as the person, whose identity is a file: not outside a test.
+        env.setenv("HZ_STATE_DIR", str(tmp_path_factory.mktemp("state")))
+        served_mcp_tools(kernel)
     return kernel
 
 

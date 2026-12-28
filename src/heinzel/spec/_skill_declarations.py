@@ -226,6 +226,17 @@ class Skills:
         raise NotImplementedError
 
 
+class SkillFolders:
+    """The folders of skills a person keeps elsewhere in hz, which count as their own (ADR 0237).
+
+    Whoever keeps them says which are ready: one that waits for the person's yes is not among them.
+    """
+
+    def ready(self) -> list[Path]:
+        """The folder of each skill of whoever is signed in."""
+        raise NotImplementedError
+
+
 def name_problem(name: str) -> str | None:
     """Why `name` can't name a skill, or None."""
     if not re.fullmatch(SKILL_NAME, name) or len(name) > MAX_NAME:

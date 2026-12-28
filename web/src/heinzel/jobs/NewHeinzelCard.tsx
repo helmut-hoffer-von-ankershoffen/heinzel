@@ -19,11 +19,12 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
+import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
 import { AfterReading } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
 import { useNoticePlace, useUsage } from "./thisHz";
-import type { NewHeinzel, Source } from "./types";
+import type { HeinzelAsk, NewHeinzel, Source } from "./types";
 import { createdWords, timeWords } from "./when";
 import { seen } from "./words";
 
@@ -47,6 +48,7 @@ export function NewHeinzelCard({
   problem,
   unable,
   afterReading = false,
+  heard,
   onAnswer,
 }: {
   heinzel: NewHeinzel;
@@ -59,6 +61,8 @@ export function NewHeinzelCard({
   unable?: string | null;
   /** The Heinzel that suggests it had read private data before. */
   afterReading?: boolean;
+  /** Where the words came from that it had read. */
+  heard?: HeinzelAsk["heard"];
   onAnswer: (yes: boolean) => void;
 }) {
   const title = useId();
@@ -71,7 +75,7 @@ export function NewHeinzelCard({
   // Said only when the person spoke of it; else hz chooses by what the job needs.
   const thinking = [...new Set(jobs.map((job) => job.thinking))].filter((one) => !!one);
   return (
-    <section aria-labelledby={title} className={`${FRAME} border-warn`}>
+    <section data-asks-you="" aria-labelledby={title} className={`${FRAME} border-warn`}>
       <Portrait heinzel={heinzel}>
         <p className="text-xs text-muted-foreground">{t("jobs.new.kind")}</p>
         <h3 id={title} className="text-lg font-semibold [overflow-wrap:anywhere]">
@@ -79,7 +83,7 @@ export function NewHeinzelCard({
         </h3>
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
       </Portrait>
-      {afterReading && <AfterReading />}
+      {afterReading && <AfterReading heard={heard} />}
       {/* Never folded: the yes covers these words, and a notification carries the title. */}
       {jobs.map((job) => (
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">
@@ -107,6 +111,7 @@ export function NewHeinzelCard({
         {access.may.length === 0 && <Fact icon={ShieldCheck}>{t("jobs.new.noAccess")}</Fact>}
         <MayFacts may={access.may} home={home} sources={sources} />
         <ReadsFact access={access} />
+        <BetweenFact access={access} />
         {unable ? (
           <Fact icon={TriangleAlert}>{t("jobs.new.problem", { problem: unable })}</Fact>
         ) : (
@@ -132,7 +137,7 @@ export function NewHeinzelCard({
 export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; heinzel: NewHeinzel }) {
   const jobs = useHeinzelJobs(sessionId).data;
   return (
-    <div className={`${FRAME} border-border`}>
+    <div data-outcome="" className={`${FRAME} border-border`}>
       <Portrait heinzel={heinzel}>
         <p className="text-lg font-semibold [overflow-wrap:anywhere]">{heinzel.name}</p>
         <p role="status" className="[overflow-wrap:anywhere]">

@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { forgetInside } from "@/chat/inside/place";
 import { pendingSettings } from "@/layout/pendingSettings";
 import { resetSignedIn } from "@/layout/signedIn";
 import { noteSignIn } from "@/lib/keptDrafts";
@@ -26,6 +27,7 @@ afterEach(() => {
   delete (window as Window & { heinzelDesktop?: object }).heinzelDesktop;
   noteSignIn(true); // the page signed out in one test is not signed out in the next
   resetOperationRun();
+  forgetInside(); // an open side panel of a chat stays from one chat to the next
   resetSignedIn(); // "Signed in to ..." stays for half a minute
   pendingSettings.reset(); // the settings that wait for a restart, kept across the Settings dialog
   splash.reset(); // the page's splash store, which the query cache, the theme and a restart report to

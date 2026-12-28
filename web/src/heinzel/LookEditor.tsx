@@ -1,21 +1,43 @@
-// The look editor of a Heinzel (canvas boards 17b and Profile): the whole figure with a radio over each part, and the
-// list "Everything you can change" with the choices of the chosen part. Meet your first Heinzelmännchen and the
-// Heinzel's page share it, so there is one look editor, not two.
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useId } from "react";
+// The look editor of a Heinzel: the figure, whose hat, beard, shirt and trousers are pressed to change them, and below it
+// the choices of the part that was pressed, with the parts too small to press there or not to be seen. Meet your first
+// Heinzelmännchen and the Heinzel's page share it, so there is one look editor, not two.
+import { type KeyboardEvent, type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
-import { ACCESSORIES, AGES, BEARDS, BUILDS, HATS, headTop, SHIRTS, viewBox } from "@/components/heinzel";
+import type { HeinzelState } from "@/components/heinzel";
+import {
+  ACCESSORIES,
+  AGES,
+  BEARDS,
+  BUILDS,
+  bornBeard,
+  CLOTHES,
+  HAIR_STYLES,
+  HAIRS,
+  HAT_KINDS,
+  HATS,
+  headTop,
+  PATTERNS,
+  SHIRTS,
+  viewBox,
+} from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
-import { AGE_LABEL, BEARD_LABEL, BUILD_LABEL, Swatches } from "@/heinzel/NewHeinzelDraft";
+import { AGE_LABEL, BEARD_LABEL, BUILD_LABEL, Swatches } from "@/heinzel/lookChoices";
 import type { Look } from "@/heinzel/surprise";
 import { type MessageKey, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-export const PARTS = ["hat", "age", "beard", "shirt", "build", "accessories"] as const;
+export const PARTS = ["hat", "hair", "beard", "shirt", "trousers", "boots", "build", "age", "accessories"] as const;
 export type PartId = (typeof PARTS)[number];
 
-/** Where each part sits on the full figure, as canvas y ranges (the drawing is one canvas, no new art). */
-function areas(look: Look): Record<PartId, { top: number; height: number }> {
+/** The parts one can press on the figure itself. */
+const ON_FIGURE = ["hat", "beard", "shirt", "trousers"] as const;
+
+/**
+ * Where each of them sits, as canvas y ranges (the drawing is one canvas, no new art). Together they are the whole
+ * figure, and each is at least 160 high: 45 px for a finger where the drawing is 144 px wide.
+ */
+function areas(look: Look): Record<(typeof ON_FIGURE)[number], { top: number; height: number }> {
   const top = Number(viewBox(look.age, "full", look.accessories ?? []).split(" ")[1]);
   const high = 860 - top;
   const range = (from: number, to: number) => ({
@@ -23,113 +45,94 @@ function areas(look: Look): Record<PartId, { top: number; height: number }> {
     height: ((to - from) / high) * 100,
   });
   return {
-    hat: range(Math.min(headTop(look.age), 180), 270),
-    age: range(270, 390),
-    beard: range(390, 510),
-    shirt: range(510, 660),
-    build: range(660, 750),
-    accessories: range(750, 860),
+    hat: range(Math.min(headTop(look.age), 100), 325),
+    beard: range(325, 500),
+    shirt: range(500, 690),
+    trousers: range(690, 860),
   };
 }
 
 const partLabel = (part: PartId) => t(`meet.part.${part}` as MessageKey);
 
-function summary(part: PartId, look: Look): string {
-  switch (part) {
-    case "hat":
-      return look.hat ? t(`personal.colour.${look.hat}` as MessageKey) : t("personal.themeDefault");
-    case "age":
-      return t(AGE_LABEL[look.age]);
-    case "beard":
-      return look.beard ? t(BEARD_LABEL[look.beard]) : t("personal.ageDefault");
-    case "shirt":
-      return look.shirt
-        ? t(`personal.colour.${look.shirt === "red-brown" ? "redBrown" : look.shirt}` as MessageKey)
-        : t("personal.themeDefault");
-    case "build":
-      return t(BUILD_LABEL[look.build]);
-    case "accessories":
-      return (look.accessories ?? []).length
-        ? (look.accessories ?? []).map((item) => t(`personal.accessory.${item}`)).join(", ")
-        : t("personal.beard.none");
-  }
-}
-
-/** One part of the figure or the list as a radio: which part to change is one choice (design/README.md, Choices). */
-function PartRadio({
-  id,
-  checked,
-  label,
-  onPick,
-  style,
-  className,
-  children,
-}: {
-  id: PartId;
-  checked: boolean;
-  label?: string;
-  onPick: (id: PartId) => void;
-  style?: CSSProperties;
-  className: string;
-  children?: ReactNode;
-}) {
-  return (
-    // The shared button as a radio, as the Heinzel cards are: the figure's parts hold no radio input.
-    <Button
-      type="button"
-      variant="ghost"
-      role="radio"
-      aria-checked={checked}
-      tabIndex={checked ? 0 : -1}
-      aria-label={label}
-      title={label ? partLabel(id) : undefined}
-      onClick={() => onPick(id)}
-      style={style}
-      className={cn("h-auto font-normal", className)}
-    >
-      {children}
-    </Button>
-  );
-}
+const HAT_KIND_LABEL = Object.fromEntries(HAT_KINDS.map((one) => [one, `personal.hatKind.${one}`])) as Record<
+  (typeof HAT_KINDS)[number],
+  MessageKey
+>;
+const HAIR_STYLE_LABEL = Object.fromEntries(HAIR_STYLES.map((one) => [one, `personal.hairStyle.${one}`])) as Record<
+  (typeof HAIR_STYLES)[number],
+  MessageKey
+>;
+const PATTERN_LABEL = Object.fromEntries(PATTERNS.map((one) => [one, `personal.pattern.${one}`])) as Record<
+  (typeof PATTERNS)[number],
+  MessageKey
+>;
+const HAIR_NAMES = Object.keys(HAIRS) as (keyof typeof HAIRS)[];
+const HAIR_LABEL = Object.fromEntries(HAIR_NAMES.map((one) => [one, `personal.hair.${one}`])) as Record<
+  keyof typeof HAIRS,
+  MessageKey
+>;
 
 const NEXT_KEYS: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
 
 /**
- * The radio pattern for a group of parts: one tab stop (the chosen part), arrow keys move the choice and the focus,
- * Home and End go to the first and the last part.
+ * One choice of a part, as radios: one tab stop (the chosen part, else the first), arrow keys move the choice and the
+ * focus, Home and End go to the first and the last.
  */
-function onPartKey(event: KeyboardEvent<HTMLDivElement>, part: PartId, setPart: (id: PartId) => void) {
-  const at = PARTS.indexOf(part);
-  const step = NEXT_KEYS[event.key];
-  let next: number;
-  if (step !== undefined) next = (at + step + PARTS.length) % PARTS.length;
-  else if (event.key === "Home") next = 0;
-  else if (event.key === "End") next = PARTS.length - 1;
-  else return;
-  const target = PARTS[next];
-  if (target === undefined) return;
-  event.preventDefault();
-  setPart(target);
-  event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+function PartRadios({
+  parts,
+  part,
+  label,
+  onPart,
+  className,
+  children,
+}: {
+  parts: readonly PartId[];
+  part: PartId;
+  label: string;
+  onPart: (part: PartId) => void;
+  className: string;
+  children: (id: PartId, props: { role: "radio"; "aria-checked": boolean; tabIndex: number }) => ReactNode;
+}) {
+  const at = parts.indexOf(part);
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = NEXT_KEYS[event.key];
+    let next: number;
+    if (step !== undefined) next = (Math.max(at, 0) + step + parts.length) % parts.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = parts.length - 1;
+    else return;
+    const target = parts[next];
+    if (target === undefined) return;
+    event.preventDefault();
+    onPart(target);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+  };
+  return (
+    <div role="radiogroup" aria-label={label} className={className} onKeyDown={onKey}>
+      {parts.map((id, index) =>
+        children(id, { role: "radio", "aria-checked": part === id, tabIndex: index === Math.max(at, 0) ? 0 : -1 }),
+      )}
+    </div>
+  );
 }
 
+const CHOICE =
+  "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm has-checked:border-primary has-checked:bg-primary/10";
+
+/** What the chosen part can be. */
 function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (look: Look) => void }) {
   const name = useId();
   const radios = <Item extends string>(
     items: readonly Item[],
     labels: Record<Item, MessageKey>,
     value: Item | null,
-    set: (item: Item | null) => void,
-    extra?: ReactNode,
+    set: (item: Item) => void,
+    what = partLabel(part),
   ) => (
-    <div role="radiogroup" aria-label={partLabel(part)} className="flex flex-wrap gap-2">
-      {extra}
+    <div role="radiogroup" aria-label={what} className="flex flex-wrap gap-2">
       {items.map((item) => (
-        <label
-          key={item}
-          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm has-checked:border-primary has-checked:bg-primary/10"
-        >
-          <input type="radio" name={`${name}-${part}`} checked={value === item} onChange={() => set(item)} />
+        <label key={item} className={CHOICE}>
+          <input type="radio" name={`${name}-${what}`} checked={value === item} onChange={() => set(item)} />
           {t(labels[item])}
         </label>
       ))}
@@ -138,37 +141,80 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
   switch (part) {
     case "hat":
       return (
+        <div className="flex flex-col gap-3">
+          {radios(
+            HAT_KINDS,
+            HAT_KIND_LABEL,
+            look.hat_kind ?? "pointed",
+            (hat_kind) => onLook({ ...look, hat_kind }),
+            t("personal.hatKind"),
+          )}
+          <Swatches
+            label={partLabel(part)}
+            palette={HATS}
+            value={look.hat ?? null}
+            onChange={(hat) => onLook({ ...look, hat })}
+          />
+        </div>
+      );
+    case "hair":
+      return (
+        <div className="flex flex-col gap-3">
+          {radios(
+            HAIR_STYLES,
+            HAIR_STYLE_LABEL,
+            look.hair_style ?? "short",
+            (hair_style) => onLook({ ...look, hair_style }),
+            t("personal.hairStyle"),
+          )}
+          {radios(HAIR_NAMES, HAIR_LABEL, look.hair ?? null, (hair) => onLook({ ...look, hair }), t("personal.hair"))}
+        </div>
+      );
+    case "trousers":
+    case "boots":
+      return (
         <Swatches
           label={partLabel(part)}
-          palette={HATS}
-          value={look.hat ?? null}
-          onChange={(hat) => onLook({ ...look, hat })}
+          palette={CLOTHES}
+          value={look[part] ?? null}
+          unchosen="personal.usual"
+          onChange={(chosen) => onLook({ ...look, [part]: chosen })}
         />
       );
     case "shirt":
       return (
-        <Swatches
-          label={partLabel(part)}
-          palette={SHIRTS}
-          value={look.shirt ?? null}
-          onChange={(shirt) => onLook({ ...look, shirt })}
-        />
+        <div className="flex flex-col gap-3">
+          <Swatches
+            label={partLabel(part)}
+            palette={SHIRTS}
+            value={look.shirt ?? null}
+            onChange={(shirt) => onLook({ ...look, shirt })}
+          />
+          {radios(
+            PATTERNS,
+            PATTERN_LABEL,
+            look.pattern ?? "plain",
+            (pattern) => onLook({ ...look, pattern }),
+            t("personal.pattern"),
+          )}
+        </div>
       );
     case "age":
-      return radios(AGES, AGE_LABEL, look.age, (age) => age && onLook({ ...look, age }));
+      return radios(AGES, AGE_LABEL, look.age, (age) => onLook({ ...look, age }));
     case "build":
-      return radios(BUILDS, BUILD_LABEL, look.build, (build) => build && onLook({ ...look, build }));
+      return radios(BUILDS, BUILD_LABEL, look.build, (build) => onLook({ ...look, build }));
     case "beard":
-      return radios(BEARDS, BEARD_LABEL, look.beard ?? null, (beard) => onLook({ ...look, beard }));
+      return look.age === "baby" ? (
+        <p className="flex min-h-11 items-center text-sm">{t("meet.babyBeard")}</p>
+      ) : (
+        radios(BEARDS, BEARD_LABEL, look.beard ?? bornBeard(look.age), (beard) => onLook({ ...look, beard }))
+      );
     case "accessories":
       return (
         <fieldset className="flex flex-wrap gap-2">
           <legend className="sr-only">{partLabel(part)}</legend>
           {ACCESSORIES.map((accessory) => (
-            <label
-              key={accessory}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm has-checked:border-primary has-checked:bg-primary/10"
-            >
+            <label key={accessory} className={CHOICE}>
               <input
                 type="checkbox"
                 checked={(look.accessories ?? []).includes(accessory)}
@@ -189,60 +235,89 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
   }
 }
 
-/** The whole figure, each part a radio over its place in the drawing. */
+/** The whole figure, as wide as `className` says and as high as this look is. */
+export function Figure({
+  name,
+  look,
+  state,
+  className,
+  children,
+}: {
+  /** Whose it is, for a reader; without it the picture is decoration. */
+  name?: string;
+  look: Look;
+  state?: HeinzelState;
+  className: string;
+  children?: ReactNode;
+}) {
+  const [, , wide, high] = viewBox(look.age, "full", look.accessories ?? []).split(" ");
+  return (
+    <span
+      className={cn("relative block shrink-0 [&&_svg]:size-full", className)}
+      style={{ aspectRatio: `${wide} / ${high}` }}
+    >
+      <HeinzelAvatar
+        label={name && t("meet.figure", { name })}
+        {...appearanceLook(look)}
+        state={state}
+        className="size-full"
+      />
+      {children}
+    </span>
+  );
+}
+
+/** The whole figure; its hat, beard, shirt and trousers are pressed to change them. */
 export function LookFigure({
   name,
   look,
   part,
   onPart,
+  state,
 }: {
   name: string;
   look: Look;
+  /** The part whose choices stand below. */
   part: PartId;
   onPart: (part: PartId) => void;
+  state?: HeinzelState;
 }) {
   const place = areas(look);
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div
-        className="relative w-44 shrink-0"
-        style={{
-          aspectRatio: viewBox(look.age, "full", look.accessories ?? [])
-            .split(" ")
-            .slice(2)
-            .join(" / "),
-        }}
+    <Figure name={name} look={look} state={state} className="w-36">
+      <PartRadios
+        parts={ON_FIGURE}
+        part={part}
+        label={t("meet.figureParts")}
+        onPart={onPart}
+        className="absolute inset-0"
       >
-        <HeinzelAvatar label={t("meet.figure", { name })} {...appearanceLook(look)} className="h-full w-full" />
-        {/* The part to change is one choice: the figure's parts are its radios, as the list below is. */}
-        <div
-          role="radiogroup"
-          aria-label={t("meet.figureParts")}
-          className="absolute inset-0"
-          onKeyDown={(event) => onPartKey(event, part, onPart)}
-        >
-          {PARTS.map((id) => (
-            <PartRadio
-              key={id}
-              id={id}
-              checked={part === id}
-              label={t("meet.change", { part: partLabel(id).toLowerCase() })}
-              onPick={onPart}
-              style={{ top: `${place[id].top}%`, height: `${place[id].height}%` }}
-              className={cn(
-                "absolute inset-x-0 rounded-md focus-visible:outline-2 focus-visible:outline-primary",
-                part === id ? "bg-primary/10 ring-2 ring-primary/60" : "hover:bg-primary/5",
-              )}
-            />
-          ))}
-        </div>
-      </div>
-      <p className="max-w-44 text-center text-xs text-muted-foreground">{t("meet.figureHelp")}</p>
-    </div>
+        {(id, radio) => (
+          // The shared button as a radio: the figure's parts hold no radio input.
+          <Button
+            key={id}
+            {...radio}
+            type="button"
+            variant="ghost"
+            aria-label={t("meet.change", { part: partLabel(id).toLowerCase() })}
+            title={t("meet.change", { part: partLabel(id).toLowerCase() })}
+            onClick={() => onPart(id)}
+            style={{
+              top: `${place[id as keyof typeof place].top}%`,
+              height: `${place[id as keyof typeof place].height}%`,
+            }}
+            className={cn(
+              "absolute inset-x-0 h-auto rounded-xl hover:bg-primary/10",
+              part === id && "bg-primary/10 ring-2 ring-primary/60",
+            )}
+          />
+        )}
+      </PartRadios>
+    </Figure>
   );
 }
 
-/** "Everything you can change": one radio per part with its current choice, then the choices of the chosen part. */
+/** Which part to change, and what it can be. */
 export function LookParts({
   look,
   part,
@@ -254,35 +329,32 @@ export function LookParts({
   onPart: (part: PartId) => void;
   onLook: (look: Look) => void;
 }) {
-  const group = useId();
   return (
-    <section aria-labelledby={`${group}-parts`} className="flex flex-col gap-2">
-      <h3 id={`${group}-parts`} className="text-sm font-medium">
-        {t("meet.parts")}
-      </h3>
-      <div
-        role="radiogroup"
-        aria-labelledby={`${group}-parts`}
-        className="flex flex-col gap-1"
-        onKeyDown={(event) => onPartKey(event, part, onPart)}
+    <div className="flex min-w-0 flex-col gap-3">
+      <PartRadios
+        parts={PARTS}
+        part={part}
+        label={t("meet.parts")}
+        onPart={onPart}
+        className="flex flex-wrap gap-x-1 border-b border-border"
       >
-        {PARTS.map((id) => (
-          <PartRadio
+        {(id, radio) => (
+          <Button
             key={id}
-            id={id}
-            checked={part === id}
-            onPick={onPart}
+            {...radio}
+            type="button"
+            variant="ghost"
+            onClick={() => onPart(id)}
             className={cn(
-              "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border px-3 text-sm",
-              part === id ? "border-primary bg-primary/10" : "border-border",
+              "h-11 rounded-b-none border-b-2 border-transparent px-2 font-normal sm:px-3",
+              part === id && "border-primary font-medium",
             )}
           >
-            <span>{partLabel(id)}</span>
-            <span className="text-muted-foreground">{summary(id, look)}</span>
-          </PartRadio>
-        ))}
-      </div>
+            {partLabel(id)}
+          </Button>
+        )}
+      </PartRadios>
       <Choices part={part} look={look} onLook={onLook} />
-    </section>
+    </div>
   );
 }

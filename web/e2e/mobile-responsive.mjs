@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import ts from "typescript";
-import { openDetails } from "./chat-ready.mjs";
+import { backToPage, openDetails, toChat, toPage } from "./chat-ready.mjs";
 import { contributePanel } from "./contributed-panel.mjs";
 import { dismissFooterPanes } from "./dismiss-panes.mjs";
 import { fetchOnce, ONE_CONNECTION } from "./fetch-once.mjs";
@@ -260,30 +260,6 @@ async function assertShownAtRest(page, locator, name) {
   assert.fail(`${name}: not all in view after the app scrolled to it ${JSON.stringify(box)}`);
 }
 
-/**
- * Focus the composer and send a resize in the middle of the app's next smooth scroll: the app then brings the field
- * alone into view, which drops the rest of that scroll. Filling the composer did the same on slow hosted Linux.
- * With `keyboard` the visual viewport really shrinks at that moment, too.
- */
-async function interruptNextScroll(page, { keyboard }) {
-  await installVisualKeyboard(page);
-  await page.waitForFunction(() => document.querySelector(".workspace-scroll").scrollTop === 0);
-  await page.evaluate((keyboard) => {
-    window.__scrollInterruptedAt = undefined;
-    const scroller = document.querySelector(".workspace-scroll");
-    const focus = () => {
-      const composer = document.querySelector('[aria-label="Chat"] textarea');
-      if (!composer || scroller.scrollTop < 1) return;
-      scroller.removeEventListener("scroll", focus);
-      window.__scrollInterruptedAt = scroller.scrollTop;
-      composer.focus({ preventScroll: true });
-      if (keyboard) window.__openVisualKeyboard();
-      else window.dispatchEvent(new Event("resize"));
-    };
-    scroller.addEventListener("scroll", focus);
-  }, keyboard);
-}
-
 /** Shrink only the visual viewport, as Safari's on-screen keyboard does. */
 async function installVisualKeyboard(page) {
   await page.evaluate(() => {
@@ -394,6 +370,8 @@ async function showPage(page) {
   // observing its panes; then wait for the safe-area/layout update to settle before sending a real touch tap.
   await page.mouse.move(3, 3);
   await dismissFooterPanes(page);
+  // The chat of a phone stands alone: its own way back brings the page and the tabs.
+  if (await backToPage(page).isVisible()) await backToPage(page).tap();
   const tab = page.getByRole("tab", { name: "Page", exact: true });
   if (!(await tab.isVisible())) return;
   await page.evaluate(() => {
@@ -448,12 +426,26 @@ function updatePreview(latest) {
   return `event: result\ndata: ${JSON.stringify({ data })}\n\n`;
 }
 
+/**
+ * The footer has stood the same for a second. While a page loads, its items come one by one, and one that stood in the
+ * bar moves to More: its open pane closes with that, so a tap before then opens a pane that is gone when it is measured.
+ */
+async function footerRests(page) {
+  await page.waitForFunction(() => {
+    const parts = [...document.querySelectorAll("[data-footer-part]")];
+    const stands = parts.map((part) => `${part.dataset.footerPart}:${part.dataset.footerHidden ?? "bar"}`).join(" ");
+    if (stands !== window.__footerStands) {
+      window.__footerStands = stands;
+      window.__footerSince = performance.now();
+    }
+    return stands !== "" && !stands.includes(":measuring") && performance.now() - window.__footerSince >= 1000;
+  });
+}
+
 async function footerPane(page, id, label, ready) {
   if (ready) {
     await ready;
-    await page.waitForFunction(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
-    );
+    await footerRests(page);
   }
   const pane = await openFooterPane(page, id, label, "tap");
   await assertOneActionRow(pane, `${id} pane`);
@@ -1310,12 +1302,21 @@ try {
         `${spec.name}: panel bottom is covered by footer ${JSON.stringify({ end, footer: footerAfter.y, settled })}`,
       );
     }
-    await page.getByRole("tab", { name: "Chat", exact: true }).click();
-    assert.ok(await topbar.isVisible(), `${spec.name}: header hidden with Chat selected`);
-    const chatFooter = await footerPane(page, "@version", /^v/);
-    await assertContained(page, chatFooter, `${spec.name}: footer in chat`);
-    await dismissFooterPanes(page);
+    await toChat(page);
+    if (await backToPage(page).isVisible()) {
+      // One bar above the chat and its field below, nothing else: the page's header and footer are one press away.
+      assert.equal(await topbar.isVisible(), false, `${spec.name}: a second header above the chat`);
+      assert.equal(await footer.isVisible(), false, `${spec.name}: a footer below the chat's field`);
+      await assertContained(page, backToPage(page), `${spec.name}: the way back to the page`);
+    } else {
+      assert.ok(await topbar.isVisible(), `${spec.name}: header hidden beside the chat`);
+      const chatFooter = await footerPane(page, "@version", /^v/);
+      await assertContained(page, chatFooter, `${spec.name}: footer in chat`);
+      await dismissFooterPanes(page);
+    }
     assert.equal(await heinzelComposer.inputValue(), "A draft to keep.");
+    await showPage(page);
+    assert.ok(await topbar.isVisible(), `${spec.name}: header gone after the chat`);
     await page
       .getByRole("tablist", { name: "Workspace panels" })
       .getByRole("tab", { name: "Terminal", exact: true })
@@ -1337,30 +1338,32 @@ try {
     await assertContained(page, terminalFooter, `${spec.name}: footer after full screen`);
     await dismissFooterPanes(page);
     await terminal.getByRole("button", { name: "Close the terminal", exact: true }).click();
-    await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
-    await showPage(page);
-    const openChat = page.getByRole("button", { name: "Chat with your Heinzelmännchen", exact: true });
+    // Below the page the chat is left, not closed: its way back brings the page.
+    const leaveChat = async () => {
+      if (!below) await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
+      await showPage(page);
+    };
+    await leaveChat();
+    // Below the page its tab shows it again; beside the page the header's button opens it.
+    const openChat = async () => {
+      if (below) await toChat(page);
+      else await page.getByRole("button", { name: "Chat with your Heinzelmännchen", exact: true }).click();
+    };
     if (below) {
-      await interruptNextScroll(page, { keyboard: true });
-      await openChat.click();
-      await page.waitForFunction(() => window.__scrollInterruptedAt !== undefined);
-      await assertShownAtRest(
-        page,
-        heinzelComposer,
-        `${spec.name}: composer after the keyboard opened during a scroll`,
-      );
+      // It has the whole screen at once and nothing scrolls to it, also when the keyboard or a resize comes right then.
+      await openChat();
+      await heinzelComposer.focus();
+      await openVisualKeyboard(page);
+      await assertShownAtRest(page, heinzelComposer, `${spec.name}: composer after the keyboard opened with the chat`);
       await closeVisualKeyboard(page);
-      await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
-      await showPage(page);
-      await interruptNextScroll(page, { keyboard: false });
-      await openChat.click();
-      await page.waitForFunction(() => window.__scrollInterruptedAt !== undefined);
+      await leaveChat();
+      await openChat();
+      await page.evaluate(() => window.dispatchEvent(new Event("resize")));
       const openedChat = page.getByRole("tabpanel", { name: "Chat" });
-      await assertShownAtRest(page, openedChat, `${spec.name}: chat after an interrupted scroll`);
-      await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
-      await showPage(page);
+      await assertShownAtRest(page, openedChat, `${spec.name}: chat after a resize as it opened`);
+      await leaveChat();
     }
-    await openChat.click();
+    await openChat();
     const composer = heinzelComposer;
     await composer.waitFor();
     await composer.fill("");
@@ -1399,6 +1402,7 @@ try {
     assert.ok(visualViewportAfterFocus, `${spec.name}: visualViewport API is required for this emulation check`);
     // Pin a footer pane through the safe-area change so its open state is deterministic while the Page tab is next.
     if (spec.name === "short-landscape") {
+      await showPage(page); // the chat stands alone, without the page's footer
       const versionTrigger = page.locator('[data-footer-content="@version"] button').first();
       if (!(await versionTrigger.isVisible())) await page.locator('[data-footer-content="@more"] button').click();
       await versionTrigger.tap();
@@ -1433,7 +1437,7 @@ try {
       `${spec.name}: notifications must respect device safe areas`,
     );
     await page.getByRole("button", { name: "Close notifications" }).click();
-    await page.getByRole("tab", { name: "Chat", exact: true }).click();
+    await toChat(page);
     await composer.scrollIntoViewIfNeeded();
     await composer.tap();
     await page.setViewportSize({ width: spec.width, height: Math.max(240, spec.height - 180) });
@@ -1486,16 +1490,17 @@ try {
     // The composer is one row that fits the phone: the message field and Send side by side.
     await assertContained(page, page.getByLabel(/^Message /), `${spec.name}: Heinzel composer`);
     await assertContained(page, page.getByRole("button", { name: "Send" }), `${spec.name}: Heinzel send`);
-    // The suggestion waits on the Heinzel's page, under Look and name; Use it applies it at once, with Undo.
+    // The suggestion waits on the Heinzel's page; Take it applies it at once, with Undo.
     await openDetails(page, { show: "page" });
-    const look = page.getByRole("region", { name: "Look and name" });
-    const useSuggestion = look.getByRole("button", { name: "Use it" });
+    const look = page.locator("main");
+    const useSuggestion = look.getByRole("button", { name: "Take it" });
     await assertContained(page, useSuggestion, `${spec.name}: suggested identity review`);
     await useSuggestion.click();
     await look.getByRole("button", { name: "Undo" }).waitFor();
-    await look.getByRole("radio", { name: /^Shirt/ }).click();
+    await look.getByRole("button", { name: /^Change .+ look$/ }).click();
+    await look.getByRole("radio", { name: "Shirt", exact: true }).click();
     await assertContained(page, look.getByRole("radiogroup", { name: "Shirt" }), `${spec.name}: shirt colour swatches`);
-    assert.equal(await look.getByLabel("Name", { exact: true }).inputValue(), "Mira");
+    await look.getByRole("heading", { level: 1, name: "Mira" }).waitFor();
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-suggested-identity.png`) });
     // A real visual viewport zoom exercises fixed panels independently of layout viewport size.
     await page.goto(`${url.split("#")[0]}?settings=hz${new URL(url).hash}`);
@@ -1671,13 +1676,11 @@ try {
     }
     await scrollPage.getByRole("button", { name: "Chat with your Heinzelmännchen" }).tap();
     await atPanel("chat");
-    assert.equal((await lastScroll()).behavior, "smooth", "chat header scrolls smoothly");
-    await workspaceScroll.evaluate((element) => {
-      element.scrollTop = 0;
-    });
-    await scrollPage.getByRole("button", { name: "Show chat" }).tap();
+    await toPage(scrollPage);
+    await atPage();
+    await scrollPage.getByRole("button", { name: "Chat with your Heinzelmännchen" }).tap();
     await atPanel("chat");
-    await scrollPage.getByRole("tab", { name: "Page", exact: true }).tap();
+    await backToPage(scrollPage).tap();
     await atPage();
     await openTerminal(scrollPage);
     await atPanel("terminal");
@@ -1702,12 +1705,17 @@ try {
     );
     assert.equal(await scrollPage.locator('[data-placement="below"]').getAttribute("data-active"), "chat");
     await scrollPage.emulateMedia({ reducedMotion: "reduce" });
+    await backToPage(scrollPage).tap();
+    await atPage();
+    assert.equal((await lastScroll()).behavior, "instant", "back from the chat jumps, without animation");
+    await openTerminal(scrollPage);
+    await atPanel("terminal");
+    assert.equal((await lastScroll()).behavior, "auto", "reduced motion also applies to panel navigation");
     await scrollPage.getByRole("tab", { name: "Page", exact: true }).tap();
     await atPage();
     assert.equal((await lastScroll()).behavior, "auto", "reduced motion avoids animation");
     await openTerminal(scrollPage);
     await atPanel("terminal");
-    assert.equal((await lastScroll()).behavior, "auto", "reduced motion also applies to panel navigation");
     await scrollPage.emulateMedia({ reducedMotion: "no-preference" });
     await scrollPage.evaluate(() => {
       window.workspaceTimers = { started: [], cleared: [] };

@@ -3,9 +3,8 @@ status: proposed
 date: 2026-11-14
 implementation: partial
 decision-makers: maintainer (decision), architect (shape)
-amended-by: 0202
+amended-by: 0202, 0203, 0227
 related: 0057, 0159
-amended-by: 0203
 ---
 
 # 0158: Intelligence level per Heinzel; Auto is routed by code

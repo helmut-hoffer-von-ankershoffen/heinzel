@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { expectAccessible, mockApi } from "@/test/render";
 import { HeinzelActions } from "./HeinzelActions";
 
@@ -81,11 +81,11 @@ describe("the approval card", () => {
     await expectAccessible(container);
   });
 
-  it("runs only on Do it, and says that it is done until the conversation goes on", async () => {
+  it("runs only on the press that names it, and says that it is done until the conversation goes on", async () => {
     const { calls } = api();
     const user = userEvent.setup();
     const { goOn } = show();
-    const press = await screen.findByRole("button", { name: "Do it" });
+    const press = await screen.findByRole("button", { name: "File the work item" });
     expect(sent(calls, "/confirm")).toEqual([]);
     await user.click(press);
     expect(await screen.findByRole("status")).toHaveTextContent(
@@ -94,16 +94,16 @@ describe("the approval card", () => {
     const [confirmed] = sent(calls, "/confirm");
     expect(new URL(confirmed?.url ?? "http://x").searchParams.get("session")).toBe(chat.id);
     expect(new URL(confirmed?.url ?? "http://x").searchParams.get("action")).toBe("a1");
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "File the work item" })).not.toBeInTheDocument());
     goOn();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("does nothing on Don’t, and says so", async () => {
+  it("does nothing on Not now, and says so", async () => {
     const { calls } = api({ status: "declined" });
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "Don’t" }));
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
       "All right, it did not file a work item in your tracker, in your name.",
     );
@@ -115,8 +115,83 @@ describe("the approval card", () => {
     api({ status: "failed", result: "Your tracker is closed." });
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "Do it" }));
+    await user.click(await screen.findByRole("button", { name: "File the work item" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("That did not work: Your tracker is closed.");
+  });
+
+  it("offers no Do it for a mail that nobody would get, and a way to say whom", async () => {
+    const mail = {
+      ...action,
+      does: "send a mail",
+      operation: "send_email",
+      values: [
+        { name: "Subject", value: "The trip", own: false },
+        { name: "To", value: "empty", own: true },
+      ],
+      arguments: { subject: "The trip", to: "" },
+    };
+    mockApi({ "/api/system/runner/chat/heinzel-actions": () => [{ ...chat, actions: [mail] }] });
+    const told = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <HeinzelActions sessionId={session} name="Pip" refresh="1" onTell={told} />
+      </QueryClientProvider>,
+    );
+    const card = await screen.findByRole("region", { name: "Pip wants to send a mail." });
+    expect(within(card).getByText("It has no address yet.")).toBeVisible();
+    expect(within(card).queryByText("To")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Do it" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Not now" })).toBeEnabled();
+    await userEvent.click(within(card).getByRole("button", { name: "Tell Pip whom" }));
+    expect(told.mock.calls).toEqual([["Send it to "]]);
+  });
+
+  it("marks what the Heinzel only assumed, and lets the person say how it is", async () => {
+    const event = {
+      ...action,
+      does: "use “create_event” of the connected server “home”",
+      module: "mcp:1",
+      tool: "mcp__home__create_event",
+      operation: "create_event",
+      values: [
+        { name: "Title", value: "Dentist", own: false },
+        { name: "Start", value: "2026-03-04T15:15", own: false },
+        { name: "End", value: "2026-03-04T16:00", own: false, guessed: true },
+        { name: "Location", value: "Lindenweg 4", own: false, guessed: true },
+      ],
+      arguments: { title: "Dentist", start: "2026-03-04T15:15", end: "2026-03-04T16:00", location: "Lindenweg 4" },
+    };
+    const said = vi.fn();
+    const told = vi.fn();
+    let shown: object = { ...chat, actions: [event] };
+    mockApi({
+      "/api/system/runner/chat/heinzel-actions": () => [shown],
+      "/api/system/runner/chat/confirm": () => {
+        shown = { ...chat, actions: [{ ...event, status: "done" }] };
+        return shown;
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <HeinzelActions sessionId={session} name="Pip" refresh="1" onTell={told} onSay={said} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    const card = await screen.findByRole("region", { name: "Pip wants to put an event in your calendar." });
+    expect(within(card).getByText("Through home")).toBeVisible();
+    const guesses = within(card).getAllByRole("button", { name: /^my guess/ });
+    expect(guesses.map((one) => one.getAttribute("aria-label"))).toEqual([
+      "my guess: When. Change it",
+      "my guess: Location. Change it",
+    ]);
+    await user.click(guesses[1] as HTMLElement);
+    expect(told.mock.calls).toEqual([["Location: "]]);
+    // The tool's own name is for somebody who looks closer.
+    const tool = within(card).getByText("It would use “create_event” of the connected server “home”.");
+    expect(tool.closest("details")).not.toHaveAttribute("open");
+    await user.click(within(card).getByRole("button", { name: "Put it in the calendar" }));
+    await user.click(await screen.findByRole("button", { name: "Ask Pip to undo it" }));
+    expect(said.mock.calls).toEqual([["Take that out of my calendar again, please: Dentist"]]);
   });
 
   it("shows the command itself when hz no longer knows what it would do", async () => {
@@ -147,4 +222,14 @@ it("shows nothing when nothing waits", async () => {
   const { container } = show();
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
   expect(container.querySelector("section")).toBeNull();
+});
+
+it("says which card nobody pressed for a week, and offers no press on it", async () => {
+  const gone = { ...action, status: "declined", result: "Nobody pressed it for a week, so it is gone.", lapsed: true };
+  mockApi({ "/api/system/runner/chat/heinzel-actions": () => [{ ...chat, actions: [gone] }] });
+  show("Pip");
+  expect(
+    await screen.findByText("Gone after a week without a press: file a work item in your tracker, in your name."),
+  ).toBeVisible();
+  expect(screen.queryByRole("button")).toBeNull();
 });

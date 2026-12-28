@@ -1,0 +1,171 @@
+---
+status: proposed
+date: 2026-12-26
+implementation: built
+decision-makers: owner (behaviour), architect (shape)
+amends: 0193, 0198
+amends-0193: a note keeps what its writer had read or heard before, and marks the turn that reads it
+amends-0198: what shall be remembered goes into a note and no longer into what a Heinzel is there for
+related: 0053, 0177, 0180, 0203, 0214, 0219
+---
+
+# 0218: Heinzels share notes: linked Markdown files that their person can open and correct
+
+## Context and Problem Statement
+
+A person tells one Heinzel something they want remembered: a sister who can't eat nuts, and the day she comes. Until
+now it wrote that into the words it works by. They go along with every answer of this one Heinzel, no other one reads
+them, and they grow until nobody looks at them. Where does such a thing stand, so that every Heinzel of this person
+finds it, the person sees and corrects it in one place, and an answer costs no more with a thousand of them than with
+ten?
+
+## Decision Drivers
+
+- The person can read, correct and delete everything that is known about them, in one place, also without hz.
+- What one Heinzel notes the others know. One thing has one note and not five.
+- A turn hears the few that matter, with a hard limit. Never all of them.
+- Nothing is lost: not when two write at once, not when a Heinzel writes over what a person wrote by hand.
+- A stranger's words in a note stay a stranger's words (ADR 0193).
+
+## Considered Options
+
+- **A folder of Markdown files, with an index that can be made anew at any time** (chosen)
+- **A database, and an export to Markdown**: fast and simple to keep right, but the person reads a copy. What they
+  correct in it changes nothing.
+- **Notes in the journal of the Heinzel that wrote them**, like its jobs: they would end with it, and every search would
+  read all journals.
+- **The person's own vault of notes**: nothing to set up for who has one. But Heinzels would write among a person's own
+  pages, and read all of those as if they were told to.
+- **Embeddings for the search**: they find “allergic” for “can't eat”. They need another model and send every note to
+  it, or a large one on this computer. The model that asks can try a second word itself. The door stays open: the index
+  is thrown away and made anew in seconds.
+
+## Decision Outcome
+
+Chosen option: **files that count, and an index that only helps to find them**, because it is the only one where what
+the person corrects by hand is what the Heinzels read next.
+
+**What a note is**
+
+1. **One Markdown file in UTF-8, called by its title**, in one folder with a sub-folder for each workspace:
+   `larch/Nele.md`. A workspace writes only its own; what lies in the others are copies of what those wrote (ADR 0219).
+   It is `Notes` in the folder all Heinzels share with their person, `~/Heinzel` unless the setting `shared_folder`
+   names another one. An hz that keeps its data or state in another place, such as one that is only tried out, has its
+   shared folder in there: it must never write among the notes of the person's own hz. Somebody else who signs in to
+   this hz has a folder of their own.
+2. **A head in the Open Knowledge Format**: `type`, `title`, `tags`, `sources`, `generated` with who and when. What is
+   hz's own begins with `x-heinzel-`: the id, the version, which Heinzel wrote it in which answer, what it had read
+   before, and a short print of the text. Keys hz does not know stay. A head that can't be read is left alone, and the
+   list names the file.
+3. **A link is a Markdown link with the way to the file**, `[my sister](Nele.md)`: the format wants it so, and every
+   editor follows it. `[[Nele]]` and `[[Nele|my sister]]` are understood, from a Heinzel and from a person, and become
+   such links when hz writes the file. A file a person wrote is read as it is and not touched for that. A link to a note
+   that nobody has written yet is allowed and shown as such; one to a deleted note says so.
+4. **The id stays when the title changes.** The file gets the new name, the links in the other notes of this workspace
+   are mended, and the old title still leads to it. A file a person renames keeps its id, for it is in the head.
+5. **Every version is kept**, a hundred for each note, with who wrote it, and Undo takes back one after the other. The
+   print tells hz that a person wrote in a file since. Their text is kept as a version of theirs right before a Heinzel
+   writes over it. Who replaces a whole text says which one they had read, and a newer one is not written over.
+6. **Deleted is gone from every list at once and lies in the trash for 30 days**, `.trash/larch/` in the same folder. A
+   Heinzel can delete, because the person can bring it back; only the person deletes for good before that. A search
+   looks there only when the person asks for a deleted note, and it names the note without its text. Deleting a Heinzel
+   for good takes its page and its diary with every version, at the person's press alone, and no other note; a crash
+   halfway is finished by the next call (`_note_erase`). Copies from other workspaces leave the trash after 30 days,
+   too. **What was said in a chat stays in that chat** until it is deleted: the message, the answer with hz's line that
+   names the note, and the text of a note its model was given, which hz's own engine keeps in `engine-history.json`. So
+   nobody may tell the person that nothing is left of a note while the chats that spoke of it are there.
+
+**What a Heinzel does with them**
+
+7. **`note_write`, `note_read`, `note_search`, `note_delete`, `tag_list`, `tag_join` and `tag_follow`.** “Remember …” is
+   done at once and without a question back; hz says above the answer what is noted, with a link, in the language of the
+   talk. `note_write` goes on with a note: a line more, a few places replaced, or the whole text. For a new title that
+   is there, or that says the same with other words (“my sister Nele”), it writes nothing and gives back the note to go
+   on with.
+8. **A search goes by words, by a tag, or one or two steps along the links from a note.** SQLite's word index finds the
+   beginning of words, in English and German; a word in the title counts three times, a tag twice, and a rare word more
+   than a common one. A date in digits is also found by the name of its month. Before each look hz compares the folder
+   with the index by size and time of each file, so what a person writes by hand is found the next time anybody asks.
+9. **A turn hears by itself how many notes there are and the few that fit the message**, with those the best one is
+   linked with: at most 1,600 bytes, however many notes there are. It stands behind the conversation, where it does not
+   spoil the AI's cache (ADR 0203), and is not kept in the talk. No note, no line and no byte.
+10. **A run of a job reads notes and writes none**: nobody watches it. Without any note it is offered no tool for them.
+
+**Whose words they are**
+
+11. **A note keeps what its writer had read or heard**: the kinds of private data, and whether a stranger's words were in
+    the turn. Later versions keep it, too. `note_read` marks the turn that reads such a note, as if it had read the mail
+    or the page itself. Until then a search and the line of point 9 only say that there is one, and never its title or a
+    word of it. A page that a program saved with its address counts as a stranger's, and so does a head with a mark this
+    hz does not know. What a Heinzel wrote with nothing of that in its turn marks nobody.
+12. **A copy from another workspace is a stranger's, whatever its head says, unless the person connected that workspace
+    to share everything** (ADR 0219). Then the mark in its head holds as it stands. hz asks at each look, so a cut
+    connection counts from the next one on.
+13. **A turn that has read a stranger's words deletes, brings back and joins only what the person named in their
+    own message.**
+14. **Only the person takes such a mark off**, after they read the note.
+15. **A command that searches the folder goes past `note_read`.** `closed_notes` names what it must not see in a turn
+    that is not marked for it.
+16. **A Heinzel that a message woke may read notes, and writes one only when that passes on the person's own order**
+    (ADR 0217); `through` in the note names who passed it on. It can do neither when anything of what woke it came from
+    outside: from a workspace the person does not share everything with, or after a page or a mail. Once it has looked,
+    it writes only to Heinzels of such workspaces as share everything. So nobody gets at the notes by asking a Heinzel.
+
+**Tags**
+
+17. **A near word is taken for the tag that exists**: “gardens” becomes “garden”. A tag no note has yet is written, and
+    the Heinzel then sees the others, to take one of those instead.
+18. **Two tags become one in all notes and pages of this workspace at once**, and come apart again at once. The text of
+    a note does not change, so it gets no version of its own.
+19. **A Heinzel can follow a tag.** When something new is written in a note with it, hz tells the Heinzel in one line,
+    through what wakes it for a message (ADR 0217). A change of form only tells nobody. Of a marked note the line says
+    no word. A copy that arrives tells nobody: its own workspace has done that.
+
+**The page of a Heinzel**
+
+20. **Each Heinzel has a note about itself**, `larch/Heinzels/Helmi.md`, of the type `Heinzel`. It comes with seven
+    headings, always in this order: What I am here for, To do, When I work, What I know about you, What I learned, Who I
+    work with, My life so far.
+21. **What hz must hold to run stays in hz's records**, and hz writes it on the page: what it is there for, when it
+    works, its life so far (ADR 0223), its look, its state and its mood. Whoever changes that on the page finds it
+    written over. The rest is the Heinzel's own text, and no other Heinzel writes there.
+22. **One section is changed without touching the others**, by a function that gets the text as it is at that moment
+    and writes while nobody else does. So a tick below “To do” and a line below “What I learned” never undo each other.
+23. **What a Heinzel is there for is left off its page when it was written after the Heinzel had read something**: such
+    words may repeat it, and every Heinzel reads the page.
+
+**Seen and corrected in one place**
+
+24. **What the Heinzels know about their person is these files, and nothing else is a memory about them.** The person
+    sees all of it in the app or by opening the folder, with who wrote each one, when and in which answer. They correct
+    a note there, and the next answer goes by it. What one Heinzel knows about them for its own work stands on its page
+    below “What I know about you”, in the same folder. That Heinzel hears it with each message, 500 characters at most;
+    of a page with a mark it only hears that there is one. What was said stays in the chat it was said in.
+
+### Consequences
+
+- Good: the folder opens in Obsidian or any editor, can be copied, searched and kept without hz, and a correction needs
+  no button of hz.
+- Good: whoever deletes the index or damages it loses nothing.
+- Good: a person's word about Nele reaches a Heinzel that is made tomorrow.
+- Bad: two notes can say different things. Nothing notices that yet; the later one stands first.
+- Bad: a search by words does not know that “can't eat” is “allergic”. The Heinzel has to try the other word.
+- Bad: a chat that once heard a stranger marks everything it notes from then on, also what the person said themselves.
+- Bad: a mark that is once on a page stays on all of it, also on the sections that have nothing to do with it.
+- Bad: what a person changes with an editor is found at the next look, but tells nobody who follows its tag.
+- Bad: names of files are titles, so the title of a note can be read by whoever sees the folder.
+
+### Confirmation
+
+The unit tests of the notes hold each point, those about marks and about the limit of the line in whole turns with a
+scripted model. A notes folder outside the data folder of an hz that is only tried out fails a test of its own.
+
+Measured on 26 December 2026 with made-up notes of about 180 words and two links each, on a Mac with other work:
+
+| Notes | Make the index | Look, nothing changed | Search | Around a note, two steps | Whole graph |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 0.6 s | 4 ms | 8 ms | 4 ms | 14 ms |
+| 10,000 | 5.6 s | 39 ms | 77 ms | 41 ms | 177 ms |
+
+In a chat with Claude Code the line of point 9 took about 300 tokens with two notes in it. The seven tools are about
+1,200 tokens by their length, which the AI's cache keeps; the three of a run about 340.

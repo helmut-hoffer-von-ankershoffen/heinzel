@@ -1,13 +1,19 @@
 """What a Heinzel's job is, what it may use, and what is asked of the person (ADR 0194). Records only, no effects."""
 
+from datetime import date
+from itertools import pairwise
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
+from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_source import JobSource
+from heinzel.modules.heinzel._model_names import TalkAsk
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
+from heinzel.modules.heinzel._own_ask_models import WakeAsk
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
+from heinzel.modules.heinzel._skill_models import SkillAsk, SkillWord
 from heinzel.spec._model import BaseModel
 
 MAX_TASK = 6000
@@ -21,12 +27,35 @@ ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Tell = Literal["needs-you", "every-time", "never"]
 DataWord = Literal["work-items", "mail", "calendar", "documents"]
+MailSign = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{12}$")]
+"""hz's own short name for a mail; no word of a stranger fits into it."""
 Folder = Annotated[str, StringConstraints(min_length=2, max_length=1000, pattern=r"^(?:/|~/)[^\x00-\x1f\x7f]*$")]
 """A folder as a full path; `~/` is the home folder, and hz keeps the real path it leads to."""
 
 
 class _Fixed(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class OneDay(_Fixed):
+    """A day on which a job comes at other times than usual."""
+
+    day: date = Field(description="The day.")
+    at: list[ClockTime] = Field(max_length=24, description="Its times on that day alone; empty: it does not come.")
+
+    @field_validator("at")
+    @classmethod
+    def not_too_close(cls, clocks: list[ClockTime]) -> list[ClockTime]:
+        """The times of one day have the same room between them as all others.
+
+        Raises:
+            ValueError: If they are too close, or one is there twice.
+        """
+        minutes = sorted(int(clock[:2]) * 60 + int(clock[3:]) for clock in clocks)
+        if any(after - one < MINUTES_APART for one, after in pairwise(minutes)):
+            msg = f"Leave at least {MINUTES_APART} minutes between two times"
+            raise ValueError(msg)
+        return clocks
 
 
 class JobWhen(_Fixed):
@@ -50,6 +79,9 @@ class JobWhen(_Fixed):
     last: ClockTime | None = Field(
         default=None,
         description="With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
+    )
+    but: list[OneDay] | None = Field(
+        default=None, max_length=31, description="Single days with other times; every other day stays as it is."
     )
 
     @model_validator(mode="after")
@@ -110,6 +142,9 @@ class HeinzelJob(_Fixed):
         default=None,
         description="How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.",
     )
+    skill: SkillWord | None = Field(
+        default=None, description="The skill whose steps each run goes by (ADR 0237); null for none."
+    )
 
 
 OtherHeinzel.model_rebuild(_types_namespace={"HeinzelJob": HeinzelJob})  # its file can't import this one
@@ -120,6 +155,23 @@ class MayRead(_Fixed):
 
     kind: Literal["read"] = Field(default="read", description="This entry reads a kind of data.")
     data: DataWord = Field(description="The kind of data.")
+    answers: bool = Field(
+        default=False,
+        description="For mail: whether it also writes answers. None is sent by itself: each waits, with its whole "
+        "text, for your press.",
+    )
+
+    @model_validator(mode="after")
+    def only_to_mail(self) -> "MayRead":
+        """There is nobody to answer in a calendar.
+
+        Raises:
+            ValueError: If it answers something else than mail.
+        """
+        if self.answers and self.data != "mail":
+            msg = "A Heinzel writes answers to mail only"
+            raise ValueError(msg)
+        return self
 
 
 class MayFolder(_Fixed):
@@ -131,7 +183,7 @@ class MayFolder(_Fixed):
     )
 
 
-May = Annotated[MayFolder | MayRead, Field(discriminator="kind")]
+May = Annotated[MayFolder | MayRead | MayTools, Field(discriminator="kind")]
 
 
 class Access(_Fixed):
@@ -141,17 +193,18 @@ class Access(_Fixed):
 
     @model_validator(mode="after")
     def one_kind(self) -> "Access":
-        """Data or one folder, each once: what it read of the person's data must not reach a command.
+        """One folder, or data and places, each once: what it read or heard elsewhere must not reach a command.
 
         Raises:
-            ValueError: If both are there, or something is there twice.
+            ValueError: If a folder stands beside anything else, or something is there twice.
         """
         kinds = [may.kind for may in self.may]
-        if len(set(kinds)) > 1:
-            msg = "A Heinzel either reads your data or works in a folder; make two Heinzels of it"
+        if "folder" in kinds and len(set(kinds)) > 1:
+            msg = "A Heinzel either reads your data and looks elsewhere, or works in a folder; make two Heinzels of it"
             raise ValueError(msg)
-        if kinds.count("folder") > 1 or len({may.model_dump_json() for may in self.may}) != len(self.may):
-            msg = "Name one folder, or each kind of data once"
+        named = {may.place if isinstance(may, MayTools) else getattr(may, "data", "folder") for may in self.may}
+        if len(named) != len(self.may):
+            msg = "Name one folder, or each kind of data and each place once"
             raise ValueError(msg)
         return self
 
@@ -168,6 +221,10 @@ class NewHeinzel(_Fixed):
     access: Access = Field(default_factory=Access, description="What it may use; often nothing.")
 
 
+Heard = Literal["work-items", "mail", "calendar", "documents", "files", "web", "heinzel", "server", "plugin"]
+"""Where words came from that a Heinzel read before it asked something: a word of hz's own, never a name."""
+
+
 class HeinzelAsk(BaseModel):
     """One question to the person: a stored text and one press."""
 
@@ -180,6 +237,13 @@ class HeinzelAsk(BaseModel):
     )
     heinzel: NewHeinzel | None = Field(default=None, description="Another Heinzel.")
     day: DayAsk | None = Field(default=None, description="What its jobs may use in a day (ADR 0203).")
+    talk: TalkAsk | None = Field(
+        default=None,
+        description="Another model or more effort for the talk with it (ADR 0227).",
+    )
+    wake: WakeAsk | None = Field(
+        default=None, description="A time at which it wants to wake itself, new or changed (ADR 0206)."
+    )
     job: HeinzelJob | None = Field(
         default=None,
         description="One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private "
@@ -197,6 +261,10 @@ class HeinzelAsk(BaseModel):
         description="A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. "
         "`was` is that job as it stands today.",
     )
+    skill: SkillAsk | None = Field(
+        default=None,
+        description="A skill it would write, change or retire (ADR 0237); the folder has nothing of it yet.",
+    )
     look: HeinzelAppearance | None = Field(default=None, description="How that other Heinzel looks.")
     touches: list[HeinzelJob] = Field(
         default_factory=list[HeinzelJob], description="The jobs of the other Heinzel it is about, as they stand today."
@@ -206,6 +274,11 @@ class HeinzelAsk(BaseModel):
         description="Whether the Heinzel had read or heard private data or something from outside when it wrote this: "
         "a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is "
         "empty then.",
+    )
+    heard: list[Heard] | None = Field(
+        default=None,
+        description="With `after_reading`: where the words came from that were read before this was written. Null when "
+        "hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.",
     )
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
@@ -224,7 +297,10 @@ class HeinzelAsk(BaseModel):
         Raises:
             ValueError: If it asks for nothing or for more than one thing.
         """
-        one_of = [self.access, self.heinzel, self.job, self.day, self.role, self.other]
+        one_of = [
+            *(self.access, self.heinzel, self.job, self.day, self.talk, self.role, self.other, self.wake),
+            self.skill,
+        ]
         if one_of.count(None) != len(one_of) - 1:
             msg = "A question asks for one thing"
             raise ValueError(msg)
@@ -254,6 +330,11 @@ class JobRun(BaseModel):
         "the report and never as Markdown.",
     )
     read: list[DataWord] = Field(default_factory=list[DataWord], description="The kinds of your data it read.")
+    left: list[MailSign] = Field(
+        default_factory=list[MailSign],
+        max_length=50,
+        description="The mails that still want an answer, by hz's signs for them; the next run hears of them.",
+    )
     cost_usd: float | None = Field(
         default=None,
         description="What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",
@@ -269,6 +350,9 @@ class JobView(BaseModel):
     job: HeinzelJob = Field(description="The job.")
     saved: int = Field(default=0, description="Which writing of it this is; save-job takes it as `saw`.")
     state: Literal["on", "paused"] = Field(description="Whether its times count.")
+    paused_until: AwareDatetime | None = Field(
+        default=None, description="While paused: when its times count again by themselves; null when nobody said."
+    )
     next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
     last_run: JobRun | None = Field(default=None, description="The latest run.")
 

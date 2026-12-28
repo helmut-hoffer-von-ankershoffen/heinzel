@@ -10,19 +10,21 @@ web app; the MCP and REST heads get counts.
 A found MCP server is switched on by default, also one from a project or a plugin, and `disable` switches it off for
 good (ADR 0146). The switch decides what Heinzels may use: hz is the MCP client of every switched-on server, started
 the first time a Heinzel's turn needs it and stopped when idle (`FoundConnections`, ADR 0162). `enable`, `disable`
-and `acknowledge` are for the CLI and the web app only, so an agent cannot switch a server on.
+and `acknowledge` are for the CLI and the web app only, so an agent cannot switch a server on. So is `program`, the one
+operation that shows an entry as it is written, keys included: the person asks for it with a press on a card.
 """
 
 __lazy_modules__ = [
     "heinzel.modules.system.claude._models",
+    "heinzel.modules.system.claude._switch",
 ]
 
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import Check, Module
+from heinzel import Check, Module, NothingDue
 from heinzel.kernel import FoundMcpServers
 from heinzel.modules.system.claude._connections import FoundConnections
 from heinzel.modules.system.claude._models import (
@@ -35,7 +37,10 @@ from heinzel.modules.system.claude._models import (
     ServerSwitch,
     Skipped,
 )
+from heinzel.modules.system.claude._places import places_of
 from heinzel.modules.system.claude._service import ClaudeService
+from heinzel.modules.system.claude._switch import switch_file
+from heinzel.services.session._tool_places import McpPlaces
 
 
 def render_scan(scan: ClaudeScan) -> RenderableType:
@@ -72,6 +77,7 @@ module = Module("claude", "See the MCP servers and skills you already set up for
 module.service(ClaudeService, ClaudeService.for_user)
 # hz as the MCP client of the switched-on servers: a Heinzel's turn gets their tools directly (ADR 0162).
 module.service(FoundMcpServers, FoundConnections.for_user)
+module.service(McpPlaces, places_of)
 
 
 @module.operation(name="list", render=render_scan, heads={"cli", "web"})
@@ -95,6 +101,16 @@ def disable(service: ClaudeService, server: ServerId) -> ServerSwitch:
     return service.switch(server, on=False)
 
 
+# For the web app alone, and private: no agent is ever offered it, and no terminal keeps it in its history.
+@module.operation(private=True, heads={"web"})
+def program(
+    connections: FoundMcpServers,
+    name: Annotated[str, Field(max_length=200, description="The server's name, as a Heinzel's card has it.")],
+) -> str:
+    """Show how one MCP server is started or reached, as you set it up, also what a card hides."""
+    return connections.behind(name, written=True)
+
+
 @module.operation(read_only=False, private=True, render=render_closed, heads={"cli", "web"})
 def acknowledge(
     service: ClaudeService,
@@ -111,6 +127,18 @@ def acknowledge(
 def summary(service: ClaudeService) -> ClaudeSummary:
     """Count the MCP servers and skills found in Claude's configuration per source, without their names."""
     return service.summary()
+
+
+@module.job(schedule="* * * * *", name="servers-left", timeout="1m")
+def servers_left() -> NothingDue | JsonValue:
+    """End the MCP servers of an hz that was ended for good."""
+    from heinzel.modules.system.claude._left import end_left, running_beside  # noqa: PLC0415 - the service's alone
+
+    folder = running_beside(switch_file())
+    ended = end_left(folder)
+    if ended or any(folder.glob("*.json")):
+        return {"ended": ended}
+    return NothingDue(result={"ended": 0}, unless=(folder,))
 
 
 @module.health

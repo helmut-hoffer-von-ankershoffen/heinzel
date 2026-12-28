@@ -7,10 +7,12 @@ are unrelated.
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._contract_review",
+    "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._unanswered",
 ]
@@ -39,10 +41,12 @@ from heinzel.kernel._approval import (
 )
 from heinzel.modules.heinzel._connected_grant_models import ConnectedGrant
 from heinzel.modules.heinzel._contract_review import ContractReview
+from heinzel.modules.heinzel._never_answered import answerable
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationInventory, ScheduledNotificationPolicy
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired, retired_after
 from heinzel.modules.heinzel._session_models import MessageRequest, RequestId, SessionId
+from heinzel.modules.heinzel._taken_up import TakenUp
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._unanswered import never_answered
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -610,7 +614,7 @@ class AutonomousSchedules:
         if ScheduledNotificationInventory(self.crud).unresolved_attempts(events):
             msg = "An earlier notification outcome requires owner review before a scheduled turn"
             raise HeinzelError(msg)
-        for event in events:
+        for event in answerable(self.crud, session, events):
             if event.kind != "message.accepted" or event.data.get("message_id") == occurrence or never_answered(event):
                 continue
             previous = event.data.get("message_id")
@@ -711,6 +715,8 @@ class AutonomousSchedules:
         except HeinzelError as exc:
             self._report_failed_turn(session, str(exc))
             raise
+        finally:
+            TakenUp(self.chat, self.crud, self.chat.current).after_a_run(session)
         return answer.message.text
 
     def _report_failed_turn(self, session: str, reason: str) -> None:

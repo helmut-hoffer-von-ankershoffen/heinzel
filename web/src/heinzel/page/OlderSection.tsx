@@ -17,7 +17,7 @@ export function OlderSection({ snapshot }: { snapshot: Snapshot }) {
       <h2 id={heading} className="text-base font-semibold">
         {t("page.older")}
       </h2>
-      <p className="text-sm text-muted-foreground">{t("page.olderHelp")}</p>
+      <p className="text-sm text-muted-foreground">{t("page.olderHelp", { name: snapshot.name })}</p>
       <div className="flex flex-col gap-6 border-l-2 border-border pl-3">
         {terms && <MissionSection snapshot={snapshot} />}
         {snapshot.schedule && <ScheduleSection schedule={snapshot.schedule} />}

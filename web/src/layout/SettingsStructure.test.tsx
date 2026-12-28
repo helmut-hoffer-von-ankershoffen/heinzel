@@ -208,8 +208,8 @@ const lastSet = (calls: Request[]) => {
   return change === undefined ? null : change.slice(change.indexOf("=") + 1);
 };
 
-describe("Settings: Preferences, Customize, This computer", () => {
-  it("lists every module with settings under Preferences, and connectors and plugins under Customize", async () => {
+describe("Settings: Preferences, What Heinzels use, This computer", () => {
+  it("lists every module with settings under Preferences, and connectors and plugins under What Heinzels use", async () => {
     mockApi(answers);
     const { container } = renderAt("/doctor?settings=hz");
     const nav = await screen.findByRole("navigation", { name: "Settings" });
@@ -237,7 +237,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
       .getAllByRole("button")
       .map((button) => button.textContent);
     expect(names.slice(0, 3)).toEqual(["Appearance", "Browser", "Notifications"]);
-    // Every entry has its own icon, never a shared generic one, and AI is only under Customize.
+    // Every entry has its own icon, never a shared generic one, and AI is only under What Heinzels use.
     expect(names.filter((name) => name === "AI")).toHaveLength(1);
     expect(within(nav).queryByRole("button", { name: "General" })).not.toBeInTheDocument();
     expect(within(nav).queryByRole("button", { name: /weather/i })).not.toBeInTheDocument();
@@ -367,6 +367,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
           },
         ],
       },
+      "/api/heinzel/tool-places": { places: [], hidden: [], machine: "Mac mini", here: true },
       "/api/lifecycle": () => running,
       "/api/restart": () => {
         expect(JSON.parse(sessionStorage.getItem(ACTIVATION_STORAGE_KEY) ?? "null")).toEqual({

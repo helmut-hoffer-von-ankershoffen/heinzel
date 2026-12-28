@@ -1,10 +1,10 @@
 // One kind of chat (ADR 0157, bead agqz) against a real isolated `hz ui`: the first start names the first Heinzel, its
-// chat opens with the face, the name and its switcher, More and Close; there is no general chat and no "Back to chat".
+// chat opens with the face, the name and its switcher, the side panel and Close; there is no general chat and no "Back to chat".
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
-import { chooseFirst, findingsHaveStood, openAppWithSetupClosed } from "./chat-ready.mjs";
+import { chooseFirst, findingsHaveStood, openAppWithSetupClosed, openInside, toChat, toPage } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -29,13 +29,21 @@ async function accessible(selector) {
   assert.deepEqual(violations, [], `axe in ${selector}`);
 }
 
+// Today keeps quiet about what hz found less than a minute ago. The walk needs a card to ask about, however fast it is.
+await page.route("**/api/system/doctor", async (route) => {
+  const response = await route.fetch();
+  const report = await response.json();
+  const headline = { ...report.headline, title: "Two things to look at", detail: "", fresh: false, calm: false };
+  await route.fulfill({ response, json: { ...report, status: "degraded", headline } });
+});
+
 try {
   await findingsHaveStood(page); // Today's card with "Ask Helmi"
   // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
   await openAppWithSetupClosed(page, url);
   const chat = page.getByRole("complementary", { name: "Chat" });
   // Nothing to choose first: a message box. Who wants to choose presses the quiet button under it.
-  await chat.getByRole("textbox", { name: "Say what you want done." }).waitFor({ timeout: 60_000 });
+  await chat.getByRole("textbox", { name: "What should Helmi do for you?" }).waitFor({ timeout: 60_000 });
   await accessible('[aria-label="Chat"] form');
   await chooseFirst(page).click();
   await chat.getByRole("heading", { name: "Meet your first Heinzelmännchen" }).waitFor({ timeout: 60_000 });
@@ -58,11 +66,12 @@ try {
   await page.keyboard.press("Enter");
   assert.equal(await hatPart.getAttribute("aria-checked"), "true", "the hat part is chosen");
   const before = await figure.evaluate((node) => node.outerHTML);
-  const hats = chat.getByRole("radiogroup", { name: "Hat" });
+  // The kinds of hat are a group of their own above them.
+  const hats = chat.getByRole("radiogroup", { name: "Hat", exact: true }).locator('button[role="radio"]');
   // The swatches are one radio group: one tab stop, arrow keys choose; Space chooses the focused swatch.
-  await hats.getByRole("radio").nth(2).focus();
+  await hats.nth(2).focus();
   await page.keyboard.press("Space");
-  await hats.getByRole("radio", { checked: true }).waitFor();
+  await hats.and(chat.getByRole("radio", { checked: true })).waitFor();
   assert.notEqual(await figure.evaluate((node) => node.outerHTML), before, "a hat colour changes the figure");
   const undo = chat.getByRole("button", { name: "Undo" });
   const beforeSurprise = await figure.evaluate((node) => node.outerHTML);
@@ -78,7 +87,7 @@ try {
   await chat.getByLabel("What do you call it?").fill("Helmi");
   await chat.getByRole("button", { name: "Start" }).click();
 
-  const face = chat.getByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });
+  const face = chat.getByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
   await face.waitFor({ timeout: 60_000 });
   await chat.getByLabel("Message Helmi").waitFor();
   assert.equal(await page.getByText("Back to chat", { exact: true }).count(), 0, "no Back to chat");
@@ -97,7 +106,7 @@ try {
   await list.getByRole("button", { name: /Helmi/ }).waitFor();
   await list.getByText("Waiting for you").waitFor();
   assert.equal(await list.locator('svg[data-state="waiting"]').count(), 1, "the row shows the waiting pose");
-  await face.getByText("Waiting for you").waitFor();
+  await face.getByText("Waits for your yes").waitFor();
   assert.equal(await face.locator('svg[data-state="waiting"]').count(), 1, "the header shows the waiting pose");
   await accessible('[role="dialog"]');
   await accessible('[aria-label="Chat"] .chat-panel-header');
@@ -106,14 +115,14 @@ try {
   await page.keyboard.press("Escape");
   assert.ok(await face.evaluate((node) => node === document.activeElement), "focus returns to the name");
 
-  const more = chat.getByRole("button", { name: "More: search, about" });
-  await more.click();
-  const moreMenu = page.getByRole("dialog", { name: "More" });
-  assert.equal(await moreMenu.getByRole("button", { name: "Earlier chats" }).count(), 0, "no earlier general chats");
-  await moreMenu.getByRole("button", { name: "Search" }).click();
+  const look = chat.getByRole("button", { name: "Look inside", exact: true });
+  await look.click();
+  const inside = chat.getByRole("complementary", { name: "Inside Helmi" });
+  assert.equal(await inside.getByRole("button", { name: "Earlier chats" }).count(), 0, "no earlier general chats");
+  await inside.getByRole("button", { name: "Search this chat" }).click();
   const search = chat.getByRole("search", { name: "Search Heinzel chats" });
   await search.waitFor();
-  // One field with a scope choice; Escape closes it and focus returns to More.
+  // One field with a scope choice; Escape closes it and focus returns to the panel's button.
   assert.ok(
     await search.getByLabel("Search messages").evaluate((node) => node === document.activeElement),
     "field focus",
@@ -121,9 +130,10 @@ try {
   await search.getByRole("radio", { name: "All Heinzels" }).waitFor({ state: "attached" });
   await page.keyboard.press("Escape");
   await search.waitFor({ state: "detached" });
-  assert.ok(await more.evaluate((node) => node === document.activeElement), "focus returns to More after search");
+  assert.ok(await look.evaluate((node) => node === document.activeElement), "focus returns to the head after search");
+  if (await inside.isVisible()) await look.click();
 
-  // On a phone and in a narrow window the chat takes the whole height: its tabs stand right under the page's title.
+  // On a phone and in a narrow window the chat takes the whole height: its own bar is the first thing on the screen.
   // Its box grows with the text up to a third of the window, and what stands at the end of the text stays in view.
   const field = chat.getByLabel("Message Helmi");
   for (const [width, height] of [
@@ -131,15 +141,15 @@ try {
     [900, 800],
   ]) {
     await page.setViewportSize({ width, height });
-    await page.getByRole("tab", { name: "Chat", exact: true }).click();
+    await toChat(page);
     await page.waitForFunction(() => {
-      const bar = document.querySelector(".workspace-topbar")?.getBoundingClientRect();
-      const tabs = document.querySelector(".workspace-tabs")?.getBoundingClientRect();
-      return bar && tabs && Math.abs(tabs.top - bar.bottom) <= 2;
+      const head = document.querySelector(".chat-panel-header")?.getBoundingClientRect();
+      return head && head.top <= 2;
     });
     const tall = () => field.evaluate((node) => Math.round(node.getBoundingClientRect().height));
     const small = await tall();
-    await field.fill("One line of a longer letter to Helmi.\n".repeat(6));
+    // Short ones: beside the model and the room's sign a phone's box has some 20 letters a line.
+    await field.fill("One line.\n".repeat(6));
     const grown = await tall();
     assert.ok(grown > small * 2, `${width}: the box grows with six lines: ${small} to ${grown}`);
     assert.ok(await field.evaluate((node) => node.scrollHeight <= node.clientHeight), `${width}: nothing is cut`);
@@ -154,6 +164,7 @@ try {
   // while the chat is linked already. The hidden chat takes the cursor within the press, in its whole height.
   await page.setViewportSize({ width: 390, height: 844 });
   for (const said of ["What should I do first?", "And after that?"]) {
+    await toPage(page);
     await page.getByRole("link", { name: "Today", exact: true }).first().click();
     await page.getByRole("button", { name: "Ask Helmi", exact: true }).first().click();
     await page.waitForFunction(() => document.activeElement?.matches(".chat-panel-composer textarea"));
@@ -166,10 +177,9 @@ try {
     assert.equal(asked.last[1], said, "typed on the line below it");
     assert.ok(asked.inView, "the line one writes on is in view");
     await page.waitForFunction(() => {
-      const bar = document.querySelector(".workspace-topbar").getBoundingClientRect();
+      const head = document.querySelector(".chat-panel-header").getBoundingClientRect();
       const box = document.querySelector(".chat-panel-composer").getBoundingClientRect();
-      const tabs = document.querySelector(".workspace-tabs").getBoundingClientRect();
-      return Math.abs(tabs.top - bar.bottom) <= 2 && box.bottom <= innerHeight;
+      return head.top <= 2 && box.bottom <= innerHeight;
     });
   }
   await field.fill("");
@@ -206,8 +216,7 @@ try {
 
   // Search finds the sent message in this chat and in all Heinzels; a result jumps to it, focused and highlighted.
   const openSearch = async () => {
-    await more.click();
-    await page.getByRole("dialog", { name: "More" }).getByRole("button", { name: "Search" }).click();
+    await openInside(page, "Search this chat");
     await search.waitFor();
   };
   await openSearch();
@@ -238,22 +247,23 @@ try {
     .or(page.getByRole("button", { name: /^(Open the chat|Chat)$/ }))
     .first()
     .click();
-  const phoneFace = chat.getByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });
+  const phoneFace = chat.getByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
   await phoneFace.waitFor({ timeout: 60_000 });
   await accessible('[aria-label="Chat"] .chat-panel-header');
   await phoneFace.click();
   await page.getByRole("dialog", { name: "Your Heinzels" }).waitFor();
   await accessible('[role="dialog"]');
   await page.keyboard.press("Escape");
-  await chat.getByRole("button", { name: "More: search, about" }).click();
-  await page.getByRole("dialog", { name: "More" }).waitFor();
-  await accessible('[role="dialog"]');
-  await page.keyboard.press("Escape");
+  await look.click();
+  await inside.waitFor();
+  await accessible('[aria-label="Inside Helmi"]');
+  await look.click();
+  await inside.waitFor({ state: "detached" });
   await phoneFace.waitFor();
   assert.deepEqual(errors, []);
   process.stdout.write(`${JSON.stringify({ oneChat: "verified" })}\n`);
 } catch (error) {
-  const visible = await page.evaluate(() => (document.body.textContent ?? "").slice(0, 2000)).catch(() => "");
+  const visible = await page.evaluate(() => document.body.innerText.slice(0, 2000)).catch(() => "");
   process.stderr.write(`${String(error)}\n${visible}`.replaceAll(decodeURIComponent(token), "<redacted-session>"));
   process.exitCode = 1;
 } finally {

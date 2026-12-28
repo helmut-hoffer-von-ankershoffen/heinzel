@@ -171,7 +171,9 @@ def test_the_step_lets_the_job_go_on_when_linux_is_green_or_nobody_answers():
     assert _run_step([[job()]], GITHUB_RUN_ATTEMPT="")[0].returncode == 0
 
 
-@pytest.mark.parametrize("name", ["macos-tests", "macos-units", "macos-web", "macos-supervised", "macos-apps"])
+@pytest.mark.parametrize(
+    "name", ["macos-tests", "macos-units", "macos-units-second", "macos-web", "macos-supervised", "macos-apps"]
+)
 def test_every_mac_job_of_an_ordinary_pull_request_asks_before_it_costs_minutes(name):
     steps = JOBS[name]["steps"]
     assert steps[0]["uses"].startswith("actions/checkout@")

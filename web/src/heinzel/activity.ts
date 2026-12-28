@@ -4,6 +4,7 @@ import type { HeinzelState } from "@/components/heinzel";
 import type { MessageKey } from "@/i18n";
 import { t } from "@/i18n";
 import { stateLabel } from "./look";
+import { type HeinzelMood, knownMood, moodHere, moodWord, tellsMood } from "./mood";
 
 export const ACTIVITIES = [
   "paused",
@@ -44,9 +45,16 @@ export function activityWord(activity: Activity | undefined): string {
 /**
  * The one word on a row: the computed activity, except that a lifecycle fact the activity cannot show wins over idle
  * only (a retired Heinzel is "Retired", a proposal not yet confirmed is "New"); any other activity is the activity.
+ * One with nothing to do says how it is instead of "Idle", and instead of "New" once something happened to it. `here`:
+ * in the chat you have open, where it is awake.
  */
-export function sessionWord(session: { state: string; activity?: Activity }): string {
+export function sessionWord(
+  session: { state: string; activity?: Activity; mood?: HeinzelMood | null },
+  here = false,
+): string {
   if (session.state === "retired") return stateLabel(session.state);
-  if (session.state === "proposed" && (!session.activity || session.activity === "idle")) return stateLabel("proposed");
-  return activityWord(session.activity);
+  if (session.activity && session.activity !== "idle") return activityWord(session.activity);
+  const mood = here ? moodHere(session.mood) : knownMood(session.mood);
+  if (session.state === "proposed" && !tellsMood(mood)) return stateLabel("proposed");
+  return mood ? moodWord(mood) : activityWord(session.activity);
 }

@@ -87,6 +87,51 @@ export const useAnswerDataQuestion = (sessionId: string) => {
     onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) }),
   });
 };
+/** `hz heinzel web-searches`: what its answers searched the web for, and the search that waits for you (ADR 0213). */
+export const useWebSearches = (sessionId: string, newest = "") =>
+  useQuery({
+    queryKey: keys.heinzel.webSearches.at(sessionId, newest),
+    queryFn: async () => {
+      const found = await unwrap(api.GET("/heinzel/web-searches", { params: { query: { session_id: sessionId } } }));
+      if (found.session_id !== sessionId) throw new Error("These searches belong to another Heinzel.");
+      return found;
+    },
+    // The lines under the answers stay while the next message is on its way; a question shows only when it is new.
+    placeholderData: (before) => (before?.session_id === sessionId ? { ...before, question: null } : undefined),
+    retry: false,
+  });
+export type SearchAnswer = components["schemas"]["heinzel_answer_web_search_Input"]["answer"];
+/** Your press on the card of a search; the answer names the message that goes on with it. */
+export const useAnswerWebSearch = (sessionId: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ question, answer }: { question: string; answer: SearchAnswer }) =>
+      unwrap(api.POST("/heinzel/answer-web-search", { body: { session_id: sessionId, question, answer } })),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.webSearches.all(sessionId) }),
+  });
+};
+/** `hz heinzel web-search-standing`: who searches the web for your Heinzels, and what is left this month (ADR 0226). */
+export const useWebSearchStanding = (enabled = true) =>
+  useQuery({
+    queryKey: keys.heinzel.webSearchStanding,
+    enabled,
+    queryFn: () => unwrap(api.GET("/heinzel/web-search-standing")),
+    retry: false,
+  });
+/** Give the search service the typed key, or with null take it away: a strict JSON body, never a query or URL. */
+export const useWebSearchKey = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (value: string | null) =>
+      unwrap(
+        value === null
+          ? api.POST("/heinzel/remove-web-search-key", { body: {} })
+          : api.POST("/heinzel/set-web-search-key", { body: { value } }),
+      ),
+    onSuccess: (standing) => client.setQueryData(keys.heinzel.webSearchStanding, standing),
+    onSettled: () => askDoctorAgain(client),
+  });
+};
 /** `hz heinzel take-back-data`: it ends for an answer that is being written, too. */
 export const useTakeBackData = (sessionId: string) => {
   const client = useQueryClient();
@@ -314,8 +359,30 @@ export const useSetTheme = () => {
 };
 
 /** `hz ai access list`: every AI access option, its status and the one in use (ADR 0057). */
-export const useAiAccess = () =>
-  useQuery({ queryKey: keys.ai.access.list, queryFn: () => unwrap(api.GET("/ai/access/list")) });
+export const useAiAccess = (enabled = true) =>
+  useQuery({ queryKey: keys.ai.access.list, queryFn: () => unwrap(api.GET("/ai/access/list")), enabled });
+
+/** `hz ai on-this-mac`: which model makes headings and topics, or why none does (ADR 0235). Asked anew when the switch
+ *  `on` changes, and every second while a download runs. */
+export const useOnThisMac = (on: boolean) =>
+  useQuery({
+    queryKey: keys.ai.onThisMac(on),
+    queryFn: () => unwrap(api.GET("/ai/on-this-mac")),
+    refetchInterval: ({ state }) =>
+      ["fetching", "waiting", "checking"].includes(state.data?.open?.stage ?? "") ? 1000 : false,
+  });
+const useChangeModel = <T>(change: (value: T) => Promise<components["schemas"]["OnThisMac"]>) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: change,
+    onSuccess: (now) => client.setQueriesData({ queryKey: keys.ai.onThisMacAll }, now),
+  });
+};
+/** Begin the download of the small open model; `metered` is the person's yes to a phone's connection too. */
+export const useFetchModel = () =>
+  useChangeModel((metered: boolean) => unwrap(api.POST("/ai/fetch-model", { params: { query: { metered } } })));
+/** `hz ai remove-model`: stop its download, or give its space back. */
+export const useRemoveModel = () => useChangeModel<void>(() => unwrap(api.POST("/ai/remove-model")));
 
 /** `hz ai access use <name>`: the one choice, like the theme; it binds the runner the option names too. */
 export const useSetAiAccess = () => {

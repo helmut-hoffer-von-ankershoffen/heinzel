@@ -288,3 +288,48 @@ def test_optional_declarations_still_report_environment_name_collisions():
     second.credential("token", purpose="Optional.", service="foo-bar", required=False)
     checks = service_with(MemoryBackend(), ("first", first), ("second", second)).checks()
     assert next(check for check in checks if check.name.startswith("variable")).status is Status.DEGRADED
+
+
+OWN_NAME = "HZ_KEYCHAIN_NAME"
+
+
+def test_an_hz_with_a_name_of_its_own_in_the_keychain_sees_only_what_was_typed_into_it(monkeypatch):
+    store = FakeKeychain()
+    usual = select_backend("keyring", lambda: store)
+    usual.set("made-up", "api-key", "of the usual hz")
+    monkeypatch.setenv(OWN_NAME, "heinzel-try-out")
+    own = select_backend("keyring", lambda: store)
+    assert own.get("made-up", "api-key") is None
+    assert own.delete("made-up", "api-key") is False
+    own.set("made-up", "api-key", SENTINEL)
+    assert store.values == {
+        ("heinzel/made-up", "api-key"): "of the usual hz",
+        ("heinzel-try-out/made-up", "api-key"): SENTINEL,
+    }
+    assert (own.get("made-up", "api-key"), usual.get("made-up", "api-key")) == (SENTINEL, "of the usual hz")
+    assert own.delete("made-up", "api-key") is True
+    assert store.values == {("heinzel/made-up", "api-key"): "of the usual hz"}
+    assert "heinzel-try-out" in own.name  # `hz system doctor` says whose keychain entries these are
+
+
+@pytest.mark.parametrize(
+    "name", ["", " ", "heinzel", "heinzel/", "heinzel-", "heinzel-a/b", "Heinzel-x", "other", "heinzel-x\n"]
+)
+def test_an_odd_name_never_means_the_usual_entries(monkeypatch, name):
+    monkeypatch.setenv(OWN_NAME, name)
+    asked = []
+    with pytest.raises(HeinzelError, match=OWN_NAME):
+        select_backend("auto", lambda: asked.append("opened"))
+    assert asked == []
+
+
+def test_the_name_holds_for_what_a_plugin_reads(monkeypatch):
+    store = FakeKeychain()
+    store.values["heinzel/made-up", "api-key"] = "of the usual hz"
+    monkeypatch.setenv(OWN_NAME, "heinzel-try-out")
+    key = Module("made-up", "A made-up plugin.").credential("api-key", purpose="made up")
+    credentials = Credentials(select_backend("keyring", lambda: store), [("made-up", key)])
+    assert credentials.get(key) is None
+    credentials.set(key, SENTINEL)
+    assert credentials.get(key) == SENTINEL
+    assert store.values["heinzel/made-up", "api-key"] == "of the usual hz"

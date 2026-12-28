@@ -38,7 +38,6 @@ from heinzel.services.session._session_folders import (
 )
 from heinzel.services.session._session_io import (
     JSON_VALUE,
-    MAX_LINE,
     PRIVATE_FILE,
     append_line,
     child,
@@ -51,7 +50,9 @@ from heinzel.services.session._session_io import (
     scan,
     temporary_name,
 )
+from heinzel.services.session._session_lines import MAX_LINE
 from heinzel.services.session._spine_memory import BodyMemory, Spine, SpineMemory
+from heinzel.services.session._spine_tail import TAILS
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._session import SessionEvent, SessionHead, SessionProjector, SessionRead
 
@@ -368,10 +369,10 @@ class SessionStore:
         identifier(turn)
         asked = str(self.root), session, turn, expected_hash
         if (lines := _WORDS.unchanged(asked)) is None:
-            seal = _WORDS.seal(asked)
+            began, seal = _WORDS.held.forgotten, _WORDS.seal(asked)
             with directory(self.root) as root, child(root, session) as folder:
                 lines = _body_lines(folder, turn, expected_hash)
-            _WORDS.keep(asked, lines, seal)
+            _WORDS.keep(asked, lines, seal, began)
         return [JSON_VALUE.validate_json(line) for line in lines]
 
     def _asked[Answer](
@@ -679,6 +680,7 @@ class SessionWriter:
                 info,
             )
         _REMEMBERED.appended(self.store.root, self.session, line, info)  # only now does the index know it on disk
+        TAILS.appended(self.store.root, self.session, line, info)
         return event
 
     def append_body(self, turn: str, value: JsonValue) -> str:

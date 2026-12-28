@@ -315,6 +315,8 @@ ALLOWED = {
 OTHER_FILES = re.compile(
     r"^CHANGELOG\.md$|^docs/(?:adr/00(?:23|24|34|46|49|52|68)-|research/|schemas/team-graph)|/CountdownPanel\.swift$"
     r"|^src/heinzel/modules/(?:graph/|heinzel/_(?:graph|models|results)\.py$|ui/browser/)|^web/src/api/device\.ts$"
+    r"|^src/heinzel/modules/heinzel/_(?:making/|make_\w+\.py$|thing_\w+\.py$|note_(?:index|models|shown)\.py$)"
+    r"|^tests/unit/modules/heinzel_make_picture_test\.py$|^web/src/components/net/"
     r"|ubuntu_browser_mirror|browser_runtime_setup|^tests/unit/(?:contexts_test|modules/(?:graph_|heinzel_graph))"
     r"|^web/src/(?:components/graph/|pages/(?:graph|workflow)/|layout/agendaModel)"
     r"|apple_soundscape_widget|pnpm-lock\.yaml$|public_suffix_list|\.svg$"

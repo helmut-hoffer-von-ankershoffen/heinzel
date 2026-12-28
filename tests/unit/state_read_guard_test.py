@@ -57,10 +57,62 @@ LINES = "a journal of lines: a line that does not parse is skipped, a failed rea
 READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
 KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
 
+ONLY_READ = "reading only: nothing is written back, and what can't be read is not shown or not offered"
+TOLD_ANEW = "told anew from the journal each night, which keeps every record"
+IN_MEMORY = "kept in memory only and read again; what is missing is logged"
+
 ALLOWED: dict[tuple[str, str], str] = {
+    ("modules/heinzel/_about_itself.py", "about_itself"): ONLY_READ,
+    ("modules/heinzel/_command_kept.py", "old"): ONLY_READ,
+    ("modules/heinzel/_crew_undo.py", "Lasts._read"): ONLY_READ,
+    ("modules/heinzel/_crew_undo.py", "Lasts._through"): ONLY_READ,
+    ("modules/heinzel/_done_copies.py", "copy_in"): ONLY_READ,
+    ("modules/heinzel/_dream_day.py", "_refusals"): ONLY_READ,
+    ("modules/heinzel/_dream_life.py", "_points"): TOLD_ANEW,
+    ("modules/heinzel/_dream_life.py", "days_told"): TOLD_ANEW,
+    ("modules/heinzel/_dream_life.py", "life_told"): ONLY_READ,
+    ("modules/heinzel/_dream_life.py", "made_by"): ONLY_READ,
+    ("modules/heinzel/_made_files.py", "MadeThings.made"): "no list: the line says that no copy is kept",
+    ("modules/heinzel/_model_names.py", "seen"): "the next answer of a family writes it again",
+    ("modules/heinzel/_artifact_memory.py", "recall"): (
+        "what a tool said, read again at the next look; lost with it: which numbers the person was told of already"
+    ),
+    ("modules/heinzel/_artifact_refresh.py", "Refresher._words_for"): (
+        "no words of the person: the rule stays as it is, and nothing of the chat is written back"
+    ),
+    ("modules/heinzel/_artifact_refresh.py", "_was_taken_back"): (
+        "a page from before that can't be read counts as taken back, so no alert is set up again; nothing is written"
+    ),
+    ("modules/heinzel/_own_looks.py", "Looks._read"): (
+        "whether something was so at the last look; the next one notes it anew, and as a first look it wakes nobody"
+    ),
+    ("modules/heinzel/_page_fetch.py", "_more_roots"): "macOS's own list, never written; empty: fewer are believed",
+    ("modules/heinzel/_senses.py", "heard"): "reads lines it was handed, no file; one that does not parse is skipped",
+    ("modules/heinzel/_senses.py", "look_around.read"): IN_MEMORY,
+    ("modules/heinzel/_senses.py", "on_waking"): ONLY_READ,
+    ("modules/heinzel/_senses.py", "read_sheet"): IN_MEMORY,
+    ("modules/heinzel/_shared_list.py", "SharedList._read"): (
+        "one file, no list: it is noted as unread, keeps what the list knew of it, and is read again at the next look"
+    ),
+    ("modules/heinzel/_skill_shelf.py", "SkillShelf._look_again"): (
+        "it stays as it was until it can be read again, and `problems` names it"
+    ),
+    ("modules/heinzel/_skill_shelf.py", "SkillShelf._version"): (
+        "a version is written once and never over; None counts as unread, and as marked"
+    ),
+    ("modules/heinzel/_skill_shelf.py", "SkillShelf.lay_out"): CACHE,
+    ("modules/heinzel/_skill_text.py", "_fields"): (
+        "no file: the text was read completely, and a head that makes no sense raises"
+    ),
+    ("modules/heinzel/_space_record.py", "SpaceRecord._copied"): "no list: Undo says that no copy is kept",
+    ("modules/heinzel/_space_record.py", "SpaceRecord._kept"): ONLY_READ,
+    ("modules/heinzel/_space_record.py", "SpaceRecord._same"): "unreadable counts as different: one more is kept",
+    ("modules/heinzel/_space_record.py", "_whose"): "parses a column that was read completely",
+    ("modules/heinzel/_turn_done.py", "subject_of"): "parses an answer it was handed, no file",
     ("heads/cli/_completion.py", "end_old"): "a shell's script, no list: the person reads which file failed and why",
     ("heads/install.py", "excluded_plugins"): INSTALLER,
     ("modules/system/notify/_store.py", "Store._found_before"): FOUND,
+    ("modules/heinzel/_next_in_line.py", "hand_on"): "no list: nothing begins, and the message still waits in its chat",
     ("modules/system/notify/_told.py", "remember"): TOLD,
     ("modules/system/notify/_told.py", "told_names"): TOLD,
     ("modules/system/runner/chat/_find.py", "naming"): NAMED,
@@ -75,7 +127,11 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/org/_reminder_service.py", "_recorded_executable"): PARSE_ONLY,
     ("modules/system/_tagged_notes.py", "_kept"): CACHE,
     ("modules/system/bookmark/_service.py", "BookmarkService._favicon"): CACHE,
-    ("modules/system/claude/_client.py", "_message"): RUNTIME,
+    ("modules/system/claude/_client.py", "message_of"): RUNTIME,
+    ("modules/system/claude/_diary.py", "Diary._read"): CACHE,
+    ("modules/system/claude/_known_lists.py", "KnownLists._stamp"): CACHE,
+    ("modules/system/claude/_oauth.py", "_claims"): RUNTIME,
+    ("modules/system/claude/_oauth.py", "_said"): RUNTIME,
     ("modules/system/daemon/_runtime.py", "tail"): SHOWN,
     ("modules/system/notify/_push.py", "Pusher.devices_in"): UNUSED_ENTRY,
     ("modules/system/plugin/_service.py", "PluginService.history"): LINES,
@@ -91,6 +147,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/install/_trusted_profile.py", "profile_artifacts"): RUNTIME,
     ("services/core/_claude_wire.py", "_parts"): RUNTIME,
     ("services/core/_claude_wire.py", "results"): RUNTIME,
+    ("services/session/_spine_tail.py", "_scanned"): "None: ask `SessionStore.read`; that says what is wrong",
     ("services/session/_tool_presentation.py", "pre_parsed"): RUNTIME,
     ("_testing_fakes.py", "install_fake_release.now"): RUNTIME,
     ("heads/_desktop_previous.py", "_read"): "no app to put back then: the new one stays, and no list is written back",
@@ -102,8 +159,18 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("heads/web/_terminal.py", "_Terminal._readable"): RUNTIME,
     ("modules/ai/_usage.py", "UsageLedger.entries"): PURE_READ,
     ("modules/heinzel/_cut_off.py", "_messages"): "what a program printed, no file: its last line may be half a line",
-    ("modules/heinzel/_job_left.py", "born"): RUNTIME,
+    ("modules/heinzel/_job_place_tools.py", "_checked"): "what a model wrote, told to it as wrong and never kept",
     ("modules/heinzel/_job_left.py", "left_runs"): "a note of a run that goes on; unreadable, it names nothing to end",
+    ("modules/heinzel/_note_head.py", "_as_hz_writes_it"): "no head as hz writes it: it is then read as any YAML",
+    ("modules/heinzel/_note_head.py", "_fields"): (
+        "the file was read completely; a head that makes no sense is `broken`, and hz never writes over that file"
+    ),
+    ("modules/heinzel/_turn_history.py", "kept_summary"): (
+        "the summary before it is taken, the messages since then are read again; a new one is added, none is replaced"
+    ),
+    ("modules/heinzel/_turn_history.py", "lines_added"): (
+        "only read: the line is missing in this one answer and stays in the chat's journal, which only grows"
+    ),
     ("modules/ai/_usage.py", "UsageLedger.record"): "recording never fails the run; the entry is then not written",
     ("modules/ai/access/_chatgpt.py", "host_id"): WHOLE,
     ("modules/ai/access/_discovery.py", "ModelCache.keep"): CACHE,
@@ -153,6 +220,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/plugin/_service.py", "PluginService._restore_catalog"): WHOLE,
     ("modules/system/plugin/_setup.py", "SetupService._state"): PURE_READ,
     ("modules/system/plugin/_stall_guard.py", "StallGuard._record"): CACHE,
+    ("modules/system/runner/chat/_answered.py", "_ended"): "a list that can't be read is left as it is, and logged",
+    ("modules/system/runner/chat/_words.py", "_write_over"): "a line that can't be read is left as it is",
+    ("modules/system/runner/chat/_second_look.py", "look_again"): "read only to look once more; the change is done",
     ("modules/system/runner/chat/_store.py", "ChatStore.take_mcp_approval"): RUNTIME,
     ("modules/system/skill/_export.py", "Exporter._table"): PURE_READ,
     ("modules/system/ui/_service.py", "UiService._selected"): SETTINGS,
@@ -164,6 +234,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/updater/_announced.py", "installed_commit"): RUNTIME,
     ("modules/system/write/_service.py", "WriteLog._allowances"): PURE_READ,
     ("modules/telemetry/_service.py", "TelemetryService._entries"): WHOLE,
+    ("services/ai/_local_mind_program.py", "MindProgram._listen"): (
+        "a pipe, no file: a line the small program said; one that is broken ends it, and whoever waits is told"
+    ),
     ("services/ai/_models.py", "_kept"): CACHE,
     ("services/ai/_models.py", "_unanswered"): PURE_READ,
     ("services/core/_desktop_update_failure.py", "_write"): WHOLE,

@@ -9,7 +9,7 @@ from datetime import date, datetime, time
 from enum import StrEnum
 from pathlib import Path
 from types import UnionType
-from typing import TYPE_CHECKING, Annotated, Any, Literal, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Union, cast, get_args, get_origin
 
 import typer
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -343,21 +343,37 @@ def _as_text(annotation: Any) -> Any:  # noqa: ANN401 - any annotation
     """Temporal text and structured JSON use the same Pydantic types as the API and MCP heads."""
     if _structured(annotation):
         return str | None if type(None) in get_args(annotation) else str
-    if _temporal(annotation):
-        return str
-    if isinstance(annotation, UnionType) and any(map(_temporal, get_args(annotation))):
-        return str | None
-    return annotation
+    return _bare(annotation)
+
+
+def _bare(annotation: Any) -> Any:  # noqa: ANN401 - any annotation
+    """The type without what Pydantic knows beside it, dates and times as text; also inside `X | None` and `list[X]`.
+
+    Not every Typer that hz runs with reads such a type there; the operation itself checks what was left out.
+    """
+    if get_origin(annotation) is Annotated:
+        return _bare(get_args(annotation)[0])
+    if get_origin(annotation) in {Union, UnionType}:  # before Python 3.14 `Annotated[…] | None` is the first of the two
+        first, *others = map(_bare, get_args(annotation))
+        for each in others:
+            first |= each
+        return first
+    if get_origin(annotation) is list:
+        return list[_bare(get_args(annotation)[0])]  # type: ignore[misc]
+    return str if _temporal(annotation) else annotation
 
 
 def _temporal(annotation: object) -> bool:
-    return isinstance(annotation, type) and issubclass(annotation, TEMPORAL)
+    """Whether it is a date or a time, or one of them stands in it."""
+    if isinstance(annotation, type) and get_origin(annotation) is None:
+        return issubclass(annotation, TEMPORAL)
+    return get_origin(annotation) in {Annotated, Union, UnionType, list} and any(map(_temporal, get_args(annotation)))
 
 
 def _metavar(annotation: Any) -> str | None:  # noqa: ANN401 - any annotation
     """`ISO-8601` for dates and times; Typer's default otherwise."""
     if _structured(annotation):
         return "JSON"
-    if _as_text(annotation) is not annotation:
+    if _temporal(annotation):
         return "ISO-8601"
     return None

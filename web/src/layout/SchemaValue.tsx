@@ -9,6 +9,7 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Combobox } from "./Combobox";
 import { asRow, type Control, controlFor, initial, type JsonSchema, ownZone, TIMEZONE, unwrap } from "./settingSchema";
+import { displayName } from "./settingsSections";
 import { cityOf, TimeZonePicker } from "./TimeZonePicker";
 
 const field =
@@ -635,12 +636,13 @@ type InstalledOption = { value: string; label: string };
 
 function AdapterChoices(props: InstalledProps) {
   const query = useCapabilities();
-  const options = (query.data?.adapters ?? [])
-    .filter((adapter) => adapter.capability === props.control.capability)
-    .map((adapter) => ({
-      value: adapter.adapter,
-      label: `${adapter.adapter} · ${adapter.distribution}`,
-    }));
+  const serves = (query.data?.adapters ?? []).filter((adapter) => adapter.capability === props.control.capability);
+  // By the name of its plugin, as everywhere else; what hz brings itself, or a second one of a plugin, by its own.
+  const options = serves.map(({ adapter, distribution }) => {
+    const only = serves.filter((other) => other.distribution === distribution).length === 1;
+    return { value: adapter, label: displayName(only && distribution !== "heinzel" ? distribution : adapter) };
+  });
+  const named = (adapter: string) => options.find(({ value }) => value === adapter)?.label ?? adapter;
   // Several on at once (ADR 0161) need no "None": switching every one off is none.
   if (props.control.none !== undefined && !props.control.multiple) {
     options.unshift({ value: props.control.none, label: "None" });
@@ -663,16 +665,16 @@ function AdapterChoices(props: InstalledProps) {
       options={options}
       pending={!query.data}
       error={query.error?.message}
-      unset={serving ? t("settings.onlyInstalled", { adapter: shortName(serving) }) : undefined}
-      unsetTitle={serving ? t("settings.onlyInstalled", { adapter: serving }) : undefined}
+      unset={serving ? t("settings.onlyInstalled", { adapter: shortName(named(serving)) }) : undefined}
+      unsetTitle={serving ? t("settings.onlyInstalled", { adapter: named(serving) }) : undefined}
       // With several on, the first is where a new document goes: say which, so the order is no secret.
       note={
         props.control.multiple && selected.length > 1
-          ? t("settings.severalOn", { adapter: selected[0] ?? "" })
+          ? t("settings.severalOn", { adapter: named(selected[0] ?? "") })
           : undefined
       }
       warning={props.control.multiple && overlaps.length > 0 ? t("settings.linkOverlap") : undefined}
-      warningDetail={overlaps.map(([host, names]) => `${host}: ${names.join(", ")}`).join("; ")}
+      warningDetail={overlaps.map(([host, names]) => `${host}: ${names.map(named).join(", ")}`).join("; ")}
     />
   );
 }

@@ -10,7 +10,7 @@ import { renderAt } from "@/test/renderApp";
 
 const question = { id: `data-${"a".repeat(32)}`, kind: "work-items" as const };
 const REQUEST = `data-answer-${"c".repeat(32)}`;
-const WORDS = "Yes, you may read my work items this time.";
+const WORDS = "Yes, you may read my work items in this chat until 16:52.";
 const asked = [
   { id: "message-1", seq: 1, role: "user", text: "What are you working on?", status: "completed" },
   { id: "r", seq: 2, role: "assistant", turn_id: "t", text: "I need your answer below.", status: "completed" },
@@ -41,7 +41,7 @@ it("answers hz's own message at once and keeps the words in the composer", async
   const card = await screen.findByRole("region", { name: "Pip wants to read your work items." });
   const box = await screen.findByLabelText(/^Message /);
   fireEvent.change(box, { target: { value: "And then" } });
-  fireEvent.click(within(card).getByRole("button", { name: "This time" }));
+  fireEvent.click(within(card).getByRole("button", { name: "For an hour" }));
   await waitFor(() => expect(posted(calls, "/heinzel/answer-chat")).toHaveLength(1));
   const [answer] = posted(calls, "/heinzel/answer-chat");
   expect(await answer?.json()).toEqual({ session_id: sessionId, request_id: REQUEST });

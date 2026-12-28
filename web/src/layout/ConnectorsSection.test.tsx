@@ -11,6 +11,7 @@ vi.mock("@/api/queries", () => ({
   useConnectorReport: () => ({ data: host.report, isPending: false }),
   usePluginsPending: () => ({ data: [] }),
 }));
+vi.mock("./McpConnectors", () => ({ McpConnectors: () => <p>The MCP servers</p> }));
 vi.mock("./PluginsPending", () => ({ PluginsPending: () => null }));
 vi.mock("./ConnectorSignIn", () => ({
   ConnectorSignIn: ({ title }: { title: string }) => <p>Sign in to {title} here</p>,

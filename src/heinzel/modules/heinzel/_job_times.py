@@ -3,16 +3,21 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._next_run"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._next_run",
+    "heinzel.modules.heinzel._one_day",
+]
 
 import os
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 from typing import Any, Final
 
 from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
+from heinzel.modules.heinzel._one_day import apart, but_words, own_moments, with_days
 from heinzel.spec._timezones import is_timezone
 
 _WEEK: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -90,6 +95,25 @@ def interval(when: JobWhen) -> timedelta | None:
 
 def next_time(when: JobWhen, now: datetime) -> datetime | None:
     """When the job is due next, on the same grid as the background service; None when it only runs when asked."""
+    slot, days = _usual(when, now), apart(when)
+    if not days:
+        return slot
+    while slot is not None and slot.astimezone().date() in days:
+        slot = _usual(when, slot)
+    own = next((each for each in own_moments(when) if each > now), None)
+    return min((each for each in (slot, own) if each is not None), default=None)
+
+
+def usual_on(when: JobWhen, day: date) -> list[str]:
+    """The clock times of a day that is like any other."""
+    found, at = list[str](), datetime.combine(day, clock_time()).astimezone() - timedelta(microseconds=1)
+    while (slot := _usual(when, at)) is not None and slot.astimezone().date() <= day:
+        found.append(f"{slot.astimezone():%H:%M}")
+        at = slot
+    return found
+
+
+def _usual(when: JobWhen, now: datetime) -> datetime | None:
     if (every := interval(when)) is not None:
         return _EPOCH + every * ((now - _EPOCH) // every + 1)
     found = [slot for cron in crons(when).values() if (slot := next_run(cron, now)) is not None]
@@ -121,6 +145,14 @@ def by_day(when: JobWhen) -> JobWhen | None:
 
 
 def changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
+    """The times after a change; `one_day` is what differs on single days alone, and those still to come stay."""
+    days: list[dict[str, Any]] = said.get("one_day") or []
+    rest = {name: value for name, value in said.items() if name != "one_day"}
+    times = _changed(before, rest) if rest else before
+    return with_days(before, times, days, lambda day: usual_on(times, day)) if days or apart(before) else times
+
+
+def _changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
     """The times after a change that names only some of them: “every two hours” leaves “8 to 22” as it is.
 
     `said` has the words of the Heinzel's tool: `every_minutes`, `from`, `to`, or `at`, and `days`. The same time twice
@@ -143,6 +175,14 @@ def changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
     )
 
 
+def next_in_words(when: JobWhen, now: datetime) -> str:
+    """When the job is due next, as it stands behind “the rest comes”."""
+    if (due := next_time(when, now)) is None:
+        return "when it runs again"
+    due, today = due.astimezone(), now.astimezone().date()
+    return f"at {due:%H:%M}" if due.date() == today else f"on {due:%A} at {due:%H:%M}"
+
+
 def over_at(when: JobWhen, now: datetime) -> datetime:
     """When what a run says at `now` is old: when the next one is due, for clock times with the day at the latest."""
     due = next_time(when, now)
@@ -161,6 +201,11 @@ def _full_hours_in_a_row(times: list[str]) -> bool:
 
 def when_in_words(when: JobWhen) -> str:
     """The times as a person says them, for the terminal and for the Heinzel."""
+    return f"{usual_in_words(when)}{but_words(when)}"
+
+
+def usual_in_words(when: JobWhen) -> str:
+    """The same without the days that are different."""
     days = ", ".join(day.capitalize() for day in _WEEK if day in when.days) or "every day"
     if when.every_minutes is not None:
         if when.every_minutes == _DAY and _from(when) is None:

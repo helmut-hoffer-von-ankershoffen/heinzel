@@ -22,13 +22,25 @@ export type Work = {
   began: number;
   /** The words of the answer are being written. */
   writing?: boolean;
+  /** A run of the Heinzel's own that ends before the answer begins, as a Stop names it; `began` is then the run's. */
+  behind?: string;
 };
 
 /** What the stream says next; null for an event that says nothing about the work. */
 export function workAfter(work: Work, event: StreamEvent): Work | null {
   if (event.event === "text") return work.writing ? null : { ...work, writing: true };
-  const { turn, step, title } = event.data;
-  if (event.event === "turn") return typeof turn === "string" ? { ...work, turn } : null;
+  const { turn, step, title, request_id, seconds } = event.data;
+  if (event.event === "waits") {
+    if (typeof request_id !== "string") {
+      const { behind: _, ...own } = work; // nothing comes first any more
+      return { ...own, began: Date.now() };
+    }
+    return { ...work, behind: request_id, began: Date.now() - (typeof seconds === "number" ? seconds : 0) * 1000 };
+  }
+  if (event.event === "turn") {
+    if (typeof turn !== "string") return null;
+    return { ...work, turn };
+  }
   if (event.event !== "step" || typeof step !== "number" || typeof title !== "string") return null;
   return { ...work, turn: typeof turn === "string" ? turn : work.turn, step, title, writing: false };
 }
@@ -40,6 +52,7 @@ export const workOf = (state: SchemaUserTurnState, readAt: number): Work => ({
   step: state.step ?? 0,
   title: state.doing ?? "",
   began: readAt - (state.seconds ?? 0) * 1000,
+  ...(state.waits_for ? { behind: state.waits_for } : {}),
 });
 
 /** `1:40`, `12:05` or `1:02:03`. */
@@ -52,7 +65,8 @@ export function clock(seconds: number): string {
 }
 
 /** The clock of one answer. hz tells whole seconds, so the earliest beginning heard of counts: time never runs back. */
-function useClock({ requestId, began }: Work): string {
+function useClock({ requestId: id, behind = "", began }: Work): string {
+  const requestId = `${id} ${behind}`;
   const first = useRef({ requestId, began });
   if (first.current.requestId !== requestId) first.current = { requestId, began };
   first.current.began = Math.min(first.current.began, began);
@@ -69,22 +83,29 @@ export function WorkingLine({
   name,
   work,
   stopping,
+  finishing = "",
 }: {
   sessionId: string;
   name: string;
   work: Work;
   stopping: boolean;
+  /** What has begun to change something, and ends before the answer stops. */
+  finishing?: string;
 }) {
   const time = useClock(work);
   const doing = stopping
-    ? t("chat.stopping")
-    : work.writing
-      ? t("chat.work.writing")
-      : work.title || t("chat.work.thinking");
+    ? finishing
+      ? t("chat.stopping.first", { title: finishing })
+      : t("chat.stopping")
+    : work.behind
+      ? t("chat.work.behind", { name })
+      : work.writing
+        ? t("chat.work.writing")
+        : work.title || t("chat.work.thinking");
   const line = (
-    // The words give way at a narrow width; the step and the time always stay.
+    // The words give way at a narrow width, unless they say what one waits for; the step and the time always stay.
     <span className="flex min-w-0 flex-1 items-baseline">
-      <span data-doing="" className="min-w-0 truncate">
+      <span data-doing="" className={cn("min-w-0", !work.behind && "truncate")}>
         {doing}
       </span>
       <span data-elapsed="" className="shrink-0 whitespace-pre tabular-nums">
@@ -127,7 +148,8 @@ export function StepsTaken({
   const count = steps === 1 ? t("chat.steps.one") : t("chat.steps.many", { count: String(steps) });
   return (
     <div data-steps-taken="" className="min-w-0 text-xs text-muted-foreground">
-      <Fold summary={<span>{typeof seconds === "number" ? `${count} · ${clock(seconds)}` : count}</span>}>
+      <Fold summary={<span>{t("answer.more")}</span>}>
+        <p>{typeof seconds === "number" ? `${count} · ${clock(seconds)}` : count}</p>
         <StepList sessionId={sessionId} turnId={turnId}>
           {children}
         </StepList>
@@ -137,7 +159,7 @@ export function StepsTaken({
 }
 
 /** Closed until it is asked for; what it holds is read only then. */
-function Fold({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+export function Fold({ summary, children }: { summary: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="min-w-0" onToggle={(event) => setOpen(event.currentTarget.open)}>

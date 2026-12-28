@@ -17,6 +17,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import override
 
 from heinzel import HeinzelError, Kernel, Prompter
 from heinzel.kernel import (
@@ -34,6 +35,7 @@ from heinzel.kernel import (
 from heinzel.modules.system.connector._models import Access, SignInFlow
 from heinzel.services.core._computer import computer_name
 from heinzel.services.core._sign_in_grants import SignInGrants
+from heinzel.services.session._tool_places import GONE, PLACE, McpPlaces, SignInsNow
 
 TIMEOUT = 900.0
 """Seconds a sign-in may wait for the person's consent before its tool is stopped."""
@@ -51,6 +53,17 @@ def _open(url: str) -> None:
     """Open `url` in this machine's default browser: macOS `open`, elsewhere `xdg-open`; an argument list."""
     command = ["/usr/bin/open", url] if sys.platform == "darwin" else ["xdg-open", url]
     subprocess.run(command, check=True, capture_output=True, timeout=15)  # noqa: S603 - fixed program, https URL
+
+
+def _tell(prompter: Prompter, update: SignInProgress) -> None:
+    """Say in the terminal where to sign in, and what to know before."""
+    if update.asks:
+        prompter.say(update.asks)
+    prompter.say(f"Sign in on this page: {update.url}")
+    if update.code:
+        prompter.say(f"Enter this code there: {update.code}")
+    if update.asks:
+        prompter.say("hz didn't open it. Open it yourself if that is where you want to sign in.")
 
 
 def wanted(statuses: list[GrantStatus], allow: frozenset[str]) -> frozenset[str]:
@@ -75,8 +88,11 @@ class _Running:
     cancelled: bool = False
 
 
-class SignIns:
-    """Runs and tracks connector sign-ins in this process; the web app polls them, the CLI waits for one."""
+class SignIns(SignInsNow):
+    """Runs and tracks connector sign-ins in this process; the web app polls them, the CLI waits for one.
+
+    A place of the person's Heinzels signs in the same way: an MCP server, by the name of its row (ADR 0216).
+    """
 
     def __init__(self, kernel: Kernel) -> None:
         """Work on the kernel, injected."""
@@ -90,6 +106,10 @@ class SignIns:
 
     def _let(self, name: str) -> SignInLet:
         lets = {record.qualname: let for record, let in self._kernel.lets(SignInLet)}
+        if name not in lets and (place := self._place(name)) is not None:
+            return place[1]
+        if name.startswith(PLACE):
+            raise HeinzelError(GONE)
         if name not in lets:
             known = ", ".join(sorted(lets)) or "none is installed"
             msg = (
@@ -98,6 +118,21 @@ class SignIns:
             )
             raise HeinzelError(msg)
         return lets[name]
+
+    def _place(self, name: str) -> tuple[str, SignInLet] | None:
+        """The place of this name with its sign-in, if hz can sign in there."""
+        return self._kernel.resolve(McpPlaces).sign_in(name) if self._kernel.provides(McpPlaces) else None
+
+    def title(self, name: str) -> str | None:
+        """What people call the place of this name; None if it is none."""
+        place = self._place(name)
+        return place[0] if place is not None else None
+
+    @override
+    def running(self, name: str) -> str | None:
+        """The sign-in of `name` that waits for the person now, by its id."""
+        flow = self._latest(name)
+        return flow.id if flow is not None and flow.state not in FLOW_ENDED else None
 
     def _provider(self, let: SignInLet) -> SignInProvider:
         return self._kernel.call(let.factory)
@@ -253,9 +288,9 @@ class SignIns:
                 return
             shown.set()
             if prompter is not None:
-                prompter.say(f"Sign in on this page: {update.url}")
-                if update.code:
-                    prompter.say(f"Enter this code there: {update.code}")
+                _tell(prompter, update)
+            if update.asks:  # the page is of another house than the place: the person decides whether it opens
+                return
             if self._show(running, update.url) and prompter is not None:
                 prompter.say("No browser opened here: open the page yourself, on this machine.")
 

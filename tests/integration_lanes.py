@@ -1,16 +1,17 @@
 """The integration level's CI lanes: which pytest session runs which file, cut by each file's measured cost.
 
-CI runs the integration level as INTEGRATION_LANES sessions (integration-1 to integration-4), each under its own 420 s
-cap: on Linux one job each, side by side; on the Mac two in each of two jobs (1 and 3 beside the macOS-only tests, 2
-and 4 after the unit tests). The Coverage tests job runs it as two parts, lanes 1+2 and lanes 3+4.
+CI runs the integration level in sessions, each under its own 420 s cap: on Linux INTEGRATION_LANES (integration-1 to
+integration-5), one job each, side by side; on the Mac MAC_INTEGRATION_LANES, two in each of two jobs (1 and 3 beside
+the macOS-only tests, 2 and 4 after half of the unit tests). The Coverage tests job runs it as two parts, lanes 1+2 and
+lanes 3+4 of a cut into those four.
 tests/integration/lane_costs.toml holds every file's measured worker-seconds per platform (scripts/lane_costs.py writes
 it from JUnit reports), and the files go heaviest first to the cheapest lane (longest processing time first), so every
 lane costs about the same no matter which unrelated file a pull request adds. Standard library only:
 scripts/lane_costs.py imports it without the test environment.
 
 The Linux Test jobs run the unit level as UNIT_LANES sessions (unit-1 to unit-3) cut the same way, by
-tests/unit/lane_costs.toml; the Mac runs it as one. A unit test file is small and there are hundreds, so a new one needs
-no measured cost: it counts as the median.
+tests/unit/lane_costs.toml; the Mac runs it as MAC_UNIT_LANES, one in each of two jobs. A unit test file is small and
+there are hundreds, so a new one needs no measured cost: it counts as the median.
 """
 
 from __future__ import annotations
@@ -24,8 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 COSTS = ROOT / "tests" / "integration" / "lane_costs.toml"
 UNIT_COSTS = ROOT / "tests" / "unit" / "lane_costs.toml"
 PLATFORMS = ("linux", "macos")
-INTEGRATION_LANES = 4
+INTEGRATION_LANES = 5
+MAC_INTEGRATION_LANES = 4
 UNIT_LANES = 3
+MAC_UNIT_LANES = 2
 
 # Keep these integration files' existing node IDs and unit-scoped fixtures until they can move together.
 LEGACY_FILES = frozenset(
@@ -81,12 +84,14 @@ def lanes(files: list[str], costs: dict[str, float], count: int = INTEGRATION_LA
 
 
 def sessions(files: list[str], costs: dict[str, float], shards: int) -> dict[str, int]:
-    """1 to SHARDS per file: the INTEGRATION_LANES lanes in SHARDS contiguous groups (2: lanes 1+2 and 3+4)."""
-    if shards < 1 or INTEGRATION_LANES % shards:
-        message = f"{shards} sessions do not divide the {INTEGRATION_LANES} integration lanes"
+    """1 to SHARDS per file: Linux's lanes, or the Mac's in SHARDS contiguous groups (2: lanes 1+2 and 3+4)."""
+    if shards == INTEGRATION_LANES:
+        return lanes(files, costs)
+    if shards < 1 or MAC_INTEGRATION_LANES % shards:
+        message = f"{shards} sessions do not divide the {MAC_INTEGRATION_LANES} integration lanes"
         raise ValueError(message)
-    group = INTEGRATION_LANES // shards
-    return {name: (lane - 1) // group + 1 for name, lane in lanes(files, costs).items()}
+    group = MAC_INTEGRATION_LANES // shards
+    return {name: (lane - 1) // group + 1 for name, lane in lanes(files, costs, MAC_INTEGRATION_LANES).items()}
 
 
 def loads(placed: dict[str, int], costs: dict[str, float]) -> dict[int, float]:

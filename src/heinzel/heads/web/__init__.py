@@ -165,7 +165,17 @@ SECURITY_HEADERS = {
 would block the stream soundscape's player (ADR 0058) and tracks from a media host (ADR 0166)."""
 PAGE_WIDENINGS = (f"{STRICT}; frame-src ", f"{CSP} ")
 """How the page's own policy may begin (`page_csp`): the strict one, then frames, more media origins or both."""
-NO_CACHE = frozenset({"sw.js", "manifest.webmanifest", "favicon.svg", "offline.html", "again.html", "boot-retry.js"})
+NO_CACHE = frozenset(
+    {
+        "sw.js",
+        "manifest.webmanifest",
+        "favicon.svg",
+        "offline.html",
+        "again.html",
+        "boot-retry.js",
+        "made-frame.html",
+    }
+)
 """Top-level files a browser must check for a new version every time: the service worker, the manifest and the shell
 the worker keeps (its two pages and their script), so a new build's worker never keeps an older build's copy."""
 mimetypes.add_type("application/manifest+json", ".webmanifest")

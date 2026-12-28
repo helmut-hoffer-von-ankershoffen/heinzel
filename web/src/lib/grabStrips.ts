@@ -4,7 +4,7 @@
 // pull still marks text, and so does a double click.
 
 /** Pixels a press may wander before it is a pull. */
-const SLACK = 5;
+export const SLACK = 5;
 /** Let go after this share of a page, and the next page comes; less, and it springs back. */
 const ENOUGH = 0.15;
 /** Pixels per millisecond that count as a flick: a short, quick pull turns the page too. */

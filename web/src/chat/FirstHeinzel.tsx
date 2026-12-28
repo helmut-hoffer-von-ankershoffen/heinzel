@@ -1,10 +1,12 @@
 // The first start when every chat is with a Heinzel (ADR 0157): with no Heinzel yet the chat shows the message box, and
 // the first message makes one. Who wants to choose first finds "Meet your first Heinzelmännchen" (canvas boards 1, 17,
 // 17b and 18) behind a quiet button: name, look, mission. The same form is step 7 of the onboarding.
-import { PanelRightClose } from "lucide-react";
-import { useState } from "react";
+import { X } from "lucide-react";
+import { useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { ChatPlaceContext } from "./inside/place";
+import { WayBack } from "./inside/WayBack";
 import { MeetHeinzel } from "./MeetHeinzel";
 import { MessageBox } from "./MessageBox";
 
@@ -18,22 +20,26 @@ export function FirstHeinzel({
   /** The page beside it shows the message box already: one is enough. */
   boxBeside: boolean;
 }) {
+  const { back } = useContext(ChatPlaceContext);
   const [choosing, setChoosing] = useState(false);
   return (
     <div className="flex h-full flex-col">
       <div className="chat-panel-header flex h-12 shrink-0 items-center border-b border-border px-2">
+        <WayBack />
         <span className="flex-1" />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          data-pane-action
-          onClick={onClose}
-          aria-label={t("chat.collapse")}
-          title={t("chat.collapse")}
-        >
-          <PanelRightClose aria-hidden />
-        </Button>
+        {!back && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-pane-action
+            onClick={onClose}
+            aria-label={t("chat.collapse")}
+            title={t("chat.collapse")}
+          >
+            <X aria-hidden />
+          </Button>
+        )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
         {choosing ? (

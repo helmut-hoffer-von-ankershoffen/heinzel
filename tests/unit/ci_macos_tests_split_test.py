@@ -1,7 +1,8 @@
-"""The Mac's unit, integration and macOS-only tests run in two jobs side by side; each session once, each required.
+"""The Mac's unit, integration and macOS-only tests run in three jobs side by side; each session once, each required.
 
 In one job they were the tail of every merge and every release candidate (24 December 2026: 23 minutes, the next longest
-job 12). Split, no session may run twice, get lost or become optional.
+job 12). The unit tests then outgrew their one session on the slowest Mac (27 December), and the second half got its own
+job. Split, no session may run twice, get lost or become optional.
 """
 
 import json
@@ -22,9 +23,9 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 JOBS = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
-OLD, NEW = "macos-tests", "macos-units"
+OLD, NEW, SECOND = "macos-tests", "macos-units", "macos-units-second"
 SELECTED = "Selected unit and integration tests (focused pull request run)"
-ALL_LANES = list(range(1, integration_lanes.INTEGRATION_LANES + 1))
+ALL_LANES = list(range(1, integration_lanes.MAC_INTEGRATION_LANES + 1))
 COMPLETE = "Require the complete direct CI workload"
 ANY_FAILED = "Fail if any required job failed, naming each with its verdict"
 
@@ -48,9 +49,13 @@ def _lane(number: int) -> str:
     return f"(integration) and not perf --integration-half={number} --integration-shards={len(ALL_LANES)}"
 
 
+def _half(number: int) -> str:
+    return f"(unit) and not perf --unit-lane={number} --unit-shards={integration_lanes.MAC_UNIT_LANES}"
+
+
 def test_every_session_runs_exactly_once_on_the_mac():
     ran = [session for job in JOBS if job.startswith("macos-") for session in _sessions(job)]
-    assert sorted(ran) == sorted(["(unit) and not perf", *map(_lane, ALL_LANES)])
+    assert sorted(ran) == sorted([*map(_half, range(1, integration_lanes.MAC_UNIT_LANES + 1)), *map(_lane, ALL_LANES)])
     serial = [j for j, job in JOBS.items() for s in job["steps"] if s.get("run") == "make test-macos-specific"]
     assert serial == [OLD]
 
@@ -96,7 +101,8 @@ def test_the_sessions_cover_every_macos_only_test_that_is_no_launch():
 
 
 def test_the_longest_and_the_macos_only_session_are_in_different_jobs():
-    assert _sessions(NEW) == ["(unit) and not perf", _lane(2), _lane(4)]
+    assert _sessions(NEW) == [_half(1), _lane(2), _lane(4)]
+    assert _sessions(SECOND) == [_half(2)]
     assert _sessions(OLD) == [_lane(1), _lane(3)]
 
 
@@ -105,7 +111,8 @@ def test_the_measured_sessions_are_the_ones_each_job_runs():
 
     measured = tomllib.loads((REPO / "tests/fixtures/ci/macos_sessions.toml").read_text(encoding="utf-8"))["job"]
     names = {job["workflow_job"]: [session["name"] for session in job["sessions"]] for job in measured.values()}
-    assert names[NEW] == ["unit", "integration-2", "integration-4"]
+    assert names[NEW] == ["unit-1", "integration-2", "integration-4"]
+    assert names[SECOND] == ["unit-2"]
     assert names[OLD] == ["integration-1", "integration-3", "macos"]
     assert {JOBS[job["workflow_job"]]["name"] for job in measured.values()} == set(measured)
 
@@ -115,7 +122,8 @@ def test_a_pull_requests_selected_tests_run_in_one_job_only():
     assert "&& needs.changes.outputs.mac_affected != 'true')" in JOBS[NEW]["if"]
     [step] = [step for step in JOBS[OLD]["steps"] if step.get("name") == SELECTED]
     assert step["if"].endswith("env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected == 'true' }}")
-    # Whenever the whole suite runs, both jobs run it: the same condition, but for the focused run.
+    assert JOBS[SECOND]["if"] == JOBS[NEW]["if"]
+    # Whenever the whole suite runs, all three jobs run it: the same condition, but for the focused run.
     python = JOBS[OLD]["env"]["MAC_PYTHON"].removeprefix("${{ ").removesuffix(" }}")
     assert f"({python} && needs.changes.outputs.mac_affected != 'true')" in JOBS[NEW]["if"]
     assert f"({python} || " in JOBS[OLD]["if"]
@@ -142,6 +150,21 @@ def test_the_new_job_is_set_up_like_the_old_one_and_waits_for_no_mac_job():
     assert integration["if"] == units["if"].replace(" }}", " && steps.meanwhile.outcome != 'failure' }}")
     assert "linux_refused" in meanwhile["run"]
     assert not any("continue-on-error" in step for step in new["steps"][prepared + 1 :])
+
+
+def test_the_second_half_is_set_up_like_the_first():
+    first, second = JOBS[NEW], JOBS[SECOND]
+    for key in ("needs", "if", "runs-on", "permissions", "env"):
+        assert second[key] == first[key], key
+    assert "continue-on-error" not in second
+    names = [step.get("name") or step.get("uses") for step in first["steps"]]
+    prepared = names.index("Prepare the Debug Mac app outside the timed integration sessions")  # for the others alone
+    assert second["steps"][:-1] == first["steps"][:prepared]
+    mine, its = second["steps"][-1], first["steps"][prepared + 1]
+    assert (mine["name"], its["name"]) == tuple(
+        f"Unit tests, {half} half (4 workers, stop at the first failure)" for half in ("second", "first")
+    )
+    assert {**mine, "name": its["name"], "env": {**mine["env"], "TEST_LEVELS": "unit-1"}} == its
 
 
 @pytest.fixture
@@ -177,9 +200,9 @@ FULL_RUNS = pytest.mark.parametrize("env", [MAIN, CANDIDATE, ORDINARY], ids=["ma
 
 
 @FULL_RUNS
-@pytest.mark.parametrize("job", [OLD, NEW])
+@pytest.mark.parametrize("job", [OLD, NEW, SECOND])
 @pytest.mark.parametrize("result", ["skipped", "failure", "cancelled"])
-def test_ci_ok_is_red_when_either_job_did_not_pass(env, job, result):
+def test_ci_ok_is_red_when_any_of_the_jobs_did_not_pass(env, job, result):
     assert _ci_ok(COMPLETE, {}, **env)[0] == 0
     code, out = _ci_ok(COMPLETE, {job: result}, **env)
     assert code != 0
@@ -187,11 +210,12 @@ def test_ci_ok_is_red_when_either_job_did_not_pass(env, job, result):
 
 
 @pytest.mark.usefixtures("no_github")
+@pytest.mark.parametrize("job", [NEW, SECOND])
 @pytest.mark.parametrize("result", ["failure", "cancelled"])
-def test_ci_ok_names_the_new_job_that_failed(result):
-    code, out = _ci_ok(ANY_FAILED, {NEW: result})
+def test_ci_ok_names_the_new_job_that_failed(job, result):
+    code, out = _ci_ok(ANY_FAILED, {job: result})
     assert code != 0
-    assert f"Required job {NEW} ended with {result}" in out
+    assert f"Required job {job} ended with {result}" in out
 
 
 @pytest.mark.parametrize(
@@ -203,25 +227,27 @@ def test_ci_ok_names_the_new_job_that_failed(result):
         ({"UPGRADE": "false", "MAC_AFFECTED": "false"}, False),
     ],
 )
-def test_an_ordinary_pull_request_needs_the_new_job_only_for_the_whole_mac_suite(answer, required):
-    assert (_ci_ok(COMPLETE, {NEW: "skipped"}, **ORDINARY, **answer)[0] != 0) is required
+@pytest.mark.parametrize("job", [NEW, SECOND])
+def test_an_ordinary_pull_request_needs_the_new_jobs_only_for_the_whole_mac_suite(job, answer, required):
+    assert (_ci_ok(COMPLETE, {job: "skipped"}, **ORDINARY, **answer)[0] != 0) is required
     assert _ci_ok(COMPLETE, {OLD: "skipped"}, **ORDINARY, MACOS_FULL="true", **answer)[0] != 0
     [complete] = [step for step in JOBS["ci-ok"]["steps"] if step.get("name") == COMPLETE]
     assert complete["env"]["MAC_AFFECTED"] == "${{ needs.changes.outputs.mac_affected }}"  # what the job's `if` reads
 
 
 @pytest.mark.parametrize("env", [MAIN, CANDIDATE], ids=["main", "candidate"])
-def test_a_focused_answer_excuses_nothing_on_main_or_a_candidate(env):
-    assert _ci_ok(COMPLETE, {NEW: "skipped"}, **env, MAC_AFFECTED="true", UPGRADE="false")[0] != 0
+@pytest.mark.parametrize("job", [NEW, SECOND])
+def test_a_focused_answer_excuses_nothing_on_main_or_a_candidate(env, job):
+    assert _ci_ok(COMPLETE, {job: "skipped"}, **env, MAC_AFFECTED="true", UPGRADE="false")[0] != 0
 
 
-def test_the_release_policies_require_both_jobs_and_their_sessions():
-    names = [JOBS[job]["name"] for job in (OLD, NEW)]
+def test_the_release_policies_require_the_jobs_and_their_sessions():
+    names = [JOBS[job]["name"] for job in (OLD, NEW, SECOND)]
     release = json.loads((REPO / "scripts/release_policy.json").read_text(encoding="utf-8"))
     assert all(set(names) <= set(jobs["success"]) for jobs in release["expected_jobs"].values())
     assert set(names) <= set(release["focused_base_macos_jobs"])
     schedule = json.loads((REPO / "scripts/main_schedule_policy.json").read_text(encoding="utf-8"))
-    for job in (OLD, NEW):
+    for job in (OLD, NEW, SECOND):
         name = JOBS[job]["name"]
         assert schedule["job_ids"][name] == job
         steps = [step["name"] for step in JOBS[job]["steps"] if step.get("run") == "make test-parallel"]

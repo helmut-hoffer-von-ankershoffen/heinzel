@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import http from "node:http";
 import { chromium, webkit } from "playwright-core";
-import { heinzelComposer, openAppWithSetupClosed, revealChat } from "./chat-ready.mjs";
+import { heinzelComposer, openAppWithSetupClosed, revealChat, toPage } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 
 const [address, engine, ...pairs] = process.argv.slice(2);
@@ -68,7 +68,7 @@ function film() {
     const text = (row) => row.textContent.replace(/\s+/g, " ").trim();
     const own = rows.filter((row) => row.dataset.messageSpeaker === "you").map(text);
     const answers = rows.filter((row) => row.dataset.messageSpeaker === "heinzel");
-    const button = panel.querySelector(".chat-panel-composer button:last-of-type")?.textContent?.trim();
+    const button = [...panel.querySelectorAll("[data-chat-field] button")].at(-1)?.getAttribute("aria-label");
     const shot = {
       own: own.at(-1) ?? "",
       day: panel.querySelectorAll("[data-day-heading]").length > 0,
@@ -98,7 +98,12 @@ function film() {
   const words = new TextDecoder();
   ReadableStreamDefaultReader.prototype.read = async function (...args) {
     const got = await read.apply(this, args);
-    if (seen.press && !seen.result && got.value && words.decode(got.value).includes("event: result"))
+    if (
+      seen.press &&
+      !seen.result &&
+      got.value instanceof Uint8Array &&
+      words.decode(got.value).includes("event: result")
+    )
       seen.result = { at: performance.now(), n: seen.count };
     return got;
   };
@@ -246,11 +251,23 @@ async function journey(size, session) {
   hz.late = 0;
   await page.goto("about:blank");
   await open("/heinzel");
+  if (width < 1000) await toPage(page); // its link names a chat, and that has the screen of a phone
   const box = page
     .locator("main")
     .getByRole("textbox", { name: /what you want done/ })
     .first();
-  if (await box.isVisible().catch(() => false)) {
+  // On a narrow window the chat has the whole screen, and one press leads back to the page.
+  const back = chat.getByRole("button", { name: "Back to the page" });
+  await box
+    .or(back)
+    .first()
+    .waitFor({ timeout: scaled(20000) });
+  if (await back.isVisible()) await back.click();
+  const there = await box.waitFor({ timeout: scaled(20000) }).then(
+    () => true,
+    () => false,
+  );
+  if (there) {
     hz.late = LATE;
     await box.fill("Sent from the box?");
     await page.evaluate(() => window.arm());

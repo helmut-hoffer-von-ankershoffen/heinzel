@@ -136,6 +136,10 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     """Whether a plan or an account pays, as the plugin says."""
     limit: "KeyLimit | None" = None
     """What the person allows it to cost, when a key pays for each answer."""
+    beside: float = 0.0
+    """What such a request costs in dollars beside its words: a search has a price of its own (ADR 0213)."""
+    unsaid: int = 0
+    """How many tokens the model may read that the request does not show: what its own search brings."""
     responses: int = field(default=0, init=False)
 
     def get_model_settings(self) -> ModelSettings:
@@ -211,12 +215,13 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
         One that ended after `seconds` wrote no more than a model writes in that time.
         """
         known = (self.offer.context_window, getattr(getattr(request, "model", None), "context_window", None))
-        tokens = reads(request, max((window for window in known if window), default=None))
+        tokens = reads(request, max((window for window in known if window), default=None)) + self.unsaid
         written = int(self.settings.get("max_tokens", OUTPUT_TOKENS))
         if seconds is not None:
             written = min(written, int(seconds * FASTEST))
         costs = [price_of(self.offer.id, self.prices, tokens, written, cached=cached) for cached in (False, True)]
-        return max((usd for usd in costs if usd is not None), default=None)
+        most = max((usd for usd in costs if usd is not None), default=None)
+        return None if most is None else most + self.beside
 
     def _failed(self, asked: "Asked | None", exc: Exception, request: ModelRequestContext, seconds: float) -> None:
         """Count a request that ended without an answer, unless nobody is billed for it."""
@@ -242,11 +247,12 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     def _note(self, asked: "Asked | None", response: ModelResponse) -> None:
         """Record what an answer used, and what it cost where a key pays."""
         usage, usd = response.usage, list_price(response, self.prices)
+        usd = None if usd is None else usd + self.beside
         if self.limit is not None and asked is not None:
             # A name the price list doesn't know costs what the model does that was asked.
-            paid = price_of(self.offer.id, self.prices, usage.input_tokens, usage.output_tokens) if usd is None else usd
-            if paid is not None:
-                self.limit.paid(asked, paid)
+            paid = price_of(self.offer.id, self.prices, usage.input_tokens, usage.output_tokens)
+            if usd is not None or paid is not None:
+                self.limit.paid(asked, usd if usd is not None else (paid or 0) + self.beside)
         self._log(
             self._entry().model_copy(
                 update={

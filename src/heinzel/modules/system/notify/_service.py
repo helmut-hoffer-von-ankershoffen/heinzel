@@ -30,6 +30,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from heinzel import (
     Check,
@@ -78,6 +79,7 @@ from heinzel.modules.system.notify._upkeep import clean, install_app, look_after
 from heinzel.modules.system.notify._waiting import LOOK_EVERY, Waiting
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, looks
+from heinzel.modules.system.notify._where import Places
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")
@@ -92,7 +94,7 @@ STALE = timedelta(hours=12)
 """A notice that waited longer than this to be shown doesn't pop up any more; it stays in the list."""
 
 
-class NotifyService(Waiting, DeviceActionPort):
+class NotifyService(Waiting, Places, DeviceActionPort):
     """Records notices under the policy, and shows the due ones natively when no web app shows them."""
 
     def __init__(  # noqa: PLR0913 - the seams tests replace, all but the first three defaulted
@@ -279,6 +281,7 @@ class NotifyService(Waiting, DeviceActionPort):
         helper: NoticeHelper | None = None,
         expires: datetime | None = None,
         order: str | None = None,
+        where: Literal["phone", "here", "both"] | None = None,
     ) -> bool:
         """Persist a notice and replay key together, independent of repeat policy and display retention."""
         if not (self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)):
@@ -298,6 +301,7 @@ class NotifyService(Waiting, DeviceActionPort):
                 command=command,
                 key=key,
                 order=order,
+                where=where,
                 at=now,
                 due=decision.due,
                 expires=expires,
@@ -474,6 +478,7 @@ class NotifyService(Waiting, DeviceActionPort):
             for n in notices
             if n.popup
             and n.id in visible
+            and not self.is_for_the_phone(n)
             and n.delivered_by is None
             and n.due <= now
             and now - n.due <= STALE
@@ -638,38 +643,6 @@ class NotifyService(Waiting, DeviceActionPort):
         )
 
     # Pushes to your devices (ADR 0176) ------------------------------------------------------------------------------
-
-    def _push_settings(self) -> NotifySettings | None:
-        """The settings if pushes may go out now (feature and switch on, not quiet); None otherwise. Never raises."""
-        try:
-            if not self.push_feature():
-                return None
-            settings = (self._refresh_chat_settings or self._refresh_settings)()
-        except Exception as exc:  # noqa: BLE001 - isolation boundary: a push never costs a notice
-            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
-            return None
-        return settings if settings.enabled and settings.push and not settings.quiet else None
-
-    def post_push(self) -> int:
-        """Push the due notices to the registered devices, and clear the ones shown since; how many pushes went.
-
-        First brings the relay's routes in line with the setting: registered when on, removed when off.
-        """
-        self.sync_push()
-        settings = self._push_settings()
-        if settings is None:
-            return 0
-        try:
-            notices = sorted(self.store.read(), key=lambda notice: notice.id)
-        except (OSError, ValueError):
-            return 0
-        self.pusher.clear(notices, lambda notice: notice.delivered_by is Delivery.WEB, self._clock())
-        if self.is_watched():
-            return 0  # the open web app shows them
-        pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock(), self.offer)
-        if to_mac:
-            self.deliver(to_mac, Delivery.DAEMON)  # the Mac app showed it: the daemon's notifier doesn't again
-        return pushed
 
     def kick_push(self) -> None:
         """Push in the background, so recording a notice never waits for the relay; one sender at a time."""

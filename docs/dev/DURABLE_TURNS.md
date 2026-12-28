@@ -52,14 +52,41 @@ on a plugin's model is no setting. Until a tool has run nothing can be uncertain
 changed access included, is said in its answer. Once one has, a turn whose access, model or owner changed still ends
 without an answer. Schedules and drafts keep the limits they were approved with.
 
-A person stops a running answer with the button in the place of Send, with Escape, or with `stop-chat-turn`
-(`_turn_stop.py`). The wish is one record in the control journal, so it never waits for the turn's lock and reaches a
-turn in any process; the turn looks for it twice a second. Then it begins nothing new, drops the model request and
-every read, and closes with what was written, marked as stopped. A change that has begun is waited for, 60 seconds at
-most; one that never comes back is named in the answer as unknown and never repeated. Whoever may write in the
-conversation may stop it, an agent may not. A wish to stop counts for the attempt it was made in: one that is older
-than an attempt by more than three seconds is over. A web server that stops or restarts ends its turns the same way,
-but it waits two seconds at most for a change, since a server that quits is gone after five.
+A person stops an answer with the button in the place of Send, with Escape, or with `stop-chat-turn` (`_turn_stop.py`,
+`_stop_now.py`), from the moment the message is accepted. The wish is one record in the control journal, so it never
+waits for the turn's lock and reaches a turn in any process: one in the same process hears of it at once, any other
+looks for it five times a second. A message whose turn has not begun, because hz still prepares it or because it waits,
+gets its end from the Stop itself; the turn looks for one under the journal's lock before it starts, so no AI is asked
+for it. A turn that has begun begins nothing new, drops the model request and every read, and closes with what was
+written, marked as stopped. Claude Code gets 0.05 seconds to end by itself, since it takes more than two when it is only
+asked to. A change that has begun is waited for, 60 seconds at most; one that never comes back is named in the answer as
+unknown and never repeated. `stop-chat-turn` returns the ended answer, or names the change that ends first, and the next
+message waits for it. Whoever may write in the conversation may stop it, an agent may not. A web server that stops or
+restarts ends its turns the same way, but it waits two seconds at most for a change, since a server that quits is gone
+after five.
+
+A turn that hz was cut off in goes on when it had only looked (`_go_on.py`). The record of each call says whether its
+tool only reads, as the tool declares (`looks` in `interactive.tool`). When all of them do, asking for the answer again
+takes the turn up from its last kept step, `interactive.went-on` counts it, and a call that was cut off is told as cut
+off. That holds five times and for a day; the numbers of calls and steps go on, and so does what it is bound by because
+of what it had read. `chat-turn-state` says `goes_on`, and the page then asks by itself, three times when hz never comes
+to begin. Each time has the limits of a whole turn. A turn that ends because hz restarts in order leaves no answer when a
+page waits for it, and goes on the same way. One call that may have changed something, or an outside tool without an end,
+and the person decides.
+
+What a person writes while their Heinzel works (`when_busy: steer`) reaches it at its next step (`_steer.py`). Before
+each request to the AI the turn reads what is new in the control journal. Under the journal's lock it gives such a
+message a short reply of its own, whose `heard_in` names the turn, and puts the words behind the results of the calls
+that have ended. Each accepted message so keeps exactly one end. The stream says `heard`. A message with files, one
+that a link brought, and one that came after the last request wait for their own turn.
+
+A page asks for the answer to each message that waits. Four seconds after an answer has ended, when no page has asked,
+hz begins the next one itself (`_next_in_line.py`), with the rights of the call that asked for the last, and as one that
+nobody watches (ADR 0193). So what was typed before a phone was put away is answered. After a Stop it begins nothing
+that was written before: the person says what comes next. After each start hz looks once for messages of the last day
+that wait first in their chat and have no answer under way, and takes them up in the same way (`_taken_up.py`), as the
+owner of this hz. An answer hz was cut off in goes on in that way too when no page has asked for it, unless it had read
+something of the person's data: they may have allowed that for this once.
 
 What such a turn sends stays within bounds too (`_turn_bounds.py`). Above 160 KB of messages every tool result but the
 newest becomes one line at once: what was called, whether it worked and how large its answer was. Only a look-up is

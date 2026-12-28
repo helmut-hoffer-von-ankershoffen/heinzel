@@ -141,6 +141,7 @@ MAIL_HEADERS = frozenset(
         "subject",
         "thread-topic",
         "x-auto-response-suppress",
+        "x-request-id",
     }
 )
 """The only headers `MailContent.headers` keeps: none of them carries a person's address. Every other header is
@@ -148,7 +149,7 @@ dropped, `From`, `To`, `Cc`, `Reply-To`, `Received`, `Authentication-Results`, `
 
 
 _QUERY_TERM = re.compile(r'\s*(?P<key>[a-z]+):(?:"(?P<quoted>[^"]*)"|(?P<bare>[^\s"]+))(?=\s|$)')
-_QUERY_KEYS = ("from", "subject", "label")
+_QUERY_KEYS = ("from", "subject", "label", "in")
 
 
 MAX_MAIL_TEXT = 200_000

@@ -8,6 +8,11 @@ from pydantic import Field, JsonValue, StringConstraints
 from heinzel import ModuleSettings
 from heinzel.kernel import Billing, Effort
 from heinzel.modules.system.runner.chat._action_value import ActionValue
+from heinzel.modules.system.runner.chat._answered import FirstAnswer
+from heinzel.modules.system.runner.chat._letter import Letter
+from heinzel.modules.system.runner.chat._second_look import ActionLook
+from heinzel.modules.system.runner.chat._words import Cleared
+from heinzel.spec._in_sent import InSent
 from heinzel.spec._model import BaseModel
 
 ContextKind = Literal["route", "contract", "draft", "event", "text", "check-in", "heinzel"]
@@ -102,16 +107,85 @@ class ChatAction(BaseModel):
     values: list[ActionValue] = Field(
         default_factory=list[ActionValue], description="Every value it would do it with, in full."
     )
+    letter: Letter | None = Field(
+        default=None, description="The text it would send to somebody, as it goes out; null when it sends none."
+    )
     arguments: dict[str, JsonValue] = Field(default_factory=dict, description="The arguments it runs with.")
     status: Literal["pending", "running", "done", "failed", "declined", "uncertain"] = Field(
         default="pending",
-        description="`pending` until confirmed, declined, or reconciled after an interrupted confirmation.",
+        description="`pending` until confirmed, declined, or reconciled after an interrupted confirmation; `uncertain` "
+        "when it was handed over and nobody knows whether it was done.",
     )
     mcp_authorized: bool = Field(
         default=False,
         description="Whether a person explicitly authorized this exact pending action for one MCP confirmation.",
     )
-    result: str = Field(default="", description="What it returned, or why it failed; empty while pending.")
+    result: str = Field(
+        default="",
+        description="What it returned, why it failed, or why it is gone without a press; empty while pending.",
+    )
+    run: str = Field(
+        default="",
+        description="The job and its run that prepared it while nobody watched, as JOB/RUN; empty when a turn in the "
+        "chat did. A newer one of the same job and operation takes its place, and after a week it is gone.",
+    )
+    place: str = Field(
+        default="", description="For one a job prepared: the place whose tool it is, as on the Heinzel's card."
+    )
+    stamp: str = Field(
+        default="",
+        description="For one a job prepared with an MCP server: which program or address it was, as a digest. No other "
+        "one behind the same name gets it.",
+    )
+    yes: int = Field(
+        default=0, description="For one a job prepared: the number of the person's yes it was prepared under."
+    )
+    read: str = Field(
+        default="", description="For one a job prepared: what of the person's data the run had read by then."
+    )
+    note: str = Field(
+        default="",
+        description="For one a job prepared: what the person has to know before the press, such as an answer that goes "
+        "to another address than the one the mail came from.",
+    )
+    look: ActionLook | None = Field(
+        default=None, description="For one a job prepared: the look-up it made there before, and the one hz made after."
+    )
+    instead: str = Field(
+        default="", description="The action whose text this one has written anew; it takes that one's place."
+    )
+    before: FirstAnswer | None = Field(
+        default=None,
+        description="For an answer to a mail that waits: the answer the mail got before, from any Heinzel. Then only a "
+        "press that says `again` sends this one, too.",
+    )
+    can_look: bool = Field(
+        default=False, description="While `uncertain`: whether hz can look itself if it was done; `recover` does."
+    )
+    looked: datetime | None = Field(
+        default=None, description="While `uncertain`: when hz last looked for it and did not find it."
+    )
+    in_sent: InSent | None = Field(
+        default=None,
+        description="While `uncertain`, for an answer to a mail: what hz found in the Sent folder when it last looked; "
+        "its own mark was not there, so the person judges.",
+    )
+    shown: str = Field(
+        default="",
+        description="A digest of what the card shows, while it can be pressed. A press says which one it saw; if the "
+        "card is another one by then, nothing is done.",
+    )
+    settled: bool = Field(
+        default=False, description="Whether the person needs to hear no more of it, though nobody knows how it ended."
+    )
+    lapsed: bool = Field(
+        default=False, description="Whether it is gone because nobody pressed it for a week; the chat says so for one."
+    )
+    cleared: Cleared | None = Field(
+        default=None,
+        description="For a text that was decided: when hz cleared its words, and their digest. The letter then says "
+        "for whom and about what, with no text; null while hz has them.",
+    )
     proposed: datetime = Field(description="When the agent proposed it.")
     decided: datetime | None = Field(default=None, description="When the person confirmed or declined it.")
 

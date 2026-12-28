@@ -2,13 +2,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import { appIsOpen, toPage } from "./chat-ready.mjs";
 
 const [url, hzBin, pluginDir, shots] = process.argv.slice(2);
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await page.goto(url);
-  await page.getByRole("contentinfo").waitFor({ timeout: 30000 });
+  await appIsOpen(page).waitFor({ timeout: 30000 });
+  await toPage(page);
   assert.equal(await page.getByRole("button", { name: /^Plugins changed/ }).count(), 0, "nothing is pending yet");
   // The real thing: a terminal's `hz system plugin develop` into the very environment this server runs from.
   execFileSync(hzBin, ["system", "plugin", "develop", pluginDir], { stdio: "pipe", timeout: 180000 });

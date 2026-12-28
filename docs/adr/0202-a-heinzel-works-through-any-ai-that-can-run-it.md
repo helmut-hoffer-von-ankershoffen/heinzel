@@ -7,6 +7,7 @@ amends: 0057, 0158, 0159
 amends-0057: an option says whether Heinzels can work through it, who gets the texts and who pays
 amends-0158: a Heinzel's own AI may be Claude Code beside another configured one
 amends-0159: a plugin's models may say who pays, whose prices hold and how they are signed in, and take a typed key
+amended-by: 0214
 related: 0045, 0180, 0194
 ---
 

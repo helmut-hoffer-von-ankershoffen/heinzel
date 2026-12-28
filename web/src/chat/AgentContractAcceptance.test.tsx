@@ -153,7 +153,7 @@ describe("Accepting the terms of a scheduled agent", () => {
       "/api/system/runner/chat/decline": chatWith([action("declined")]),
     });
     mount("/?contract-chat=chat-1");
-    await user.click(await screen.findByRole("button", { name: "Don’t" }));
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
     await waitFor(() => expect(posts(calls)).toEqual(["/api/system/runner/chat/decline"]));
     expect(await screen.findByText(/These terms were declined/)).toBeInTheDocument();
   });

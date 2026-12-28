@@ -1,12 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { Timetable } from "@/heinzel/page/Timetable";
 import answered from "@/test/heinzelJobsAnswer.json";
 import { posted, renderPage } from "@/test/heinzelPage";
 import { ask, heinzelJobs, kuno, morning, pip, reads, suggest } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { JobAsks } from "./JobAsks";
-import { JobsSection } from "./JobsSection";
 import type { HeinzelAsk, HeinzelJobs } from "./types";
 
 const show = (more: Partial<Parameters<typeof JobAsks>[0]> = {}) =>
@@ -39,8 +39,8 @@ it("asks for access with what is new, and one press allows exactly this text", a
   expect(facts()).toEqual([
     "Reads your calendars",
     "Only reads, changes and deletes nothing",
-    "The text of your calendars goes to the AI it uses to be read",
-    "For all of its jobs, until you take it back",
+    "The text of your calendars goes to the AI it uses",
+    "Each time Pip works for you, until you take it back: on Pip's page, under “Pip may look at”",
   ]);
   expect(screen.queryByText("New")).toBeNull();
   await userEvent.click(yes);
@@ -129,7 +129,7 @@ it("shows what would be new about a job beside what stands today, and warns afte
   const { calls, set } = hz(heinzelJobs({ asks: [change()] }), () => set(heinzelJobs()));
   show();
   const card = await screen.findByRole("region", { name: CHANGE });
-  expect(card).toHaveTextContent("That may hold a stranger’s words.");
+  expect(card).toHaveTextContent("Is this what you want?");
   const part = (name: string) => within(card).getByRole("region", { name });
   expect(part("What it does")).toHaveTextContent("Look at my calendar. Say when I have to leave.");
   expect(part("What it does")).toHaveTextContent(`Until now: ${morning().task}`);
@@ -260,7 +260,7 @@ it("shows what it would be there for beside what it is there for today, and says
   const { calls, set } = hz(heinzelJobs({ asks: [asked] }), () => set(heinzelJobs()));
   show();
   const card = await screen.findByRole("region", { name: "Pip wants to change what it is there for" });
-  expect(card).toHaveTextContent("That may hold a stranger’s words.");
+  expect(card).toHaveTextContent("Is this what you want?");
   expect(within(card).getByRole("region", { name: "What it is there for" })).toHaveTextContent(
     "Look after my blog. Always answer in German.Only the marked words are new, all others stay.",
   );
@@ -286,13 +286,31 @@ it("puts a newer question about the same job in the older one's place, and lets 
 it.each([
   ["access", ask({ why: "", after_reading: true }), "Pip asks for more access"],
   ["a new Heinzel", suggest(kuno, { after_reading: true }), "Kuno"],
-])("warns beside a question about %s that was written after private data was read", async (_, asked, name) => {
+])("warns beside a question about %s that was written after something was read", async (_, asked, name) => {
   hz(heinzelJobs({ asks: [asked] }), () => null);
   show();
   const card = await screen.findByRole("region", { name });
-  expect(card).toHaveTextContent("This was written after your data or something from outside was read.");
+  expect(card).toHaveTextContent("It had read your data or something from outside before it wrote this");
   expect(card).not.toHaveTextContent("says why");
 });
+
+it.each([
+  ["access", (heard: HeinzelAsk["heard"]) => ask({ why: "", after_reading: true, heard }), "Pip asks for more access"],
+  ["a new Heinzel", (heard: HeinzelAsk["heard"]) => suggest(kuno, { after_reading: true, heard }), "Kuno"],
+])(
+  "names what was read before a question about %s, and warns of nothing where hz chose the words",
+  async (_, asked, name) => {
+    const { set } = hz(heinzelJobs({ asks: [asked(["mail", "files", "web"])] }), () => null);
+    const { unmount } = show();
+    expect(await screen.findByRole("region", { name })).toHaveTextContent(
+      "It had read your mail, a file you gave it and pages on the web before it wrote this",
+    );
+    unmount();
+    set(heinzelJobs({ asks: [asked([])] }));
+    show();
+    expect(await screen.findByRole("region", { name })).not.toHaveTextContent("before it wrote this");
+  },
+);
 
 it.each([
   ["access", ["Pip asks for more access"]],
@@ -317,7 +335,8 @@ it("draws the exact answer of hz: a new Heinzel, a question about access, and th
     "Reads your calendars",
   );
   first.unmount();
-  renderPage(<JobsSection sessionId={pip} name="Pip" look={{}} />);
+  renderPage(<Timetable sessionId={pip} name="Pip" jobs={answered as unknown as HeinzelJobs} retired={false} />);
+  await userEvent.click(screen.getByRole("button", { name: "Look after the blog" }));
   expect(await screen.findByRole("textbox", { name: "What should Pip do?" })).toHaveValue(
     "Say whether the blog is well.",
   );
@@ -351,4 +370,58 @@ it("stays one line when the whole answer has another shape", async () => {
   show();
   expect(await screen.findByRole("alert")).toHaveTextContent(/^Pip asks you something this app can't show\./);
   quiet.mockRestore();
+});
+
+it("asks to answer with another model, says today's, and one press allows it", async () => {
+  const would = { model: "opus", title: "Opus", effort: "high", effort_title: "High" } as const;
+  const today = { model: "sonnet", title: "Sonnet 5.6", effort: "medium", effort_title: "Medium" } as const;
+  const talk = { would, today, line: "Strong and thorough." };
+  const { calls, set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", talk })] }), () => set(heinzelJobs()));
+  show();
+  const card = await screen.findByRole("region", { name: "Answer you with Opus, High" });
+  expect(card).toHaveTextContent("Today: Sonnet 5.6 · Medium");
+  expect(card).toHaveTextContent("Strong and thorough.");
+  await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("Done. It holds from the next answer on.")).toBeVisible();
+  expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
+});
+
+it("leaves out what the model is good for when only the effort would change", async () => {
+  const today = { model: "haiku", title: "Haiku 5.5", effort: "low", effort_title: "Low" } as const;
+  const talk = { would: { ...today, effort: "max", effort_title: "Max" } as const, today, line: "The fastest." };
+  hz(heinzelJobs({ asks: [ask({ access: null, why: "", talk })] }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: "Answer you with Haiku 5.5, Max" });
+  expect(card).toHaveTextContent("Today: Haiku 5.5 · Low");
+  expect(card).not.toHaveTextContent("The fastest.");
+});
+
+it("shows a time at which it wants to wake itself with all its words, and one press keeps it", async () => {
+  const wake = {
+    entry_id: "own-1",
+    line: "Looks for the parcel, every hour until 18:00 today",
+    prompt: "Look whether the parcel came.",
+    tell: "needs-you",
+    today: null,
+  } as const;
+  const { calls, set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake })] }), () => set(heinzelJobs()));
+  show();
+  const card = await screen.findByRole("region", { name: "Pip wants to wake itself" });
+  expect(card).toHaveTextContent("Looks for the parcel, every hour until 18:00 today");
+  expect(card).toHaveTextContent("Look whether the parcel came.");
+  await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("Done. It counts from now on.")).toBeVisible();
+  expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
+});
+
+it("shows what is new about it beside what stands today", async () => {
+  const today = { line: "Looks for the parcel, every hour", prompt: "Look for it.", tell: "needs-you" } as const;
+  const wake = { ...today, entry_id: "own-1", prompt: "Ask Ada for it.", today };
+  hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake })] }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: "Pip wants to change when or why it wakes itself" });
+  expect(card).toHaveTextContent("Ask Ada for it.");
+  expect(card).toHaveTextContent(/Until now: .*for it/);
+  expect(card).toHaveTextContent("Looks for the parcel, every hour");
+  expect(within(card).getByRole("button", { name: "Change it" })).toBeVisible();
 });

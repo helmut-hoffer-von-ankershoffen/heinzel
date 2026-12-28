@@ -9,6 +9,7 @@ const OWN: Record<string, string> = {
   "../lib/paneFocus.ts": "the hook",
   "../about/AboutDialog.tsx": "a native modal dialog: the browser asks it to close wherever the focus is",
   "../heinzel/page/ConfirmDialog.tsx": "a native modal dialog",
+  "../alerts/AlertScreen.tsx": "a native modal dialog: Escape says Later, and the browser may not close it by itself",
   "../layout/PluginsSection.tsx": "a native modal dialog over the settings, which must not hear its Escape",
   "../components/OperationDialog.tsx":
     "keeps its keys from what it covers; the hook closes it when the focus is outside",
@@ -21,6 +22,7 @@ const OWN: Record<string, string> = {
   "../layout/TerminalPanel.tsx": "the rename field, and the terminal's own Escape key",
   "../layout/QuickEntry.tsx": "closes the menu bar window from its field",
   "../layout/quickEntryModel.ts": "closes the menu bar window from its field",
+  "../made-kit/chart.ts": "lets go of the point somebody looks at in a chart; it closes nothing",
   "../features/point/Picker.tsx": "keeps every other key from the page; Escape it leaves to the hook",
   "../sound/AlbumControls.tsx": "may stand in a window of its own, with its own document; its list takes the focus",
   "../sound/PlayerCard.tsx": "leaves full screen",

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cardInView } from "./cardInView";
+import { type Below, cardInView } from "./cardInView";
 
 let resized = () => {};
 beforeEach(() => {
@@ -16,80 +16,251 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-/** A chat 400 high whose messages end at 1000 and whose card, `size.card` high, stands below them. */
-function chat(scrollTop: number) {
+/**
+ * A chat 400 high whose messages end at 1000 and whose cards stand below them, `size.cards` high, 12 apart.
+ */
+function chat(scrollTop: number, follows?: () => boolean, told?: (below: Below) => void) {
   const panel = document.createElement("div");
   const [list, end, card, composer] = [1, 2, 3, 4].map(() => document.createElement("div")) as HTMLElement[];
   if (!list || !end || !card || !composer) throw new Error("no elements");
   list.append(end, card);
   panel.append(list, composer);
-  const size = { list: 400, card: 0 };
-  list.scrollTop = scrollTop;
+  document.body.append(panel);
+  const size = { list: 400, wide: 300, end: 1000, cards: [] as number[] };
+  let top = scrollTop;
+  // As in a browser: never above the beginning, never below the end.
+  const longest = () => size.end + size.cards.reduce((sum, each) => sum + each + 12, 0) - size.list;
+  Object.defineProperty(list, "scrollTop", {
+    get: () => top,
+    set: (to: number) => {
+      top = Math.trunc(Math.max(0, Math.min(to, longest()))); // WebKit knows whole numbers only
+    },
+  });
   Object.defineProperty(list, "clientHeight", { get: () => size.list });
+  Object.defineProperty(list, "clientWidth", { get: () => size.wide });
   list.getBoundingClientRect = () => new DOMRect(0, 0, 300, size.list);
-  end.getBoundingClientRect = () => new DOMRect(0, 1000 - list.scrollTop, 300, 0);
-  card.getBoundingClientRect = () => new DOMRect(0, 1000 - list.scrollTop, 300, size.card);
-  return { list, composer, size, view: cardInView(list, end, card) };
+  end.getBoundingClientRect = () => new DOMRect(0, size.end - list.scrollTop, 300, 0);
+  /** hz draws one more card, in front of the others or behind them. */
+  const draw = (height: number, where: "append" | "prepend" = "append") => {
+    const one = document.createElement("section");
+    one.setAttribute("data-asks-you", "");
+    size.cards[where === "append" ? "push" : "unshift"](height);
+    card[where](one);
+    const place = () => [...card.children].indexOf(one);
+    Object.defineProperty(one, "clientHeight", { get: () => size.cards[place()] });
+    one.getBoundingClientRect = () => {
+      const above = size.cards.slice(0, place()).reduce((sum, each) => sum + each + 12, 0);
+      return new DOMRect(0, size.end + above - list.scrollTop, 300, size.cards[place()]);
+    };
+    return one;
+  };
+  const answer = (one: Element) => {
+    size.cards.splice([...card.children].indexOf(one), 1);
+    one.remove();
+  };
+  return { list, composer, size, draw, answer, view: cardInView(list, end, card, follows, told) };
 }
 /** The card and the room under it end at the lower edge. */
 const shown = (card: number) => 1000 + card + 12 - 400;
+/** What an observer of the page hears comes after the change. */
+const told = () => vi.advanceTimersByTimeAsync(0);
 
 it("brings a new card into view as far as its buttons, and keeps them there while its last lines load", () => {
-  const { list, size, view } = chat(600);
-  size.card = 500;
+  const { list, size, draw, view } = chat(600);
+  draw(300);
   view.arrived();
-  expect(list.scrollTop).toBe(shown(500));
-  size.card = 540;
+  expect(list.scrollTop).toBe(shown(300));
+  size.cards = [340];
   resized();
-  expect(list.scrollTop).toBe(shown(540));
+  expect(list.scrollTop).toBe(shown(340));
+});
+
+it("shows the beginning of a card taller than the list, also after a look at the page behind", () => {
+  const { list, size, draw, view } = chat(600, () => true);
+  draw(700);
+  view.arrived();
+  expect(list.scrollTop).toBe(1000 - 12);
+  size.list = 0;
+  resized();
+  size.list = 400;
+  list.scrollTop = 612; // the end of the messages, which is what a chat shows that comes to the front
+  resized();
+  expect(list.scrollTop).toBe(1000 - 12);
+});
+
+it.each(["append", "prepend"] as const)(
+  "never moves the card before the person for another one (%s)",
+  async (where) => {
+    const below = vi.fn();
+    const { list, draw, answer, view } = chat(600, undefined, below);
+    const first = draw(200);
+    view.arrived();
+    const stands = first.getBoundingClientRect().top;
+    const second = draw(300, where);
+    view.arrived();
+    await told();
+    resized();
+    expect(first.getBoundingClientRect().top).toBe(stands);
+    if (where === "append") {
+      expect(below).toHaveBeenLastCalledWith({ count: 1, more: true });
+      list.dispatchEvent(new Event("pointerdown"));
+      answer(first);
+      await told();
+      expect(second.getBoundingClientRect().bottom).toBe(400 - 12);
+      expect(below).toHaveBeenLastCalledWith({ count: 0, more: true });
+    }
+  },
+);
+
+it("keeps the card where it stands when an answer grows above it, and when another one comes then", async () => {
+  const { list, size, draw, view } = chat(600);
+  const first = draw(100);
+  view.arrived();
+  const stands = first.getBoundingClientRect().top;
+  size.end += 80;
+  list.prepend(document.createElement("p"));
+  await told();
+  expect(first.getBoundingClientRect().top).toBe(stands);
+  draw(300);
+  view.arrived();
+  await told();
+  expect(first.getBoundingClientRect().top).toBe(stands);
+});
+
+it("has the last word when a late row sent the list to the end of its messages", () => {
+  const { list, size, draw, view } = chat(600);
+  const first = draw(300);
+  view.arrived();
+  const stands = first.getBoundingClientRect().top;
+  size.end += 320;
+  list.scrollTop = size.end + 12 - 400;
+  resized();
+  expect(first.getBoundingClientRect().top).toBe(stands);
+});
+
+it.each([
+  [200, 1000 + 200 + 12 - 400],
+  [700, 1000], // its beginning
+])("shows a card of %i that was there before the messages of a chat that opens", async (height, stands) => {
+  const { list, size, draw, view } = chat(0, () => true);
+  size.end = 0;
+  draw(height);
+  view.arrived();
+  size.end = 1000; // the messages are read, and the chat goes to its newest one
+  list.scrollTop = 612;
+  await told();
+  list.dispatchEvent(new Event("scroll"));
+  view.offer();
+  expect(list.scrollTop).toBe(stands);
+  size.end += 220; // and one of them loads late
+  list.scrollTop = size.end + 12 - 400;
+  resized();
+  expect(list.scrollTop).toBe(stands + 220);
 });
 
 it("leaves someone alone who reads further up, until the chat itself is at its end again", () => {
-  const { list, size, view } = chat(200);
-  size.card = 500;
+  const { list, draw, view } = chat(200);
+  draw(300);
   view.arrived();
   expect(list.scrollTop).toBe(200);
   list.scrollTop = 600;
   view.offer();
-  expect(list.scrollTop).toBe(shown(500));
+  expect(list.scrollTop).toBe(shown(300));
+});
+
+it("comes when the last lines of an answer moved the end down and nobody scrolled up", () => {
+  for (const [stayed, top] of [
+    [true, shown(300)],
+    [false, 560],
+  ] as const) {
+    const { list, draw, view } = chat(560, () => stayed); // the end lies 40 below the edge
+    draw(300);
+    view.arrived();
+    expect(list.scrollTop).toBe(top);
+  }
 });
 
 it("waits while the person types or scrolls, and comes when they pause", () => {
   for (const event of ["input", "touchmove", "wheel"]) {
-    const { list, composer, size, view } = chat(600);
+    const { list, composer, draw, view } = chat(600);
     const from = event === "input" ? composer : list;
     from.dispatchEvent(new Event(event, { bubbles: true }));
-    size.card = 500;
+    draw(300);
     view.arrived();
     vi.advanceTimersByTime(1500);
     expect(list.scrollTop, event).toBe(600);
     vi.advanceTimersByTime(600);
-    expect(list.scrollTop, event).toBe(shown(500));
+    expect(list.scrollTop, event).toBe(shown(300));
     view.stop();
   }
 });
 
 it("doesn't follow what the person opened in the card", () => {
-  const { list, size, view } = chat(600);
-  size.card = 500;
+  const { list, size, draw, view } = chat(600);
+  draw(300);
   view.arrived();
   list.dispatchEvent(new Event("pointerdown"));
-  size.card = 700; // something in it was opened
+  size.cards = [380]; // something in it was opened
   resized();
-  expect(list.scrollTop).toBe(shown(500));
+  expect(list.scrollTop).toBe(shown(300));
 });
 
 it("shows it when the hidden chat is opened", () => {
-  const { list, size, view } = chat(600);
+  const { list, size, draw, view } = chat(600);
   size.list = 0;
-  size.card = 500;
+  draw(300);
   view.arrived();
   expect(list.scrollTop).toBe(600);
   size.list = 400;
   resized();
-  expect(list.scrollTop).toBe(shown(500));
+  expect(list.scrollTop).toBe(shown(300));
+});
+
+it("holds the card to the pixel while an answer grows above it, line by line", () => {
+  const { list, size, draw, view } = chat(600, () => true);
+  const card = draw(300);
+  view.arrived();
+  const stands = card.getBoundingClientRect().top;
+  list.dispatchEvent(new Event("pointerdown"));
+  for (let line = 0; line < 60; line++) {
+    size.end += 22.4;
+    resized();
+    list.dispatchEvent(new Event("scroll"));
+    expect(Math.abs(card.getBoundingClientRect().top - stands)).toBeLessThan(2);
+  }
+});
+
+it("counts only what waits for an answer", () => {
+  const said = vi.fn();
+  const { draw, view } = chat(600, () => true, said);
+  draw(300);
+  view.arrived();
+  const letter = draw(200);
+  letter.removeAttribute("data-asks-you");
+  letter.setAttribute("data-card", "");
+  resized();
+  expect(said).not.toHaveBeenCalledWith(expect.objectContaining({ count: 1 }));
+});
+
+it.each([
+  ["at once", false],
+  ["width first, as WebKit tells it", true],
+])("keeps the card before the person when the phone is turned: %s", (_, twice) => {
+  const { list, size, draw, view } = chat(600, () => true);
+  const card = draw(200);
+  view.arrived();
+  Object.assign(size, { wide: 700, end: 640 });
+  if (twice) resized();
+  // The page beside it comes back, and WebKit tells of the scroll before the new width.
+  Object.assign(size, { wide: 600, end: 1400 });
+  list.dispatchEvent(new Event("scroll"));
+  size.list = 260;
+  list.scrollTop = 1400 + 12 - 260; // the chat went to its newest message
+  resized();
+  expect(card.getBoundingClientRect().bottom).toBe(260 - 12);
 });

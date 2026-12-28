@@ -1,32 +1,24 @@
-// The chat's header, and every chat is with a Heinzel (ADR 0157, canvas boards ChatDefault and Switch): the face, the
-// name with ▾ that opens your Heinzels and New Heinzel, More (search, what the tools did, the check-in, About opening
-// the Heinzel's page) and Close.
-// There is no "Back to chat": switching Heinzels is the only way between chats. Both popovers keep the keyboard path of
-// the session switcher: Escape closes and focus returns to the button that opened them; Tab out closes too.
-import { skipToken, useQuery } from "@tanstack/react-query";
-import {
-  BellRing,
-  ChartNoAxesCombined,
-  ChevronDown,
-  Ellipsis,
-  Info,
-  ListChecks,
-  type LucideIcon,
-  PanelRightClose,
-  Plus,
-  Search,
-} from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+// The chat's one bar: the way back where the chat has the whole screen, the face and the name with ▾ that opens your
+// Heinzels and New Heinzel, "Look inside" for the side panel, and Close. Under the name stands what it does right now,
+// and nothing at all while nothing is going on. Search, what it did, the check-in and its page are in the side panel.
+// The list keeps the keyboard path of the session switcher: Escape closes it and the focus returns; Tab out closes too.
+import { Brain, ChevronDown, type LucideIcon, Plus, X } from "lucide-react";
+import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import type { SchemaSessionSnapshot } from "@/api/client";
-import { keys } from "@/api/keys";
 import { useHeinzelSessions } from "@/api/queries";
+import type { SchemaSessionSummary } from "@/api/schema";
+import { doingWords, isSending } from "@/chat/inside/doing";
+import { ChatPlaceContext, type InsideControl } from "@/chat/inside/place";
+import { WayBack } from "@/chat/inside/WayBack";
+import type { Work } from "@/chat/WorkingLine";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { ActivityFace } from "@/heinzel/ActivityFace";
-import { activityPose, activityWord, sessionWord } from "@/heinzel/activity";
+import { activityPose, sessionWord } from "@/heinzel/activity";
+import { moodHere, moodWord, tellsMood } from "@/heinzel/mood";
+import { NeighbourRows } from "@/heinzel/NeighbourRow";
 import { t } from "@/i18n";
 import { clearChatLink, createDraftPath } from "@/lib/chatIntent";
 import { cn } from "@/lib/utils";
@@ -41,19 +33,36 @@ type Props = {
   busy: boolean;
   /** A message without an answer waits for the person to try again or leave it. */
   asks?: boolean;
-  searchOpen: boolean;
-  onSearch: () => void;
-  /** Everything hz recorded about this chat's tools. */
-  onToolLog?: () => void;
-  /** The five-minute check-in: a new one, or the one there is. */
-  onCheckIn?: () => void;
-  diagnosticsOpen?: boolean;
-  diagnosticsTrigger?: RefObject<HTMLButtonElement | null>;
-  onDiagnostics?: () => void;
+  /** The answer that runs now, in this window or another one, and whether it was asked to stop. */
+  work?: Work | null;
+  stopping?: boolean;
+  /** Where its check-in stands: once that changes, the list says anew what waits for the person. */
+  schedule?: string;
+  inside: InsideControl;
   onClose: () => void;
   /** Switching is held while a profile save is in flight, as the old "Back to chat" was. */
   locked?: boolean;
 };
+
+/** What the list knows and the window doesn't: a job that runs, a question that waits, a pause. */
+function listWord(session: SchemaSessionSummary | undefined): string | null {
+  if (!session) return null;
+  if (session.state === "retired") return sessionWord(session);
+  const mood = moodHere(session.mood);
+  switch (session.activity) {
+    case "waiting_for_you":
+      return t("head.waits");
+    case "working":
+      return t("head.job");
+    case "paused":
+    case "stuck":
+    case "overloaded":
+    case "waiting_on_others":
+      return sessionWord(session);
+    default:
+      return mood && tellsMood(mood) ? moodWord(mood) : null; // when it is calm its face says enough
+  }
+}
 
 /** Close a popover on a press outside it. */
 function useDismiss(open: boolean, setOpen: (open: boolean) => void, box: RefObject<HTMLElement | null>) {
@@ -140,20 +149,16 @@ export function HeinzelHeader({
   look,
   busy,
   asks = false,
-  searchOpen,
-  onSearch,
-  onToolLog,
-  onCheckIn,
+  work = null,
+  stopping = false,
+  schedule,
+  inside,
   onClose,
   locked = false,
-  diagnosticsOpen = false,
-  diagnosticsTrigger,
-  onDiagnostics,
 }: Readonly<Props>) {
+  const { back } = useContext(ChatPlaceContext);
   const [switchOpen, setSwitchOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const switchTrigger = useRef<HTMLButtonElement>(null);
-  const moreTrigger = useRef<HTMLButtonElement>(null);
   // The state word follows the backend while the chat stays open: asked again every 20 s and when a turn ends.
   const sessions = useHeinzelSessions(true, ACTIVITY_POLL_MS);
   const { refetch } = sessions;
@@ -173,11 +178,6 @@ export function HeinzelHeader({
     if (endedAt) void refetch();
   }, [endedAt, refetch]);
   // A yes or a no here settles what waits for the person: the word goes with it, not at the next round.
-  const { data: schedule } = useQuery({
-    queryKey: keys.heinzel.session(sessionId),
-    queryFn: skipToken,
-    select: (snapshot: SchemaSessionSnapshot) => snapshot.schedule?.status ?? "none",
-  });
   const lastSchedule = useRef(schedule);
   useEffect(() => {
     if (lastSchedule.current && lastSchedule.current !== schedule) void refetch();
@@ -198,7 +198,14 @@ export function HeinzelHeader({
       ? "waiting_for_you"
       : null;
   const shown = own ?? current?.activity;
-  const word = own ? activityWord(own) : current ? sessionWord(current) : activityWord(undefined);
+  const doing =
+    busy || work || stopping
+      ? isSending(work) && !stopping
+        ? "" // the line below the message says it
+        : doingWords(work, stopping)
+      : own === "waiting_for_you"
+        ? t("head.waitsAnswer")
+        : listWord(current);
   const choose = (id: string) => {
     setSwitchOpen(false);
     switchTrigger.current?.focus();
@@ -210,13 +217,9 @@ export function HeinzelHeader({
       return next;
     });
   };
-  const pick = (action: () => void) => () => {
-    setMoreOpen(false);
-    moreTrigger.current?.focus();
-    action();
-  };
   return (
-    <div className="chat-panel-header flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2">
+    <div className="chat-panel-header @container flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2">
+      <WayBack />
       <h2 className="sr-only">{name}</h2>
       <Menu
         open={switchOpen}
@@ -232,21 +235,28 @@ export function HeinzelHeader({
             onClick={() => setSwitchOpen((value) => !value)}
             aria-haspopup="dialog"
             aria-expanded={switchOpen}
-            // The name starts with what the button shows, the name and the word (WCAG 2.5.3, label in name).
-            aria-label={t("oneChat.switch", { name, word })}
+            // The name starts with what the button shows, the name and what it does (WCAG 2.5.3, label in name).
+            aria-label={doing ? t("head.switchDoing", { name, word: doing }) : t("head.switch", { name })}
             data-activity={shown ?? "idle"}
             className="flex h-11 min-w-0 items-center gap-2 rounded-lg px-1.5 text-left hover:bg-accent/70 disabled:opacity-50"
           >
-            <HeinzelAvatar view="bust" {...look} state={activityPose(shown, true)} className="size-8 overflow-hidden" />
+            <HeinzelAvatar
+              view="bust"
+              {...look}
+              state={activityPose(shown, true)}
+              mood={moodHere(current?.mood)}
+              className="size-8 overflow-hidden"
+            />
             <span className="min-w-0">
-              <span className="block truncate text-[15px] leading-tight font-medium">{name}</span>
-              {/* A real space between the name and the word, so the shown text reads "Helmi Idle", not "HelmiIdle". */}{" "}
-              <span
-                id={`${sessionId}-activity`}
-                className="block truncate text-ui-sm leading-tight text-muted-foreground"
-              >
-                {word}
-              </span>
+              <span className="block truncate text-[15px] leading-tight font-medium">{name}</span>{" "}
+              {doing && (
+                <span
+                  id={`${sessionId}-activity`}
+                  className="block truncate text-ui-sm leading-tight text-muted-foreground"
+                >
+                  {doing}
+                </span>
+              )}
             </span>
             <ChevronDown aria-hidden className="size-3.5 shrink-0 text-icon" />
           </button>
@@ -271,16 +281,20 @@ export function HeinzelHeader({
                 <ActivityFace
                   appearance={item.appearance}
                   activity={item.activity}
+                  mood={item.mood}
                   awake={item.session_id === sessionId}
                   className="size-7 shrink-0 overflow-hidden"
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{item.name}</span>
-                  <span className="block truncate text-ui-sm text-muted-foreground">{sessionWord(item)}</span>
+                  <span className="block truncate text-ui-sm text-muted-foreground">
+                    {sessionWord(item, item.session_id === sessionId)}
+                  </span>
                 </span>
               </button>
             </li>
           ))}
+          <NeighbourRows />
         </ul>
         <hr className="my-1 border-border" />
         <MenuRow
@@ -294,74 +308,31 @@ export function HeinzelHeader({
         </MenuRow>
       </Menu>
       <span className="flex-1" />
-      {onDiagnostics && (
+      <Button
+        ref={inside.button}
+        type="button"
+        variant="ghost"
+        data-pane-action
+        onClick={inside.toggle}
+        aria-expanded={inside.open}
+        className={cn("shrink-0 gap-1.5 px-2.5 font-normal", inside.open && "bg-accent text-accent-foreground")}
+      >
+        <Brain aria-hidden className="size-4" />
+        <span className="@max-[20rem]:sr-only">{t("inside.open")}</span>
+      </Button>
+      {!back && (
         <Button
-          ref={diagnosticsTrigger}
           type="button"
           variant="ghost"
           size="icon"
           data-pane-action
-          onClick={onDiagnostics}
-          aria-label="Chat diagnostics"
-          aria-pressed={diagnosticsOpen}
-          title="Chat diagnostics"
+          onClick={onClose}
+          aria-label={t("chat.collapse")}
+          title={t("chat.collapse")}
         >
-          <ChartNoAxesCombined aria-hidden />
+          <X aria-hidden />
         </Button>
       )}
-      <Menu
-        open={moreOpen}
-        setOpen={setMoreOpen}
-        trigger={moreTrigger}
-        label={t("oneChat.more")}
-        button={
-          <Button
-            ref={moreTrigger}
-            type="button"
-            variant="ghost"
-            size="icon"
-            data-pane-action
-            aria-haspopup="dialog"
-            aria-expanded={moreOpen}
-            aria-label={t("oneChat.moreLabel")}
-            title={t("oneChat.more")}
-            onClick={() => setMoreOpen((value) => !value)}
-          >
-            <Ellipsis aria-hidden />
-          </Button>
-        }
-      >
-        <MenuRow icon={Search} pressed={searchOpen} onClick={pick(onSearch)}>
-          {t("oneChat.search")}
-        </MenuRow>
-        {onToolLog && (
-          <MenuRow icon={ListChecks} onClick={pick(onToolLog)}>
-            {t("chat.toolLog")}
-          </MenuRow>
-        )}
-        {onCheckIn && (
-          <MenuRow icon={BellRing} onClick={pick(onCheckIn)}>
-            {t("durable.schedule")}
-          </MenuRow>
-        )}
-        <MenuRow
-          icon={Info}
-          onClick={pick(() => navigate({ pathname: `/heinzel/${sessionId}`, search: params.toString() }))}
-        >
-          {t("oneChat.about", { name })}
-        </MenuRow>
-      </Menu>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-pane-action
-        onClick={onClose}
-        aria-label={t("chat.collapse")}
-        title={t("chat.collapse")}
-      >
-        <PanelRightClose aria-hidden />
-      </Button>
     </div>
   );
 }

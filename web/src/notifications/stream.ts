@@ -76,13 +76,18 @@ export async function follow(
         delay = 1_000;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
-        for (;;) {
-          const { value: chunk, done } = await reader.read();
-          if (done) break;
-          heard();
-          const parsed = parseEvents(buffer + chunk);
-          buffer = parsed.rest;
-          for (const event of parsed.events) onEvent(event);
+        try {
+          for (;;) {
+            const { value: chunk, done } = await reader.read();
+            if (done) break;
+            heard();
+            const parsed = parseEvents(buffer + chunk);
+            buffer = parsed.rest;
+            for (const event of parsed.events) onEvent(event);
+          }
+        } finally {
+          // A browser holds six connections to one hz: a line this page gave up must not keep one of them.
+          void reader.cancel().catch(() => {});
         }
       } else lost();
     } catch {

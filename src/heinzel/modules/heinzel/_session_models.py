@@ -16,10 +16,15 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, JsonValue, model_validator
 
+from heinzel import HeinzelError
 from heinzel.kernel import Billing, Effort, skill_name_problem
 from heinzel.modules.heinzel._activity import MAX_TURN_SECONDS, Activity
 from heinzel.modules.heinzel._levels import TurnLevel
 from heinzel.modules.heinzel._message_run import MessageJobRun
+from heinzel.modules.heinzel._model_names import RanOn
+from heinzel.modules.heinzel._mood import HeinzelMood
+from heinzel.modules.heinzel._point_models import Pointed, checked
+from heinzel.modules.heinzel._thing_models import Added, MadeFile
 from heinzel.modules.heinzel._turn_use import TurnUse
 from heinzel.modules.heinzel._turn_words import TurnEnding
 from heinzel.spec._model import BaseModel
@@ -83,6 +88,11 @@ class BackendBinding(BaseModel):
     mode: BackendMode = Field(description="Whether the turn uses direct API, a CLI model bridge or a native CLI loop.")
     model: str | None = Field(default=None, description="The selected model, when explicitly configured.")
     effort: Effort | None = Field(default=None, description="The selected reasoning effort, when supported.")
+    title: str | None = Field(
+        default=None,
+        description="The model's name for a person, when its plugin gives one.",
+        exclude_if=lambda value: value is None,
+    )
     revision: int = Field(description="The binding revision pinned to this turn.", default=1, ge=1)
     capabilities: list[str] = Field(
         description="Capabilities the selected adapter has proved it supports.", default_factory=list
@@ -299,6 +309,21 @@ class SessionMessage(BaseModel):
         description="Validated rich blocks with portable text fallbacks.", default_factory=list[ResultBlock]
     )
     attachment_ids: list[str] = Field(description="Retained uploads attached to this message.", default_factory=list)
+    things: list[Added] = Field(
+        description="The files, photos and folders that went along with this message; absent when there are none.",
+        default_factory=list[Added],
+        exclude_if=lambda value: not value,
+    )
+    pointed: list[Pointed] = Field(
+        description="What this message points at with an @, where each stands in its text; absent when there is none.",
+        default_factory=list[Pointed],
+        exclude_if=lambda value: not value,
+    )
+    made: list[MadeFile] = Field(
+        description="The files the turn of this reply made or changed; absent when there are none.",
+        default_factory=list[MadeFile],
+        exclude_if=lambda value: not value,
+    )
     at: datetime = Field(description="When the message was durably recorded.")
     status: Literal["pending", "completed", "failed", "interrupted", "expired", "timeout", "budget"] = Field(
         default="completed", description="The persisted state of this message or its expired body."
@@ -307,6 +332,12 @@ class SessionMessage(BaseModel):
         default=None,
         description="Why the turn of this reply ended before its work was finished; absent when it finished.",
     )
+    heard_in: str | None = Field(
+        default=None,
+        description="The turn that took this message in while it worked, for the short reply that says so; its answer "
+        "is the answer to the message.",
+    )
+    took_in: RequestId | None = Field(default=None, description="That message, for the same short reply.")
     limit: str | None = Field(
         default=None, description="The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`."
     )
@@ -328,6 +359,11 @@ class SessionMessage(BaseModel):
         allow_inf_nan=False,
     )
     used: TurnUse | None = Field(default=None, description="What the AI read and wrote for this reply, if recorded.")
+    ran_on: RanOn | None = Field(
+        default=None,
+        description="The model and effort this reply ran on; absent for other messages and where none was recorded.",
+        exclude_if=lambda value: value is None,
+    )
     job_run: MessageJobRun | None = Field(
         default=None, description="The job's run this message belongs to; null for everything else."
     )
@@ -449,6 +485,14 @@ class SessionCosts(BaseModel):
     unknown_turns: int = Field(description="Turns whose actual spend requires reconciliation.", default=0, ge=0)
 
 
+type Cloth = Literal["green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose", "red", "brown", "black"]
+
+
+def _nothing(value: object) -> bool:
+    """A part nobody chose is left out, so a look from before there was one reads and hashes unchanged."""
+    return value is None
+
+
 class HeinzelAppearance(BaseModel):
     """Personal appearance on the renderer's closed vocabulary; state and theme are application-owned."""
 
@@ -466,9 +510,27 @@ class HeinzelAppearance(BaseModel):
         default=None, description="The personal shirt colour; null inherits the installed theme."
     )
     build: Literal["slim", "regular", "round"] = Field(default="regular", description="The chosen body shape.")
-    accessories: list[Literal["umbrella", "sunglasses", "scarf"]] = Field(
+    hat_kind: Literal["pointed", "bobble", "cap", "straw", "top-hat", "none"] | None = Field(
+        default=None, exclude_if=_nothing, description="The kind of its hat; none leaves the pointed one."
+    )
+    hair: Literal["blond", "ginger", "brown", "black", "grey", "white"] | None = Field(
+        default=None, exclude_if=_nothing, description="The colour of its hair and beard; none leaves it to the age."
+    )
+    hair_style: Literal["short", "long", "curls", "braids"] | None = Field(
+        default=None, exclude_if=_nothing, description="How its hair is worn; none is short."
+    )
+    pattern: Literal["plain", "stripes", "dots", "checks"] | None = Field(
+        default=None, exclude_if=_nothing, description="The pattern of its shirt; none is plain."
+    )
+    trousers: Cloth | None = Field(
+        default=None, exclude_if=_nothing, description="The colour of its trousers; none is brown."
+    )
+    boots: Cloth | None = Field(
+        default=None, exclude_if=_nothing, description="The colour of its boots; none is brown."
+    )
+    accessories: list[Literal["umbrella", "sunglasses", "glasses", "scarf", "feather"]] = Field(
         description="Personal decorations from the supported closed vocabulary.",
-        default_factory=list[Literal["umbrella", "sunglasses", "scarf"]],
+        default_factory=list[Literal["umbrella", "sunglasses", "glasses", "scarf", "feather"]],
     )
 
 
@@ -622,6 +684,10 @@ class SessionSummary(BaseModel):
         description="One of nine states, computed by code in fixed precedence: paused, stuck, waiting_for_you, "
         "overloaded, working, waiting_on_others, proud, asleep, idle.",
     )
+    mood: HeinzelMood | None = Field(
+        default=None,
+        description="How it is, worked out by code from what happened to it, and in its own words; null once retired.",
+    )
 
 
 class SessionList(BaseModel):
@@ -645,6 +711,11 @@ class MessageRequest(BaseModel):
     attachment_ids: list[str] = Field(
         description="Retained upload ids owned by this conversation.", default_factory=list
     )
+    pointed: list[Pointed] = Field(
+        description="What the text points at with an @; a message without any has the same digest as before.",
+        default_factory=list[Pointed],
+        exclude_if=lambda value: not value,
+    )
 
     @model_validator(mode="after")
     def has_content(self) -> "MessageRequest":
@@ -657,6 +728,53 @@ class MessageRequest(BaseModel):
             msg = "Say something or attach a file"
             raise ValueError(msg)
         return self
+
+    def steers(self) -> dict[str, JsonValue]:
+        """What its record says when a turn that already works shall hear it; nothing for any other message."""
+        return {"when_busy": "steer"} if self.when_busy == "steer" else {}
+
+    def as_message(self, seq: int, origin: MessageOrigin, at: datetime) -> SessionMessage:
+        """How it stands in the chat until somebody answers it."""
+        return SessionMessage(
+            id=self.request_id,
+            seq=seq,
+            role="user",
+            origin=origin,
+            text=self.text,
+            attachment_ids=self.attachment_ids,
+            pointed=self.pointed,
+            at=at,
+            status="pending",
+        )
+
+
+Along = Annotated[
+    list[str] | None, Field(description="Files, photos and folders you have added to this chat, by their ids.")
+]
+
+
+def a_message(
+    request_id: str,
+    text: str,
+    when_busy: Literal["follow_up", "steer"],
+    things: Along,
+    pointed: list[Pointed] | None = None,
+) -> MessageRequest:
+    """What a person sends: words, or something they have added, or both.
+
+    Raises:
+        HeinzelError: If it is neither, or what it points at doesn't stand in its words.
+    """
+    if not text.strip() and not things:
+        msg = "Say something, or add a file"
+        raise HeinzelError(msg)
+    return MessageRequest(
+        request_id=request_id,
+        text=text,
+        when_busy=when_busy,
+        attachment_ids=things or [],
+        pointed=checked(text, pointed),
+    )
 
 
 class MessageAccepted(BaseModel):

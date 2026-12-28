@@ -1,0 +1,96 @@
+---
+status: proposed
+date: 2026-12-26
+implementation: partial
+decision-makers: owner (behaviour), architect (shape)
+amends: 0203
+amends-0203: the context stands there in numbers at once, in more parts, and a person chooses when a talk is summed up
+related: 0039, 0193, 0224, 0228, 0229, 0231
+---
+
+# 0242: Everything about a Heinzel can be seen in one place
+
+## Context and Problem Statement
+
+A Heinzel works beside its talk, sends sub-Heinzels, writes files, hears about its surroundings and talks with other
+Heinzels. Each of these has a record, and each new part brought a block of its own: to the panel beside the chat, to the
+Heinzel's page, or to neither. How full its AI's memory is stood behind "Details for the curious". Where does a person
+look, and what do they find there?
+
+## Decision Drivers
+
+- One place to look, the same beside the chat and on the Heinzel's page.
+- Nobody scrolls through ten blocks, and what nobody looks at reads nothing.
+- No number is invented. What the AI counted is exact, what hz works out from it says "about", what nobody knows says so.
+- What takes room says what it is, and what can go is taken out where it stands.
+
+## Considered Options
+
+- **Three tabs, Now, Done and Crew, as parts that serve both places** (chosen)
+- **One long page with a block for each thing**: ten blocks, read all at once, and the panel is 288 pixels wide.
+- **A page for each kind of record**: files, commands and messages would each be somewhere else.
+
+## Decision Outcome
+
+Chosen option: **three tabs of parts that are built once**.
+
+**The frame**
+
+1. `InsideTabs` draws the tabs; each tab is one part that gets the session and a size, beside the chat or on the page.
+   Beside the chat stands what is now and the latest few, on the page all of it. A part is loaded and reads its data
+   only while its tab is open.
+2. On the page the open tab is in the address (`?inside=done`), so Back works and a link leads there. Beside the chat it
+   is this window's alone, for page and panel may stand side by side.
+3. **Now**: how full its room is, what is at work, when it comes by itself, what it senses. **Done**: files, tasks and
+   sub-Heinzels that have ended, tool calls. **Crew**: whom it talks with, and its topics. A retired Heinzel shows Done.
+
+**The context**
+
+4. **At the top stand the share and the tokens**, then one bar in the colours of its parts, then a line for each part, the
+   largest first, then what is kept free for the answer and what is free. The parts and these two add up to what the
+   model holds.
+5. **The AI's own count is told as it is, with its time.** How it is split hz works out from the length of each part, so
+   that is "about". Before the first answer all of it is called a guess.
+6. `chat-context` tells hz's own tools, other apps' connectors, the rules, its task and its surroundings apart. What
+   was said beside a message (ADR 0229) takes the talk's room and counts there.
+7. **What is only fetched when needed has a line of its own with a size and a dash**: it takes no room until then. The size
+   comes from the list of tools hz remembers of a server. A server that was never asked has no size, and the sum a plus.
+8. **A person chooses when a talk is summed up**: by itself, or at 24, 48, 96, 160 or 240 kB of talk, offered in tokens and
+   only as far as the model holds it. "By itself" stores nothing, so hz's setting (`chat_history_kb`) goes on counting. The
+   choice is a record in the Heinzel's journal (`talk.length`) and bounds the turn and the page alike.
+9. "Until it sums up" counts to the full length. That hz prepares a summary earlier changes nothing a person sees.
+
+**The surroundings**
+
+10. They come from the function that tells the Heinzel (`sensed`) and from the lines it was told, never from a second
+    source. Where the two differ, the page says what it last heard. A thing the page has no words for is shown under its
+    own name, so nothing that is told is hidden. The lines can be read word for word.
+
+**What is done**
+
+11. **A file stands there once**, with its newest change, who made it for which question, and how often it changed before.
+    It opens to all its changes. What hz's own file tools made stands there too, with commands off as well. Where
+    several commands ran at once hz names all of them, for it can't tell which it was.
+12. **What looks like a key is hidden before anything is cut, searched or sent**, by its name, its place or its look. A
+    checksum looks like a key in hex, and a password in a table like any word, so these stay visible; the page says that
+    hz hides what looks like a key, not that none is there.
+13. **Of a sub-Heinzel one copy is kept, of its calls alone**, written when it has ended and without keys. None is kept
+    if it searched the web, was told of its person or read the notes, if the answer that sent it had searched, or if a
+    run sent it (ADR 0226). The copy lies only in the chat's own control journal: no index and no second file holds its
+    words. It has no end date, as the copy of an answer has none, and retiring the Heinzel keeps it. The last few copies
+    a person looked at are held in memory; `_done_copies.forget` drops those of a Heinzel that is deleted for good.
+
+### Consequences
+
+- Good, because a new part of a Heinzel has a place: a tab and a size, no page of its own.
+- Good, because the numbers explain a slow or dear chat without a question to anybody.
+- Bad, because a talk of 14,000 tokens in a room of 200,000 has two measures: how full the AI is, and how long the talk may
+  get. Both stand there, the second one beside the choice.
+- Bad, because a longer talk makes each question dearer. The choice says so.
+
+### Confirmation
+
+`tests/unit/modules/heinzel_context_test.py` holds that the parts add up, that unknown sizes stay unknown, and that turn
+and page go by the same length. `heinzel_done_test.py` puts a made-up key into calls, outputs and the kept copy and looks
+for it, also in the files on disk. `Inside.test.tsx`, `InsideTabs.test.tsx` and the walk `web/e2e/chat-inside.mjs` hold the
+tabs, the lines and what is read when.

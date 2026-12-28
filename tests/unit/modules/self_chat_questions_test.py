@@ -456,6 +456,7 @@ def test_the_self_chat_identity_never_approves():
         "modules/heinzel/_session_models.py",
         "modules/heinzel/_user_chat.py",
         "modules/heinzel/_self_chat_questions.py",
+        "modules/heinzel/_commands.py",  # only picks the process with which a command ends; gives no right
     }
     root = Path(relay_module.__file__).resolve().parents[2]
     naming = {

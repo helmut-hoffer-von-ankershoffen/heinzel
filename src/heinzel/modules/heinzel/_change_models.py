@@ -8,12 +8,32 @@ from typing import Final, Literal
 
 from pydantic import AwareDatetime, Field
 
-from heinzel.modules.heinzel._session_models import SessionId
+from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
 from heinzel.spec._model import BaseModel
 
 MAX_WHY: Final = 600
 
-What = Literal["role", "name", "look", "title", "task", "when", "tell", "thinking", "today", "state"]
+What = Literal[
+    "role",
+    "name",
+    "look",
+    "title",
+    "task",
+    "when",
+    "tell",
+    "thinking",
+    "skill",
+    "today",
+    "state",
+    "model",
+    "effort",
+    "called",
+    "shows",
+    "place",
+    "size",
+    "order",
+    "every",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,9 +53,13 @@ class Author:
     """The changes this one takes back."""
     birth: bool = False
     """It came with the Heinzel, so it changed nothing."""
+    born_in: tuple[str, str] | None = None
+    """The chat whose card made this Heinzel, and that card (ADR 0241)."""
+    said_to: tuple[str, str] | None = None
+    """The other Heinzel its person said this to, and the turn of that chat (ADR 0220)."""
 
 
-THE_PERSON: Final = Author()
+THE_PERSON: Final[Author] = Author()
 
 
 class ChangePart(BaseModel):
@@ -80,8 +104,14 @@ class HeinzelChange(BaseModel):
     )
     why: str = Field(default="", description="Why, in the Heinzel's own words; empty when nobody said.")
     turn_id: str | None = Field(default=None, description="The turn of its chat in which it happened.")
+    through: str = Field(
+        default="", description="The other Heinzel you said it to, by its name; empty when it was not said to another."
+    )
     kind: Literal["changed", "made", "removed"] = Field(description="Whether a job came or went, or was changed.")
     job_id: str | None = Field(default=None, description="The job; null for the Heinzel itself.")
+    entry_id: str | None = Field(
+        default=None, description="What of its own schedule it is about; null for anything else."
+    )
     title: str = Field(default="", description="The job's name then.")
     line: str = Field(description="What changed, in one line.")
     parts: list[ChangePart] = Field(default_factory=list[ChangePart], description="Each thing, before and after.")
@@ -91,9 +121,28 @@ class HeinzelChange(BaseModel):
     no_undo: str = Field(default="", description="Why there is no Undo, when that is not plain.")
 
 
+class ChangedElsewhere(BaseModel):
+    """What one answer of this Heinzel did with another one, because you asked for it here (ADR 0220)."""
+
+    turn_id: str = Field(description="The turn of this chat in which it happened.")
+    session_id: SessionId = Field(description="The other Heinzel.")
+    name: str = Field(description="Its name today.")
+    look: HeinzelAppearance = Field(description="How it looks today.")
+    did: Literal["made", "changed", "retired"] = Field(description="What was done.")
+    retired: bool = Field(description="Whether it is retired now: Undo of a new one does that too.")
+    changes: list[str] = Field(
+        default_factory=list[str],
+        description="What changed about it, as its own `changes` names it, each with an Undo.",
+    )
+
+
 class HeinzelChanges(BaseModel):
     """What changed about a Heinzel, the newest first. What it may use is not among it, and no Undo gives that back."""
 
     session_id: SessionId = Field(description="The Heinzel.")
     changes: list[HeinzelChange] = Field(default_factory=list[HeinzelChange], description="Each change.")
     more: bool = Field(default=False, description="Whether there are older ones.")
+    elsewhere: list[ChangedElsewhere] = Field(
+        default_factory=list[ChangedElsewhere],
+        description="What its latest answers did with other Heinzels, the newest first.",
+    )

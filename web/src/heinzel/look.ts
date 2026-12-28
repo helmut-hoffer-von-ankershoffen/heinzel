@@ -7,6 +7,12 @@ type Appearance = {
   beard?: NonNullable<HeinzelLook["beard"]> | null;
   hat?: NonNullable<HeinzelLook["hat"]> | null;
   shirt?: NonNullable<HeinzelLook["shirt"]> | null;
+  hat_kind?: NonNullable<HeinzelLook["hat_kind"]> | null;
+  hair?: NonNullable<HeinzelLook["hair"]> | null;
+  hair_style?: NonNullable<HeinzelLook["hair_style"]> | null;
+  pattern?: NonNullable<HeinzelLook["pattern"]> | null;
+  trousers?: NonNullable<HeinzelLook["trousers"]> | null;
+  boots?: NonNullable<HeinzelLook["boots"]> | null;
   accessories?: NonNullable<HeinzelLook["accessories"]>;
 };
 
@@ -19,6 +25,12 @@ export function appearanceLook(appearance: Appearance | null | undefined): Heinz
     beard: appearance.beard ?? undefined,
     hat: appearance.hat ?? undefined,
     shirt: appearance.shirt ?? undefined,
+    hat_kind: appearance.hat_kind ?? undefined,
+    hair: appearance.hair ?? undefined,
+    hair_style: appearance.hair_style ?? undefined,
+    pattern: appearance.pattern ?? undefined,
+    trousers: appearance.trousers ?? undefined,
+    boots: appearance.boots ?? undefined,
     accessories: appearance.accessories,
   };
 }

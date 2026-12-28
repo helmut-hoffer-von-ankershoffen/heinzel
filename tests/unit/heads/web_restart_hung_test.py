@@ -42,7 +42,7 @@ def test_a_server_that_never_stops_is_replaced_all_the_same(monkeypatch, tmp_pat
     app = SimpleNamespace(
         state=SimpleNamespace(
             lifecycle=SimpleNamespace(instance="i", version="v"),
-            auto_update=SimpleNamespace(start=lambda: None, stop=lambda: None),
+            auto_update=SimpleNamespace(start=lambda: None, stop=lambda: None, holding=lambda begins, _what: begins),
         )
     )
     listener = SimpleNamespace(getsockname=lambda: ("127.0.0.1", 8737), fileno=lambda: 3, close=lambda: None)
@@ -61,7 +61,9 @@ def test_a_server_that_never_stops_is_replaced_all_the_same(monkeypatch, tmp_pat
     monkeypatch.setattr(
         web, "WebPublication", lambda *_, **__: SimpleNamespace(publish=lambda *_, **__: None, close=lambda: None)
     )
-    kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=tmp_path, activity_sampling=False))
+    kernel = SimpleNamespace(
+        settings=SimpleNamespace(state_dir=tmp_path, activity_sampling=False), provides=lambda _port: False
+    )
 
     web.serve(kernel, static=None, execute=execute)
 

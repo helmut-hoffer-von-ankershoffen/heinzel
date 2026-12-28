@@ -9,18 +9,21 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._ai_failed",
+    "heinzel.modules.heinzel._answer_limits",
     "heinzel.modules.heinzel._answer_said",
+    "heinzel.modules.heinzel._call_id",
     "heinzel.modules.heinzel._plugin_turn",
     "heinzel.modules.heinzel._reply_shown",
 ]
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import JsonValue
-from pydantic_ai import Tool
+from pydantic_ai import Conversation, Tool
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import repair_messages
 from pydantic_ai.models import Model
@@ -29,14 +32,19 @@ from heinzel import HeinzelError
 from heinzel.kernel import ModelUnavailableError, SubscriptionUsageLimitError
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.kernel.ai._ai_models import PluginModelError
+from heinzel.modules.heinzel._ai_failed import why_it_failed
+from heinzel.modules.heinzel._answer_limits import counted
 from heinzel.modules.heinzel._answer_said import answer_of
+from heinzel.modules.heinzel._call_id import SaysWhichCall
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._key_limit import LimitReachedError
-from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
+from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard, TurnNoLongerHoldsError
 from heinzel.modules.heinzel._reply_shown import ReplyShown
+from heinzel.modules.heinzel._side_by_side import ALONE, Group
 from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
+from heinzel.modules.heinzel._turn_talk import Prompt
 from heinzel.modules.heinzel._turn_words import STATUS, Step, TurnEnding, closing_text, reason_of, unknown_text
 
 _PROVIDER = frozenset(
@@ -96,15 +104,6 @@ def _provider_failed(error: HeinzelError) -> bool:
     ) and not isinstance(error, TurnNoLongerHoldsError)
 
 
-def _said(error: HeinzelError) -> str:
-    """Why the AI failed, as the end of a sentence in an answer that is there and calls nothing uncertain."""
-    if isinstance(error, SubscriptionUsageLimitError):
-        return "your Claude subscription reached its usage limit"
-    if isinstance(error, SubscriptionDeniedError) and error.reason == Denial.CLI_ERROR:
-        return "Claude Code reported an error"
-    return str(error)
-
-
 def _why(result: EngineResult, bounds: TurnBounds, limits: TurnLimits) -> TurnEnding:
     if bounds.looped:
         return "loop"
@@ -113,7 +112,7 @@ def _why(result: EngineResult, bounds: TurnBounds, limits: TurnLimits) -> TurnEn
     if result.status != "budget":
         return "provider"
     usage = result.conversation.usage
-    if limits.total_tokens is not None and usage.total_tokens >= limits.total_tokens:
+    if limits.total_tokens is not None and counted(limits, usage) >= limits.total_tokens:
         return "tokens"
     return "requests" if usage.requests >= limits.requests else "calls"
 
@@ -149,7 +148,7 @@ async def _ended(task: "asyncio.Task[EngineResult]", work: TurnWork) -> EngineRe
 async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace and the way to stop
     model: Model,
     deps: TurnDeps,
-    prompt: str,
+    prompt: Prompt,
     *,
     instructions: str,
     pace: TurnPace,
@@ -160,17 +159,20 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
     capabilities: Sequence[AbstractCapability[TurnDeps]],
     tools: Sequence[Tool[Any]],
     did: Did,
+    group: Callable[[str, Mapping[str, object]], Group] = lambda _tool, _arguments: ALONE,
     spent: float = 0.0,
+    conversation: Conversation | None = None,
 ) -> LongTurn:
     """Run the work inside `work.watching`, then the closing answer if a bound ended it.
 
-    `spent` seconds of its time are gone already, and `did` says what a call did.
+    `spent` seconds of its time are gone already, `did` says what a call did, and `group` which others it may run beside
+    another one. `conversation` is what a turn that goes on after a restart had said and heard before it.
 
     Raises:
         HeinzelError: If the turn may no longer run after one of its tools has.
     """
-    bounds = TurnBounds(pace.request_seconds, did)
-    hooks = [bounds, *capabilities]
+    bounds = TurnBounds(pace.request_seconds, did, pace.work_bytes, _near(capabilities), limits, group)
+    hooks = [bounds, SaysWhichCall(), *capabilities]
     bounded = limits.model_copy(
         update={
             "requests": max(1, pace.requests - 1),
@@ -188,6 +190,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
             instructions=instructions,
             limits=bounded,
             checkpoint=saved.keep,
+            conversation=_whole(conversation),
             dispatch=dispatch,
             capabilities=hooks,
             tools=tools,
@@ -220,9 +223,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
                 ),
                 checkpoint=saved.keep,
                 # A call the end cut off is closed as interrupted: the model must not take it for done.
-                conversation=replace(
-                    saved.last.conversation, messages=repair_messages(saved.last.conversation.messages)
-                ),
+                conversation=_whole(saved.last.conversation),
                 capabilities=hooks,
             )
         )
@@ -242,11 +243,22 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
             return LongTurn(None, work.ending)
         if isinstance(exc, LimitReachedError):
             return LongTurn(None, "tokens", str(exc), _written(capabilities), exc)
-        return LongTurn(None, "provider", _said(exc))
+        return LongTurn(None, "provider", why_it_failed(exc))
     finally:
         saved.closed = True
         if not task.done():
             task.cancel()
+
+
+def _whole(conversation: Conversation | None) -> Conversation | None:
+    """The same with an end for every call that was cut off."""
+    return conversation and replace(conversation, messages=repair_messages(conversation.messages))
+
+
+def _near(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> Callable[[], bool] | None:
+    """Who knows whether the person's limit in dollars is near; None where no key pays."""
+    limits = (hook.limit for hook in capabilities if isinstance(hook, PluginTurnGuard))
+    return next((limit.near for limit in limits if limit is not None), None)
 
 
 def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
@@ -254,17 +266,25 @@ def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
     return next((hook.text for hook in capabilities if isinstance(hook, ReplyShown)), "")
 
 
-def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[Step]) -> str:
+def answer_text(  # noqa: PLR0913 - how the turn ended, and what it did
+    turn: LongTurn,
+    pace: TurnPace,
+    work: TurnWork,
+    steps: Sequence[Step],
+    *,
+    run: bool = False,
+    names: Mapping[str, list[str]] | None = None,
+) -> str:
     """The text of the reply: the model's, what it had written when it was stopped, or hz's own.
 
     A change that began and never came back is named in every one of them.
     """
     unknown = unknown_text(work.writing())
     outcome = turn.outcome
-    text = turn.written if outcome is None else answer_of(dict(outcome))
+    text = turn.written if outcome is None else answer_of(dict(outcome), run=run)
     if turn.limit is not None:  # why it stopped is said in any case: what it had written may look complete
-        closing = closing_text("tokens", pace, steps, turn.problem, unknown, turn.limit.then)
+        closing = closing_text("tokens", pace, steps, turn.problem, unknown, turn.limit.then, names)
         return f"{text}\n\n{closing}" if text else closing
     if not text:
-        return closing_text(turn.ending or "provider", pace, steps, turn.problem, unknown)
+        return closing_text(turn.ending or "provider", pace, steps, turn.problem, unknown, names=names)
     return f"{text}\n\n{unknown}" if unknown else text

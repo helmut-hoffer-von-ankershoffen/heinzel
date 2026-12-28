@@ -56,6 +56,7 @@ def test_only_calendar_chat_documents_mail_and_the_tracker_can_write():
         "calendar",
         "chat",
         "documents",
+        "local-model",  # writes nothing of a person's: after their press it fetches or removes its own files here
         "mail",
         "tracker",
     }
@@ -125,11 +126,12 @@ def test_chat_meetings_and_calendar_read_in_windows_and_meetings_only_read():
     }
 
 
-@pytest.mark.parametrize("name", sorted(set(CAPABILITIES) - {"agent-runner"}))
+@pytest.mark.parametrize("name", sorted(set(CAPABILITIES) - {"agent-runner", "local-model"}))
 def test_read_methods_take_only_required_json_shaped_arguments_so_contracts_can_name_them(name):
     """A contract input passes fixed `args` once (ADR 0021): no optional parameter, every one a string or a window.
 
     Or a count: `Documents.search` takes its `limit` as a whole number (ADR 0161), which contract `args` hold as JSON.
+    A model on this computer is no source of a contract, as the runner is none: only hz's own code asks it.
     """
     spec = CAPABILITIES[name]
     for method, mode in spec.methods.items():

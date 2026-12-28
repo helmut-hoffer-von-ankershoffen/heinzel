@@ -3,21 +3,27 @@
 import { useId, useRef } from "react";
 import type { SchemaDataQuestion } from "@/api/client";
 import { type DataAnswer, useAnswerDataQuestion, useDataRights } from "@/api/queries";
+import { onFirstClick } from "@/chat/firstClick";
+import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
+import { CARD, CardHead } from "@/heinzel/jobs/QuestionCard";
 import { t } from "@/i18n";
 import { useFollows } from "@/lib/useFollows";
+import { cn } from "@/lib/utils";
 
-const ANSWERS: readonly DataAnswer[] = ["always", "once", "no"];
+const ANSWERS = ["hour", "always", "no"] as const satisfies readonly DataAnswer[];
 
 function Question({
   question,
   name,
+  look,
   ai,
   busy,
   onAnswer,
 }: {
   question: SchemaDataQuestion;
   name: string;
+  look: HeinzelLook;
   ai: string;
   busy: boolean;
   onAnswer: (answer: DataAnswer) => void;
@@ -25,24 +31,22 @@ function Question({
   const title = useId();
   const sees = useId();
   return (
-    <li ref={useFollows()} className="rounded-lg border border-warn bg-muted p-3 text-sm">
-      <section aria-labelledby={title} aria-describedby={sees}>
-        <h3 id={title} className="font-semibold [overflow-wrap:anywhere]">
+    <li ref={useFollows()}>
+      <section data-asks-you="" aria-labelledby={title} aria-describedby={sees} className={cn(CARD, "border-warn")}>
+        <CardHead id={title} look={look}>
           {t("data.wants", { name, kind: t(`data.kind.${question.kind}`) })}
-        </h3>
-        <p id={sees} className="mt-1">
-          {t(`data.sees.${question.kind}`, { ai })}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">{t("data.alwaysMeans", { name })}</p>
-        <div className="mt-2 flex flex-wrap gap-2">
+        </CardHead>
+        <p id={sees}>{t(`data.sees.${question.kind}`, { ai })}</p>
+        <p className="text-xs text-muted-foreground">{t("data.hourMeans")}</p>
+        <p className="text-xs text-muted-foreground">{t("data.alwaysMeans", { name })}</p>
+        <div className="flex flex-wrap gap-2">
           {ANSWERS.map((answer) => (
             <Button
               key={answer}
               type="button"
-              size="sm"
               data-pane-action
               disabled={busy}
-              onClick={() => onAnswer(answer)}
+              onClick={onFirstClick(() => onAnswer(answer))}
             >
               {t(`data.${answer}`)}
             </Button>
@@ -60,12 +64,14 @@ function Question({
 export function DataQuestions({
   sessionId,
   name = t("chat.yourHeinzel"),
+  look = {},
   newest,
   busy,
   onGoOn,
 }: {
   sessionId: string;
   name?: string;
+  look?: HeinzelLook;
   newest: string;
   busy: boolean;
   onGoOn: (request: { request_id: string; message: string }) => void;
@@ -95,6 +101,7 @@ export function DataQuestions({
             key={question.id}
             question={question}
             name={name}
+            look={look}
             ai={rights.data?.ai ? t("data.itsAi", { ai: rights.data.ai }) : t("data.someAi")}
             busy={answer.isPending || rights.isFetching}
             onAnswer={(given) => {

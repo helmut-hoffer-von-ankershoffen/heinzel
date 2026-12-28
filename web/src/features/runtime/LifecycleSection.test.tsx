@@ -57,7 +57,8 @@ describe("pause and retire", () => {
       "/api/system/runner/chat/propose-schedule-control": approval(),
     });
     renderPage(<HeinzelPage />);
-    const section = within(await screen.findByRole("region", { name: "Pause or retire" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pause or retire Helmi" }));
+    const section = within(await screen.findByRole("region", { name: "Retire" }));
     expect(section.getByText("Running · on its schedule")).toBeInTheDocument();
     fireEvent.click(section.getByRole("button", { name: "Pause" }));
     expect(await section.findByText("Paused · nothing runs until you resume")).toBeInTheDocument();
@@ -173,14 +174,14 @@ describe("pause and retire", () => {
       },
     });
     renderPage(<LifecycleSection snapshot={snapshot} />);
-    fireEvent.click(screen.getByRole("button", { name: "Retire…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retire Helmi" }));
     const dialog = within(await screen.findByRole("alertdialog", { name: "Retire Helmi?" }));
-    expect(dialog.getByText(/never wakes/)).toBeInTheDocument();
-    expect(dialog.getByText("Everything it did stays. Restore brings it back.")).toBeInTheDocument();
+    expect(dialog.getByText(/does nothing any more/)).toBeInTheDocument();
+    expect(dialog.getByText("Everything Helmi did stays, and you can bring Helmi back.")).toBeInTheDocument();
     expect(posted(calls, "/heinzel/retire")).toHaveLength(0);
     fireEvent.click(dialog.getByRole("button", { name: "Keep Helmi" }));
     expect(posted(calls, "/heinzel/retire")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Retire…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retire Helmi" }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Retire Helmi" }));
     await waitFor(() => expect(posted(calls, "/heinzel/retire")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
@@ -194,13 +195,13 @@ describe("pause and retire", () => {
       "/api/heinzel/restore": snapshot,
     });
     renderPage(<LifecycleSection snapshot={retired} />);
-    expect(screen.getByText("Retired · it never wakes")).toBeInTheDocument();
+    expect(screen.getByText("Everything Helmi did is kept.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retire…" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Restore…" }));
-    const dialog = within(await screen.findByRole("alertdialog", { name: "Restore Helmi?" }));
-    expect(dialog.getByText("Its jobs and schedules stay paused until you resume them.")).toBeInTheDocument();
-    fireEvent.click(dialog.getByRole("button", { name: "Restore Helmi" }));
+    expect(screen.queryByRole("button", { name: "Retire Helmi" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Bring Helmi back" }));
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Bring Helmi back?" }));
+    expect(dialog.getByText("What Helmi did by itself stays off until you switch it on.")).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Bring Helmi back" }));
     await waitFor(() => expect(posted(calls, "/heinzel/restore")).toHaveLength(1));
   });
 
@@ -214,9 +215,11 @@ describe("pause and retire", () => {
 
   it("has nothing to pause without a schedule", () => {
     renderPage(<LifecycleSection snapshot={{ ...snapshot, schedule: null }} />);
-    expect(screen.getByText("At work · pause a job in its own row above")).toBeInTheDocument();
+    expect(
+      screen.getByText("Helmi stops and leaves your list. What Helmi did stays, and you can bring Helmi back."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retire…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retire Helmi" })).toBeInTheDocument();
   });
 
   it("says a resume it cannot confirm is unconfirmed, and offers no blind second try", async () => {
@@ -255,7 +258,7 @@ describe("pause and retire", () => {
     mockApi({});
     const user = userEvent.setup();
     renderPage(<LifecycleSection snapshot={snapshot} />);
-    await user.click(screen.getByRole("button", { name: "Retire…" }));
+    await user.click(screen.getByRole("button", { name: "Retire Helmi" }));
     const dialog = await screen.findByRole("alertdialog");
     within(dialog).getByRole("button", { name: "Retire Helmi" }).focus();
     await user.tab();

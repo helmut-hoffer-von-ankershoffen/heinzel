@@ -31,6 +31,13 @@ def _missing(result: object) -> Iterator[str]:
         yield f"{left_out} more had no room in the list."
 
 
+def _mails(result: object) -> list[str]:
+    """The signs hz gave the mails that an answer shows, one or a list."""
+    shown = (result, *cast("Sequence[object]", getattr(result, "mails", None) or ()))
+    signs = (getattr(each, "mail", None) for each in shown)
+    return [sign for sign in signs if isinstance(sign, str) and sign]
+
+
 def note_answer(rights: object, call: str, kinds: Iterable[DataKind], result: object, *, cut: bool = False) -> None:
     """Tell `rights` that `call` was answered, and what is missing from the answer.
 
@@ -41,6 +48,8 @@ def note_answer(rights: object, call: str, kinds: Iterable[DataKind], result: ob
         since = getattr(result, "since", None)
         since = since if isinstance(since, datetime) else None
         note(call, tuple(kinds), missing, got=not getattr(result, "problem", None), since=since)
+    if (listed := getattr(rights, "note_mails", None)) is not None:
+        listed(_mails(result))
 
 
 def note_stranger(rights: object, where: str) -> None:

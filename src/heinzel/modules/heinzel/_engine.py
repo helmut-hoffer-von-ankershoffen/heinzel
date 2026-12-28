@@ -11,19 +11,26 @@ from collections.abc import Callable, Sequence
 from copy import copy
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pydantic_ai
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model_validator
 from pydantic_ai import Agent, Conversation, ConversationTypeAdapter, ModelRequestContext, RunContext, Tool
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import ModelRetry, RunCancelled, RunTimedOut, UnexpectedModelBehavior, UsageLimitExceeded
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, ToolReturnPart
 from pydantic_ai.models import Model
 from pydantic_ai.run import AgentRun
 from pydantic_ai.usage import RunUsage, UsageLimits
 
+from heinzel.modules.heinzel._turn_talk import Prompt
+from heinzel.services.core._claude_wire import TRIED
+
 pydantic_ai.BANNER_ENABLED = False  # once for every turn on this engine: stdout may be the MCP head's protocol
+
+
+LONGEST_ANSWER = 60_000
+"""About what a model may write in one answer: a text it has written is never refused for its length."""
 
 
 class DoneCheck(BaseModel):
@@ -65,12 +72,18 @@ class Outcome(BaseModel):
     """Validated content to project into a session; no field authorizes an effect."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    report: str = Field(min_length=1, max_length=2000)
+    report: str = Field(min_length=1, max_length=LONGEST_ANSWER)
     draft: TurnDraft | None = None
     lessons: list[TurnLesson] = Field(default_factory=list[TurnLesson])
     amendment: TurnAmendment | None = None
-    question: str | None = Field(default=None, min_length=1, max_length=8000)
-    summary: str | None = Field(default=None, min_length=1, max_length=8000)
+    question: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+        description="What you ask the person. They read only this of the answer, not `report`: so begin with what they "
+        "have to know to answer it, such as what is not possible and which ways there are.",
+    )
+    summary: str | None = Field(default=None, min_length=1, max_length=LONGEST_ANSWER)
     nothing_to_do: bool = False
     reason: str | None = Field(default=None, min_length=1, max_length=4000)
 
@@ -159,6 +172,21 @@ class _SavedCheckpoint(BaseModel):
         return self
 
 
+WITHOUT_PICTURE = "[A picture, which is not kept here.]"
+"""What stands in a kept copy of a turn where a picture was."""
+
+
+def _without_pictures(value: JsonValue) -> JsonValue:
+    """The same with a word where a picture was: it stays with its file, and goes with it (ADR 0214)."""
+    if isinstance(value, list):
+        return [_without_pictures(each) for each in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("kind") == "binary" and "data" in value:
+        return WITHOUT_PICTURE
+    return {key: _without_pictures(each) for key, each in value.items()}
+
+
 @dataclass(frozen=True)
 class EngineCheckpoint:
     """A private body snapshot after a completed node; never put its messages in spine metadata."""
@@ -174,6 +202,7 @@ class EngineCheckpoint:
     def body(self) -> JsonValue:
         """Use the pinned Conversation schema rather than a hand-written vendor message translation."""
         messages = TypeAdapter(dict[str, JsonValue]).validate_json(ConversationTypeAdapter.dump_json(self.conversation))
+        messages = cast("dict[str, JsonValue]", _without_pictures(messages))
         saved = _SavedCheckpoint(
             step=self.step,
             node=self.node,
@@ -313,6 +342,7 @@ def build_agent(
 
         agent.tool_plain(use_tool)
     agent.output_validator(_in_words)
+    agent.output_validator(_nothing_missed)
     return agent
 
 
@@ -326,6 +356,28 @@ def _in_words(outcome: Outcome) -> Outcome:
         msg = "Your report has no words in it. Write in it what your person should read."
         raise ModelRetry(msg)
     return outcome
+
+
+def _nothing_missed(context: RunContext[TurnDeps], outcome: Outcome) -> Outcome:
+    """The answer, unless its model called a tool in a way that reaches nobody and took it for missing.
+
+    Then it is asked once more in this turn, and decides anew: nothing is done that it did not ask hz for.
+
+    Raises:
+        ModelRetry: The first time that happens in a turn.
+    """
+    said = [each for each in context.messages if isinstance(each, ModelResponse) and each.run_id == context.run_id]
+    missed = [(each.provider_details or {}).get(TRIED) for each in said]
+    limits = context.usage_limits
+    most = limits.request_limit if limits is not None else None
+    # At the last request of a turn its answer is worth more than another try, for which there is no room.
+    if not missed or not missed[-1] or any(missed[:-1]) or (most is not None and context.usage.requests >= most):
+        return outcome
+    msg = (
+        f"Your call of {', '.join(missed[-1])} reached nobody, because you called it as a tool of your own. It is "
+        "not missing. If you still need it, name it the way you name every action. If not, give your answer again."
+    )
+    raise ModelRetry(msg)
 
 
 def new_conversation_turn(previous: Conversation) -> Conversation:
@@ -365,7 +417,11 @@ def _context_hash(model: Model, deps: TurnDeps, instructions: str, limits: TurnL
 
 
 def _restore(
-    saved: EngineCheckpoint | None, context_hash: str, conversation: Conversation | None, prompt: str | None, cause: str
+    saved: EngineCheckpoint | None,
+    context_hash: str,
+    conversation: Conversation | None,
+    prompt: Prompt | None,
+    cause: str,
 ) -> Conversation | EngineResult:
     if saved is not None:
         if saved.context_hash != context_hash or conversation is not None or prompt is not None:
@@ -391,7 +447,7 @@ def _restore(
 async def run_turn(  # noqa: PLR0913 - explicit inputs and persistence policy for one bounded turn
     model: Model,
     deps: TurnDeps,
-    prompt: str | None,
+    prompt: Prompt | None,
     *,
     instructions: str,
     limits: TurnLimits,
@@ -449,6 +505,11 @@ async def run_turn(  # noqa: PLR0913 - explicit inputs and persistence policy fo
         raise
 
 
+def _on_its_way(request: ModelRequest | None) -> list[ModelMessage]:
+    """What tools just answered, which the talk only has once the AI is asked again; else it would have to be redone."""
+    return [request] if request and any(isinstance(part, ToolReturnPart) for part in request.parts) else []
+
+
 async def _drive(run: AgentRun[TurnDeps, Outcome], deps: TurnDeps, progress: _Progress) -> EngineResult:
     node = run.next_node
     while not Agent.is_end_node(node):
@@ -480,7 +541,10 @@ async def _drive(run: AgentRun[TurnDeps, Outcome], deps: TurnDeps, progress: _Pr
             )
         progress.save(
             f"{executed}.interrupted" if failure else executed,
-            run.all_messages(),
+            [
+                *run.all_messages(),
+                *_on_its_way(node.request if not failure and Agent.is_model_request_node(node) else None),
+            ],
             run.usage,
             run.conversation_id,
             terminal,

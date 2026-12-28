@@ -5,8 +5,10 @@ request id, like the name and the look.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._claude_sign_in",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._levels",
+    "heinzel.modules.heinzel._servers_ahead",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._user_chat",
@@ -17,9 +19,11 @@ from typing import Annotated
 from pydantic import Field
 
 from heinzel import HeinzelError, Module
-from heinzel.kernel import Effort
+from heinzel.kernel import Effort, Kernel
+from heinzel.modules.heinzel._claude_sign_in import claude_problem
 from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._levels import Level, LevelChange, TurnLevel
+from heinzel.modules.heinzel._servers_ahead import wake_servers
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
@@ -72,6 +76,7 @@ def level_view(chat: UserChatService, crud: SessionCrud, session_id: str) -> Lev
             )
         elif plugin is None:
             choice = chat.claude_level(session_id)
+            problem = problem or claude_problem(chat, session_id)
             if choice is not None and problem is None:
                 runs_as = LevelRunsAs(
                     provider=intelligence.provider, model=choice.model, effort=None, level=choice.record
@@ -94,10 +99,11 @@ def register_level_operations(module: Module) -> None:
     """Declare the owner-private read and set of a Heinzel's intelligence level."""
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
-    def level(chat: UserChatService, service: SessionCrud, session_id: Identity) -> LevelView:
+    def level(chat: UserChatService, service: SessionCrud, kernel: Kernel, session_id: Identity) -> LevelView:
         """Read this Heinzel's intelligence level, provider and exact model, and what a turn runs on now."""
         if is_in_the_app(chat.current):  # the app asks this as it opens a chat
             load_ahead(chat, session_id)
+            wake_servers(kernel, service, session_id)
         return level_view(chat, service, session_id)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")

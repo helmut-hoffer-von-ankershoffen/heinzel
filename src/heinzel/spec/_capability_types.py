@@ -24,7 +24,10 @@ from heinzel.spec._agent_models import AgentRunner
 from heinzel.spec._ai_access import AiAccess
 from heinzel.spec._ai_model_types import AiModels
 from heinzel.spec._calendar_sources import CalendarSources
+from heinzel.spec._local_model import LocalModel
+from heinzel.spec._mail_files import MailFiles
 from heinzel.spec._mail_sources import SeveralMails
+from heinzel.spec._web_search import WebSearch
 
 _PUBLISHED_MODULE = "heinzel.kernel.ai._capabilities"
 _RESIDENT_PATHS = (_PUBLISHED_MODULE,)
@@ -350,7 +353,13 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "relabel": "write",
                         }
                     ),
-                    optional_reads=MappingProxyType({"read_several": SeveralMails.read_several}),
+                    optional_reads=MappingProxyType(
+                        {
+                            "read_several": SeveralMails.read_several,
+                            "attachments": MailFiles.attachments,
+                            "attachment": MailFiles.attachment,
+                        }
+                    ),
                     checks=MappingProxyType({("messages", "query"): held["MailQuery"].parse}),
                 ),
                 Capability(
@@ -388,6 +397,24 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                         }
                     ),
                     grown=_held_growth(held["Tracker"], {"create": frozenset({"fields"})}),
+                ),
+                Capability(
+                    name="web-search",
+                    title="Web search",
+                    purpose="who searches the web for your Heinzels",
+                    protocol=WebSearch,
+                    summary="A service that searches the web: titles, addresses and passages for a few words. hz keeps "
+                    "none of them after the answer they were for.",
+                    methods=MappingProxyType({"service": "read", "search": "read"}),
+                ),
+                Capability(
+                    name="local-model",
+                    title="Model on this Mac",
+                    purpose="which open model works on this Mac",
+                    protocol=LocalModel,
+                    summary="An open model that runs on this computer without a network: headings, sorting, short "
+                    "summaries. The person downloads it with one press and can remove it again.",
+                    methods=MappingProxyType({"now": "read", "ask": "read", "fetch": "write", "remove": "write"}),
                 ),
             )
         }

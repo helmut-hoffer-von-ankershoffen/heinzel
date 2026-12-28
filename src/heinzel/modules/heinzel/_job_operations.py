@@ -7,10 +7,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._heard_before",
     "heinzel.modules.heinzel._job_day",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_place_models",
+    "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
@@ -20,7 +23,12 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_today",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._other_models",
+    "heinzel.modules.heinzel._own_ask",
+    "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._skill_ask",
+    "heinzel.modules.heinzel._skill_tools",
+    "heinzel.modules.heinzel._talk_ask",
     "heinzel.modules.heinzel._user_chat",
 ]
 
@@ -33,7 +41,8 @@ from pydantic import Field, JsonValue, ValidationError
 from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue, TextWidget, WidgetViews
-from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
+from heinzel.kernel import PRIVATE_WRITE
+from heinzel.modules.heinzel._heard_before import with_what_was_heard
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
@@ -52,6 +61,8 @@ from heinzel.modules.heinzel._job_models import (
     JobWhen,
     Tell,
 )
+from heinzel.modules.heinzel._job_place_models import JobPlace
+from heinzel.modules.heinzel._job_places import looked_up, places
 from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
@@ -61,8 +72,13 @@ from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
 from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._other_models import MAX_ROLE
+from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
+from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.modules.heinzel._skill_ask import answer_skill, open_skill_asks
+from heinzel.modules.heinzel._skill_tools import real_name
+from heinzel.modules.heinzel._talk_ask import answer_talk, open_talk_ask
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.core import _jobs_changed
 
@@ -102,6 +118,10 @@ def _pressed(current: CurrentUser) -> None:
         raise HeinzelError(msg)
 
 
+pressed = _pressed
+"""The same for the operations beside these."""
+
+
 def _reads_reports(current: CurrentUser) -> None:
     """Keep reports from agents: one may hold what a Heinzel read of the person's data, or a stranger's words.
 
@@ -116,20 +136,20 @@ def _reads_reports(current: CurrentUser) -> None:
 
 
 def _service_runs(kernel: Kernel) -> bool:
-    """Whether the background service starts jobs now; False when hz can't tell.
+    """Whether the background service starts jobs now; False when hz can't tell."""
+    return service_runs(kernel) is True
 
-    Its own heartbeat says so, wherever it runs. The one before says nothing: then it counts if login starts it.
+
+def _skill_of(kernel: Kernel, crud: SessionCrud, session: str, job_id: str, skill: str | None) -> str | None:
+    """The skill a saved job goes by, as it is really called; left out, it stays the one the job has.
+
+    Raises:
+        HeinzelError: If there is no such skill for this Heinzel.
     """
-    if not kernel.provides(DaemonAttestation):
-        return False
-    try:
-        daemon = kernel.resolve(DaemonAttestation)
-        if getattr(daemon, "serving", lambda: False)():
-            return True
-        status = daemon.status()
-    except (HeinzelError, OSError):
-        return False
-    return status.installed and getattr(status, "loaded", True) and not getattr(status, "paused", False)
+    if skill is None:
+        there = next((each.job for each in JobJournal(crud).standing(session).jobs if each.job.job_id == job_id), None)
+        return getattr(there, "skill", None)
+    return real_name(kernel, session, skill) if skill.strip() else None
 
 
 def _changed(service: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
@@ -147,14 +167,22 @@ def _view(
         job=job.job,
         saved=job.saved,
         state="paused" if job.paused else "on",
+        paused_until=job.until if job.paused else None,
         next_run=next_time(job.job.when, before) if runs else None,
         last_run=next(iter(journal.runs(session, job.job.job_id)), None),
     )
 
 
+def _asked_beside(crud: SessionCrud, session: str) -> list[HeinzelAsk]:
+    """The questions with a record of their own kind: about its schedule, the day of its jobs, its talk, and skills."""
+    beside = [ask for each in (open_day_ask, open_talk_ask) if (ask := each(crud, session)) is not None]
+    return [*open_own_asks(crud, session), *beside, *open_skill_asks(crud, session)]
+
+
 def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     """What the Heinzel is there for, its jobs, what it may use and what it asks, as it stands now."""
     journal, chat = JobJournal(crud), kernel.resolve(UserChatService)
+    events = crud.repository.control_read(session).events
     now, new, limit = journal.standing(session), chat.access_problem(), limit_of(crud, session)
     return HeinzelJobs(
         session_id=session,
@@ -162,8 +190,8 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         jobs=[_view(journal, session, job, retired=now.retired, held_until=limit.until) for job in now.jobs],
         access=now.access,
         asks=[
-            ask if ask.heinzel is None else ask.model_copy(update={"problem": new})
-            for ask in [*now.asks, *filter(None, [open_day_ask(crud, session) if not now.retired else None])]
+            with_what_was_heard(ask if ask.heinzel is None else ask.model_copy(update={"problem": new}), events)
+            for ask in [*now.asks, *([] if now.retired else _asked_beside(crud, session))]
         ],
         problem=chat.access_problem(session),
         zone=zone_name(),
@@ -245,6 +273,10 @@ def _register_jobs(module: Module) -> None:
         thinking: Annotated[
             Thinking | None, Field(description="How hard it thinks in each run; empty: hz chooses by the job.")
         ] = None,
+        skill: Annotated[
+            str | None,
+            Field(max_length=64, description="The skill whose steps it goes by; empty: none. Left out: as before."),
+        ] = None,
         saw: Annotated[
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
@@ -266,6 +298,9 @@ def _register_jobs(module: Module) -> None:
                     "days": days or [],
                 }
             )
+            now = {each.job.job_id: each.job.when for each in JobJournal(service).jobs(session_id)} if job_id else {}
+            if job_id in now:  # the days that are different stay: this form knows nothing of them
+                when = when.model_copy(update={"but": now[job_id].but})
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named),
                 title=named,
@@ -274,6 +309,7 @@ def _register_jobs(module: Module) -> None:
                 tell=tell,
                 today=today,
                 thinking=thinking,
+                skill=_skill_of(kernel, service, session_id, job_id, skill),
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
@@ -356,6 +392,12 @@ def _register_limit(module: Module) -> None:
 
 
 def _register_access(module: Module) -> None:
+    @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_places"))
+    def job_places(kernel: Kernel, current: CurrentUser) -> list[JobPlace]:
+        """List the places whose tools a Heinzel can use in its jobs: hz, plugins and MCP servers."""
+        _owner(current)
+        return places(kernel)
+
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_ask")
     )
@@ -366,10 +408,15 @@ def _register_access(module: Module) -> None:
         session_id: Identity,
         access: Annotated[Access, Field(description="All it may use then, not only what is new.")],
     ) -> HeinzelAsk:
-        """Ask for what a Heinzel may use in its jobs; it counts after your press in the app."""
+        """Ask for what a Heinzel may use in its jobs; it counts after your press in the app.
+
+        Of a place name `place` and `changes`; hz fills in the rest from what is there now.
+        """
         _owner(current)
+        journal = JobJournal(service)
+        access = looked_up(kernel, access, journal.access(session_id))
         refuse_unable(kernel, access)
-        return JobJournal(service).ask(session_id, access, by="person")
+        return journal.ask(session_id, access, by="person")
 
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
@@ -400,7 +447,11 @@ def _register_access(module: Module) -> None:
         """
         _pressed(current)
         done = None
-        if not answer_day(service, session_id, ask_id, digest, yes=yes):
+        beside = (answer_day, answer_talk, answer_own)
+        if not (
+            any(each(service, session_id, ask_id, digest, yes=yes) for each in beside)
+            or answer_skill(kernel, service, session_id, ask_id, digest, yes=yes)
+        ):
             done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
         _jobs_changed.tell(kernel.settings.state_dir)  # a yes may also have changed a job's times, or the day's limit
         if done is not None and done.made is not None and done.new is not None:
