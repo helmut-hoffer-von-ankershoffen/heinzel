@@ -55,7 +55,6 @@ FIELDS = """<!doctype html><title>Form</title><body><h1>Your account</h1>
 <div><input name=x autocomplete=one-time-code value="482913"></div>
 <div><div><div role=textbox contenteditable aria-label="Verification code">5550-wren</div></div></div>
 <div role=textbox aria-label="PIN">5550</div>
-<div role=textbox aria-label="Card number">4000 0000 0000 0002</div>
 <ul><li contenteditable aria-label="Verification code">770042</li></ul>
 <div id=open></div><div id=closed></div>
 <div><div><input name=y style="-webkit-text-security: disc" value="dots-only"></div></div>
@@ -152,6 +151,8 @@ DOUBTS = {
     "names-another": f"<div role=textbox aria-label=PIN style='{WIDE}'><b id=p>{KEPT}</b></div>"
     "<button aria-labelledby=p>Go</button><a href=/more aria-labelledby=p style='color:#000'>Go</a>",
     "repeated-in-its-name": f"<input name=pin title='{KEPT}' value={KEPT} style='{WIDE}'>",
+    "two-classes": f"<input title=Entry class='input-area code' value={KEPT} style='{WIDE}'>",
+    "classes-of-a-key": f"<textarea title=Entry class='tab key' style='{WIDE}'>{KEPT}</textarea>",
     "a-card-by-its-digits": f"<div contenteditable aria-label=Number style='{WIDE}'>{NUMBER}</div>",
     "a-card-and-its-date": f"<input aria-label=Number value='Visa {NUMBER} 12/29' style='{WIDE}'>",
     "a-card-to-choose": f"<select aria-label=Method style='{WIDE}'><option>Cash<option selected>{NUMBER}</select>",
@@ -174,6 +175,12 @@ SITE = {
     FORM: (200, {}, FIELDS),
     CARD: _page(
         "Pay", '<input name=cardnumber value="4111 1111 1111 1111"><input aria-label=Name value="Wren on a card">'
+    ),
+    # Boxes a page draws itself, which are no fields of the browser; the note beside them is no secret by itself.
+    "/drawn-card": _page(
+        "Drawn",
+        "<div role=textbox aria-label='Card number'>4000 0000 0000 0002</div>"
+        "<textarea aria-label=Note>Wren on a card</textarea>",
     ),
     LONG: _page("Long", f"{BOX}{ROWS}<script>window.open('https://mail.fixture.example/')</script>"),
     AWAY: (302, {"Location": "http://127.0.0.1/private"}, ""),
@@ -432,10 +439,11 @@ def test_what_a_secret_field_holds_is_in_no_answer_and_the_page_cannot_reach_the
     assert app.script(FORM, "window.heinzelRefs.elements.get(1)") == "planted"
     assert app.script(FORM, "document.documentElement.outerHTML.includes('ref_')") is False
 
-    app.agent("navigate", tab, url=CARD)
-    read, text = app.agent("read", tab)["content"], app.agent("text", tab)["content"]
-    assert '- textbox "Name" [ref_' in read
-    assert not [secret for secret in (*SECRETS, "Wren on a card") if secret in read + text]
+    for url, beside in ((CARD, "Name"), ("https://form.fixture.example/drawn-card", "Note")):
+        app.agent("navigate", tab, url=url)
+        read, text = app.agent("read", tab)["content"], app.agent("text", tab)["content"]
+        assert f'- textbox "{beside}" [ref_' in read
+        assert not [secret for secret in (*SECRETS, "Wren on a card") if secret in read + text]
 
 
 def _colours(png: bytes) -> tuple[int, int, dict[bytes, int]]:
@@ -586,6 +594,50 @@ def test_no_way_to_name_a_field_shows_what_a_secret_one_holds(app: App, kind: st
     assert wrong == {}
 
 
+# A field with a card in it, however it says so: what stands before it, in its tag, what it holds. The words of another
+# secret beside it, or a number that is not typed in yet, leave the page one that takes a card.
+CARDS = {
+    "label": ("<label for=f>Card</label>", "id=f", NUMBER),
+    "name": ("<label for=f>Number</label>", "id=f name=card", NUMBER),
+    "digits": ("<label for=f>Number</label>", "id=f placeholder='16 digits'", NUMBER),
+    "class": ("<label for=f>Number</label>", "id=f class=key", NUMBER),
+    "only its number": ("<label for=f>Number</label>", "id=f", NUMBER),
+    "nothing": ("", "", NUMBER),
+    "words of a code": ("<p id=d>Next: your security code</p>", "aria-label='Card number' aria-describedby=d", NUMBER),
+    "words of a password": ("<p id=d>No password needed</p>", "aria-label=Number aria-describedby=d", NUMBER),
+    "drawn as dots": ("<label for=f>Card number</label>", "id=f type=password", NUMBER),
+    "not a whole number": ("<label for=f>Card</label>", "id=f", "4111"),
+    "still empty": ("<label for=f>Card</label>", "id=f", ""),
+    "empty, by its autocomplete": ("", "title=Entry autocomplete='billing cc-number'", ""),
+    "security code alone": ("<label for=f>Security code of the card</label>", "id=f", "123"),
+}
+BESIDE = {"Expires": "12/29", "Holder": "Wren Example", "Security number": KEPT}
+AROUND = "".join(
+    f"<label for=b{at}>{name}</label><input id=b{at} value='{value}' style='{WIDE};margin:0'>"
+    for at, (name, value) in enumerate(BESIDE.items())
+)
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("element", ELEMENTS)
+def test_what_stands_beside_a_card_is_left_out_however_its_field_is_named(app: App, element: str, place: str) -> None:
+    url = "https://form.fixture.example/more"
+    tab = app.agent("open", url=url)["id"]
+    wrong = {}
+
+    def shown(before: str, more: str, value: str) -> set[str]:
+        html = f"<form>{before}{ELEMENTS[element].format(value=value, more=more, style='color:#0a64c8')}{AROUND}</form>"
+        assert app.script(url, f"{{ {PLACES[place].replace('MARKUP', json.dumps(html))}; 1 }}") == 1
+        return set().union(*(_shows(app, tab, held) for held in (*BESIDE.values(), *filter(None, [value]))))
+
+    for way, card in CARDS.items():
+        if shows := shown(*card):
+            wrong[way] = shows
+    assert wrong == {}
+    town = shown("<label for=f>Town</label>", "id=f", "Lisbon-by-the-sea")
+    assert place == "frame" or town >= {"read", "picture"}, "without a card they show, or this proves nothing"
+
+
 @pytest.mark.parametrize("name", DOUBTS)
 def test_in_doubt_what_a_field_holds_is_left_out_and_the_rest_of_the_page_is_not(app: App, name: str) -> None:
     tab = app.agent("open", url=f"https://form.fixture.example/doubt-{name}")["id"]
@@ -602,6 +654,7 @@ def test_in_doubt_what_a_field_holds_is_left_out_and_the_rest_of_the_page_is_not
         "aria-label='Country code' name=country_code autocomplete=tel-country-code",
         "aria-label='Search the monkeys' name=keywords class=keyboard onkeydown='if (event.keyCode === 13) go()'",
         "aria-label=Town class='card card-body' aria-describedby=d",
+        "aria-label=Entry class='form-control zip-code'",
     ],
 )
 def test_a_field_whose_name_only_sounds_like_a_secret_still_shows(app: App, more: str) -> None:

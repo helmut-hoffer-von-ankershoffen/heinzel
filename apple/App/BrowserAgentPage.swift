@@ -139,7 +139,8 @@ struct BrowserAgentPage {
     /// One function says what a field is called, `naming`: the reader shows no name that did not come from it, and `judge`
     /// puts it into the one list that every rule reads, with the attributes and what stands around the field. So a new way
     /// to name a field goes in there and is checked by that. In doubt a field is secret: one that nothing names is, one
-    /// whose names only say "code", "key" or "digits", and one with a card number in it, whatever its name.
+    /// whose names only say "code", "key" or "digits", and one with a card number in it, whatever its name. `judge` gives every
+    /// reason it finds, so that the order of its rules decides nothing: a page takes a card if any field has that reason.
     private static let library = #"""
     const cut = (value, limit = 200) => String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, limit);
     const inputType = (el) => el.localName === "input" ? cut(el.type).toLowerCase() : "";
@@ -248,44 +249,48 @@ struct BrowserAgentPage {
     });
     const held = (el) => "value" in el ? String(el.value == null ? "" : el.value) : String(el.innerText || "");
     const judged = new Map();
-    // Why nobody but the person may see what this field holds, or null.
-    const secret = (el) => {
-        if (!judged.has(el)) judged.set(el, editable(el) ? judge(el) : null);
+    const reasons = (el) => {
+        if (!judged.has(el)) judged.set(el, editable(el) ? judge(el) : []);
         return judged.get(el);
     };
+    // Why nobody but the person may see what this field holds, or null.
+    const secret = (el) => reasons(el)[0] || null;
+    // Every reason that holds, not only the first: one must not hide from `takesCard` that a card is typed in here, too.
     const judge = (el) => {
+        const found = [];
         const type = inputType(el);
         const drawn = getComputedStyle(el).webkitTextSecurity;
-        if (type === "password" || (drawn && drawn !== "none")) return "password";
+        if (type === "password" || (drawn && drawn !== "none")) found.push("password");
         if (el.localName === "input") {
             const short = (box) => box.maxLength > 0 && box.maxLength <= 2;
             const scope = el.form || (el.parentElement && el.parentElement.parentElement) || el.parentElement || el;
             const boxes = Array.from(scope.querySelectorAll("input")).filter(short).length;
             const numeric = /^(numeric|decimal|tel)$/i.test(el.getAttribute("inputmode") || "") || type === "tel" || type === "number";
-            if (scope.querySelector("input[autocomplete~='one-time-code' i]") || (short(el) && (boxes >= 4 || (numeric && boxes >= 3)))) return "one-time-code";
+            if (scope.querySelector("input[autocomplete~='one-time-code' i]") || (short(el) && (boxes >= 4 || (numeric && boxes >= 3)))) found.push("one-time-code");
         }
         const { shown, behind, described } = naming(el);
         const own = ["name", "id", "label"].map((name) => cut(el.getAttribute(name), 2000)).concat(shown, behind);
-        // A handler is a script of the page and names nothing.
-        const attributes = Array.from(el.attributes).filter(({ name }) => name !== "value" && name !== "style" && !name.startsWith("on")).map(({ value }) => cut(value, 2000));
+        // A handler is a script of the page and names nothing; every class is a name of its own.
+        const attributes = Array.from(el.attributes).filter(({ name }) => name !== "value" && name !== "style" && !name.startsWith("on"))
+            .flatMap(({ name, value }) => name === "class" ? cut(value, 2000).split(" ") : [cut(value, 2000)]);
         const names = [...own, ...attributes, ...described, ...(whole(el) ? around(el) : [])];
         const all = plain(names);
         const tokens = cut(el.getAttribute("autocomplete")).toLowerCase().split(/\s+/);
-        if (PASSWORD.test(all)) return "password";
-        if (tokens.includes("one-time-code") || CODE.test(all)) return "one-time-code";
-        if (tokens.some((token) => token.startsWith("cc-")) || CARD.test(all)) return "payment-card";
-        if (KEY.test(all) || ALONE.test(plain(own))) return "key";
+        const holds = () => el.localName === "select" ? Array.from(el.options).map((option) => `${option.label}\n${option.value}`).join("\n") : held(el);
+        if (PASSWORD.test(all)) found.push("password");
+        if (tokens.includes("one-time-code") || CODE.test(all)) found.push("one-time-code");
+        if (tokens.some((token) => token.startsWith("cc-")) || CARD.test(all) || own.some((name) => /^ ?(?:card ?)+$/.test(plain([name]))) ||
+            (whole(el) && cardNumber(holds()))) found.push("payment-card");
         // Each name by itself: "Country" beside "code" is no country code.
-        if (names.some((name) => OPEN.test(plain([name]).replace(KNOWN, " ")))) return "key";
-        if (!whole(el)) return null;
-        if (cardNumber(el.localName === "select" ? Array.from(el.options).map((option) => `${option.label}\n${option.value}`).join("\n") : held(el))) return "payment-card";
-        return /\p{L}/u.test(shown.find(Boolean) || "") ? null : "unnamed";
+        if (KEY.test(all) || ALONE.test(plain(own)) || names.some((name) => OPEN.test(plain([name]).replace(KNOWN, " ")))) found.push("key");
+        if (!found.length && whole(el) && !/\p{L}/u.test(shown.find(Boolean) || "")) found.push("unnamed");
+        return found;
     };
     const CARD_FRAMES = "iframe[name*='card' i], iframe[title*='card' i], iframe[title*='payment' i], iframe[src*='js.stripe.com' i]";
     const CARD_FIELDS = "input[autocomplete^='cc-' i], input[name*='cardnumber' i], input[name*='card-number' i], input[name*='card_number' i], input[name*='cvc' i], input[name*='cvv' i], input[id*='cardnumber' i], input[id*='card-number' i]";
     const takesCard = () => {
         for (const el of every(document))
-            if (el.matches(CARD_FIELDS) || el.matches(CARD_FRAMES) || (el.localName === "input" && secret(el) === "payment-card")) return true;
+            if (el.matches(CARD_FIELDS) || el.matches(CARD_FRAMES) || (editable(el) && whole(el) && reasons(el).includes("payment-card"))) return true;
         return false;
     };
     // What one document's refs name. It is of this world alone, and gone with the document.
