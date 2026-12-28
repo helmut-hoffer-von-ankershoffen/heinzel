@@ -248,6 +248,33 @@ def test_a_command_whose_records_cannot_be_read_now_can_still_be_told(pip, woken
     assert len(woken) == 1
 
 
+def test_one_unread_record_leaves_no_cut_off_command_untold(pip, woken, monkeypatch):
+    """`settle` names a cut-off command only once, so the next look takes up what isn't told."""
+    started = pip.run(*[one("true", name, background=True) for name in ("First", "Second")])
+    commands = ids(started)
+    for command in commands:
+        pip.ended(command)
+        end = pip.commands._mine / command / "end.json"
+        end.write_text(json.dumps(json.loads(end.read_text()) | {"how": "restarted"}))
+        (end.parent / _commands.TOLD).unlink(missing_ok=True)
+    reads = []
+
+    def once(*_of):
+        reads.append(_of)
+        if len(reads) == 1:
+            msg = "No."
+            raise HeinzelError(msg)
+        return False
+
+    monkeypatch.setattr(_command_ended, "led_from_outside", once)
+    with pip.user.local("daemon"):
+        for _ in range(2):
+            [tidy] = command_jobs(pip.kernel, pip.crud)
+            tidy.func()
+        assert command_jobs(pip.kernel, pip.crud) == []
+    assert sorted(about["mark"] for _, _, about in woken) == sorted(commands)
+
+
 def test_a_command_that_takes_longer_than_an_answer_waits_goes_on_by_itself(pip, monkeypatch, woken):
     monkeypatch.setattr(_commands.Commands.wait, "__defaults__", (0.6,))
     said = pip.run(one("sleep 1.5; echo late"))
