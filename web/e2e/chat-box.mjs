@@ -1,7 +1,7 @@
 // The message box of a chat: the words have its whole width, and the plus, the gauge, the model and the round buttons
 // stand in one row under them. Measured in Chromium and WebKit at five widths, in light, dark and both sides of Paper:
-// at rest, with a picked connector, and while an answer runs (two round buttons) on a model with a long name. The box
-// grows by a line of text at a time and by nothing else, and a press beside the text puts the cursor into it.
+// at rest, with a picked connector, and while an answer runs (two round buttons), these two on a model with a long name.
+// The box grows by a line of text at a time and by nothing else, and a press beside the text puts the cursor into it.
 // Usage: node e2e/chat-box.mjs THEME_LIST_JSON [SCREENSHOT_DIR]
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -34,18 +34,23 @@ const said = (seq, role, text, more) => ({
   ...more,
 });
 
-/** What the next answer runs on, as hz says it. */
-function chatModel(title) {
-  const next = { model: "claude-sonnet-5-6", title, effort: "medium", effort_title: "Medium" };
-  const offer = { ...{ model: next.model, title, line: "Quick.", usable: true, why_not: "" }, usual_effort: "medium" };
+const TITLES = { "claude-sonnet-5-6": "Sonnet 5.6", "claude-fable-5-2": "Fable 5.2 with a very long name of its own" };
+/** What the next answer runs on, and what else there is, as hz says it. */
+function chatModel(model) {
+  const next = { model, title: TITLES[model], effort: "medium", effort_title: "Medium" };
+  const models = Object.entries(TITLES).map(([model, title]) => ({
+    ...{ model, title, line: "Good at nearly everything.", usable: true, why_not: "", usual_effort: "medium" },
+    efforts: [{ effort: "medium", title: "Medium" }],
+  }));
   return {
     ...{ session_id: helmi, provider: "anthropic", company: "Anthropic", problem: null, limit: null },
-    ...{ chosen: null, next, usual: next, models: [{ ...offer, efforts: [{ effort: "medium", title: "Medium" }] }] },
+    ...{ chosen: { model, effort: "medium", by: "person" }, next, usual: next, models },
   };
 }
 
 /** What hz answers. An answer that is asked for never comes: it runs as long as the page is open. */
 function answers() {
+  let chosen = "claude-sonnet-5-6";
   const messages = [said(1, "user", "Good morning."), said(2, "assistant", "Good morning. It is dry today.")];
   const costs = { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2, unknown_turns: 0 };
   const session = {
@@ -90,7 +95,11 @@ function answers() {
       ...{ counted_at: at, answering: false, parts: [talk], talk: 8200, talk_room: 13_700 },
       ...{ questions_left: 26, sums_up_at: null },
     },
-    "heinzel/chat-model": chatModel("Sonnet 5.6"),
+    "heinzel/chat-model": () => chatModel(chosen),
+    "heinzel/set-chat-model": ({ model }) => {
+      chosen = model;
+      return chatModel(chosen);
+    },
     "heinzel/adding": {
       ...{ pictures: true, pictures_why: "", folders: true, folders_why: "", most_bytes: 20_000_000, most_files: 10 },
       ...{ accept: ["image/*"], endings: [".png"], goes_to: "Claude", machine: "Mac mini" },
@@ -165,6 +174,11 @@ async function walk(browser, base, engine, [theme, mode]) {
   for (const state of STATES) {
     await page.setViewportSize({ width: 1280, height: 800 });
     if (state === "connector") {
+      await page.locator("[data-chat-model]").click();
+      await page.getByRole("radio", { name: /^Fable 5\.2/ }).click();
+      await page.getByRole("button", { name: /^Fable 5\.2 with a very long name/ }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("radio").first().waitFor({ state: "detached" });
       await plus.click();
       await page.getByRole("menuitem", { name: /Connectors/ }).click();
       await page.locator("[data-place-pick]").click();
@@ -172,11 +186,9 @@ async function walk(browser, base, engine, [theme, mode]) {
     }
     if (state === "running") {
       await page.getByRole("button", { name: "Leave out PubMed" }).click();
-      known["heinzel/chat-model"] = chatModel("Sonnet 5.6 with a very long name of its own"); // read again with a message
       await field.fill("And tomorrow?");
       await field.press("Enter");
       await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
-      await page.getByRole("button", { name: /^Sonnet 5\.6 with a very long name/ }).waitFor();
     }
     await box(page, field, plus, [engine, theme, mode, state]);
   }
