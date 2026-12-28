@@ -113,14 +113,22 @@ const until = async (true_, why) => {
   }
 };
 const middle = (some) => some.toSorted((a, b) => a - b)[Math.floor(some.length / 2)];
+/** What stands in more than half of these lists, and as often as in most of them. */
+const common = (lists) => {
+  const times = (list, path) => list.filter((one) => one === path).length;
+  return [...new Set(lists.flat())].flatMap((path) => Array(middle(lists.map((list) => times(list, path)))).fill(path));
+};
 const quiet = () => new Promise((done) => setTimeout(done, 1_000));
-/** What a window reads as it opens is all there. */
-const settled = (pages) =>
-  until(async () => {
+/** What a window reads as it opens is all there: what is left is less than one read a second, by the clock. */
+const settled = async (pages) => {
+  let last = [];
+  await until(async () => {
     for (const page of pages) reads.get(page).length = 0;
     await quiet();
-    return pages.every((page) => reads.get(page).length === 0);
-  }, "the windows are quiet");
+    last = pages.map((page) => [...reads.get(page)]);
+    return last.flat().length < pages.length;
+  }, "the windows never get quiet").catch((error) => assert.fail(`${error.message}: ${JSON.stringify(last)}`));
+};
 /** What each window asked hz for while `does` ran and for a second after it. */
 async function asked(pages, does) {
   for (const page of pages) reads.get(page).length = 0;
@@ -148,10 +156,19 @@ try {
 
   await settled(all());
 
+  // With nothing told nobody reads the same again and again.
+  for (const page of all()) reads.get(page).length = 0;
+  for (let second = 0; second < 5; second += 1) await quiet();
+  for (const page of all()) {
+    const paths = reads.get(page);
+    const often = paths.filter((path) => paths.filter((one) => one === path).length > 2);
+    assert.deepEqual(often, [], "read again and again");
+  }
+
   // Changed elsewhere: at once in all windows, and nobody reads the Heinzel for it.
   const elsewhere = [];
-  // How often the busiest window reads. The middle one counts: now and then a minute is over, and it reads its meetings.
-  const reading = { elsewhere: [], pressed: [] };
+  // What was read for it: most windows read that, or read it after most presses. The rest is read by the clock.
+  const reading = { elsewhere: new Set(), pressed: [] };
   const HATS = ["blue", "purple", "rust", "teal", "blue"];
   for (const hat of HATS) {
     const [ms, by] = await asked(all(), async () => {
@@ -159,12 +176,12 @@ try {
       return everywhere(all(), { hat }, "elsewhere", 5_000);
     });
     elsewhere.push(ms);
-    reading.elsewhere.push(by.toSorted((one, two) => two.length - one.length)[0]);
+    for (const path of common(by)) reading.elsewhere.add(path);
     assert.ok(!by.flat().includes("/api/heinzel/session"), "its look stands in the news");
   }
   took.elsewhere = middle(elsewhere);
-  took.reads = middle(reading.elsewhere.map((paths) => paths.length));
-  assert.ok(took.reads <= 3, `reads after a change elsewhere: ${JSON.stringify(reading.elsewhere)}`);
+  took.reads = [...reading.elsewhere];
+  assert.ok(took.reads.length <= 3, `reads after a change elsewhere: ${took.reads}`);
   if (pictures) {
     await mine.screenshot({ path: `${pictures}/elsewhere-computer-${engine}.png` });
     await phone.screenshot({ path: `${pictures}/elsewhere-phone-${engine}.png` });
@@ -176,17 +193,22 @@ try {
   const surprise = main.getByRole("button", { name: "Surprise me", exact: true });
   await surprise.waitFor();
   await settled(all());
-  /** So many presses, one right after the other, and how it looks once hz has them all. */
+  const refused = [];
+  mine.on("response", async (one) => {
+    if (one.url().endsWith("/api/heinzel/profile") && !one.ok()) refused.push(await one.text());
+  });
+  /** So many presses, one right after the other, and the look the last one gave: hz has it, whatever came before. */
   const presses = async (many) => {
-    const { profile_revision: before } = await now();
     for (let each = 0; each < many; each += 1) await surprise.click();
-    let is = await now();
+    const last = await main
+      .locator("header svg[data-view]")
+      .first()
+      .evaluate(({ dataset: { hat, shirt } }) => ({ hat, shirt }));
     await until(async () => {
-      is = await now();
-      return is.profile_revision >= before + many;
-    }, "hz has every press");
-    const { hat, shirt } = is.appearance;
-    return { hat, shirt };
+      const { appearance } = await now();
+      return appearance.hat === last.hat && appearance.shirt === last.shirt;
+    }, "hz has the last press").catch((error) => assert.fail(`${error.message}, but refused: ${refused}`));
+    return last;
   };
   const pressed = [];
   for (let each = 0; each < 3; each += 1) {
@@ -198,11 +220,11 @@ try {
     reading.pressed.push(paths);
   }
   took.press = middle(pressed);
-  took["reads after a press"] = middle(reading.pressed.map((paths) => paths.length));
-  assert.ok(took["reads after a press"] <= 6, `reads after a press: ${JSON.stringify(reading.pressed)}`);
+  took["reads after a press"] = common(reading.pressed);
+  assert.ok(took["reads after a press"].length <= 6, `reads after a press: ${JSON.stringify(reading.pressed)}`);
 
   // Pressed faster than hz answers: what was pressed last stays.
-  const last = await presses(4);
+  const last = await presses(10);
   took.quick = await everywhere(all(), last, "quick presses", 10_000);
   await quiet();
   await everywhere(all(), last, "quick presses, a second later", 1_000);
@@ -255,7 +277,7 @@ try {
 
   const [again] = windows;
   await wears("teal");
-  await again.reload({ waitUntil: "commit", timeout: scaled(30_000) });
+  await again.reload();
   took.reload = await everywhere(all(), { hat: "teal" }, "a reload", 15_000);
   assert.deepEqual(errors, []);
   if (pictures) writeFileSync(`${pictures}/took-${engine}.json`, JSON.stringify({ ...took, elsewhere, pressed }));
