@@ -5,7 +5,14 @@ Everything in here is made up.
 
 import pytest
 
-from heinzel.modules.heinzel._card_done import MOST
+from heinzel.modules.heinzel import _card_done
+from heinzel.modules.heinzel._job_day import DayAsk
+from heinzel.modules.heinzel._job_limit import ask_day
+from heinzel.modules.heinzel._model_names import RanOn
+from heinzel.modules.heinzel._own_ask import ask_for_wake
+from heinzel.modules.heinzel._own_models import OwnEntry, OwnWhen
+from heinzel.modules.heinzel._talk_ask import ask_for_talk
+from heinzel.modules.heinzel._talk_model import Wanted
 from tests.unit.modules.heinzel_change_test import CALENDAR, helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_card_test import press
 from tests.unit.modules.heinzel_crew_test import WATER, crew  # noqa: F401
@@ -213,10 +220,44 @@ def test_an_agent_that_reads_the_jobs_hears_none_of_it(crew):  # noqa: F811
     assert crew.helga("jobs", way="mcp", caller="agent").done == []
 
 
-def test_only_the_latest_are_told(crew):  # noqa: F811
-    for at in range(MOST + 2):
+def test_only_the_latest_are_told(crew, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(_card_done, "MOST", 3)
+    for at in range(5):
         wears(crew, hat=("blue", "red")[at % 2])
     found = crew.helga("jobs").done
-    assert len(found) == MOST
+    assert len(found) == 3
     assert [each.at for each in found] == sorted(each.at for each in found)
     assert {each.stands for each in found[:-1]} <= {"so", "changed"}
+
+
+# The talk, its own schedule and the day of its jobs -------------------------------------------------------------------
+
+
+def test_the_models_of_its_talk_and_its_day(crew):  # noqa: F811
+    helga = crew.helga  # noqa: F811
+    with helga.user.local("cli"):
+        ask_day(helga.crud, helga.session, DayAsk(usd=2.5, go_on=True), after_reading=True)
+    press(crew)
+    assert told(crew) == ("changed", "its jobs may use up to $2.50 a day; its jobs went on that day", "so")
+    helga("limit-jobs", usd="none")
+    assert done(crew).stands == "changed"
+    would = RanOn(model="opus", title="Opus", effort="high")
+    with helga.user.local("cli"):
+        ask_for_talk(helga.crud, helga.session, Wanted("opus", "high", None), would, None, "", after_reading=True)
+    press(crew)
+    one = done(crew)
+    assert (one.about, one.did, one.stands, len(one.changes)) == ("talk", "changed", "so", 1)
+    assert one.says.startswith("answers here with")
+    helga.undo(one.changes[0])
+    assert done(crew).stands == "undone"
+
+
+def test_a_time_it_wakes_itself_at(crew):  # noqa: F811
+    helga = crew.helga  # noqa: F811
+    entry = OwnEntry(entry_id="own-1", what="looks at the weather", prompt="Look.", when=OwnWhen(times=["08:00"]))
+    with helga.user.local("cli"):
+        ask_for_wake(helga.crud, helga.session, entry, None)
+    press(crew)
+    one = done(crew)
+    assert (one.about, one.did, one.stands) == ("wake", "changed", "so")
+    assert one.says.startswith("wakes itself: looks at the weather")

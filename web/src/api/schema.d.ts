@@ -2977,8 +2977,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Save this Heinzel's name or look against the exact profile revision you saw.
-         * @description Save this Heinzel's name or look against the exact profile revision you saw.
+         * Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.
+         * @description Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.
          */
         post: operations["heinzel_profile"];
         delete?: never;
@@ -3818,8 +3818,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set this Heinzel's level, provider or exact model against the exact profile revision you saw.
-         * @description Set this Heinzel's level, provider or exact model against the exact profile revision you saw.
+         * Set this Heinzel's level, provider or exact model.
+         * @description Set this Heinzel's level, provider or exact model.
          */
         post: operations["heinzel_set_level"];
         delete?: never;
@@ -10132,6 +10132,11 @@ export interface components {
              */
             created?: string | null;
             /**
+             * Done
+             * @description What came of its latest cards and Undo buttons, the oldest first; only you see it.
+             */
+            done?: components["schemas"]["CardDone"][];
+            /**
              * Home
              * @description Your home folder in this workspace; a folder may start with `~/` for it.
              */
@@ -10143,6 +10148,8 @@ export interface components {
             jobs?: components["schemas"]["JobView"][];
             /** @description What its jobs may use in a day, and what they used today. */
             limit: components["schemas"]["DayLimit"];
+            /** @description Every Heinzel this press changed, as it stands now. */
+            news?: components["schemas"]["HeinzelNews"] | null;
             /**
              * Problem
              * @description Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.
@@ -11480,6 +11487,80 @@ export interface components {
              * @description The requester's own setting that names the adapter, e.g. `suggest.tracker`; none if the binding decides.
              */
             setting?: string | null;
+        };
+        /**
+         * CardDone
+         * @description The result of one press: what it did, and whether that still stands.
+         */
+        CardDone: {
+            /**
+             * About
+             * @description What it was about.
+             * @enum {string}
+             */
+            about: "heinzel" | "job" | "role" | "other" | "wake" | "talk" | "day" | "access" | "skill" | "hears" | "undo";
+            /**
+             * Ask Id
+             * @description The question that was answered, or the Undo button that was pressed.
+             */
+            ask_id: string;
+            /**
+             * At
+             * Format: date-time
+             * @description When it was pressed.
+             */
+            at: string;
+            /**
+             * Changes
+             * @description Its changes as `changes` of that Heinzel has them, each with its Undo.
+             */
+            changes?: components["schemas"]["HeinzelChange"][];
+            /**
+             * Did
+             * @description What the press did.
+             * @enum {string}
+             */
+            did: "made" | "changed" | "retired" | "nothing";
+            /**
+             * Kind
+             * @description card: a question; undo: the Undo button hz put under an answer.
+             * @enum {string}
+             */
+            kind: "card" | "undo";
+            /** @description How it looks today; null when that can't be read, and then nobody draws one. */
+            look?: components["schemas"]["HeinzelAppearance"] | null;
+            /**
+             * Name
+             * @description Its name today.
+             */
+            name: string;
+            /**
+             * Says
+             * @description What it did, in hz's own words: of a card without a full stop, of the Undo button a sentence. Of one that was undone since, what is so again.
+             * @default
+             */
+            says: string;
+            /**
+             * Session Id
+             * @description The Heinzel that was changed or made, else the one that asked.
+             */
+            session_id: string;
+            /**
+             * Stands
+             * @description so: it still counts; undone: it was taken back; changed: the same thing was changed again since; gone: that Heinzel was retired since.
+             * @enum {string}
+             */
+            stands: "so" | "undone" | "changed" | "gone";
+            /**
+             * Turn Id
+             * @description The answer it stands under; null for a question you wrote on the Heinzel's page.
+             */
+            turn_id?: string | null;
+            /**
+             * Yes
+             * @description Yes, or no.
+             */
+            yes: boolean;
         };
         /**
          * CardLine
@@ -18248,6 +18329,8 @@ export interface components {
              * @default false
              */
             more: boolean;
+            /** @description After an Undo: every Heinzel it changed, as it stands now. Null for a mere look. */
+            news?: components["schemas"]["HeinzelNews"] | null;
             /**
              * Offered
              * @description The Undo button hz put under an answer of this chat, if any.
@@ -18389,6 +18472,11 @@ export interface components {
              * @description Its open questions, oldest first.
              */
             asks?: components["schemas"]["HeinzelAsk"][];
+            /**
+             * Done
+             * @description What came of its latest cards and Undo buttons, the oldest first; only you see it.
+             */
+            done?: components["schemas"]["CardDone"][];
             /**
              * Home
              * @description Your home folder in this workspace; a folder may start with `~/` for it.
@@ -34960,6 +35048,11 @@ export interface components {
              */
             name?: string | null;
             /**
+             * Parts
+             * @description Only these are changed, on top of how it stands now, so a newer revision refuses nothing: name, or parts of the look such as hat. Null: all you give, and only over that exact revision.
+             */
+            parts?: string[] | null;
+            /**
              * Request Id
              * @description A stable client request id; reuse it only for an exact retry.
              */
@@ -35747,9 +35840,9 @@ export interface components {
         heinzel_set_level_Input: {
             /**
              * Expected Revision
-             * @description The exact profile_revision you last read.
+             * @description The exact profile_revision you last read: another one by now refuses this. Left out: only what you name here is changed, on top of how it stands now.
              */
-            expected_revision: number;
+            expected_revision?: number | null;
             /**
              * Level
              * @description auto, low, medium or high; null leaves it unchanged.
@@ -36810,6 +36903,7 @@ export type SchemaCapabilityInfo = components['schemas']['CapabilityInfo'];
 export type SchemaCapabilityReport = components['schemas']['CapabilityReport'];
 export type SchemaCapabilityState = components['schemas']['CapabilityState'];
 export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
+export type SchemaCardDone = components['schemas']['CardDone'];
 export type SchemaCardLine = components['schemas']['CardLine'];
 export type SchemaCardPicture = components['schemas']['CardPicture'];
 export type SchemaCardPreview = components['schemas']['CardPreview'];

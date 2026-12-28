@@ -129,7 +129,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Read exact private skill draft files and requested sharing scope. | `hz heinzel skill-draft` | `heinzel_skill_draft` | — | `GET /api/heinzel/skill-draft` |  |  |
 | List private draft references without file contents. | `hz heinzel skill-drafts` | `heinzel_skill_drafts` | — | `GET /api/heinzel/skill-drafts` |  |  |
 | Read this Heinzel's intelligence level, provider and exact model, and what a turn runs on now. | `hz heinzel level` | — | — | `GET /api/heinzel/level` |  |  |
-| Set this Heinzel's level, provider or exact model against the exact profile revision you saw. | `hz heinzel set-level` | — | — | `POST /api/heinzel/set-level` | yes |  |
+| Set this Heinzel's level, provider or exact model. | `hz heinzel set-level` | — | — | `POST /api/heinzel/set-level` | yes |  |
 | Retire this Heinzel: hidden from your list, never woken, history kept; `restore` undoes it. | `hz heinzel retire` | — | — | `POST /api/heinzel/retire` | yes |  |
 | Bring a retired Heinzel back with its history; its schedules wait, paused, for a new approval. | `hz heinzel restore` | — | — | `POST /api/heinzel/restore` | yes |  |
 | Inspect the latest suggested name and look; it has not been applied. | `hz heinzel latest-profile-proposal` | — | — | `GET /api/heinzel/latest-profile-proposal` |  |  |
@@ -150,7 +150,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Create a durable personal Heinzel with an idempotent request, name and look. | `hz heinzel new-chat` | `heinzel_new_chat` | — | `POST /api/heinzel/new-chat` | yes |  |
 | List your durable personal Heinzels, including new conversations without an approved contract. | `hz heinzel sessions` | `heinzel_sessions` | — | `GET /api/heinzel/sessions` |  |  |
 | Open one durable Heinzel at its newest messages, or at an older page, even during an active turn. | `hz heinzel session` | `heinzel_session` | — | `GET /api/heinzel/session` |  |  |
-| Save this Heinzel's name or look against the exact profile revision you saw. | `hz heinzel profile` | `heinzel_profile` | — | `POST /api/heinzel/profile` | yes |  |
+| Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name. | `hz heinzel profile` | `heinzel_profile` | — | `POST /api/heinzel/profile` | yes |  |
 | Propose local five-minute check-ins; the schedule stays inactive until activated. | `hz heinzel propose-check-in` | `heinzel_propose_check_in` | — | `POST /api/heinzel/propose-check-in` | yes |  |
 | Associate a Google file locally; no access, provider ownership or permission is verified. | `hz heinzel associate-artifact` | `heinzel_associate_artifact` | — | `POST /api/heinzel/associate-artifact` | yes |  |
 | List local principal-submitted file associations without accessing the provider. | `hz heinzel personal-artifacts` | `heinzel_personal_artifacts` | — | `GET /api/heinzel/personal-artifacts` |  |  |
@@ -316,6 +316,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Stage an inert model policy for independent human review. | — | — | — | `POST /api/heinzel/propose-model-policy` | yes |  |
 | Read the current exact proposed policy; no permission is granted. | — | — | — | `GET /api/heinzel/model-policy` |  |  |
 | Apply an exact human-confirmed policy; direct callers cannot issue or consume approval. | — | — | — | `POST /api/heinzel/approve-model-grant` | yes |  |
+| Show every Heinzel that changed since a number, as it stands now. | — | — | — | `GET /api/heinzel/news` |  | expert |
 | Answer whether this Heinzel may read a kind of your data; only your own press in the app counts. | — | — | — | `POST /api/heinzel/answer-data-question` | yes |  |
 | Say what can be added to this chat now: which files, how large, and which AI company reads them. | — | — | — | `GET /api/heinzel/adding` |  |  |
 | Add one file or photo to the next message of this chat; the AI gets it when you send. | — | — | — | `POST /api/heinzel/file-add` | yes |  |

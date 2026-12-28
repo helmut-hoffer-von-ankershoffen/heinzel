@@ -28,6 +28,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_reach",
+    "heinzel.modules.heinzel._press_news",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_tools",
@@ -80,6 +81,7 @@ from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._outside_ask import answer_outside, open_outside_asks, wanted_by
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_reach import service_runs
+from heinzel.modules.heinzel._press_news import changed_by_this
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._skill_ask import answer_skill, open_skill_asks
@@ -468,12 +470,13 @@ def _register_access(module: Module) -> None:
         """
         _pressed(current)
         done = None
-        beside = (answer_day, answer_talk, answer_own, answer_outside)
-        if not (
-            any(each(service, session_id, ask_id, digest, yes=yes) for each in beside)
-            or answer_skill(kernel, service, session_id, ask_id, digest, yes=yes)
-        ):
-            done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
+        with changed_by_this(kernel, service) as news:
+            beside = (answer_day, answer_talk, answer_own, answer_outside)
+            if not (
+                any(each(service, session_id, ask_id, digest, yes=yes) for each in beside)
+                or answer_skill(kernel, service, session_id, ask_id, digest, yes=yes)
+            ):
+                done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
         _jobs_changed.tell(kernel.settings.state_dir)  # a yes may also have changed a job's times, or the day's limit
         if done is not None and done.made is not None and done.new is not None:
             for job in done.new.jobs:
@@ -481,6 +484,8 @@ def _register_access(module: Module) -> None:
                     runs.first(done.made, job.job_id)
         stands = jobs_view(service, kernel, session_id).model_dump()
         made, changed = (done.made, done.changed) if done is not None else (None, None)
+        if "news" in Answered.model_fields:  # an older class has no place for it
+            stands["news"] = news(session_id, made, changed.session_id if changed is not None else None)
         return Answered.model_validate(stands | {"created": made, "changed": changed})
 
 

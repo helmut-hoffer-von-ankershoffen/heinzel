@@ -2418,6 +2418,14 @@
             "description": "The Heinzel a yes has made; null otherwise.",
             "title": "Created"
           },
+          "done": {
+            "description": "What came of its latest cards and Undo buttons, the oldest first; only you see it.",
+            "items": {
+              "$ref": "#/components/schemas/CardDone"
+            },
+            "title": "Done",
+            "type": "array"
+          },
           "home": {
             "description": "Your home folder in this workspace; a folder may start with `~/` for it.",
             "title": "Home",
@@ -2434,6 +2442,17 @@
           "limit": {
             "$ref": "#/components/schemas/DayLimit",
             "description": "What its jobs may use in a day, and what they used today."
+          },
+          "news": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelNews"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every Heinzel this press changed, as it stands now."
           },
           "problem": {
             "anyOf": [
@@ -4784,6 +4803,137 @@
           "problem"
         ],
         "title": "CapabilityUse",
+        "type": "object"
+      },
+      "CardDone": {
+        "description": "The result of one press: what it did, and whether that still stands.",
+        "properties": {
+          "about": {
+            "description": "What it was about.",
+            "enum": [
+              "heinzel",
+              "job",
+              "role",
+              "other",
+              "wake",
+              "talk",
+              "day",
+              "access",
+              "skill",
+              "hears",
+              "undo"
+            ],
+            "title": "About",
+            "type": "string"
+          },
+          "ask_id": {
+            "description": "The question that was answered, or the Undo button that was pressed.",
+            "title": "Ask Id",
+            "type": "string"
+          },
+          "at": {
+            "description": "When it was pressed.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "changes": {
+            "description": "Its changes as `changes` of that Heinzel has them, each with its Undo.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "did": {
+            "description": "What the press did.",
+            "enum": [
+              "made",
+              "changed",
+              "retired",
+              "nothing"
+            ],
+            "title": "Did",
+            "type": "string"
+          },
+          "kind": {
+            "description": "card: a question; undo: the Undo button hz put under an answer.",
+            "enum": [
+              "card",
+              "undo"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it looks today; null when that can't be read, and then nobody draws one."
+          },
+          "name": {
+            "description": "Its name today.",
+            "title": "Name",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "description": "What it did, in hz's own words: of a card without a full stop, of the Undo button a sentence. Of one that was undone since, what is so again.",
+            "title": "Says",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel that was changed or made, else the one that asked.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stands": {
+            "description": "so: it still counts; undone: it was taken back; changed: the same thing was changed again since; gone: that Heinzel was retired since.",
+            "enum": [
+              "so",
+              "undone",
+              "changed",
+              "gone"
+            ],
+            "title": "Stands",
+            "type": "string"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The answer it stands under; null for a question you wrote on the Heinzel's page.",
+            "title": "Turn Id"
+          },
+          "yes": {
+            "description": "Yes, or no.",
+            "title": "Yes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ask_id",
+          "kind",
+          "at",
+          "yes",
+          "about",
+          "session_id",
+          "name",
+          "did",
+          "stands"
+        ],
+        "title": "CardDone",
         "type": "object"
       },
       "CardLine": {
@@ -16520,6 +16670,17 @@
             "title": "More",
             "type": "boolean"
           },
+          "news": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelNews"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After an Undo: every Heinzel it changed, as it stands now. Null for a mere look."
+          },
           "offered": {
             "description": "The Undo button hz put under an answer of this chat, if any.",
             "items": {
@@ -16773,6 +16934,14 @@
               "$ref": "#/components/schemas/HeinzelAsk"
             },
             "title": "Asks",
+            "type": "array"
+          },
+          "done": {
+            "description": "What came of its latest cards and Undo buttons, the oldest first; only you see it.",
+            "items": {
+              "$ref": "#/components/schemas/CardDone"
+            },
+            "title": "Done",
             "type": "array"
           },
           "home": {
@@ -45155,6 +45324,21 @@
             "description": "The new personal display name; null leaves it unchanged.",
             "title": "Name"
           },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only these are changed, on top of how it stands now, so a newer revision refuses nothing: name, or parts of the look such as hat. Null: all you give, and only over that exact revision.",
+            "title": "Parts"
+          },
           "request_id": {
             "description": "A stable client request id; reuse it only for an exact retry.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -46601,10 +46785,17 @@
         "additionalProperties": false,
         "properties": {
           "expected_revision": {
-            "description": "The exact profile_revision you last read.",
-            "minimum": 1.0,
-            "title": "Expected Revision",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact profile_revision you last read: another one by now refuses this. Left out: only what you name here is changed, on top of how it stands now.",
+            "title": "Expected Revision"
           },
           "level": {
             "anyOf": [
@@ -46665,8 +46856,7 @@
         },
         "required": [
           "session_id",
-          "request_id",
-          "expected_revision"
+          "request_id"
         ],
         "title": "heinzel_set_level_Input",
         "type": "object"
@@ -55619,7 +55809,7 @@
     },
     "/heinzel/profile": {
       "post": {
-        "description": "Save this Heinzel's name or look against the exact profile revision you saw.",
+        "description": "Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.",
         "operationId": "heinzel_profile",
         "requestBody": {
           "content": {
@@ -55653,7 +55843,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Save this Heinzel's name or look against the exact profile revision you saw.",
+        "summary": "Save this Heinzel's name or look against the exact profile revision you saw, or only the parts you name.",
         "tags": [
           "heinzel"
         ]
@@ -57409,7 +57599,7 @@
     },
     "/heinzel/set-level": {
       "post": {
-        "description": "Set this Heinzel's level, provider or exact model against the exact profile revision you saw.",
+        "description": "Set this Heinzel's level, provider or exact model.",
         "operationId": "heinzel_set_level",
         "requestBody": {
           "content": {
@@ -57443,7 +57633,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Set this Heinzel's level, provider or exact model against the exact profile revision you saw.",
+        "summary": "Set this Heinzel's level, provider or exact model.",
         "tags": [
           "heinzel"
         ]

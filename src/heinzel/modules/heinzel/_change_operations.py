@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._press_news",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._undo_button",
 ]
@@ -25,6 +26,8 @@ from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew import done_elsewhere
 from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
 from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._news_models import HeinzelNews
+from heinzel.modules.heinzel._press_news import changed_by_this
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._undo_button import UndoButtons
 from heinzel.services.core import _jobs_changed
@@ -49,13 +52,20 @@ def _person_only(current: CurrentUser) -> None:
         raise HeinzelError(msg)
 
 
-def _with_the_others(seen: HeinzelChanges, service: SessionCrud, session: str) -> HeinzelChanges:
-    """Add what its answers did with other Heinzels: their Undo stands below the answer too (ADR 0220)."""
+def _with_the_others(
+    seen: HeinzelChanges, service: SessionCrud, session: str, news: HeinzelNews | None = None
+) -> HeinzelChanges:
+    """Add what its answers did with other Heinzels: their Undo stands below the answer too (ADR 0220).
+
+    `news`: what the press that is answered has changed.
+    """
     if "elsewhere" not in HeinzelChanges.model_fields:  # a class from before an update in place
         return seen
     more: dict[str, object] = {"elsewhere": done_elsewhere(service, session)}
     if "offered" in HeinzelChanges.model_fields:
         more["offered"] = UndoButtons(service, session).seen()
+    if "news" in HeinzelChanges.model_fields:
+        more["news"] = news
     return seen.model_copy(update=more)
 
 
@@ -94,10 +104,11 @@ def register_change_operations(module: Module) -> None:
     ) -> HeinzelChanges:
         """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
-        now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
-        brought_back(kernel, service, session_id, pressed=True)
+        with changed_by_this(kernel, service) as news:
+            now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
+            brought_back(kernel, service, session_id, pressed=True)
         _jobs_changed.tell(kernel.settings.state_dir)
-        return _with_the_others(now, service, session_id)
+        return _with_the_others(now, service, session_id, news(session_id))
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render)
     def undo_offered(  # noqa: PLR0913, PLR0917 - the button, as the person saw it
@@ -110,6 +121,9 @@ def register_change_operations(module: Module) -> None:
     ) -> HeinzelChanges:
         """Press the Undo button under an answer; refused when it says something else by now."""
         origin = owner_only(current)
-        UndoButtons(service, session_id).press(kernel, origin, turn_id, digest)
+        buttons = UndoButtons(service, session_id)
+        about = [each.session_id for each in buttons.seen()]
+        with changed_by_this(kernel, service) as news:
+            buttons.press(kernel, origin, turn_id, digest)
         _jobs_changed.tell(kernel.settings.state_dir)
-        return _with_the_others(Changes(service, session_id).seen(), service, session_id)
+        return _with_the_others(Changes(service, session_id).seen(), service, session_id, news(session_id, *about))
