@@ -49,10 +49,12 @@ installation, paired devices and update handoff while making process availabilit
    edited or foreign integration, unsafe filesystem paths and unsupported user sessions. Status and the read-only
    facts derived from it (web facts, update schedule) read the loaded launchd job (`launchctl print gui/UID/LABEL`)
    from any session of its owner, SSH included; every change, and any evidence of absence (`launchctl list`), needs
-   the desktop session. One exception serves only the daemon handover of a verified package change: it may read and
-   restart exactly the scheduled daemon's own job over SSH, while `launchctl print gui/UID` proves the same desktop
-   login of that user before and after the request. Installing, restarting or removing the daemon over SSH refuses
-   before anything is written. Mutations hold one private
+   the desktop session, with two exceptions for a verified package change. The daemon handover may read and restart
+   exactly the scheduled daemon's own job over SSH, while `launchctl print gui/UID` proves the same desktop login of
+   that user before and after the request. The web server is asked over its own private control channel to
+   replace itself, after record, loaded job, process, port and instance matched; no service-manager command changes
+   anything, and only another ready instance than the recorded one counts as its successor. Installing, restarting or
+   removing the daemon over SSH refuses before anything is written. Mutations hold one private
    lifecycle lock. Before restart or removal, launchd's loaded program, arguments and definition path, or systemd's
    loaded executable, arguments, fragment and absence of drop-ins, must match the recorded installation. A PID or
    matching file on disk alone cannot authorize stopping a process. After an authorized stop request, a five-second polling
