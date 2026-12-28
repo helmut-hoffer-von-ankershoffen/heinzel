@@ -164,14 +164,32 @@ async function walk(browser, width) {
     const hats = await Promise.all(
       quick.map((name) => editor.getByRole("radio", { name, exact: true }).elementHandle()),
     );
-    await page.evaluate((radios) => {
-      for (const radio of radios) radio.click();
-    }, hats);
-    if (!phone)
-      for (const drawing of [figure, head])
-        assert.equal(await drawing.getAttribute("data-hat"), "purple", "every figure has the last press at once");
+    // hz gets none of them before the figures were looked at: what they wear is the press alone.
+    const looked = Promise.withResolvers();
+    const save = "**/api/heinzel/profile";
+    await page.route(save, async (route) => {
+      await looked.promise;
+      await route.continue();
+    });
+    const drawings = await Promise.all((phone ? [] : [figure, head]).map((drawing) => drawing.elementHandle()));
+    const worn = await page.evaluate(
+      async ([radios, figures]) => {
+        for (const radio of radios) radio.click();
+        const seen = [];
+        const until = performance.now() + 100;
+        do {
+          await new Promise((drawn) => requestAnimationFrame(drawn));
+          seen.push(figures.map((each) => each.getAttribute("data-hat")).join());
+        } while (performance.now() < until);
+        return seen;
+      },
+      [hats, drawings],
+    );
+    if (!phone) assert.equal(worn.at(-1), "purple,purple", `every figure has the last press at once, not ${worn}`);
+    looked.resolve();
     now = await counts(now, 1, "ten quick presses", ({ hat }) => hat === "purple");
     await page.waitForTimeout(300);
+    await page.unroute(save);
     assert.equal((await saved()).appearance.hat, "purple", "the last press stays");
     assert.ok(sent <= 3, `ten quick presses are few calls, not ${sent}`);
     // Somebody else changes another part, and the press comes before this window has heard of it.
