@@ -133,6 +133,12 @@ const savedFrom = ({ was, other }) => {
   };
 };
 
+/** What hz keeps of an answered card, under the answer that asked. */
+const cameOf = (ask, more) => ({
+  ...{ ask_id: ask.ask_id, kind: "card", turn_id: "t1", at: at(0), yes: true, about: "job", session_id: pip },
+  ...{ name: "Pip", look: null, did: "changed", says: "", stands: "so", changes: [], ...more },
+});
+
 const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
 
 /** hz as the page sees it: one Heinzel, its jobs, and what a press does. */
@@ -151,7 +157,7 @@ function workspace({
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const limit = { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false };
   const runs = jobs.length ? [run("run-1")] : [];
-  const now = { limit, jobs, asks, access, role, service, runs, saved: [], changes: [] };
+  const now = { limit, jobs, asks, access, role, service, runs, saved: [], changes: [], done: [] };
   const problem =
     ai === "claude-code" ? null : "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
   const presses = [];
@@ -161,6 +167,7 @@ function workspace({
     jobs: now.jobs,
     access: now.access,
     asks: now.asks,
+    done: now.done,
     problem,
     limit: now.limit,
     service: now.service,
@@ -307,7 +314,14 @@ function workspace({
       }
       assert.equal(press.digest, ask.digest, "the press names the text that was shown");
       now.asks = now.asks.filter((open) => open !== ask);
+      const keep = (more) => {
+        now.done = [...now.done, cameOf(ask, more)];
+      };
+      if (!press.yes) keep({ yes: false, did: "nothing" });
+      else if (ask.job) keep({ says: `“${ask.job.title}”: another task` });
+      else if (ask.access) keep({ about: "access", says: "it may use this in its jobs" });
       if (press.yes && ask.day) {
+        keep({ about: "day", says: `its jobs may use up to $${ask.day.usd.toFixed(2)} a day` });
         now.limit = { ...now.limit, usd: ask.day.usd, until: null };
         return state();
       }
@@ -321,6 +335,7 @@ function workspace({
           access: ask.heinzel.access,
           jobs: [{ job, state: "on", next_run, last_run: first }],
         };
+        keep({ about: "heinzel", session_id: born, name: ask.heinzel.name, look: ask.look, did: "made" });
         return { ...state(), created: born };
       }
       if (press.yes && ask.other) {
@@ -328,6 +343,8 @@ function workspace({
         const retired = wanted === "retire";
         const mine = { by: "person", asked: true, why: "", turn_id: null };
         if (!retired) now.changes = [changed("7", { ...mine, ...savedFrom(ask) })];
+        const did = retired ? { did: "retired" } : { says: now.changes[0].line, changes: now.changes };
+        keep({ about: "other", session_id, name, look: ask.look, ...did });
         return { ...state(), changed: { session_id, name, changes: retired ? [] : ["change-7"], retired } };
       }
       if (press.yes) now.access = ask.access;
@@ -364,7 +381,10 @@ function workspace({
       now.jobs = now.jobs.map((view) => ({ ...view, state: "on", next_run: at(5) }));
       return state();
     },
-    "/api/heinzel/restore": session,
+    "/api/heinzel/restore": ({ session_id }) => {
+      now.done = now.done.map((one) => (one.session_id === session_id ? { ...one, stands: "undone" } : one));
+      return { ...session(), session_id, name: now.done.find((one) => one.session_id === session_id)?.name ?? "Pip" };
+    },
     "/api/heinzel/own-schedule": (_, query) => ({
       session_id: query.get("session_id"),
       entries: [],
@@ -395,6 +415,11 @@ function workspace({
           [change_id, ...also].includes(one.change_id) ? { ...one, undone: true, undo: null } : one,
         ),
       ];
+      now.done = now.done.map((one) =>
+        one.changes.some((each) => each.change_id === change_id)
+          ? { ...one, stands: "undone", says: `“${wanted.title}”: runs ${back.now}` }
+          : one,
+      );
       return { session_id, changes: now.changes, more: false };
     },
     "/api/heinzel/remove-job": () => {
@@ -419,11 +444,12 @@ async function other(options) {
   const slower = { ...job, when: { ...job.when, every_minutes: 120, first: "08:00", last: "22:00" } };
   const about = { session_id: born, name: "Anton", job: null, job_id: null, several: false, state: null };
   const more = { look: kuno.appearance, touches: [job] };
+  const old = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBE";
   const berta = { age: "grown", beard: "none", hat: "green", shirt: "rose", build: "slim", accessories: ["scarf"] };
   const hz = workspace({
     asks: [
       asked("d", { ...more, other: { ...about, job: slower, job_id: job.job_id }, was: job }),
-      asked("e", { ...more, look: berta, other: { ...about, name: "Berta", session_id: pip, state: "retire" } }),
+      asked("e", { ...more, look: berta, other: { ...about, name: "Berta", session_id: old, state: "retire" } }),
     ],
   });
   const { page, context, press, sound, errors } = await opened(options.browser, {
@@ -436,12 +462,11 @@ async function other(options) {
   await card.getByText("Until now: every hour, on the hour, day and night.").waitFor();
   await sound("asks", card);
   await sound("retires", page.getByRole("region", { name: "Retire Berta?" }));
-  const asks = await card.getByRole("heading").textContent();
   await press(card.getByRole("button", { name: "Change Anton" }));
-  // The card stays whole, with the times that were saved; they are the ones the pressed card named.
-  const done = page.getByRole("region", { name: /^Anton: / }).filter({ hasText: "Saved" });
+  // What was saved are the times that the pressed card named.
+  const done = page.getByRole("region", { name: "Anton", exact: true });
   await done.getByRole("button", { name: /^Undo/ }).waitFor();
-  assert.equal(await done.getByRole("heading").textContent(), asks, "saved is what the card said");
+  await done.getByText("runs every 2 hours from 08:00 to 22:00.", { exact: false }).waitFor();
   /** Undo and the way to the other one: one row, from the same left edge as the words above. */
   const oneRow = async (part, name) => {
     const boxes = [
@@ -637,7 +662,7 @@ async function day(options) {
   await sound("may-ask", chat);
   assert.equal(hz.now.access.may.length, 0, "nothing counts before the press on the card");
   await press(ask.getByRole("button", { name: "Allow" }));
-  await chat.getByText("Pip may use this in its jobs now.").waitFor();
+  await chat.getByText("Saved: it may use this in its jobs.").waitFor();
   await press(chat.getByRole("button", { name: "Close the chat" }));
   await may.getByRole("button", { name: "Take back: Reads your calendars" }).waitFor();
   assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-c", digest: digest("c"), yes: true }]);
@@ -823,7 +848,7 @@ async function held(options) {
   ]);
   await chat.sound("asks", card);
   await chat.press(card.getByRole("button", { name: "Allow" }));
-  await chat.page.getByText("Done. It counts at once.").waitFor();
+  await chat.page.getByText("Saved: its jobs may use up to $8.00 a day.").waitFor();
   assert.equal(said.now.limit.usd, 8);
   assert.deepEqual(chat.errors, []);
   await chat.context.close();
@@ -861,7 +886,7 @@ async function today(options) {
   await card.getByText(newer.why).waitFor();
   await sound("changed", card);
   await press(card.getByRole("button", { name: "Allow" }));
-  await page.getByText("Pip may use this in its jobs now.").waitFor();
+  await page.getByText("Saved: it may use this in its jobs.").waitFor();
   assert.deepEqual(
     hz.presses.map(({ digest: named, yes }) => [named, yes]),
     [
@@ -904,7 +929,7 @@ async function change(options) {
   assert.equal(await card.getByText("Everything else about it stays as it is.").count(), 1);
   await sound("asks");
   await press(card.getByRole("button", { name: "Change it" }));
-  await page.getByText("Changed. It counts from the next run on.").waitFor();
+  await page.getByText(`Saved: “${talks.title}”: another task.`).waitFor();
   assert.deepEqual(
     hz.presses.map(({ digest: named, yes }) => [named, yes]),
     [[digest("f"), true]],
@@ -1290,7 +1315,7 @@ async function chat(options) {
   await card.getByText(`${NOT_YET}.`).waitFor();
   await sound("not-yet", card);
   await press(card.getByRole("button", { name: "Not now" }));
-  await page.getByText("All right. Nothing was created.").waitFor();
+  await page.getByText("Nothing was changed.").waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 }

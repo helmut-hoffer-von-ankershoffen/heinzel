@@ -43,7 +43,7 @@ export function saidOf({ kind, did, stands, yes, says, changes }: CardDone): str
   const what = seen(says);
   if (!yes || (did === "nothing" && stands !== "gone")) return t("jobs.done.no");
   if (stands === "gone") return t("card.gone");
-  if (kind === "undo") return stands === "so" ? what || `${t("changes.undone")}.` : t("card.undoneThen");
+  if (kind === "undo") return stands === "so" ? what || t("changes.undone") : t("card.undoneThen");
   if (!what)
     return stands === "changed" ? t("card.changed") : `${t(stands === "so" ? "jobs.save.saved" : "changes.undone")}.`;
   if (stands === "so") return t("card.saved", { says: what });

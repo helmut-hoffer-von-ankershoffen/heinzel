@@ -100,5 +100,4 @@ export const skills = {
   "skills.ask.no": "No",
   "skills.ask.all": "All your Heinzels can use it then.",
   "skills.ask.called": "Name",
-  "skills.ask.done": "Done. You find it on the page Skills.",
 } as const;

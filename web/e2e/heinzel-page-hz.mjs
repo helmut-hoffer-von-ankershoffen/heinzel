@@ -328,8 +328,11 @@ export function madeUpHz(state) {
         activity: asks.length ? "waiting_for_you" : "idle",
       })),
     }),
-    "/api/heinzel/profile": ({ name, appearance }) => {
-      Object.assign(now, { name, look: appearance, revision: now.revision + 1 });
+    "/api/heinzel/profile": ({ name, appearance, parts }) => {
+      const said = (part) => !parts || parts.includes(part);
+      const worn = Object.entries(appearance).filter(([part]) => said(part));
+      const look = { ...now.look, ...Object.fromEntries(worn) };
+      Object.assign(now, { name: said("name") ? name : now.name, look, revision: now.revision + 1 });
       return session(now);
     },
     "/api/heinzel/new-chat": ({ name, appearance }) => {

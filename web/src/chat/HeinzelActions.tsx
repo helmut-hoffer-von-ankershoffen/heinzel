@@ -13,6 +13,7 @@ import { UnsureCard } from "@/chat/UnsureCard";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { heinzelChanged } from "@/heinzel/changed";
+import { takeInAll } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -251,6 +252,10 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
                   JSON.stringify(recorded.arguments) !== JSON.stringify(action.arguments)
                 )
                   throw new Error("The response did not match the reviewed action.");
+                // A read from before the press must not put the card there again.
+                await takeInAll<NonNullable<typeof chats.data>>(client, heinzelActionsKey(sessionId), (all) =>
+                  all.map((one) => (one.id === updated.id ? updated : one)),
+                );
                 setLast({ action: recorded, chat: chat.id, press, until });
               } catch (cause) {
                 // What hz refuses it says itself; without its word nobody knows what became of the press.

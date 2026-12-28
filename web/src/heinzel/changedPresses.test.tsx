@@ -1,13 +1,16 @@
 // Whatever is pressed: what a Heinzel shows of itself is read anew after it, from its own answer and from the list. And
 // the net below that: a late read of before, a list that knows more than the open page, a page that knows more than the list.
 import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useEndAlertRight } from "@/alerts/queries";
 import { keys } from "@/api/keys";
 import { useAnswerDataQuestion, useHeinzelSessions, useSetHeinzelLevel, useTakeBackData } from "@/api/queries";
 import { queryClient } from "@/app/providers";
+import { useRoomActions } from "@/chat/inside/useRoom";
 import { useChatModel } from "@/chat/model/useChatModel";
 import { sessionOptions } from "@/chat/sessionQuery";
 import { useChangeFolders, useGivenFolders } from "@/heinzel/folders/folders";
@@ -25,13 +28,16 @@ import {
 import { useSavePart } from "@/heinzel/mind";
 import { useUndoNight } from "@/heinzel/night/queries";
 import { useChangeOwn } from "@/heinzel/own/queries";
+import { useProfile } from "@/heinzel/page/useProfile";
+import { useChangePlaces } from "@/heinzel/places/places";
 import { usePressSkill } from "@/heinzel/skills/queries";
 import { useTodo } from "@/heinzel/todo/useTodo";
 import { useSaveNote } from "@/notes/queries";
 import { BLUE, changingHeinzel, RED } from "@/test/changingHeinzel";
-import { sessionId } from "@/test/heinzelPage";
+import { sessionId, snapshot } from "@/test/heinzelPage";
 import { heinzelJobs, job, reads } from "@/test/jobs";
 import { mockApi } from "@/test/render";
+import { useFollow } from "@/topics/queries";
 import { followHeinzels, heinzelChanged, heinzelIs } from "./changed";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -249,6 +255,7 @@ describe("what is pressed about a Heinzel beside its look, words and jobs", () =
     "a folder given": {
       path: "give-folder",
       ids: [sessionId],
+      answer: { machine: "larch", folders: [] },
       use: (id) => {
         const { mutate } = useChangeFolders(id);
         return () => mutate({ does: "give-folder", path: "/home/a/Garden", change: true });
@@ -297,7 +304,7 @@ describe("what is pressed about a Heinzel beside its look, words and jobs", () =
     "a skill switched off": {
       path: "skill-switch",
       ids: null,
-      answer: { name: "letters" },
+      answer: { name: "letters", users: [] },
       use: (id) => {
         const { mutate } = usePressSkill();
         return () => mutate({ name: "letters", press: { do: "switch", heinzel: id, on: false } });
@@ -499,5 +506,293 @@ describe("the net below every press", () => {
     await act(() => client.refetchQueries({ queryKey: keys.heinzel.session(sessionId) }));
     await shows(HELMI);
     stop();
+  });
+});
+
+const READS = ["session", "sessions", "jobs", "changes", "level", "chat-model", "tool-places", "chat-context"];
+/** What hz is asked to read is never answered; a press is, when it is told to. `sent`: what was pressed. */
+function pressesOnly(path: string, answer: unknown) {
+  let tell = () => {};
+  const sent: unknown[] = [];
+  mockApi({
+    [`/api/heinzel/${path}`]: async (request: Request) => {
+      sent.push(await request.clone().json());
+      await new Promise<void>((go) => {
+        tell = go;
+      });
+      return answer;
+    },
+    ...Object.fromEntries(READS.map((read) => [`/api/heinzel/${read}`, () => new Promise(() => {})])),
+  });
+  const answers = async () => {
+    await waitFor(() => expect(sent).not.toHaveLength(0));
+    await act(async () => tell());
+  };
+  return { sent, answers };
+}
+
+const inApp =
+  (client: QueryClient) =>
+  ({ children }: { children: ReactNode }) => (
+    <MemoryRouter>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </MemoryRouter>
+  );
+
+const folder = { name: "Garden", path: "/home/a/Garden", why: "" };
+const skill = {
+  name: "letters",
+  users: [{ heinzel: sessionId, name: "Helmi", off: false, jobs: [], last: null, times: 0 }],
+};
+const topic = { topic: "garden", followers: [], messages: 1, notes: 0, you_follow: false };
+const wiki = { place: "wiki", name: "Wiki", state: "ready", off_here: false };
+const opus = { model: "opus", title: "Opus" };
+const small = { model: "haiku", title: "Haiku" };
+const offers = [opus, small].map((one) => ({
+  ...one,
+  usable: true,
+  line: "",
+  why_not: "",
+  efforts: [],
+  usual_effort: null,
+}));
+
+type Row = {
+  key: readonly unknown[];
+  was: object;
+  /** How hz answers, and what the answer then shows. */
+  now: object;
+  /** What of it has to be right, where that is not all. */
+  counts?: object;
+  path: string;
+  use: () => () => void;
+  /** Not shown before hz has answered: only hz knows what comes of it. */
+  waits?: true;
+};
+/** Every press that puts hz's answer where it is read, with the read it must not be undone by. */
+const LATE: Record<string, Row> = {
+  "a look": {
+    key: keys.heinzel.session(sessionId),
+    was: { ...snapshot, appearance: RED, last_seq: 4 },
+    now: { ...snapshot, appearance: BLUE, last_seq: 5, profile_revision: 2 },
+    counts: { appearance: BLUE, session_id: sessionId },
+    path: "profile",
+    use: () => {
+      const { change } = useProfile({ ...snapshot, appearance: RED, last_seq: 4 } as typeof snapshot);
+      return () => change({ name: snapshot.name, appearance: BLUE });
+    },
+  },
+  "a folder it may change": {
+    key: keys.heinzel.givenFolders(sessionId),
+    was: { machine: "larch", folders: [{ ...folder, change: false }] },
+    now: { machine: "larch", folders: [{ ...folder, change: true }] },
+    path: "give-folder",
+    use: () => {
+      const { mutate } = useChangeFolders(sessionId);
+      return () => mutate({ does: "give-folder", path: folder.path, change: true });
+    },
+  },
+  "how hard it thinks": {
+    key: keys.heinzel.level(sessionId),
+    was: { session_id: sessionId, level: "auto", provider: null, model: null },
+    now: { session_id: sessionId, level: "high", provider: null, model: null },
+    path: "set-level",
+    use: () => {
+      const { mutate } = useSetHeinzelLevel(sessionId);
+      return () => mutate({ level: "high" });
+    },
+  },
+  "the model of its chat": {
+    key: keys.heinzel.chatModel(sessionId),
+    was: { session_id: sessionId, models: offers, next: { ...small, effort: null, effort_title: null } },
+    now: { session_id: sessionId, models: offers, next: { ...opus, effort: null, effort_title: null } },
+    path: "set-chat-model",
+    use: () => {
+      const { choose } = useChatModel(sessionId, [], false);
+      return () => choose({ model: "opus" });
+    },
+  },
+  "a skill switched off": {
+    key: keys.heinzel.skills.one("letters", null),
+    was: skill,
+    now: { ...skill, users: skill.users.map((one) => ({ ...one, off: true })) },
+    path: "skill-switch",
+    use: () => {
+      const { mutate } = usePressSkill();
+      return () => mutate({ name: "letters", press: { do: "switch", heinzel: sessionId, on: false } });
+    },
+  },
+  "a place switched off in its chat": {
+    key: keys.heinzel.toolPlaces.of(sessionId),
+    was: { here: true, machine: "larch", hidden: [], places: [wiki] },
+    now: { here: true, machine: "larch", hidden: [], places: [{ ...wiki, off_here: true }] },
+    path: "switch-place",
+    use: () => {
+      const { mutate } = useChangePlaces();
+      return () => mutate({ does: "switch-place", place: "wiki", on: false, session_id: sessionId });
+    },
+  },
+  "a topic followed": {
+    key: keys.heinzel.topics.all,
+    was: { topics: [topic], missing: [] },
+    now: { topics: [{ ...topic, you_follow: true }], missing: [] },
+    path: "topic-follow",
+    use: () => {
+      const { mutate } = useFollow("garden");
+      return () => mutate({ stop: false });
+    },
+  },
+  "when its talk is summed up": {
+    key: keys.heinzel.room.of(sessionId, ""),
+    was: { session_id: sessionId, lengths: [], sums_up_at: null },
+    now: { session_id: sessionId, lengths: [], sums_up_at: 40 },
+    path: "sum-up-at",
+    use: () => {
+      const { sumUpAt } = useRoomActions(sessionId, [], () => {});
+      return () => sumUpAt(40);
+    },
+  },
+  "what it may bring up": {
+    key: keys.heinzel.alertRights(sessionId),
+    was: { session_id: sessionId, rights: [{ right_id: "r-1" }] },
+    now: { session_id: sessionId, rights: [] },
+    path: "end-alert-right",
+    use: () => {
+      const { mutate } = useEndAlertRight(sessionId);
+      return () => mutate("r-1");
+    },
+    waits: true,
+  },
+  "a card": {
+    key: keys.heinzel.jobs(sessionId),
+    was: { ...jobs, role: "" },
+    now: { ...jobs, role: "The garden" },
+    path: "answer-ask",
+    use: () => {
+      const { mutate } = useAnswerAsk(sessionId);
+      return () => mutate({ ask_id: "ask", digest: "a", yes: true });
+    },
+    waits: true,
+  },
+  "Undo of a change": {
+    key: keys.heinzel.changes(sessionId),
+    was: { ...changes, changes: [change] },
+    now: { ...changes, changes: [{ ...change, undone: true }] },
+    path: "undo-change",
+    use: () => {
+      const { mutate } = useUndoChange(sessionId);
+      return () => mutate(change);
+    },
+    waits: true,
+  },
+};
+
+describe("a press shows at once, and nothing from before it comes back", () => {
+  it.each(Object.entries(LATE))("%s", async (_name, { key, was, now, counts, path, use, waits }) => {
+    const client = queryClient();
+    const right = counts ?? now;
+    const { sent, answers } = pressesOnly(path, now);
+    client.setQueryData(key, was);
+    const shown = () => client.getQueryData(key);
+    // hz has read this before the press, and its answer comes long after.
+    let late = () => {};
+    const read = client.fetchQuery({ queryKey: key, queryFn: () => new Promise((go) => (late = () => go(was))) });
+    read.catch(() => undefined);
+    const { result } = renderHook(use, { wrapper: inApp(client) });
+    await act(async () => result.current());
+    if (waits) expect(shown()).toEqual(was);
+    else await waitFor(() => expect(shown()).toMatchObject(right));
+    await answers();
+    await waitFor(() => expect(shown()).toMatchObject(right));
+    await act(async () => late());
+    expect(shown()).toMatchObject(right);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe("the page of another Heinzel beside the chat in which it is pressed", () => {
+  const chat = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
+  const row = {
+    ...{ session_id: sessionId, name: "Helmi", state: "awake", updated_at: "2026-03-04T06:25:00Z", waiting_count: 0 },
+    ...{ runs_last_hour: 0, queued_runs: 0, last_run_failed: false, activity: "idle", mood: null },
+  };
+  const itself = (seq: number, look: object) => ({ ...snapshot, ...look, last_seq: seq, profile_revision: seq });
+  const told = (look: object) => ({
+    number: 0,
+    all: false,
+    shared: [],
+    heinzels: [
+      {
+        ...{ number: 1_800_000_000_000, parts: ["self", "changes"], profile_revision: 5, role: "", tags: [], asks: [] },
+        now: { ...row, ...look, last_seq: 5 },
+        intelligence: { level: "auto", provider: null, model: null },
+      },
+    ],
+  });
+  const blue = { name: "Fritz", appearance: BLUE };
+  const rows: Record<string, { path: string; answer: object; use: () => () => void; shows: string }> = {
+    "a yes to its card": {
+      path: "answer-ask",
+      answer: { ...heinzelJobs({ session_id: chat }), news: told(blue) },
+      use: () => {
+        const { mutate } = useAnswerAsk(chat);
+        return () => mutate({ ask_id: "ask", digest: "a", yes: true });
+      },
+      shows: FRITZ,
+    },
+    "Undo of its change": {
+      path: "undo-change",
+      answer: { ...changes, news: told(blue) },
+      use: () => {
+        const { mutate } = useUndoChange(sessionId);
+        return () => mutate(change);
+      },
+      shows: FRITZ,
+    },
+    "the Undo hz put under an answer": {
+      path: "undo-offered",
+      answer: { ...changes, session_id: chat, news: told(blue) },
+      use: () => {
+        const { mutate } = useUndoOffered(chat);
+        return () => mutate(offer);
+      },
+      shows: FRITZ,
+    },
+    "bringing it back": {
+      path: "restore",
+      answer: itself(5, blue),
+      use: () => {
+        const { mutate } = useBringBack(sessionId, chat);
+        return () => mutate();
+      },
+      shows: FRITZ,
+    },
+    "retiring it": {
+      path: "retire",
+      answer: itself(5, { appearance: RED, state: "retired" }),
+      use: () => {
+        const { mutate } = useRetire(sessionId, chat);
+        return () => mutate();
+      },
+      shows: "Helmi red retired, Helmi red retired",
+    },
+  };
+
+  it.each(Object.entries(rows))("is right with the answer to %s, before anything is read", async (_, one) => {
+    const client = queryClient();
+    const { answers } = pressesOnly(one.path, one.answer);
+    client.setQueryData(keys.heinzel.session(sessionId), itself(4, { appearance: RED }));
+    client.setQueryData(keys.heinzel.sessions, { sessions: [{ ...row, appearance: RED, last_seq: 4 }] });
+    render(
+      <>
+        <Shown />
+        <Pressed use={one.use} />
+      </>,
+      { wrapper: inApp(client) },
+    );
+    await shows(HELMI);
+    await userEvent.click(screen.getByRole("button", { name: "Press" }));
+    await answers();
+    await shows(one.shows);
   });
 });

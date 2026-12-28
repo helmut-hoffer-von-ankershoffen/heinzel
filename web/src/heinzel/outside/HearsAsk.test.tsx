@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import type { HeinzelAsk } from "@/heinzel/jobs/types";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, pip } from "@/test/jobs";
+import { ask, cardDone, heinzelJobs, pip } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 
 const hears: NonNullable<HeinzelAsk["hears"]> = {
@@ -22,7 +22,7 @@ function hz(more: Partial<typeof hears> = {}) {
   const { calls } = mockApi({
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs();
+      now = heinzelJobs({ done: [cardDone({ about: "hears", says: "it may hear this" })] });
       return now;
     },
   });
@@ -45,7 +45,7 @@ it("says who would hear what, with the words that go out, and one press lets it"
   expect(screen.getByRole("region", { name: "The answer that waits" })).toHaveTextContent("On Friday, Ida writes.");
   await expectAccessible(document.body);
   await userEvent.click(screen.getByRole("button", { name: "Yes, it may" }));
-  expect(await screen.findByText("Done. The agent gets the answer when it looks next.")).toBeVisible();
+  expect(await screen.findByText("Saved: it may hear this.")).toBeVisible();
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toMatchObject({ digest: "a".repeat(64), yes: true });
 });

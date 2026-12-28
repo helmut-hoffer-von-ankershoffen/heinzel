@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, pip } from "@/test/jobs";
+import { ask, cardDone, heinzelJobs, pip } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { HeinzelSkills } from "./HeinzelSkills";
 import type { HeinzelSkills as List, Skill, SkillRow } from "./queries";
@@ -208,7 +208,7 @@ it("asks for a skill with all of it on the card, and says what it asks for", asy
   mockApi({
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs();
+      now = heinzelJobs({ done: [cardDone({ about: "skill", says: "the skill “water-the-plants”" })] });
       return now;
     },
   });
@@ -217,7 +217,7 @@ it("asks for a skill with all of it on the card, and says what it asks for", asy
   expect(card).toHaveTextContent("1. Look. 2. Water.");
   expect(card).toHaveTextContent("A skill gives no right");
   await userEvent.click(within(card).getByRole("button", { name: "Yes" }));
-  expect(await screen.findByText("Done. You find it on the page Skills.")).toBeVisible();
+  expect(await screen.findByText("Saved: the skill “water-the-plants”.")).toBeVisible();
 });
 
 it("says on a Heinzel's page what each skill is for and when it last used it, and switches one off for it", async () => {

@@ -1,4 +1,5 @@
 // Made-up jobs for the tests and the browser fixture: Pip looks after a blog. Nothing here is a real person's.
+import type { HeinzelChange } from "@/heinzel/jobs/changes";
 import type {
   Access,
   CardDone,
@@ -117,6 +118,29 @@ export const cardDone = (more: Partial<CardDone> = {}): CardDone => ({
   says: "a blue hat",
   stands: "so",
   changes: [],
+  ...more,
+});
+
+/** One change of a look, as hz lists it. */
+export const lookChange = (more: Partial<HeinzelChange> = {}): HeinzelChange => ({
+  change_id: "change-9",
+  at: "2026-03-04T19:01:00Z",
+  by: "person",
+  asked: true,
+  after_reading: false,
+  why: "",
+  turn_id: null,
+  through: "",
+  kind: "changed",
+  job_id: null,
+  entry_id: null,
+  title: "",
+  line: "A blue hat",
+  parts: [{ what: "look", was: "a purple hat", now: "a blue hat" }],
+  undoes: [],
+  undone: false,
+  undo: { also: [], result: [{ what: "look", was: "a blue hat", now: "a purple hat" }] },
+  no_undo: "",
   ...more,
 });
 

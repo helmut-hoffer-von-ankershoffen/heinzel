@@ -121,14 +121,21 @@ export function layOverAll<T>(client: QueryClient, under: QueryKey, lay: (data: 
 
 // One after the other ------------------------------------------------------------------------------------------------
 
-type Waiting = { part: string; send: () => Promise<unknown>; answer: Promise<unknown>; go: () => Promise<void> };
+type Waiting = {
+  part: string;
+  send: () => Promise<unknown>;
+  answer: Promise<unknown>;
+  done: (answer: unknown) => void;
+  failed: (error: unknown) => void;
+};
 type Line = { busy: boolean; waiting: Waiting[] };
 const lines = new WeakMap<QueryClient, Map<string, Line>>();
 
 async function work(line: Line): Promise<void> {
   if (line.busy) return;
   line.busy = true;
-  for (let next = line.waiting.shift(); next; next = line.waiting.shift()) await next.go();
+  for (let next = line.waiting.shift(); next; next = line.waiting.shift())
+    await next.send().then(next.done, next.failed);
   line.busy = false;
 }
 
@@ -138,17 +145,17 @@ export function inLine<A>(client: QueryClient, id: string, part: string, send: (
   lines.set(client, all);
   const line = all.get(id) ?? { busy: false, waiting: [] };
   all.set(id, line);
-  const same = line.waiting.find((one) => one.part === part);
+  const at = line.waiting.findIndex((one) => one.part === part);
+  const [same] = at < 0 ? [] : line.waiting.splice(at, 1);
   if (same) {
-    same.send = send;
+    line.waiting.push({ ...same, send }); // behind all others: the last press counts, also over one with more parts
     return same.answer as Promise<A>;
   }
-  let go = async () => {};
-  const answer = new Promise<unknown>((resolve, reject) => {
-    go = () => one.send().then(resolve, reject);
+  let answered: Pick<Waiting, "done" | "failed"> | undefined;
+  const answer = new Promise<unknown>((done, failed) => {
+    answered = { done, failed };
   });
-  const one: Waiting = { part, send, answer, go: () => go() };
-  line.waiting.push(one);
+  if (answered) line.waiting.push({ part, send, answer, ...answered });
   void work(line);
   return answer as Promise<A>;
 }

@@ -237,6 +237,7 @@ const withButton = (one = button): HeinzelChanges => ({ ...listed(), offered: [o
 /** Two answers of a chat; the button belongs under the second. */
 function twoAnswers() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(keys.heinzel.jobs(pip), heinzelJobs()); // the chat has read it for its cards
   const answers = (newest: boolean) => (
     <QueryClientProvider client={client}>
       <TurnChanges sessionId={pip} turnId="turn-1" newest={false} />

@@ -141,11 +141,11 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
     setRefused(null);
     setLost(null);
     keepPress(sessionId, ask.ask_id);
+    setPressed((before) => [...before, ask.ask_id]);
     answer.mutate(
       { ask_id: ask.ask_id, digest, yes },
       {
         onSuccess: () => {
-          setPressed((before) => [...before, ask.ask_id]);
           // The pressed card goes away: the keyboard stays where it was, or goes to what came of it.
           requestAnimationFrame(() =>
             (box.current ?? document.querySelector<HTMLElement>(`[data-came-of="${ask.ask_id}"]`))?.focus(),

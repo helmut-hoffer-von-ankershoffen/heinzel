@@ -7,6 +7,7 @@ import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
+import { takeIn } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 export type AlertsUp = Full<components["schemas"]["AlertsUp"]>;
@@ -71,8 +72,8 @@ export function useEndAlertRight(sessionId: string) {
       (await unwrap(
         api.POST("/heinzel/end-alert-right", { body: { session_id: sessionId, right_id } }),
       )) as AlertRights,
-    onSuccess: (now) => {
-      client.setQueryData(keys.heinzel.alertRights(sessionId), now);
+    onSuccess: async (now) => {
+      await takeIn(client, keys.heinzel.alertRights(sessionId), now);
       tellOtherWindows([sessionId]);
       void client.invalidateQueries({ queryKey: keys.heinzel.alerts });
     },

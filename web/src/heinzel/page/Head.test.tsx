@@ -141,7 +141,9 @@ describe("the top of a Heinzel's page", () => {
     const { pathname, search } = router.state.location;
     expect(`${pathname}${search}`).toBe("/heinzel/notes?tag=early%20riser");
     unmount();
-    shown();
+    const { calls, client } = shown();
+    await waitFor(() => expect(calls.some((one) => one.url.includes("/heinzel/note"))).toBe(true));
+    await waitFor(() => expect(client.isFetching()).toBe(0)); // its tags are read by now
     expect(screen.queryByRole("list", { name: /tags/ })).toBeNull();
   });
 
@@ -373,7 +375,8 @@ describe("saving a look", () => {
     hz.elsewhere({ beard: "long" });
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(await screen.findByText("Back as it was")).toBeVisible();
-    expect(hz.now.appearance).toMatchObject({ hat: null, shirt: "rose", beard: "long" });
+    expect(hz.now.appearance).toMatchObject({ shirt: "rose", beard: "long" });
+    expect(hz.now.appearance?.hat ?? null).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
