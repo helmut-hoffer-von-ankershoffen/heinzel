@@ -58,13 +58,16 @@ const layers: Layer[] = [];
 const covered = (pane: HTMLElement | null) =>
   [...document.querySelectorAll("dialog:modal")].some((dialog) => !dialog.contains(pane));
 
+/** A form in a tab that is not open, or in a view that is closed and kept for its words, hears no key. */
+const onScreen = ({ pane: { current } }: Layer) => Boolean(current?.isConnected && !current.closest("[hidden]"));
+
 let escaping = false;
 
 function onKeyDown(event: KeyboardEvent) {
   // A field that keeps Escape for itself (it brings the old value back) has already said so.
   // A held key repeats: it closes the layer on top once, not the one under it as well.
   if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
-  const top = layers.findLast((layer) => layer.pane.current);
+  const top = layers.findLast(onScreen);
   if (!top || covered(top.pane.current)) return;
   event.preventDefault();
   escaping = true;

@@ -1,8 +1,8 @@
 // "Inside NAME" is one view: small at the chat or large at its address, never both, and what was open, half written and
 // focused stays when it changes places.
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { createMemoryRouter, Link, Outlet, RouterProvider } from "react-router";
 import { beforeEach, expect, it } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
@@ -11,7 +11,7 @@ import { heinzelJobs, view } from "@/test/jobs";
 import { mockApi } from "@/test/render";
 import { InsideHost } from "./InsideHost";
 import { useSayKnown } from "./known";
-import { insidePath, openBeside, openPath } from "./parts";
+import { insidePath, openBeside, openPath, partAsked } from "./parts";
 import { ChatPlaceContext, forgetInside, setInside, useInside } from "./place";
 import { SmallInside } from "./SmallInside";
 import { useSlot } from "./slots";
@@ -32,30 +32,35 @@ function Chat({ of }: { of: string }) {
       <button ref={inside.picture} type="button" onClick={() => inside.go("customize", "who")}>
         Picture
       </button>
+      <Link to={openPath(of, "alerts")}>Take it back</Link>
+      <Link to="?settings=ai">Settings</Link>
       <SmallInside of={inside} sessionId={of} name={of === helmi ? "Helmi" : "Fritz"} />
     </section>
   );
 }
 
 /** The shell in small: the page, the chat that the address names, and the one view. */
-function App({ chat, beside = true }: { chat: boolean; beside?: boolean }) {
+function App({ chat, beside = true, pageSeen = true }: { chat: boolean; beside?: boolean; pageSeen?: boolean }) {
   const large = useSlot("page")?.sessionId ?? null;
   const of = new URLSearchParams(router.state.location.search).get("chat") ?? helmi;
   return (
-    <ChatPlaceContext value={{ panel: "right", width: 360, large }}>
+    <ChatPlaceContext value={{ panel: "right", width: 360, large: pageSeen ? large : null }}>
       <Outlet />
       {chat && <Chat key={of} of={of} />}
-      <InsideHost beside={beside} pageSeen chatSeen={chat} />
+      <InsideHost beside={beside} pageSeen={pageSeen} chatSeen={chat} />
     </ChatPlaceContext>
   );
 }
 
 let router: ReturnType<typeof createMemoryRouter>;
-function show(at: string | { pathname: string; state: object }, { chat = true, beside = true, state = "awake" } = {}) {
+function show(
+  at: string | { pathname: string; state: object },
+  { chat = true, beside = true, pageSeen = true, state = "awake", schedule = null as object | null } = {},
+) {
   mockApi({
     "/api/heinzel/session": (request: Request) => {
       const id = new URL(request.url).searchParams.get("session_id") ?? helmi;
-      return { ...snapshot, state, schedule: null, session_id: id, name: id === helmi ? "Helmi" : "Fritz" };
+      return { ...snapshot, state, schedule, session_id: id, name: id === helmi ? "Helmi" : "Fritz" };
     },
     "/api/heinzel/sessions": { sessions: [] },
     "/api/heinzel/jobs": heinzelJobs({ jobs: [view()] }),
@@ -64,7 +69,7 @@ function show(at: string | { pathname: string; state: object }, { chat = true, b
   router = createMemoryRouter(
     [
       {
-        element: <App chat={chat} beside={beside} />,
+        element: <App chat={chat} beside={beside} pageSeen={pageSeen} />,
         children: [
           { path: "/", element: <p>Today</p> },
           { path: "/doctor", element: <p>Health</p> },
@@ -129,6 +134,140 @@ it("leaves the large view with one Back, however many tabs were pressed, and the
   expect(router.state.location.pathname).toBe("/doctor");
   await waitFor(() => expect(size()).toBe("beside"));
   expect(selected()).toBe("Done");
+});
+
+const TASK = "What should Helmi do?";
+const task = () => screen.queryByRole<HTMLTextAreaElement>("textbox", { name: TASK });
+type User = ReturnType<typeof userEvent.setup>;
+const writeJob = async (user: User, words: string) => {
+  await user.click(await screen.findByRole("tab", { name: "Customize" }));
+  await user.click(await press("Add one"));
+  await user.type(await screen.findByRole("textbox", { name: TASK }), words);
+};
+
+it.each([
+  ["Escape", (user: User) => user.keyboard("{Escape}")],
+  ["the cross", async (user: User) => user.click(await press("Close the look inside Helmi"))],
+])("keeps a half-written job when %s closes the small one", async (_, close) => {
+  const user = show("/doctor");
+  await user.click(await press("Look inside"));
+  await writeJob(user, "Water the plants");
+  await close(user);
+  expect(views(), "it is closed").toHaveLength(0);
+  expect(task()).not.toBeInTheDocument();
+  await user.click(await press("Look inside"));
+  expect(views()).toHaveLength(1);
+  expect(selected()).toBe("Customize");
+  expect(task()).toHaveValue("Water the plants");
+  await user.type(task() as HTMLElement, " today");
+  expect(task()).toHaveValue("Water the plants today");
+});
+
+it("keeps it when the large one is closed, and leads to who it is from the picture all the same", async () => {
+  const user = show("/doctor");
+  await user.click(await press("Look inside"));
+  await user.click(await press("Make it large"));
+  await writeJob(user, "Water the plants");
+  await user.click(await press("Close the look inside Helmi"));
+  expect(views()).toHaveLength(0);
+  await user.click(await press("Picture"));
+  expect(task()).toHaveValue("Water the plants");
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Helmi" })).toHaveFocus());
+  expect(partAsked()).toBeNull();
+});
+
+it("keeps it while the chat goes to another Heinzel, whose view has none of it", async () => {
+  const user = show(`/heinzel/${helmi}?chat=${helmi}`);
+  await writeJob(user, "Water the plants");
+  await act(() => router.navigate(`/heinzel/${helmi}?chat=${fritz}`));
+  expect(await screen.findByRole("heading", { name: "Inside Fritz" })).toBeInTheDocument();
+  expect(views()).toHaveLength(1);
+  expect(screen.queryByDisplayValue("Water the plants")).not.toBeInTheDocument();
+  await act(() => router.navigate(`/heinzel/${fritz}?chat=${helmi}`));
+  expect(await screen.findByRole("heading", { name: "Inside Helmi" })).toBeInTheDocument();
+  expect(task()).toHaveValue("Water the plants");
+});
+
+it("forgets a form that was cancelled", async () => {
+  const user = show("/doctor");
+  await user.click(await press("Look inside"));
+  await writeJob(user, "Water the plants");
+  await user.click(await press("Cancel"));
+  await user.click(await press("Close the look inside Helmi"));
+  await user.click(await press("Look inside"));
+  await press("Add one");
+  expect(task()).not.toBeInTheDocument();
+});
+
+it("keeps what is written in Customize when Escape is pressed elsewhere, closed or at another tab", async () => {
+  const user = show("/doctor");
+  const field = () => screen.findByRole("textbox", { name: "Helps with" });
+  await user.click(await press("Look inside"));
+  await user.click(await screen.findByRole("tab", { name: "Customize" }));
+  await user.click(await press(/what Helmi helps with/i));
+  await user.type(await field(), " and the choir");
+  await user.click(await press("Close the look inside Helmi"));
+  await user.keyboard("{Escape}");
+  await user.click(await press("Look inside"));
+  expect(await field()).toHaveDisplayValue(/ and the choir$/);
+  await user.click(await press("Make it large"));
+  await user.click(await screen.findByRole("tab", { name: "Crew" }));
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("tab", { name: "Customize" }));
+  expect(await field()).toHaveDisplayValue(/ and the choir$/);
+});
+
+it("leaves the large view with one Back also after a link in the chat led to a line of it", async () => {
+  const user = show("/doctor");
+  await user.click(await press("Look inside"));
+  await user.click(await press("Make it large"));
+  await user.click(await screen.findByRole("link", { name: "Take it back" }));
+  expect(router.state.location.pathname + router.state.location.search).toBe(openPath(helmi, "alerts"));
+  await waitFor(() => expect(selected()).toBe("Customize"));
+  await act(() => router.navigate(-1));
+  expect(router.state.location.pathname).toBe("/doctor");
+});
+
+it("brings the part over a chat that covers the page, instead of behind it", async () => {
+  const user = show(insidePath(helmi, "now"), { beside: false, pageSeen: false });
+  await user.click(await screen.findByRole("link", { name: "Take it back" }));
+  await waitFor(() => expect(size()).toBe("beside"));
+  expect(selected()).toBe("Customize");
+  expect(router.state.location.search).toBe("?inside=now");
+});
+
+it("leaves the other links alone: settings are a step, and a press for a new tab is the browser's", async () => {
+  const user = show(insidePath(helmi, "now"));
+  await user.click(await screen.findByRole("link", { name: "Settings" }));
+  expect(router.state.location.search).toBe("?settings=ai");
+  await act(() => router.navigate(-1));
+  expect(router.state.location.search, "it was a step").toBe("?inside=now");
+  fireEvent.click(await screen.findByRole("link", { name: "Take it back" }), { metaKey: true });
+  expect(router.state.location.search).toBe("?inside=now");
+});
+
+it("keeps the chat and its review in the address when 'Comes next' is pressed", async () => {
+  const review = `chat=${helmi}&approval-chat=${helmi}&approval-request=r1`;
+  const user = show(`/heinzel/${helmi}?inside=now&${review}`);
+  await user.click(await press(/^Comes next/));
+  await waitFor(() => expect(selected()).toBe("Customize"));
+  const { search } = router.state.location;
+  expect(search).toContain("open=");
+  expect(search).toContain(review);
+});
+
+it("says of a paused check-in that it is paused, and not that its jobs wait for it", async () => {
+  show(`/heinzel/${helmi}`, { state: "paused", schedule: { ...snapshot.schedule, status: "paused" } });
+  expect(await screen.findByText("Helmi's check-in is paused. Its jobs have their own switches.")).toBeInTheDocument();
+  expect(await screen.findByRole("switch", { name: view().job.title })).toBeChecked();
+  expect(document.querySelector("[data-comes]")).not.toHaveTextContent("Waits");
+});
+
+it("leaves no wish behind when the picture of a retired one is pressed", async () => {
+  const user = show(`/heinzel/${helmi}`, { state: "retired" });
+  await press(/^For programmers/);
+  await user.click(await press("Picture"));
+  await waitFor(() => expect(partAsked()).toBeNull());
 });
 
 it("takes the focus on its title where the app is loaded anew at it, however one came there first", async () => {

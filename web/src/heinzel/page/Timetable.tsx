@@ -6,6 +6,7 @@ import { Check, ChevronDown, Clock, Play, Plus, Trash2, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toTop } from "@/chat/inside/holdPlace";
+import { useUnsaved } from "@/chat/inside/unsaved";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { StableInput } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
@@ -72,6 +73,7 @@ function TimePick({
   const id = useId();
   const before = job.when.times[0] ?? "";
   const [time, setTime] = useState(before);
+  useUnsaved(time !== before);
   const seen = useRef<Pick<JobView, "job" | "saved">>(view);
   const input = useRef<HTMLInputElement>(null);
   const save = useSaveJob(sessionId);
@@ -365,6 +367,7 @@ function NewRow({
   onClose: (made: string | null) => void;
 }) {
   const [job, setJob] = useState(EMPTY_JOB);
+  useUnsaved(job !== EMPTY_JOB);
   const [missing, setMissing] = useState(false);
   const save = useSaveJob(sessionId);
   const form = useRef<HTMLFormElement>(null);

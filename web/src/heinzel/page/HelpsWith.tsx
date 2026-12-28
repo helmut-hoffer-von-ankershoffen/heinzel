@@ -2,6 +2,7 @@
 import { Check, PencilLine, X } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useUnsaved } from "@/chat/inside/unsaved";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
@@ -31,6 +32,7 @@ export function HelpsWith({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  useUnsaved(draft !== null && draft !== role);
   const saw = useRef(role);
   const save = useSetRole(sessionId);
   const field = useRef<HTMLTextAreaElement>(null);

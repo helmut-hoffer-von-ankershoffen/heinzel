@@ -11,7 +11,8 @@ export function useLed(part: Part): RefObject<HTMLHeadingElement | null> {
     // After the view has come to its place, and after a sheet has taken the focus itself.
     const frame = requestAnimationFrame(() => {
       const element = heading.current;
-      if (!element) return;
+      // Another Heinzel's view, kept for the words in it, is asked nothing.
+      if (!element?.isConnected) return;
       toTop(element);
       element.focus({ preventScroll: true });
       askFor(null);
