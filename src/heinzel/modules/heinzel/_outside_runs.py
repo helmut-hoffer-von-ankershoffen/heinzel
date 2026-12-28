@@ -24,6 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_now",
 ]
@@ -33,25 +34,26 @@ import contextvars
 import html
 import json
 import logging
+import os
 import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
-from heinzel import CurrentUser, HeinzelError, NothingDue, Notifications
+from heinzel import CurrentUser, HeinzelError, NothingDue, Notifications, clean_text
 from heinzel.modules.heinzel._about_itself import withheld
-from heinzel.modules.heinzel._data_journal import note_stranger
+from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_left import RunFile, folder_of
 from heinzel.modules.heinzel._job_limit import day_limit, limit_of, tell_if_held
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_reads import reads_by_name
-from heinzel.modules.heinzel._job_records import STARTED, facts_of
+from heinzel.modules.heinzel._job_records import ANSWERED, STARTED, facts_of
 from heinzel.modules.heinzel._job_runs import BUSY, MARGIN, JobRuns
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_turn import kinds_of, places_of
@@ -74,11 +76,15 @@ from heinzel.modules.heinzel._outside_turn import (
 from heinzel.modules.heinzel._own_ask import own_asked
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionMessage
+from heinzel.modules.heinzel._taken_up import TakenUp
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_now import UNSEEN
 from heinzel.services.core import _jobs_changed
 from heinzel.services.core._error_kind import broke
+from heinzel.services.core._held_work import go_on
+from heinzel.services.core._left_programs import born
 from heinzel.services.core._logging import log_event
+from heinzel.services.core._private_control import private_read
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -104,6 +110,8 @@ SHARE: Final = 0.5
 """So much of the day's limit tasks from outside may use; the rest is for the person's own jobs."""
 CUT_OFF: Final = "hz was closed in the middle of it, so what is done of it is not known"
 _places = threading.BoundedSemaphore(AT_ONCE)
+_mine: Final = set[str]()
+"""The runs that go on in this process. An update that replaces it in place keeps its number and forgets these."""
 
 
 class _HeldError(HeinzelError):
@@ -147,11 +155,14 @@ no link of it."""
 _UNSEEN: Final = "\u200b"
 
 
+def _as_text(words: str) -> str:
+    return html.escape(_ADDRESS.sub(r"\1" + _UNSEEN, words), quote=False).replace("[", "\\[")
+
+
 def quoted(agent: str, words: Iterable[str]) -> str:
-    """The agent's words in the chat, as text: no picture, comment or link of theirs is one there."""
-    text = html.escape(_ADDRESS.sub(r"\1" + _UNSEEN, "\n\n".join(words)), quote=False).replace("[", "\\[")
-    lines = "\n".join(f"> {line}" for line in text.splitlines()) or "> …"
-    return f"> **From “{html.escape(' '.join(agent.split()), quote=False)}”, a program outside**\n{lines}"
+    """The agent's name and words in the chat, as text: no picture, comment or link of theirs is one there."""
+    lines = "\n".join(f"> {line}" for line in _as_text("\n\n".join(words)).splitlines()) or "> …"
+    return f"> **From “{_as_text(' '.join(agent.split()))}”, a program outside**\n{lines}"
 
 
 class OutsideTasks(JobRuns):
@@ -169,15 +180,14 @@ class OutsideTasks(JobRuns):
     # Beginning --------------------------------------------------------------------------------------------------------
 
     def look(self, heinzels: Iterable[str]) -> list[threading.Thread]:
-        """Have each of these do what waits for it; this returns at once."""
+        """Have each of these do what waits for it; this returns at once, and an update waits for the work."""
         ends, threads = self._ends(), list[threading.Thread]()
         for heinzel in dict.fromkeys(heinzels):
             context = contextvars.copy_context()
             context.run(UNSEEN.set, True)  # noqa: FBT003 - the value of a variable
-            target = context.run
-            thread = threading.Thread(target=target, args=(self._work, heinzel, ends), name="hz-task", daemon=True)
-            thread.start()
-            threads.append(thread)
+            thread = context.run(go_on, partial(self._work, heinzel, ends), "hz-task")
+            if thread is not None:  # else the job of every minute begins it
+                threads.append(thread)
         return threads
 
     def _work(self, heinzel: str, ends: Callable[[], bool]) -> None:
@@ -222,13 +232,20 @@ class OutsideTasks(JobRuns):
             return True
         if why := self._why_not(work.session, work.task.by):
             return self._holds(work, why)
+        _mine.add(work.run_id)
+        try:
+            return self._one_run(work, ends)
+        finally:
+            _mine.discard(work.run_id)
+            if work.begun:  # what the person wrote meanwhile is answered now, also when their page is closed
+                TakenUp(self._chat, self._crud, self._chat.current).after_a_run(work.session)
+
+    def _one_run(self, work: _Work, ends: Callable[[], bool]) -> bool:
         began, outcome, why = time.monotonic(), "failed", "It was stopped"
         with RunFile(self._kernel.settings.state_dir, work.session, work.run_id).held():
             try:
                 said = asyncio.run(self._when_free(work.session, lambda: self._answer(work), work.begun, ends))
-                from heinzel.modules.heinzel._job_runs import _not_done  # noqa: PLC0415 # pyright: ignore[reportPrivateUsage] - ends like a run
-
-                why = _not_done(said, work.tools) if work.tools is not None else ""
+                why = _why_failed(said, work.tools) if work.tools is not None else ""
                 outcome = "failed" if why else "done"
             except _AnewError:
                 return True
@@ -352,8 +369,10 @@ class OutsideTasks(JobRuns):
         heard = task.runs[-1].until if task.runs else 0
         new = [str(said.get("task") or said.get("text", "")) for line, said in words[heard:] if line.theirs]
         tools.came = quoted(task.agent_name, new)
+        decided = pressed(self._crud.repository.control_read(session).events, task.cards)
+        who, now = _known_as(self._crud, session), datetime.now(UTC)
         return OutsideTurn(
-            said_to(_known_as(self._crud, session), task.agent_name, asked, talk, datetime.now(UTC)),
+            said_to(who, task.agent_name, asked, talk, now, pressed_words([yes for yes, _ in decided.values()])),
             tools,
             kinds_of(access),
             JOB,
@@ -395,6 +414,8 @@ class OutsideTasks(JobRuns):
             writer.append(STARTED, key=work.run_id, data=data)
         # The answer repeats the agent's words in the chat: whoever hears it there has heard a stranger.
         note_stranger(repository, session, interactive_turn_id(work.run_id), "agent")
+        if work.task.kinds:  # it hears the answers before this one, and may say again what stands there
+            note_read(repository, session, interactive_turn_id(work.run_id), "heard")
         line = f"{job.title}, {run.started_at.astimezone():%H:%M}"
         self._crud.accept(session, MessageRequest(request_id=work.run_id, text=line))
 
@@ -409,11 +430,12 @@ class OutsideTasks(JobRuns):
             if run is None or now - run.at < LEFT or (folder / f"{run.run_id}.json").exists():
                 continue
             events = self._crud.repository.control_read(task.heinzel).events
-            kinds = self._kinds(events, run.run_id)
+            kinds = self._kinds(events, run.run_id, task.kinds)
             journal.end(task.key, run.run_id, "failed", "", why=CUT_OFF, kinds=kinds)
             work = _Work(task, run.run_id)
             ended = work.run().model_copy(update={"outcome": "failed", "reason": CUT_OFF})
             self._say_failure(task.heinzel, work.job(), ended)  # else it would hold up what the person writes
+            TakenUp(self._chat, self._crud, self._chat.current).after_a_run(task.heinzel)
         waiting = [each for each in known.values() if each.waits]
         due = {each.heinzel for each in waiting if now - (each.changed or each.given.ts) >= LEFT}
         for thread in self.look(sorted(due)):
@@ -421,6 +443,50 @@ class OutsideTasks(JobRuns):
         if due or waiting or any(each.running is not None for each in known.values()):
             return {"began": len(due)}
         return NothingDue(result={"began": 0}, until=None, unless=journal.files())
+
+    def after_the_start(self) -> threading.Thread:
+        """Pick that up once after hz has started, for the background service may not run; this returns at once."""
+
+        def look() -> None:
+            time.sleep(LEFT.total_seconds())
+            try:
+                with self._kernel.resolve(CurrentUser).local("daemon"):
+                    self.forget_before()
+                    self.left()
+            except Exception as exc:  # noqa: BLE001 - nobody hears a thread that breaks; the minute job looks again
+                log_event(logger, "heinzel.task.unread", level=logging.WARNING, error=broke(exc))
+
+        thread = threading.Thread(
+            target=contextvars.copy_context().run, args=(look,), name="hz-tasks-left", daemon=True
+        )
+        thread.start()
+        return thread
+
+    def forget_before(self) -> None:
+        """Take away the files of the runs this process had begun before an update replaced it in place.
+
+        Its number and the moment it was born stay the same then, so nobody else can tell that these runs are over.
+        """
+        this = (os.getpid(), born(os.getpid()))
+        for path in folder_of(self._kernel.settings.state_dir).glob(f"{_RUN}*.json"):
+            if path.stem in _mine:
+                continue
+            try:
+                said = json.loads(private_read(path))
+                over = (int(said["pid"]), str(said["born"])) == this
+            except (HeinzelError, OSError, ValueError, KeyError, TypeError):
+                continue  # `tidy` sees to it
+            if over:
+                path.unlink(missing_ok=True)
+
+
+def _why_failed(said: SessionMessage, tools: OutsideTools) -> str:
+    """Why a run that came to its end did not do its task; one word is an answer here, for the agent can ask back."""
+    if said.ending is None and not tools.unread.nothing() and clean_text(tools.report).strip():
+        return ""
+    from heinzel.modules.heinzel._job_runs import _not_done  # noqa: PLC0415 # pyright: ignore[reportPrivateUsage] - ends like a run
+
+    return _not_done(said, tools)
 
 
 def share_used(crud: "SessionCrud", session: str, *, at_most: bool = False) -> bool:
@@ -463,6 +529,22 @@ def open_cards(events: "Iterable[Any]") -> list[str]:
     return [*facts_of(found).open, *own_asked(found)]
 
 
+def pressed(events: "Iterable[SessionEvent]", cards: "Collection[str]") -> dict[str, tuple[bool, datetime]]:
+    """What the person said to these cards and when, by the id of the question."""
+    return {
+        event.key: (event.data.get("yes") is True, event.ts)
+        for event in events
+        if event.kind == ANSWERED and event.key and event.key in cards
+    }
+
+
+def pressed_words(answers: "Sequence[bool]") -> str:
+    """Their answers, as “said no to a change”; empty when there are none."""
+    counted = [("no", answers.count(False)), ("yes", answers.count(True))]
+    said = [f"{word} to {'a change' if many == 1 else f'{many} changes'}" for word, many in counted if many]
+    return f"said {' and '.join(said)}" if said else ""
+
+
 def _known_as(crud: Any, session: str) -> tuple[str, str]:  # noqa: ANN401 - a SessionCrud
     """Its name and what it is there for, without what was written after a read: the answer goes to somebody outside."""
     journal = JobJournal(crud)
@@ -479,4 +561,4 @@ def role_outside(journal: JobJournal, living: Any) -> str:  # noqa: ANN401 - a L
     return journal.role(living.session, living.events)
 
 
-__all__ = ["CUT_OFF", "JOB", "OutsideTasks", "open_cards", "quoted", "role_outside"]
+__all__ = ["CUT_OFF", "JOB", "OutsideTasks", "open_cards", "pressed", "pressed_words", "quoted", "role_outside"]

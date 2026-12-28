@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._outside_runs",
     "heinzel.modules.heinzel._outside_turn",
+    "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_progress",
 ]
@@ -27,7 +28,7 @@ import secrets
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
 from heinzel import CurrentUser, HeinzelError, Kernel, SessionEvent
@@ -40,8 +41,9 @@ from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_ask import KIND_OF, is_asked, kept_here, refused
 from heinzel.modules.heinzel._outside_journal import LONG_AGO, Known, OutsideJournal, task_id
-from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, role_outside
-from heinzel.modules.heinzel._outside_turn import question_of, step_words
+from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
+from heinzel.modules.heinzel._outside_turn import NOT_SUGGESTED, SUGGESTED, question_of, step_words
+from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_progress import turn_steps
 from heinzel.services.session._outside_tasks import (
@@ -65,14 +67,23 @@ from heinzel.services.session._outside_tasks import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._user_chat import UserChatService
 
 GLANCE: Final = 0.5
 """So many seconds until a look that waits for a change looks again."""
+_CHANGES: Final = OPEN - {"asks-you"}
+"""What a look waits for: a task that asks the agent changes by nothing but its answer."""
 _STEPS: Final = 30
 _ASKED: Final = 200
 _WAITS: Final = "The person's yes to a change that the Heinzel suggested"
+_LONG: Final = timedelta(minutes=2)
+"""So long after its last change a task that still waits was picked up by the background service, if that runs."""
+_NO_SERVICE: Final = (
+    "hz's background service does not run, so nothing begins it by itself; its person can switch that on"
+)
 
 
 class OutsideDesk:
@@ -104,6 +115,10 @@ class OutsideDesk:
             with contextlib.suppress(HeinzelError, OSError):  # when it was here last is only for the list
                 self._agents.note(agent, datetime.now(UTC))
             yield
+
+    def after_the_start(self) -> None:
+        """Pick up what was left when hz ended."""
+        self._tasks.after_the_start()
 
     # Who is there -----------------------------------------------------------------------------------------------------
 
@@ -197,10 +212,11 @@ class OutsideDesk:
                 since = asked.since.astimezone(UTC) if asked.since is not None else None
                 new = [each for each in told if since is None or each.changed_at > since]
                 changed = stands != first or (since is not None and bool(new))
-                over = time.monotonic() >= until or ends() or not any(each.state in OPEN for each in told)
+                over = time.monotonic() >= until or ends() or not any(each.state in _CHANGES for each in told)
                 if changed or over:
                     break
                 time.sleep(min(GLANCE, max(until - time.monotonic(), 0)))
+            self._agents.require_let_in(agent)  # the person may have sent it away while it waited
             if asked.task is None and since is None:
                 new = [each for each in new if now - each.changed_at < LONG_AGO]
             return Tasks(tasks=new, now=now)
@@ -227,11 +243,15 @@ class OutsideDesk:
         never = bool(held) and refused(held, agents, agent)
         asks = bool(held) and is_asked(self._crud, known, agent, held)
         words = [(line, journal.words(line)) for line in known.lines]
-        asked, waits = str(words[0][1].get("task", "")), self._waits(known)
+        events = self._crud.repository.control_read(known.heinzel).events
+        asked, waits = str(words[0][1].get("task", "")), _waits(known, events)
+        decided = pressed(events, known.cards)
+        # What was said before the last run began, that run has heard.
+        new = [yes for yes, at in decided.values() if known.runs and at > known.runs[-1].at]
         state = known.state
-        if state == "done" and (waits or asks or never):
-            state = "declined" if never and not waits else "needs-the-person"
-        doing, did = self._steps(known)
+        if state == "done" and (waits or asks or never or False in new):
+            state = "declined" if (never or not asks) and not waits else "needs-the-person"
+        doing, did = _steps(known, events)
         report = next((str(said.get("text", "")) for line, said in reversed(words) if not line.theirs), "")
         ended = known.runs[-1].ended if known.runs else None
         shows = ended is not None and known.state in {"done", "asks-you", "declined", "stopped"} and bool(report)
@@ -241,14 +261,16 @@ class OutsideDesk:
             state=state,
             asked=asked if len(asked) <= _ASKED else f"{asked[:_ASKED]}…",
             given_at=known.given.ts,
-            changed_at=max([known.changed or known.given.ts, *_decided(known, agents, agent)]),
+            changed_at=max(
+                [known.changed or known.given.ts, *_decided(known, agents, agent), *(at for _, at in decided.values())]
+            ),
             doing=doing,
             did=did,
             question=question_of(report) if known.state == "asks-you" and not held else None,
             waits_for=waits,
             result=Result(text=report, at=ended.ts) if shows and not held and ended is not None else None,
             held_back=_held(held, report, never=never, asks=asks) if held and shows else None,
-            why=_why(known) or self._behind(known),
+            why=_why(known) or self._behind(known) or _after(new),
             talk=[
                 Said(
                     by=known.agent_name if line.theirs else known.name, text=str(said.get("text", "")), at=line.event.ts
@@ -259,7 +281,7 @@ class OutsideDesk:
         )
 
     def _behind(self, known: Known) -> str | None:
-        """What a task waits for that nothing holds back: the ones before it, or what the Heinzel does now."""
+        """What a task waits for that nothing holds back: what comes before it, or somebody who begins it."""
         if known.state != "waiting":
             return None
         since = known.changed or known.given.ts
@@ -271,30 +293,39 @@ class OutsideDesk:
         )
         if before:
             return f"It begins after {before} other task{'s' if before > 1 else ''}"
-        return "It begins when the Heinzel is free" if self._tasks.is_busy(known.heinzel) else None
+        if self._tasks.is_busy(known.heinzel):
+            return "It begins when the Heinzel is free"
+        return _NO_SERVICE if datetime.now(UTC) - since > _LONG and service_runs(self._kernel) is False else None
 
-    def _waits(self, known: Known) -> list[Waits]:
-        """What of it the person still has to decide."""
-        if not known.cards:
-            return []
-        waiting = set(open_cards(self._crud.repository.control_read(known.heinzel).events))
-        return [Waits(what=_WAITS) for each in known.cards if each in waiting]
 
-    def _steps(self, known: Known) -> tuple[str | None, list[Step]]:
-        """What it does now, and what it did, in fixed words: nothing of what a step was about."""
-        doing, did = None, list[Step]()
-        # Without what a step was about: an address or the words of a search.
-        events = [_bare(each) for each in self._crud.repository.control_read(known.heinzel).events]
-        for run in known.runs:
-            goes_on = run.ended is None
-            for each in turn_steps(events, interactive_turn_id(run.run_id), step_words, running=goes_on):
-                if each.status == "running":
-                    doing = each.title
-                else:
-                    did.append(Step(at=each.at, what=each.title))
-        if known.running is not None and known.stopped is None:
-            return doing or "Thinks", did[-_STEPS:]
-        return None, did[-_STEPS:]
+def _waits(known: Known, events: "Sequence[SessionEvent]") -> list[Waits]:
+    """What of it the person still has to decide."""
+    waiting = set(open_cards(events)) if known.cards else set[str]()
+    return [Waits(what=_WAITS) for each in known.cards if each in waiting]
+
+
+def _after(answers: "Sequence[bool]") -> str | None:
+    """What the person said to its suggestions once its answer was written, which still says that they wait."""
+    said = pressed_words(answers)
+    return f"Its person {said} that it had suggested; its answer is from before that" if said else None
+
+
+def _steps(known: Known, events: "Sequence[SessionEvent]") -> tuple[str | None, list[Step]]:
+    """What it does now, and what it did, in fixed words: nothing of what a step was about."""
+    doing, did = None, list[Step]()
+    # Without what a step was about: an address or the words of a search.
+    bare = [_bare(each) for each in events]
+    for run in known.runs:
+        goes_on = run.ended is None
+        for each in turn_steps(bare, interactive_turn_id(run.run_id), step_words, running=goes_on):
+            if each.status == "running":
+                doing = each.title
+                continue
+            refused = each.title == SUGGESTED and each.status in {"denied", "failed", "dropped"}
+            did.append(Step(at=each.at, what=NOT_SUGGESTED if refused else each.title))
+    if known.running is not None and known.stopped is None:
+        return doing or "Thinks", did[-_STEPS:]
+    return None, did[-_STEPS:]
 
 
 def _decided(known: Known, agents: OutsideAgents, agent: Agent) -> list[datetime]:
@@ -329,9 +360,11 @@ def _bare(event: SessionEvent) -> SessionEvent:
 
 def _why(known: Known) -> str | None:
     """Why it can't begin or has failed; after a read of private data an error could repeat some of it."""
-    if known.state not in {"waiting", "failed"} or not known.why:
+    if known.state == "waiting":
+        return known.held or None  # never why the run before failed: that is over, and may repeat what it read
+    if known.state != "failed" or not known.why:
         return None
-    return "It failed; its person can read why in hz" if known.state == "failed" and known.kinds else known.why
+    return "It failed; its person can read why in hz" if known.kinds else known.why
 
 
 def _is_open(known: Known) -> bool:

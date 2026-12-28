@@ -223,8 +223,22 @@ def _hear_outside_agents(kernel: "HeadKernel") -> None:
         log_event(log, "web.outside_agents", level=logging.WARNING, error=broke(exc))
 
 
+def _withdraw(publication: "WebPublication", kernel: "HeadKernel") -> None:
+    """Take away what told others where this server is."""
+    publication.close()
+    _leave_outside_agents(kernel)
+
+
+def _leave_outside_agents(kernel: "HeadKernel") -> None:
+    """Take the line away as this process ends, or a dead socket stays where the small servers look."""
+    with contextlib.suppress(Exception):  # nothing of it keeps hz from ending
+        if kernel.provides(OutsideCrew):
+            kernel.resolve(OutsideCrew).close()
+
+
 def _end_servers(kernel: "HeadKernel") -> None:
     """End the MCP servers this process runs: one that ignores the end of its input would go on with its keys."""
+    _leave_outside_agents(kernel)
     if kernel.provides(FoundMcpServers):
         kernel.resolve(FoundMcpServers).stop_all()
 
@@ -352,7 +366,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             server.run(sockets=[sock])
     finally:
         updater.stop()
-        publication.close()
+        _withdraw(publication, kernel)
         sock.close()
     if handover.fd is not None and not stopping.interrupted:  # Ctrl-C while restarting stops it
         handover.take_over()

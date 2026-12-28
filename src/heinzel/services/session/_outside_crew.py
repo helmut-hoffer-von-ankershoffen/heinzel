@@ -8,13 +8,18 @@ agents apart and proves nothing.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+import contextlib
+import json
+import socket
+import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, override
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from heinzel.services.core._browser_relay import BrowserRelay, relay
+from heinzel.services.core._browser_relay import CONNECTIONS, RECORD, REQUEST_LIMIT, BrowserRelay, relay
+from heinzel.services.core._private_control import private_write
 from heinzel.services.session._outside_tasks import Agent, Find, Found, Give, Look, Say, Stop, Task, Tasks
 from heinzel.spec._errors import HeinzelError
 
@@ -22,10 +27,22 @@ _FOLDER: Final = "outside-agents"
 _KIND: Final = "crew"
 _LOOK_SECONDS: Final = 5.0
 """How often the line looks whether it was closed; a call is answered at once, whatever this says."""
+WAITING: Final = CONNECTIONS // 2
+"""So many looks may wait at once; one more is answered right away, so that a place is left for whoever has work."""
 NOT_THERE: Final = (
-    "No Heinzel is there: hz does not run on this computer now, or its person has switched off that agents work with "
-    "their Heinzels. Ask them to open hz, then try again"
+    "No Heinzel is there: hz does not run on this computer now, still runs as an older version, or its person has "
+    "switched off that agents work with their Heinzels. Ask them to open hz, then try again"
 )
+NO_ANSWER: Final = (
+    "hz did not answer: it starts again, or too many ask at once. What you asked may have been done all the same: see "
+    "with task_look before you give a task again, or send the same `request` once more"
+)
+_ENVELOPE: Final = 1024
+"""What stands around the arguments on the line, at most."""
+
+
+class NoAnswerError(HeinzelError):
+    """hz is not there now, or did not answer: asked again in a moment it may be."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +87,9 @@ class OutsideCrew:
         """Answer the small servers of this person from now on; only the process that runs for days does."""
         raise NotImplementedError
 
+    def close(self) -> None:
+        """Stop answering them, because this process ends or is replaced."""
+
     def call(self, agent: Agent, tool: str, arguments: dict[str, Any]) -> dict[str, JsonValue]:
         """Do what the agent asks with one of `TOOLS`.
 
@@ -106,6 +126,23 @@ class _Line(BrowserRelay):
         self._socket.settimeout(_LOOK_SECONDS)  # a line that is open for days wakes nobody five times a second
         super()._run()
 
+    @override
+    def _look(self) -> None:
+        """Another hz with the same folder that came and went took the way here with it; then it is shown again."""
+        record = self._directory / RECORD
+        if not record.exists() and not self._closed.is_set():
+            with contextlib.suppress(HeinzelError, OSError):  # the next look tries again
+                private_write(record, self._record)
+
+    @override
+    def close(self) -> None:
+        """Stop at once: a call wakes the line, which else looks only every few seconds whether it was closed."""
+        self._closed.set()
+        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as wakes:
+            wakes.settimeout(1.0)
+            wakes.connect(str(self.path))
+        super().close()
+
 
 def _folder(state_dir: Path) -> Path:
     return state_dir / _FOLDER
@@ -118,19 +155,30 @@ def open_line(state_dir: Path, crew: OutsideCrew) -> BrowserRelay:
         HeinzelError: If the socket's folder is unsafe.
         OSError: If the socket can't be bound.
     """
+    waiting = threading.BoundedSemaphore(WAITING)
+
+    def answered(agent: Agent, tool: str, given: dict[str, Any]) -> dict[str, JsonValue]:
+        if not given.get("wait"):
+            return checked(crew, agent, tool, given)
+        if not waiting.acquire(blocking=False):
+            return checked(crew, agent, tool, {**given, "wait": 0})
+        try:
+            return checked(crew, agent, tool, given)
+        finally:
+            waiting.release()
 
     def handle(kind: str, session: str, tool: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
         if kind != _KIND:
-            return {"error": "This line is for outside agents only"}
+            return {"refused": "This line is for outside agents only"}
         given, client = arguments.get("arguments"), arguments.get("client")
         if not isinstance(given, dict) or not isinstance(client, str):
-            return {"error": "Start this small server again: hz was updated meanwhile"}
+            return {"refused": "Start this small server again: hz was updated meanwhile"}
         try:
-            return {"result": checked(crew, here(session, client), tool, given)}
+            return {"result": answered(here(session, client), tool, given)}
         except HeinzelError as exc:
-            return {"error": str(exc)}
+            return {"refused": str(exc)}
         except Exception:  # noqa: BLE001 - the agent hears that it failed, and the log of hz has why
-            return {"error": "Something in hz broke; its log has more"}
+            return {"refused": "Something in hz broke; its log has more"}
 
     return _Line(_folder(state_dir), handle)
 
@@ -169,20 +217,28 @@ def ask(state_dir: Path, name: str, tool: str, arguments: dict[str, Any], client
     """Bring one call of the agent `name`, whose program calls itself `client`, to the hz that runs here.
 
     Raises:
-        HeinzelError: If none runs, or it refuses.
+        HeinzelError: If it refuses.
+        NoAnswerError: If none runs, or none answers.
     """
+    if len(json.dumps(arguments)) > REQUEST_LIMIT - _ENVELOPE:
+        msg = "This is too long to pass on; say it in fewer words"
+        raise HeinzelError(msg)
     answer = relay(_folder(state_dir), _KIND, called(name), tool, {"arguments": arguments, "client": client})
     if answer is None:
-        raise HeinzelError(NOT_THERE)
+        raise NoAnswerError(NOT_THERE)
     if isinstance(result := answer.get("result"), dict):
         return result
-    raise HeinzelError(str(answer.get("error") or "There came no answer from hz; try again"))
+    if refused := answer.get("refused"):
+        raise HeinzelError(str(refused))
+    raise NoAnswerError(NO_ANSWER)  # the line's own words are made for a browser
 
 
 __all__ = [
     "NOT_THERE",
+    "NO_ANSWER",
     "TOOLS",
     "CrewTool",
+    "NoAnswerError",
     "OutsideCrew",
     "ask",
     "called",

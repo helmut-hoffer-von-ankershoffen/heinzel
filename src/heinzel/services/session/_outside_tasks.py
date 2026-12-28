@@ -80,7 +80,9 @@ class Give(_Asked):
     """Give a Heinzel a task. It answers at once with the task's id; the work goes on by itself."""
 
     task: Words = Field(description="What to do, with all it needs to know: it hears nothing else of your talk.")
-    to: str = Field(default="", max_length=200, description="Its name; leave it out for whoever fits best.")
+    to: str = Field(
+        default="", max_length=200, description="Its name, `heinzel` in crew_find; leave it out for whoever fits best."
+    )
     done_when: str = Field(default="", max_length=2_000, description="How one sees that it is done.")
     by: str = Field(default="", max_length=100, description="When it is needed, in words.")
     request: Request = None
@@ -194,7 +196,7 @@ class Task(BaseModel):
     waits_for: list[Waits] = Field(default_factory=list[Waits])
     result: Result | None = None
     held_back: str | None = Field(default=None, description="Why its answer waits for the person, in one sentence.")
-    why: str | None = Field(default=None, description="Why it failed, or what it waits for.")
+    why: str | None = Field(default=None, description="Why it failed, what it waits for, or what the person said.")
     talk: list[Said] = Field(default_factory=list[Said])
 
 

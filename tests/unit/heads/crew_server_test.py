@@ -2,6 +2,7 @@
 
 import asyncio
 import tempfile
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +12,19 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from heinzel import HeinzelError
 from heinzel.heads import _crew_server
-from heinzel.services.session._outside_crew import NOT_THERE, TOOLS, OutsideCrew, ask, called, open_line
+from heinzel.services.session import _outside_crew
+from heinzel.services.session._outside_crew import (
+    NO_ANSWER,
+    NOT_THERE,
+    TOOLS,
+    WAITING,
+    NoAnswerError,
+    OutsideCrew,
+    ask,
+    called,
+    open_line,
+)
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -59,6 +72,76 @@ def test_a_call_of_the_small_server_reaches_the_hz_that_runs(folder):
             ask(folder, "Claude", "heinzel_session", {})
     finally:
         line.close()
+
+
+def test_a_look_since_the_last_one_goes_all_the_way_to_hz(folder):
+    crew, server = Told(), MCPServer(name="crew")
+    _crew_server.mount(server, lambda tool, arguments, client: ask(folder, "Claude", tool.name, arguments, client))
+    line = open_line(folder, crew)
+    try:
+        asyncio.run(server.call_tool("task_look", {"since": "2026-12-28T12:00:00Z", "wait": 0}))
+    finally:
+        line.close()
+    assert crew.calls == [("here:Claude", "task_look", {"since": "2026-12-28T12:00:00Z", "wait": 0})]
+
+
+def test_what_a_tool_does_not_take_is_refused_and_not_dropped():
+    given, server = [], MCPServer(name="crew")
+    _crew_server.mount(server, lambda _tool, arguments, _client: given.append(arguments) or {})
+    with pytest.raises(ToolError, match="heinzel"):
+        asyncio.run(server.call_tool("task_give", {"task": "Count", "heinzel": "Birch"}))
+    assert given == []
+    assert all(tool.input_schema["additionalProperties"] is False for tool in tools_of(server).values())
+
+
+def test_looks_that_wait_leave_places_for_whoever_has_work(folder):
+    go_on, begun = threading.Event(), threading.Semaphore(0)
+
+    class Waits(Told):
+        def call(self, agent, tool, arguments):
+            if arguments.get("wait"):
+                begun.release()
+                go_on.wait(scaled(20))
+            return super().call(agent, tool, arguments)
+
+    crew = Waits()
+    line = open_line(folder, crew)
+    looks = [threading.Thread(target=ask, args=(folder, "Claude", "task_look", {"wait": 50})) for _ in range(WAITING)]
+    try:
+        for each in looks:
+            each.start()
+        assert all(begun.acquire(timeout=scaled(20)) for _ in looks)
+        assert ask(folder, "Claude", "task_look", {"wait": 50}) == {"task": "task-1"}
+        assert crew.calls == [("here:Claude", "task_look", {"wait": 0})], "one more is answered at once"
+        assert ask(folder, "Claude", "task_give", {"task": "Count"}) == {"task": "task-1"}
+    finally:
+        go_on.set()
+        for each in looks:
+            each.join(scaled(20))
+        line.close()
+
+
+def test_without_an_answer_the_agent_hears_how_not_to_make_a_second_task(folder, monkeypatch):
+    monkeypatch.setattr(_outside_crew, "relay", lambda *_: {"error": "The browser call got no answer from hz"})
+    with pytest.raises(NoAnswerError) as refused:
+        ask(folder, "Claude", "task_give", {"task": "Count"})
+    assert str(refused.value) == NO_ANSWER
+    with pytest.raises(HeinzelError, match="too long"):
+        ask(folder, "Claude", "task_give", {"task": "\U0001f600" * 8000})
+
+
+def test_another_hz_that_came_and_went_does_not_take_the_line_away(folder):
+    line = open_line(folder, Told())
+    try:
+        open_line(folder, Told()).close()
+        line._look()  # as every few seconds
+        assert ask(folder, "Claude", "crew_find", {}) == {"task": "task-1"}
+    finally:
+        line.close()
+    assert not line.path.exists()
+    line._look()
+    with pytest.raises(NoAnswerError, match="No Heinzel is there"):
+        ask(folder, "Claude", "crew_find", {})
 
 
 def test_without_a_running_hz_the_agent_hears_that_nobody_is_there(folder):

@@ -209,6 +209,7 @@ def test_a_question_is_answered_and_the_task_goes_on(outside):
     )
     asked = outside.done(task="How old is the tree?", to="Birch")
     assert (asked["state"], asked["question"]) == ("asks-you", "Which one?")
+    assert outside("task_look", task=asked["task"], wait=50)["tasks"][0]["state"] == "asks-you", "it waits for nothing"
     outside("task_say", task=asked["task"], text="The one in front of the house")
     outside.settle()
     [task] = outside("task_look", task=asked["task"])["tasks"]

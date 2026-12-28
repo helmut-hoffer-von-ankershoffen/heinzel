@@ -1055,6 +1055,9 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `take-away-agent`: Take an outside agent&#x27;s access to your...
 * `take-back-data`: Take back that this Heinzel may read a...
 * `take-out-of-summary`: Take a line of yours out of a chat&#x27;s...
+* `task-give`: (expert) Give a Heinzel a task as an...
+* `task-say`: (expert) Answer a Heinzel&#x27;s question about...
+* `task-wait`: (expert) Wait until a task of an outside...
 * `todo`: Show what a Heinzel has to do.
 * `todo-change`: Add to a Heinzel&#x27;s list, tick something,...
 * `tool-activity`: Show owner-private host-observed tool...
@@ -3907,6 +3910,78 @@ $ hz heinzel take-out-of-summary [OPTIONS] {session_id} {line_id}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel task-give`
+
+(expert) Give a Heinzel a task as an outside agent; it answers at once with the task&#x27;s id.
+
+**Usage**:
+
+```console
+$ hz heinzel task-give [OPTIONS] {task}
+```
+
+**Arguments**:
+
+* `task <str>`: What to do, with all it needs.  [required]
+
+**Options**:
+
+* `--named <str>`: What the agent is called, as in its MCP settings; it sees only the tasks of this name.  [default: An agent]
+* `--to <str>`: The Heinzel&#x27;s name; left out: whoever fits.
+* `--done-when <str>`: How one sees that it is done.
+* `--request <str>`: An id of your own: the same call sent again then does it once.
+* `--program <str>`: What its program calls itself, such as `claude-code`: a yes of the person is for that AI company.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel task-say`
+
+(expert) Answer a Heinzel&#x27;s question about a task of an outside agent, or add something to the task.
+
+**Usage**:
+
+```console
+$ hz heinzel task-say [OPTIONS] {task} {text}
+```
+
+**Arguments**:
+
+* `task <str>`: The task&#x27;s id, as task-give gave it.  [required]
+* `text <str>`: Your answer, or what is new.  [required]
+
+**Options**:
+
+* `--named <str>`: What the agent is called, as in its MCP settings; it sees only the tasks of this name.  [default: An agent]
+* `--request <str>`: An id of your own: the same call sent again then does it once.
+* `--program <str>`: What its program calls itself, such as `claude-code`: a yes of the person is for that AI company.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel task-wait`
+
+(expert) Wait until a task of an outside agent is over or wants something; exit 0 done, 1 not, 2 asks, 75 time over.
+
+**Usage**:
+
+```console
+$ hz heinzel task-wait [OPTIONS] {task}
+```
+
+**Arguments**:
+
+* `task <str>`: The task&#x27;s id, as task-give gave it.  [required]
+
+**Options**:
+
+* `--named <str>`: What the agent is called, as in its MCP settings; it sees only the tasks of this name.  [default: An agent]
+* `--most <int>`: Wait so many seconds at most.  [default: 3600]
+* `--program <str>`: What its program calls itself, such as `claude-code`: a yes of the person is for that AI company.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_desk",
     "heinzel.modules.heinzel._outside_journal",
     "heinzel.modules.heinzel._outside_runs",
+    "heinzel.modules.heinzel._outside_shell",
     "heinzel.modules.heinzel._outside_switch",
 ]
 
@@ -26,10 +27,12 @@ from heinzel.modules.heinzel._outside_ask import take_away
 from heinzel.modules.heinzel._outside_desk import OutsideDesk
 from heinzel.modules.heinzel._outside_journal import OutsideJournal
 from heinzel.modules.heinzel._outside_runs import OutsideTasks
+from heinzel.modules.heinzel._outside_shell import register_outside_shell
 from heinzel.modules.heinzel._outside_switch import lets_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.core import _jobs_changed
+from heinzel.services.core._held_work import WORK
 from heinzel.services.session._outside_crew import NOT_THERE, OutsideCrew, open_line
 from heinzel.services.session._outside_tasks import Agent, Find, Give, Look, Say, Stop
 
@@ -45,6 +48,7 @@ class Crew(OutsideCrew):
     def __init__(self, desk: OutsideDesk, state_dir: Path) -> None:
         self._desk, self._state_dir = desk, state_dir
         self._line: BrowserRelay | None = None
+        self._work = WORK.get()
 
     @property
     def is_on(self) -> bool:
@@ -57,9 +61,30 @@ class Crew(OutsideCrew):
         return lets_in(token=True)
 
     def share(self) -> None:
-        """Answer the small servers of this person from now on, once; switched off, each call hears so."""
+        """Answer the small servers of this person from now on, once; switched off, each call hears so.
+
+        What was left when hz ended is picked up, too. An update waits for the tasks that begin here, as `WORK` says.
+        """
         if self._line is None:
+            self._work = WORK.get()
             self._line = open_line(self._state_dir, self)
+            self._desk.after_the_start()
+
+    def close(self) -> None:
+        """Answer them no more, and leave no dead socket behind."""
+        line, self._line = self._line, None
+        if line is not None:
+            line.close()
+
+    @staticmethod
+    def _require_on(agent: Agent) -> None:
+        """Go on only while the person lets this agent in.
+
+        Raises:
+            HeinzelError: If they have switched it off, perhaps since hz started.
+        """
+        if not lets_in(token=agent.by_token):
+            raise HeinzelError(NOT_THERE)
 
     def call(self, agent: Agent, tool: str, arguments: dict[str, Any]) -> dict[str, JsonValue]:
         """Do what the agent asks.
@@ -67,8 +92,9 @@ class Crew(OutsideCrew):
         Raises:
             HeinzelError: If it is refused; the text is for the agent.
         """
-        if not lets_in(token=agent.by_token):  # the person may have switched it off since hz started
-            raise HeinzelError(NOT_THERE)
+        self._require_on(agent)
+        if WORK.get() is None:  # a call over the line has no request of the server around it
+            WORK.set(self._work)
         answer: BaseModel
         match tool:
             case "crew_find":
@@ -76,7 +102,9 @@ class Crew(OutsideCrew):
             case "task_give":
                 answer = self._desk.give(agent, Give.model_validate(arguments))
             case "task_look":
-                answer = self._desk.look(agent, Look.model_validate(arguments))
+                asked = Look.model_validate(arguments)
+                answer = self._desk.look(agent, asked, lambda: not lets_in(token=agent.by_token))
+                self._require_on(agent)
             case "task_say":
                 answer = self._desk.say(agent, Say.model_validate(arguments))
             case "task_stop":
@@ -105,6 +133,7 @@ def register_outside_operations(module: Module) -> None:
     """Declare who answers outside agents, and who picks up their tasks."""
     module.service(OutsideTasks, _tasks)
     module.service(OutsideCrew, _crew)
+    register_outside_shell(module)
 
     def listed(service: SessionCrud) -> OutsideAgentList:
         return OutsideAgentList(
