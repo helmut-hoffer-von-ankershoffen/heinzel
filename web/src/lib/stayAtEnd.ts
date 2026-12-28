@@ -7,7 +7,8 @@
  * they are followed again.
  *
  * Who opens a step of that answer reads there (`staysHere`): the list no longer goes along, until they go back to the end
- * themselves, or send a message.
+ * themselves, or send a message. Only a hand that moves the list does that: not a press on a button in it, not what the
+ * page then brings into view (`broughtIntoView`), and not a list that got shorter by itself.
  *
  * What belongs to the newest message can load a moment after it: a button, a line under the answer. The list goes along
  * with that as well, from `shown` until the person touches it, for what grows then is what they opened themselves.
@@ -25,10 +26,23 @@ const TOUCHES = ["pointerdown", "keydown", "wheel", "touchmove", "click"] as con
 /** What moves a list by hand, which a click does not. */
 const MOVES: ReadonlySet<string> = new Set(["pointerdown", "keydown", "wheel", "touchmove"]);
 const STAYS = "hz-stays-here";
+const BROUGHT = "hz-brought-into-view";
 
 /** The person has opened this part of a list, or folded it (`open` is false). */
 export function staysHere(part: HTMLElement | null, open: boolean): void {
   part?.dispatchEvent(new CustomEvent<boolean>(STAYS, { bubbles: true, detail: open }));
+}
+
+/** The page has scrolled this list itself, to show something in it: that is not the person going back to its end. */
+export function broughtIntoView(list: HTMLElement): void {
+  list.dispatchEvent(new Event(BROUGHT));
+}
+
+/** A press on something in the list; on the list itself, or with the wheel, it takes hold of it. */
+function presses(event: Event, list: HTMLElement): boolean {
+  if (event.type === "pointerdown") return event.target !== list && (event as PointerEvent).button !== 1;
+  if (event.type !== "keydown" || !["Enter", " "].includes((event as KeyboardEvent).key)) return false;
+  return event.target instanceof Element && event.target.closest("button, a, summary, input") !== null;
 }
 
 /** Show the end. Where it is in view with a card below it, the card stays: only an end out of sight moves the list up. */
@@ -64,6 +78,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   let untouched = false;
   let reads = false;
   let moved = false; // by the person's own hand, since they opened what they read
+  const opened = new Set<Node>(); // what they opened since they last were at the end
   let hidden = list.clientHeight === 0;
   let seen = !hidden;
   const remember = (visible: number) => {
@@ -96,7 +111,8 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       judged = visible;
       return;
     }
-    if (reads && !moved) return remember(visible); // what they opened was brought into view
+    // What they opened was brought into view, or less in the list has moved it by itself.
+    if (reads && (!moved || list.scrollHeight < long)) return remember(visible);
     // Less in the list moves its end up by itself; then nothing lies below what is shown.
     const up = list.scrollTop + visible < bottom && list.scrollTop + visible < list.scrollHeight - 1;
     remember(visible);
@@ -104,6 +120,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     if (follows) reads = false;
   };
   const loaded = () => {
+    if (reads) long = list.scrollHeight;
     if (!untouched || !follows || list.scrollHeight === long) return;
     // Less in the list moves it by itself, and the browser may tell of that only once the next row has made it longer
     // again: then it reads like the person's way up. So where it stands is noted at once.
@@ -152,12 +169,19 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     }
   };
   const rows = new MutationObserver(watch);
-  const touched = ({ type }: Event) => {
+  const touched = (event: Event) => {
     untouched = false;
-    if (MOVES.has(type)) moved = true;
+    if (presses(event, list)) moved = false;
+    else if (MOVES.has(event.type)) moved = true;
+  };
+  const brought = () => {
+    moved = false;
   };
   const stays = (event: Event) => {
-    reads = (event as CustomEvent<boolean>).detail;
+    if (!reads) opened.clear();
+    if ((event as CustomEvent<boolean>).detail) opened.add(event.target as Node);
+    else opened.delete(event.target as Node);
+    reads = [...opened].some((part) => list.contains(part)); // one of two is folded: they still read the other
     moved = false;
     if (reads) follows = false;
     else shown(); // folded, the end may be in view again
@@ -169,6 +193,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   list.addEventListener("scroll", scrolled, { passive: true });
   for (const what of TOUCHES) list.addEventListener(what, touched, { passive: true });
   list.addEventListener(STAYS, stays);
+  list.addEventListener(BROUGHT, brought);
   return {
     shown: () => {
       shown();
@@ -195,6 +220,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       for (const what of TOUCHES) list.removeEventListener(what, touched);
       list.removeEventListener("scroll", scrolled);
       list.removeEventListener(STAYS, stays);
+      list.removeEventListener(BROUGHT, brought);
     },
   };
 }

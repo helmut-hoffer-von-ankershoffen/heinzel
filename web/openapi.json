@@ -11865,6 +11865,19 @@
       "DoneAnswer": {
         "description": "An answer with the calls made for it.",
         "properties": {
+          "began": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the Heinzel began to work on it; told only for one answer.",
+            "title": "Began"
+          },
           "calls": {
             "description": "The calls, in their order.",
             "items": {

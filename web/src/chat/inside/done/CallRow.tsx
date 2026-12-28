@@ -2,7 +2,7 @@
 // sub-Heinzel each call it made. It stands in "Look inside" and among the steps of an answer, there in the language of
 // the talk (ADR 0252).
 import { Ban, Check, CircleDashed, CircleStop, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SchemaDoneCall, SchemaDoneCallOpened } from "@/api/schema";
 import { useOpened } from "@/chat/steps/opened";
 import { Reading } from "@/chat/steps/Reading";
@@ -111,7 +111,9 @@ function Opened({
   const told = commands.length > 0 && !call.not_begun && !itself;
   const waits = (read.data?.coming || (live && read.data?.copy_kept === "no")) ?? false;
   const helper = call.tool === "hz:helper";
-  const there = Boolean(read.data);
+  const [known, setKnown] = useState<readonly string[]>([]);
+  const knows = useCallback((id: string) => setKnown((now) => (now.includes(id) ? now : [...now, id])), []);
+  const there = Boolean(read.data) && commands.every((id) => known.includes(id));
   useEffect(() => {
     if (there) onRead();
   }, [there, onRead]);
@@ -122,6 +124,7 @@ function Opened({
           key={command}
           sessionId={sessionId}
           id={command}
+          onRead={knows}
           went={commands.length > 1 ? call.went?.find(({ id }) => id === command) : undefined}
         />
       ))}

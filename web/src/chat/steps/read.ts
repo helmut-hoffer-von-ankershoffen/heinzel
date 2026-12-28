@@ -70,18 +70,21 @@ export function useLanguage(sessionId: string, did: SchemaAnswerDid | null): Lan
   return talk?.messages?.findLast((message) => message.did)?.did?.language ?? "English";
 }
 
-/** Every call of one answer, the oldest first; `newest` changes when hz has more to tell. */
+/** Every call of one answer, the oldest first, and when hz began with it; `newest` changes when hz has more to tell. */
 export function useCallsOf(
   sessionId: string,
   turnId: string,
   live: boolean,
   newest: string,
-): UseQueryResult<SchemaDoneCall[]> {
+): UseQueryResult<{ began: string | null; calls: SchemaDoneCall[] }> {
   const read = useQuery({
     queryKey: keys.heinzel.done.turn(sessionId, turnId),
     queryFn: () =>
       unwrap(api.GET("/heinzel/done-calls", { params: { query: { session_id: sessionId, turn: turnId } } })),
-    select: ({ answers }) => (answers ?? []).flatMap(({ calls }) => calls),
+    select: ({ answers = [] }) => ({
+      began: answers[0]?.began ?? null,
+      calls: answers.flatMap(({ calls }) => calls),
+    }),
     // What was sent beside the answer goes on after it.
     refetchInterval: ({ state }) =>
       live || state.data?.answers?.some(({ calls }) => calls.some(({ status }) => status === "running"))

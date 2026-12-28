@@ -51,12 +51,15 @@ function hz({
   opened = {} as object | ((all: boolean) => object),
   command = () => ({}) as object,
   running = [] as object[],
+  began = null as string | null,
 } = {}) {
   const now = { calls, running };
   const asked = mockApi({
     "/api/heinzel/done-calls": (request: Request) => {
       const query = new URL(request.url).searchParams;
-      if (!query.get("open")) return { answers: [{ why: { turn, by: "person", at: later(0) }, calls: now.calls }] };
+      if (!query.get("open")) {
+        return { answers: [{ why: { turn, by: "person", at: later(0) }, calls: now.calls, began }] };
+      }
       const more = typeof opened === "function" ? opened(query.get("all") === "true") : opened;
       const base = { copy_kept: "yes", went_in: [{ name: "url", value: "https://a.example" }], came_back: "A page" };
       return {
@@ -146,6 +149,13 @@ describe("an answer that is there", () => {
     expect(container).not.toHaveTextContent("First the timetable.");
     await userEvent.setup().click(group("2 pages read"));
     expect(await screen.findByText("First the timetable.")).toBeInTheDocument();
+  });
+
+  it("tells how long it thought before its first step", async () => {
+    hz({ calls: [call(9), call(11)], began: later(0) });
+    finished(did({ pieces: [piece(9, 11, { steps: [{ kind: "page", count: 2 }] })] }));
+    await userEvent.setup().click(group("2 pages read"));
+    expect((await screen.findAllByRole("listitem"))[0]).toHaveTextContent(/^Thought for 9 seconds$/);
   });
 
   it("says nothing where nothing was done", () => {
@@ -540,6 +550,13 @@ it("counts the pause from when the answer went on, not from the end of what went
     [12, 10],
     [20, 7],
     [30, 8],
+  ]);
+});
+
+it("counts the time before the first step too, from when hz began with the answer", () => {
+  expect([...pauses([call(9), call(20)], later(0))]).toEqual([
+    [9, 9],
+    [20, 10],
   ]);
 });
 

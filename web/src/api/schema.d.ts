@@ -15463,6 +15463,11 @@ export interface components {
          */
         DoneAnswer: {
             /**
+             * Began
+             * @description When the Heinzel began to work on it; told only for one answer.
+             */
+            began?: string | null;
+            /**
              * Calls
              * @description The calls, in their order.
              */

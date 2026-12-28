@@ -229,6 +229,30 @@ async function look(page) {
   }
 }
 
+/** The last line in the box of what a command prints, and whether a person sees it: in the box, and in the talk. */
+const newest = (printed) =>
+  printed.evaluate((box) => {
+    const text = box.firstChild;
+    const from = text.data.trimEnd().lastIndexOf("\n") + 1;
+    const line = document.createRange();
+    line.setStart(text, from);
+    line.setEnd(text, text.data.trimEnd().length);
+    const [at, inner, talk] = [line, box, box.closest("[data-conversation]")].map((each) =>
+      each.getBoundingClientRect(),
+    );
+    const inside = ({ top, bottom }) => at.top >= top - 1 && at.bottom <= bottom + 1;
+    return { line: line.toString(), lines: text.data.split("\n").length, seen: inside(inner) && inside(talk) };
+  });
+/** The same once the box has more than so many lines. */
+async function after(page, printed, lines) {
+  await page.waitForFunction(
+    ([node, most]) => node.textContent.split("\n").length > most,
+    [await printed.elementHandle(), lines],
+    waits,
+  );
+  return newest(printed);
+}
+
 /** With them: the output grows as it is printed, one did not work, and one runs beside the answer until it is stopped. */
 async function commands(page, picture) {
   const running = group(page, "1 command run, 1 step still running");
@@ -238,15 +262,37 @@ async function commands(page, picture) {
   await row(page, /^Run commands on this Mac/).click();
   const printed = didOf(page).getByRole("region", { name: "What it printed" });
   await printed.getByText(/line 1 of the count/).waitFor(waits);
-  const lines = (await printed.textContent()).split("\n").length;
-  await page.waitForFunction(
-    ([node, lines]) => node.textContent.split("\n").length > lines,
-    [await printed.elementHandle(), lines],
-  );
+  // More lines than the box holds: the newest is in view, unless the person scrolled up in the box to read.
+  const grown = await after(page, printed, 25);
+  assert.ok(grown.seen, `the newest line is in view: ${JSON.stringify(grown)}`);
   await picture("command-grows");
+  await printed.evaluate((box) => box.scrollTo(0, 40));
+  const more = await after(page, printed, (await newest(printed)).lines);
+  assert.ok(!more.seen, "the box stays where the person reads in it");
+  assert.equal(await printed.evaluate((box) => box.scrollTop), 40);
+  await printed.evaluate((box) => box.scrollTo(0, box.scrollHeight));
+  assert.ok((await after(page, printed, more.lines)).seen, "and goes along again from its end");
+
+  // The line of now is opened and folded again: what was opened above it stays in its place while more steps come.
+  const now = lineOf(page)
+    .getByRole("button", { name: /running task|runs “Count the pages”/ })
+    .first();
+  await now.click();
+  await lineOf(page).getByRole("button", { name: /^Stop/ }).first().waitFor(waits);
+  await now.click();
+  const step = row(page, /^Run commands on this Mac/).first();
+  await page.waitForTimeout(300);
+  const stands = await topOf(step);
   writeFileSync(`${files}/go`, "");
 
   await group(page, "2 commands run, 1 tool used, 1 step did not work, 1 step still running").waitFor(waits);
+  const moved = Math.abs((await topOf(step)) - stands);
+  assert.ok(moved <= 2, `an opened step stays in its place after a look at what runs, but moved ${moved} px`);
+  // It is over: opened anew, it shows the last lines.
+  await step.click();
+  await step.click();
+  await didOf(page).getByRole("region", { name: "What it printed" }).waitFor(waits);
+  assert.ok((await newest(printed)).seen, "a finished command opens at its last line");
   await picture("command-failed");
   await group(page, /^2 commands run/).click();
   await row(page, /Open the list/).click();

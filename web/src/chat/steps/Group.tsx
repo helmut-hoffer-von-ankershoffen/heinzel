@@ -1,5 +1,5 @@
 // All steps between two pieces of words, as one quiet line that opens where it stands: a row for each step, and between
-// two of them how long the Heinzel thought. The line is never read out by itself; who goes to it hears it.
+// two of them, and before the first one, how long the Heinzel thought. The line is never read out by itself; who goes to it hears it.
 import { ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useId } from "react";
 import type { SchemaAnswerPiece, SchemaDoneCall } from "@/api/schema";
@@ -17,10 +17,13 @@ import { groupWords, thought } from "./words";
 const ended = ({ at, seconds, waited = seconds }: SchemaDoneCall) =>
   waited == null ? null : Date.parse(at) + waited * 1000;
 
-/** The seconds before each call in which nothing ran; none after a call whose end nobody knows. */
-export function pauses(calls: readonly SchemaDoneCall[]): Map<number, number> {
+/**
+ * The seconds before each call in which nothing ran, the first one counted from `began`; none after a call whose end
+ * nobody knows.
+ */
+export function pauses(calls: readonly SchemaDoneCall[], began: string | null = null): Map<number, number> {
   const found = new Map<number, number>();
-  let last: number | null = null;
+  let last: number | null = began === null ? null : Date.parse(began);
   for (const call of calls) {
     if (last !== null) found.set(call.id, (Date.parse(call.at) - last) / 1000);
     const end = ended(call);
@@ -38,13 +41,13 @@ function Steps({
 }: Readonly<{ sessionId: string; turnId: string; piece: SchemaAnswerPiece; live: boolean; onRead: () => void }>) {
   const say = useSay();
   const read = useCallsOf(sessionId, turnId, live, `${piece.last}.${piece.running}`);
-  const all = read.data;
-  const there = Boolean(all);
+  const there = Boolean(read.data);
   useEffect(() => {
     if (there) onRead();
   }, [there, onRead]);
-  if (!all) return <Reading read={read} />;
-  const paused = pauses(all);
+  if (!read.data) return <Reading read={read} />;
+  const { calls: all, began } = read.data;
+  const paused = pauses(all, began);
   const mine = all.filter(({ id }) => id >= piece.first && id <= piece.last);
   return (
     <ul className="flex flex-col">

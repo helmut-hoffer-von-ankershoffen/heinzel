@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { showEnd, stayAtEnd, staysHere } from "./stayAtEnd";
+import { broughtIntoView, showEnd, stayAtEnd, staysHere } from "./stayAtEnd";
 
 let resized = () => {};
 /** The rows of the list the observer watches, beside the list itself. */
@@ -351,6 +351,88 @@ it("does not go along when they scroll in what they opened, but not to the end",
   scroll(made.list, 700);
   at.grown();
   expect([made.list.scrollTop, at.reads()]).toEqual([700, true]);
+});
+
+/** A line below the end that a press opens to more, and folds again; the page brings what it opens into view. */
+function looksAtTheLine({ list, view }: ReturnType<typeof withRows>, how: string) {
+  const line = document.createElement("button");
+  list.append(line);
+  const press = (type: string) => {
+    if (type === "keyboard") line.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    else line.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    line.dispatchEvent(new Event("click", { bubbles: true }));
+  };
+  press(how);
+  view.content += 200;
+  list.scrollTop = view.content - view.height;
+  broughtIntoView(list);
+  list.dispatchEvent(new Event("scroll"));
+  press(how);
+  view.content -= 200;
+  list.scrollTop = view.content - view.height; // folded: the browser moves the list back to its end
+  list.dispatchEvent(new Event("scroll"));
+}
+
+it.each(["a finger", "keyboard"])(
+  "leaves what they opened there when the line of now is opened and folded: %s",
+  (how) => {
+    for (const scrolledBefore of [false, true]) {
+      const made = withRows();
+      const at = stayAtEnd(made.list, made.end);
+      opens(made, 500);
+      if (scrolledBefore) {
+        made.view.content = 1010;
+        made.list.dispatchEvent(new Event("wheel"));
+        scroll(made.list, 480);
+      }
+      looksAtTheLine(made, how);
+      const stands = made.list.scrollTop;
+      expect([at.follows(), at.reads()]).toEqual([false, true]);
+      for (const content of [1300, 1500]) {
+        made.view.content = content; // two steps come
+        at.grown();
+        resized();
+        made.list.dispatchEvent(new Event("scroll"));
+      }
+      expect(made.list.scrollTop).toBe(stands);
+    }
+  },
+);
+
+it("does not take a list that got shorter for their way back to the end", () => {
+  const made = withRows();
+  const at = stayAtEnd(made.list, made.end);
+  opens(made, 500);
+  made.view.content = 1400;
+  resized();
+  made.list.dispatchEvent(new Event("wheel"));
+  scroll(made.list, 700);
+  made.view.content = 1100; // the browser moves it to 600, which is the end
+  made.list.dispatchEvent(new Event("scroll"));
+  expect([at.follows(), at.reads()]).toEqual([false, true]);
+});
+
+it("takes the scroll bar for a hand that moves the list", () => {
+  const made = withRows();
+  const at = stayAtEnd(made.list, made.end);
+  opens(made, 500);
+  made.view.content = 1200;
+  made.list.dispatchEvent(new Event("pointerdown"));
+  scroll(made.list, 700);
+  expect([at.follows(), at.reads()]).toEqual([true, false]);
+});
+
+it("still leaves one thing where it is when another one that was opened is folded", () => {
+  const made = withRows();
+  const at = stayAtEnd(made.list, made.end);
+  const step = document.createElement("div");
+  made.row.append(step);
+  opens(made, 500);
+  staysHere(step, true);
+  staysHere(step, false);
+  expect(at.reads()).toBe(true);
+  staysHere(made.row, false);
+  expect([at.follows(), at.reads()]).toEqual([true, false]);
 });
 
 it("does not go up again from a card that was brought into view, nor down for somebody who reads further up", () => {

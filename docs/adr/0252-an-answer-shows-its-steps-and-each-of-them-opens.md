@@ -63,7 +63,8 @@ Chosen option: **an answer is a row of pieces, words and groups of steps, made f
 6. A group opens to the rows "Look inside" draws under Done, and a row opens to what went in and what came back, by
    `done-calls` and `done-work` alone. `turn` asks for the calls of one answer. `all` gives a text uncut, up to a million
    letters. A call that still runs says that nothing is back yet, and so does one that is over before hz has kept what
-   came back; the row asks on until it is there. A command shows what it printed so far.
+   came back; the row asks on until it is there. A command shows what it printed so far. Its box stands at the newest line,
+   also once it is over, until the person scrolls up in it, and its lower edge stays in view for whoever saw it.
 7. **A step stands as what it started does**, not as its call came back. A call of `run` comes back also when its only
    command failed or was stopped, and one that starts something beside the answer comes back at once. So sign, word, time
    and result are those of the commands and of the sub-Heinzel, read from their own records, also after the answer.
@@ -75,20 +76,23 @@ Chosen option: **an answer is a row of pieces, words and groups of steps, made f
    What hz writes into a result for the AI alone, such as how to go on, is left out.
 10. A text that came from outside is marked "This may hold words of strangers." and stands as plain text in a box.
     Nothing in it runs or links. The mark is kept with each call of a sub-Heinzel; where an older copy does not say it and
-    that one has no proper end, the sentence stands there in doubt.
+    that one did not come to a good end, the sentence stands there in doubt.
 
 **What a person sees**
 
 11. Under the pieces stands one line of now: the time, what it does, and how many tasks run beside the answer. That line
     opens the list of these with Stop. The line above the message box waits until the answer is there.
 12. Who opens a group or a step reads there: the talk no longer follows its end, as after scrolling up, until they go back
-    to the end or send a message. A question that comes meanwhile does not move it either: the chat says that it waits
+    to the end or send a message. A press on something in the talk, as on the line of now, and what it scrolls into view are
+   no way back. A question that comes meanwhile does not move it either: the chat says that it waits
     below.
-13. The words are in the language the person wrote last, German or English (ADR 0198). The rest of the app stays English.
-14. When the answer is there, the same groups stand folded above its last words, and one that was open stays open. They
+13. The answer of a sub-Heinzel that worked beside the answer reaches its Heinzel as it is, links and all. Its keys are taken
+    out where the person reads that line.
+14. The words are in the language the person wrote last, German or English (ADR 0198). The rest of the app stays English.
+15. When the answer is there, the same groups stand folded above its last words, and one that was open stays open. They
     also stand while a reloaded or second window still reads the answer that has come. Answers from before this record
     have one group, for the journal knows their steps but not where words stood.
-15. The setting `heinzel_steps` is on from the start. Off, no sentence is asked for or kept, and the line of now stands alone.
+16. The setting `heinzel_steps` is on from the start. Off, no sentence is asked for or kept, and the line of now stands alone.
 
 ### Consequences
 
