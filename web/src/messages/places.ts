@@ -12,7 +12,7 @@ export const places = {
   "places.checking": "Checking…",
   "places.otherWay": "Needs another way",
   "places.inClaude": "Connect in Claude",
-  "places.inClaudeName": "Connect {name} in Claude",
+  "places.inClaudeName": "Connect in Claude: {name}",
   "places.lookAgain": "I’ve connected it",
   "places.files": "Open System Settings",
   "places.filesThere": "Allow it in System Settings on {machine}.",

@@ -11,7 +11,7 @@ export function AccountLine({ account }: Readonly<{ account: ToolPlaces["account
   const line = change.isError ? change.error.message || t("places.failed") : asking ? t("places.asking") : says;
   if (!line && !could) return null;
   return (
-    <div data-account-line="" className="flex min-w-0 flex-col items-start gap-1.5 px-2 pb-1.5">
+    <div data-account-line="" className="flex min-w-0 flex-col items-start gap-1.5">
       {could > 0 && (
         <Button
           type="button"

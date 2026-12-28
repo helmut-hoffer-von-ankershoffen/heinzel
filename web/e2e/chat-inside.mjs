@@ -332,8 +332,8 @@ const connectorList = () => [
   connector("Notes", "Your notes, wherever you wrote them.", "expired", { why: "Your sign-in there has run out." }),
   connector("House", "Lights, heating and blinds at home.", "off", { source: "claude" }),
   connector("Slack", "Reads and writes in your channels.", "off", { source: "account", tools: 14 }),
-  connector("Mailbox", "Reads and writes your mail.", "in-claude", {
-    why: "Mailbox needs a new sign-in in Claude.",
+  connector("Receipts", "Keeps what you bought and when.", "in-claude", {
+    why: "Receipts needs a new sign-in in Claude.",
     link: "https://claude.ai/customize/connectors",
   }),
   connector("iMessage", "Reads your messages.", "ready", {
@@ -1052,7 +1052,7 @@ async function connectors(browser, options) {
   await picture("connectors-1");
   await sound("the page", PAGE);
   await group("Needs attention").getByRole("button", { name: "Open System Settings" }).waitFor();
-  await group("You could connect").getByRole("link", { name: "Connect Mailbox in Claude" }).waitFor();
+  await group("You could connect").getByRole("link", { name: "Connect in Claude: Receipts" }).waitFor();
   await page.getByRole("button", { name: "Use the one connected in your Claude account" }).click();
   await group("Active").getByText("Slack", { exact: true }).first().waitFor();
   await group("You could connect").getByRole("button", { name: "Connect alphaXiv" }).click();

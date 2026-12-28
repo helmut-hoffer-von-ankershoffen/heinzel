@@ -39,7 +39,7 @@ _PLAIN = (
     (re.compile(r"could not be reached"), "hz could not reach it."),
     (re.compile(r"did not answer|gave no answer|was lost"), "It did not answer in time."),
     (re.compile(r"could not be started|did not start"), "Its program did not start."),
-    (re.compile(r"stopped"), "Its program ended by itself."),
+    (re.compile(r"stopped|is not running"), "Its program ended by itself."),
     (re.compile(r"refused|answered"), "It refused what was asked."),
 )
 
@@ -61,7 +61,7 @@ def plain(problem: str, said: str = "") -> str:
     """
     if (own := _CLAUDE.search(problem)) is not None:
         return f"{problem[own.start() :].rstrip('.')}."
-    if re.search(r"stopped|did not start", problem) and (ended := _ended(said)):
+    if re.search(r"stopped|did not start|is not running", problem) and (ended := _ended(said)):
         return ended
     return next((words for pattern, words in _PLAIN if pattern.search(problem)), "Something went wrong there.")
 

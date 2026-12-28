@@ -128,7 +128,11 @@ export function ConnectorList({
         </div>
       ) : (
         <>
-          {!words && <AccountLine account={data?.account} />}
+          {!words && (
+            <div className="px-2 pb-1.5 empty:hidden">
+              <AccountLine account={data?.account} />
+            </div>
+          )}
           <ul>{rows(works)}</ul>
         </>
       )}

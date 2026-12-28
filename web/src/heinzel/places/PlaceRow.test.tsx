@@ -222,7 +222,7 @@ it("connects in Claude what only Claude may connect, and looks there again when 
   const link = "https://claude.ai/customize/connectors";
   place = { ...plain, name: "Slack", state: "in-claude", why: "Works through your Claude account.", link };
   const { calls } = shown();
-  const go = await screen.findByRole("link", { name: "Connect Slack in Claude" });
+  const go = await screen.findByRole("link", { name: "Connect in Claude: Slack" });
   expect(go).toHaveAttribute("href", link);
   expect(screen.getByText("Works through your Claude account.")).toBeInTheDocument();
   await expectAccessible(document.body);
