@@ -45,7 +45,7 @@ PLATFORMS = {
     "x86_64-manylinux_2_28": {"sys_platform": "linux", "platform_system": "Linux", "platform_machine": "x86_64"},
 }
 """The platforms hz runs on, as `uv pip install --python-platform` names them, with their marker values."""
-LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)([._-].*)?$", re.IGNORECASE)
+LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|(THIRD[_-]PARTY[_-])?NOTICES?|COPYRIGHT)([._-].*)?$", re.IGNORECASE)
 CLASSIFIER_SPDX = {
     "Apache Software License": "Apache-2.0",
     "BSD License": "BSD",

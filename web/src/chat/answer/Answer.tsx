@@ -1,6 +1,8 @@
 // An answer of a Heinzel in the chat: Markdown with its widgets, and lists that can be ticked off.
 import { Children, isValidElement, type ReactNode, useContext, useMemo } from "react";
 import type { Components } from "react-markdown";
+import { prefillDurableDraft } from "@/chat/durableDraft";
+import { Mend } from "@/components/diagram/Diagram";
 import { answerComponents, Prose, type ProseState } from "@/components/Prose";
 import { cn } from "@/lib/utils";
 import { AnswerPlace } from "./place";
@@ -76,11 +78,14 @@ export function Answer({
   state?: ProseState;
 }) {
   const place = useMemo(() => ({ sessionId, messageId }), [sessionId, messageId]);
+  const mend = useMemo(() => (words: string) => prefillDurableDraft(sessionId, words), [sessionId]);
   return (
     <AnswerPlace.Provider value={place}>
-      <Prose state={state} drawn={DRAWN} className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
-        {text}
-      </Prose>
+      <Mend.Provider value={state === "whole" ? mend : null}>
+        <Prose state={state} drawn={DRAWN} className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
+          {text}
+        </Prose>
+      </Mend.Provider>
     </AnswerPlace.Provider>
   );
 }
