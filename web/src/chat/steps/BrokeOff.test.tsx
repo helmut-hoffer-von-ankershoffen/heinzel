@@ -27,9 +27,17 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** A conversation whose newest message was begun and never answered; `running`: another window works on it right now. */
-function server({ running = false } = {}) {
-  const question = { id: "cli-1", seq: 1, role: "user", origin: "cli", text: "When does the train go?", at, did };
+/** A conversation whose newest message was begun and never answered; `running`: another window works on it right now. `broke`: its own words name what was done. */
+function server({ running = false, broke = true } = {}) {
+  const question = {
+    id: "cli-1",
+    seq: 1,
+    role: "user",
+    origin: "cli",
+    text: "When does the train go?",
+    at,
+    ...(broke && { did }),
+  };
   const reply = { id: "a-1", seq: 2, role: "assistant", origin: "cli", text: "The train goes at nine.", at };
   let over = false;
   mockApi({
@@ -103,7 +111,7 @@ it("keeps words and groups between the question and the reason, and they open", 
 });
 
 it("leaves them where they are while the answer that has come is still being read", async () => {
-  const routes = server({ running: true });
+  const hz = server({ running: true, broke: false });
   renderAt(`/doctor?chat=${helmi}`);
   const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
   await panel.findByRole("button", { name: "2 pages read" });
@@ -111,7 +119,7 @@ it("leaves them where they are while the answer that has come is still being rea
   const gone: boolean[] = [];
   const looks = new MutationObserver(() => gone.push(document.querySelector("[data-did]") === null));
   looks.observe(document.body, { childList: true, subtree: true });
-  routes.ends();
+  hz.ends();
   expect(await panel.findByText("The train goes at nine.", {}, { timeout: 5000 })).toBeInTheDocument();
   looks.disconnect();
   expect(gone).not.toContain(true);
