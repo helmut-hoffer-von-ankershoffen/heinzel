@@ -58,6 +58,8 @@ ASKS: Final = "Question:"
 """How the last line of a report begins that asks the agent."""
 CHANGES: Final = frozenset({"job_change", "role_change", "wake_me", "heinzel_propose", "heinzel_change"})
 """What it may suggest; each stands on a card, for the words of the task are a stranger's."""
+AT_A_PLACE: Final = "hz:place-change"
+"""How the record names the tool with which it prepares a change at a connected place."""
 SUGGESTED: Final = "Suggested a change to its person"
 NOT_SUGGESTED: Final = "Wanted to suggest a change, and hz refused it"
 """How the agent reads of such a step, as it ended."""
@@ -284,7 +286,7 @@ def step_words(name: str) -> str:
         return "Looked who is there"
     if name in _names(DECLINE):
         return "Said that it does not do this"
-    if any(name in _names(each) for each in CHANGES):
+    if any(name in _names(each) for each in CHANGES) or name == AT_A_PLACE:
         return SUGGESTED
     return "Looked something up"
 
@@ -300,10 +302,11 @@ def said_to(  # noqa: PLR0913, PLR0917 - the task, and what hz knows about it
     talk: "Sequence[Mapping[str, Any]]",
     now: "datetime",
     decided: str = "",
+    ended: "Sequence[str]" = (),
 ) -> str:
     """The task in hz's words, and behind it the agent's as data; `who`: the Heinzel's name and what it is for.
 
-    `decided`: what the person has said to the changes it suggested earlier.
+    `decided`: what the person has said to the changes it suggested earlier. `ended`: how some ended without being made.
     """
     name, role = who
     rows: list[JsonValue] = [{"task_of_the_agent": dict(task)}, *(cast("JsonValue", dict(each)) for each in talk)]
@@ -319,6 +322,7 @@ def said_to(  # noqa: PLR0913, PLR0917 - the task, and what hz knows about it
             ),
             framed_json(rows, "task-of-an-outside-agent"),
             *([f"hz says: your person {decided} that you suggested earlier in this task."] if decided else []),
+            *(f"hz says: {each}." for each in ended),
             f"Write your report in {language}.",
         ]
     )

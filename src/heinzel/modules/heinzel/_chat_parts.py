@@ -98,6 +98,14 @@ def _looks(it: "HeinzelDeletion", chat: str) -> None:
             (it.kernel.settings.state_dir / "own-looks" / name).unlink(missing_ok=True)
 
 
+def _usage(it: "HeinzelDeletion", chat: str) -> None:
+    """Its numbers stay, so that the month's sum stays true. Of its sub-Heinzels as well: they count under its chat."""
+    if it.kernel is not None:
+        from heinzel.services.ai._usage_gone import forget_usage  # noqa: PLC0415 - loads only when a chat goes
+
+        forget_usage(it.kernel.settings.state_dir, chat)
+
+
 PARTS: Final[tuple[Part, ...]] = (
     Part("its commands and what they printed", _commands),
     Part("its sub-Heinzels", _helpers),
@@ -108,6 +116,7 @@ PARTS: Final[tuple[Part, ...]] = (
     Part("what it was waiting for", _looks),
     Part("what its widgets show", _values),
     Part("its page and its diary", _notes),
+    Part("its name beside what it used", _usage),
 )
 """All of it but the record itself, which goes after them: while it is there, hz knows that something is left."""
 

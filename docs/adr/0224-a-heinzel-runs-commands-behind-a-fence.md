@@ -90,9 +90,10 @@ together until 0195 names it.
     the press that gives such a folder, and beside it in the list of given folders. The person's folder stays as it is.
     Every copy closes as soon as they take that folder back. While commands are off none of this is there, also not in
     an answer that is at work.
-    - A command that begins in the copy sees that copy, what its Heinzel's commands printed, and nothing else: no
-      network, no `Files`, no notes. So it runs there also after a stranger's words, unlike in a folder of the person,
-      but only in a turn that somebody watches. What it prints is marked as that turn is.
+    - A command that begins in the copy sees that copy, what its Heinzel's commands printed, its own copy of the
+      skills (point 9), and nothing else: no network, no `Files`, no notes. So it runs there also after a stranger's
+      words, unlike in a folder of the person, but only in a turn that somebody watches. What it prints is marked as
+      that turn is.
     - It reads whatever is called `.git` and never writes it. Else a git that hz starts, or the person at the top of the
       copy, would run what a command wrote into its settings. hz commits (`code_commit`), with no hook and nobody's
       settings, and only while no command runs in there. `code_change` replaces words that stand in a file exactly once.

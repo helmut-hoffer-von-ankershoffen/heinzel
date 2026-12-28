@@ -108,8 +108,12 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     if (now === 0) return;
     if (now === height && list.clientWidth === width) return loaded();
     if (!atEnd) {
-      // A taller list may show the end by itself, as when the bar above it goes: they still read further up.
+      // A taller list may show the end by itself, as when the bar above it goes: they still read further up. Only one
+      // with less below them than there was is moved down there by the browser, as when a phone is turned upright. That
+      // is read from the position: the scroll that tells of it may come first, or be passed over as `turned`.
+      const moved = Math.abs(list.scrollTop - (bottom - judged)) > 1;
       shown();
+      if (moved) return;
       atEnd = false;
       follows = false;
       return;

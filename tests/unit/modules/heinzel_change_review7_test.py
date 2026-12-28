@@ -20,7 +20,7 @@ from tests.unit.modules.heinzel_change_review_test import after_reading
 from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401
 from tests.unit.modules.heinzel_other_test import LURE, TWO, two  # noqa: F401
 
-pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits", "without_claude_code")]
 
 HOURLY = JobWhen(every_minutes=60)
 

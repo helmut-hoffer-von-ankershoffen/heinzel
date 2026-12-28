@@ -152,4 +152,22 @@ describe("The durable Heinzel footer control", () => {
     expect(within(panel).getByRole("button", { name: "Try again — Refresh failed" })).toBeInTheDocument();
     expect(within(panel).queryByText(/personal Heinzels/)).not.toBeInTheDocument();
   });
+
+  it("opens the chat with exactly the Heinzel whose row is pressed, and closes the pane", async () => {
+    // Two of one name: the id decides.
+    const twins = sessions.slice(0, 2).map((session) => ({ ...session, name: "Morning check" }));
+    mockApi({ ...shell, "/api/heinzel/sessions": { sessions: twins } });
+    const { router } = renderAt("/doctor");
+    fireEvent.click(await screen.findByRole("button", { name: "2 Heinzelmännchen, off" }));
+    const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
+    const rows = await within(panel).findAllByRole("button", { name: /^Chat with Morning check, / });
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveAccessibleName("Chat with Morning check, Paused");
+    expect(rows[1]).toHaveClass("min-h-11", "w-full");
+    await expectPane(panel);
+    fireEvent.click(rows[1] as HTMLElement);
+    expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(twins[1]?.session_id);
+    expect(router.state.location.pathname).toBe("/doctor");
+    expect(screen.queryByRole("region", { name: "Heinzelmännchen" })).not.toBeInTheDocument();
+  });
 });

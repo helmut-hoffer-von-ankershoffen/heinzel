@@ -114,6 +114,15 @@ def berlin_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture
+def without_claude_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """This computer has no Claude Code, as on the CI's machines: a run in the background would ask the installed one.
+
+    It is not what these tests are about, and one that hangs held each run for ten seconds, past the end of its test.
+    """
+    monkeypatch.setenv("HZ_SYSTEM_RUNNER__CLAUDE_EXECUTABLE", str(tmp_path / "no-claude"))
+
+
+@pytest.fixture
 def no_disk_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     """For tests of what the session store says, not of what survives a power cut: no write waits for the disk.
 
