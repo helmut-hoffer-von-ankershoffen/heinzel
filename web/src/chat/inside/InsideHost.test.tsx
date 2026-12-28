@@ -2,9 +2,12 @@
 // focused stays when it changes places.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, Link, Outlet, RouterProvider } from "react-router";
+import { createMemoryRouter, Link, Outlet, RouterProvider, useLocation } from "react-router";
 import { beforeEach, expect, it } from "vitest";
+import { useSetAiAccess, useSetHeinzelLevel, useSetSetting } from "@/api/queries";
 import { Providers, queryClient } from "@/app/providers";
+import { useChatModel } from "@/chat/model/useChatModel";
+import { reloadHeld } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { snapshot } from "@/test/heinzelPage";
 import { heinzelJobs, view } from "@/test/jobs";
@@ -34,15 +37,33 @@ function Chat({ of }: { of: string }) {
       </button>
       <Link to={openPath(of, "alerts")}>Take it back</Link>
       <Link to="?settings=ai">Settings</Link>
+      <AnotherAi of={of} />
       <SmallInside of={inside} sessionId={of} name={of === helmi ? "Helmi" : "Fritz"} />
     </section>
   );
 }
 
+/** The four ways to another AI, as Settings, Customize and the chat's own menu take them. */
+function AnotherAi({ of }: { of: string }) {
+  const [own, every] = [useSetHeinzelLevel(of), useSetAiAccess()];
+  const [setting, here] = [useSetSetting(), useChatModel(of, [], false)];
+  const ways = {
+    "Its own AI": () => own.mutate({ provider: "acme", expectedRevision: 1 }),
+    "The AI of all": () => every.mutate("acme"),
+    "The model of all": () => setting.mutate({ key: "ai.access.plugin_model", value: "acme-1" }),
+    "The model of this chat": () => here.choose({ model: "acme-1" }),
+  };
+  return Object.entries(ways).map(([name, change]) => (
+    <button key={name} type="button" onClick={change}>
+      {name}
+    </button>
+  ));
+}
+
 /** The shell in small: the page, the chat that the address names, and the one view. */
 function App({ chat, beside = true, pageSeen = true }: { chat: boolean; beside?: boolean; pageSeen?: boolean }) {
   const large = useSlot("page")?.sessionId ?? null;
-  const of = new URLSearchParams(router.state.location.search).get("chat") ?? helmi;
+  const of = new URLSearchParams(useLocation().search).get("chat") ?? helmi;
   return (
     <ChatPlaceContext value={{ panel: "right", width: 360, large: pageSeen ? large : null }}>
       <Outlet />
@@ -55,7 +76,14 @@ function App({ chat, beside = true, pageSeen = true }: { chat: boolean; beside?:
 let router: ReturnType<typeof createMemoryRouter>;
 function show(
   at: string | { pathname: string; state: object },
-  { chat = true, beside = true, pageSeen = true, state = "awake", schedule = null as object | null } = {},
+  {
+    chat = true,
+    beside = true,
+    pageSeen = true,
+    state = "awake",
+    schedule = null as object | null,
+    routes = {} as object,
+  } = {},
 ) {
   mockApi({
     "/api/heinzel/session": (request: Request) => {
@@ -65,6 +93,7 @@ function show(
     "/api/heinzel/sessions": { sessions: [] },
     "/api/heinzel/jobs": heinzelJobs({ jobs: [view()] }),
     "/api/heinzel/own-schedule": { session_id: helmi, entries: [], today: 0, a_day: 48 },
+    ...routes,
   });
   router = createMemoryRouter(
     [
@@ -358,4 +387,65 @@ it("says 'To the chat' on a phone", async () => {
   show(`/heinzel/${helmi}`, { chat: false, beside: false });
   expect(await press("To the chat")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Put it beside the chat" })).not.toBeInTheDocument();
+});
+
+const room = {
+  ...{ session_id: helmi, model: "acme-1", limit: 200_000, used: 30_000, measured: true, answering: false },
+  ...{ parts: [], waiting: [], waiting_more: 0, lengths: [], on_demand: 0, questions_left: 26, can_sum_up: false },
+  ...{ talk: 2055, talk_room: 13_700, counted: null, counted_at: null, sums_up_at: null, cached_until: null },
+  ...{ summed_up_at: null, summed_up: 0 },
+};
+it.each(["Its own AI", "The AI of all", "The model of all", "The model of this chat"])(
+  "says what the next question costs once somebody goes from a plan to a key: %s",
+  async (way) => {
+    let byKey = false;
+    const chosen = (answer: object) => () => {
+      byKey = true;
+      return answer;
+    };
+    const user = show("/doctor", {
+      routes: {
+        "/api/heinzel/chat-context": () => ({
+          ...room,
+          next_billing: byKey ? "api" : "plan",
+          next_usd: byKey ? 0.3 : null,
+          next_usd_cold: byKey ? 0.3 : null,
+        }),
+        "/api/heinzel/set-level": chosen({ session_id: helmi, profile_revision: 2, provider: "acme", level: null }),
+        "/api/ai/access/use": chosen({}),
+        "/api/system/config/set": chosen({}),
+        "/api/heinzel/set-chat-model": chosen({ models: [], chosen: true, next: null }),
+      },
+    });
+    await user.click(await press("Look inside"));
+    expect(await screen.findByText("Your subscription pays for it.")).toBeInTheDocument();
+    await user.click(await press(way));
+    expect(await screen.findByText(/The next question costs about 30 cents/)).toBeInTheDocument();
+    expect(screen.queryByText("Your subscription pays for it.")).not.toBeInTheDocument();
+  },
+);
+
+it("keeps a word in Crew while another tab is open, also one of another Heinzel, and lets go of it once it is gone", async () => {
+  const user = show(`/doctor?chat=${helmi}`, { routes: { "/api/heinzel/topics-of": { follows: [], writes: [] } } });
+  const tab = async (name: string) => user.click(await screen.findByRole("tab", { name }));
+  const field = () => screen.findByRole("textbox", { name: "Topic to follow" });
+  await user.click(await press("Look inside"));
+  await tab("Crew");
+  await user.type(await field(), "garden");
+  expect(reloadHeld(), "no update reloads the page now").toBe(true);
+  await user.click(await press("Close the look inside Helmi"));
+  await user.click(await press("Picture"));
+  expect(selected()).toBe("Customize");
+  expect(screen.queryByDisplayValue("garden")).not.toBeVisible();
+  await act(() => router.navigate(`/doctor?chat=${fritz}`));
+  await screen.findByRole("heading", { name: "Inside Fritz" });
+  await tab("Now");
+  await act(() => router.navigate(`/doctor?chat=${helmi}`));
+  await screen.findByRole("heading", { name: "Inside Helmi" });
+  await tab("Crew");
+  expect(await field()).toHaveValue("garden");
+  await user.clear(await field());
+  expect(reloadHeld()).toBe(false);
+  await tab("Done");
+  expect(screen.queryByRole("textbox", { name: "Topic to follow", hidden: true })).not.toBeInTheDocument();
 });

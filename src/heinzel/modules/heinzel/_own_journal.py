@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 _CHANGES: Final = frozenset({OWN_SAVED, OWN_DROPPED})
 NO_ENTRY: Final = "There is no such entry in its own schedule"
-THEIRS: Final = "Your person paused this, so it rests until they start it again on your page, or ask you to"
+THEIRS: Final = "Your person paused this, so it rests until they start it again inside you, under Customize, or ask you"
 
 
 class OwnJournal(JobJournal):
