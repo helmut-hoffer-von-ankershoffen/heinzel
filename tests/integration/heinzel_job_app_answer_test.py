@@ -24,7 +24,13 @@ RECORDED = Path(__file__).parents[2] / "web/src/test/heinzelJobsAnswer.json"
 PIP = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV"
 _WIDE = 120
 """Where Biome breaks a line (`lineWidth` in web/biome.json), so that a list and the comma after it still fit."""
-FIXED = {"zone": "Europe/Berlin", "home": "/Users/ada", "readable": ["calendar", "work-items"], "service": False}
+FIXED = {
+    "zone": "Europe/Berlin",
+    "home": "/Users/ada",
+    "readable": ["calendar", "work-items"],
+    "service": False,
+    "folders": False,
+}
 """What is another one on each machine."""
 CLOCK = {
     "name": "Tick",

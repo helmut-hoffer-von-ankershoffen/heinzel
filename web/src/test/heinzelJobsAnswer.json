@@ -158,6 +158,7 @@
   },
   "service": false,
   "readable": ["calendar", "work-items"],
+  "folders": false,
   "sources": [
     {
       "data": "work-items",
