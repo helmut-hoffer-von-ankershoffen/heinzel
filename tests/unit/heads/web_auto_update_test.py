@@ -1051,6 +1051,32 @@ def test_holds_name_pinned_and_source_plugins_but_not_those_that_follow_updates(
     ]
 
 
+def test_a_plugin_at_one_commit_of_a_repository_that_tags_no_release_is_nothing_to_update(make_kernel, tmp_path):
+    made, clock, _calls, kernel = updater(make_kernel, tmp_path)
+    repository = "https://github.com/org/plugins"
+    receipt = Receipt(CorePin("release", "heinzel", ref="v0.1.0", git="https://github.com/org/heinzel"), tmp_path)
+    receipt.plugin_pins = lambda: [
+        CorePin(
+            "commit",
+            f"heinzel-anthropic @ git+{repository}@{'a' * 40}#subdirectory=plugins/heinzel-anthropic",
+            ref="a" * 40,
+            name="heinzel-anthropic",
+            git=repository,
+            subdirectory="plugins/heinzel-anthropic",
+        ),
+        CorePin("commit", "heinzel-here", ref="b" * 40, name="heinzel-here", git="file:///work/here"),
+    ]
+    kernel.bind(Installation, receipt)
+    assert [(hold.name, hold.how) for hold in made.status().holds] == [
+        ("heinzel-anthropic", "commit"),
+        ("heinzel-here", "git"),
+    ]
+    assert made.status().by_hand == ["heinzel-anthropic", "heinzel-here"]  # before any look
+    advance(made, clock, 5 * 60)
+    assert made.status().plugins_checked is True
+    assert made.status().by_hand == ["heinzel-here"]
+
+
 def test_the_status_says_whether_hz_and_the_plugins_each_answered_at_the_last_look(make_kernel, tmp_path):
     made, clock, _calls, kernel = updater(make_kernel, tmp_path)
     assert made.status().checked_at is None

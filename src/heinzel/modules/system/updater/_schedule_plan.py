@@ -598,8 +598,10 @@ class PluginHold(BaseModel):
         "kept: you keep it as installed (`hz system keep`)."
     )
     version: str | None = Field(default=None, description="The version a pinned plugin is held to.")
-    how: Literal["git", "folder", "link"] | None = Field(
-        default=None, description="Where a source plugin comes from: a git repository, a folder or a URL."
+    how: Literal["commit", "git", "folder", "link"] | None = Field(
+        default=None,
+        description="Where a source plugin comes from: one commit of a repository on the network, another git "
+        "source, a folder or a URL.",
     )
 
 

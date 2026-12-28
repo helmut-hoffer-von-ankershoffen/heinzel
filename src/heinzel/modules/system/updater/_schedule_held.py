@@ -33,6 +33,7 @@ class SchedulePluginNews:
     _version: str
     _applying: IO[str] | None
     plan: Plan
+    _looked: tuple[datetime, bool, bool] | None
 
     def waiting_for(self) -> list[str]:
         """What holds off the countdown now."""
@@ -95,7 +96,8 @@ class SchedulePluginNews:
         try:
             pins = self._kernel.resolve(Installation).plugin_pins()
             engine = self._plugins()
-            return source_plugins(engine.original_pins(pins) if engine else pins, followed)
+            original = engine.original_pins(pins) if engine else pins
+            return source_plugins(original, followed, looked=bool(self._looked and self._looked[2]))
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return ["the plugins (the uv receipt can't be read)"]
 

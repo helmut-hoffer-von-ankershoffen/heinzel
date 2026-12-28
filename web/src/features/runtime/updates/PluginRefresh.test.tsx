@@ -63,5 +63,27 @@ it("says so when the update fails", async () => {
   const user = userEvent.setup();
   show();
   await user.click(await screen.findByRole("button", { name: "Update heinzel-acme" }));
-  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't update heinzel-acme: Fetching origin failed. Check the network.",
+  );
+});
+
+it("says a failed look quietly, with the reason, and looks again on request", async () => {
+  let down = true;
+  mockApi({
+    "/api/system/plugin/refresh": () =>
+      down
+        ? new Response(JSON.stringify({ error: "GitHub's request limit is used up." }), { status: 400 })
+        : { ...base, state: "ready", message: "ready" },
+  });
+  const user = userEvent.setup();
+  show();
+  expect(await screen.findByText("Couldn't look for a newer heinzel-acme.")).toBeInTheDocument();
+  expect(screen.getByText("GitHub's request limit is used up.")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Couldn't update/)).not.toBeInTheDocument();
+  down = false;
+  await user.click(screen.getByRole("button", { name: "Look again for heinzel-acme" }));
+  expect(await screen.findByRole("button", { name: "Update heinzel-acme" })).toBeInTheDocument();
+  expect(screen.queryByText("Couldn't look for a newer heinzel-acme.")).not.toBeInTheDocument();
 });

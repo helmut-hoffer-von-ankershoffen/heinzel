@@ -319,6 +319,28 @@ it("names each plugin from git or a folder and lets a person update it", async (
   expect(await screen.findByRole("button", { name: "Update heinzel-crm" })).toBeInTheDocument();
 });
 
+it("offers and looks for nothing for a plugin at one commit of a repository", async () => {
+  const { calls } = mockApi({
+    ...shell,
+    "/api/update-status": status,
+    "/api/system/config/show": config,
+    "/api/auto-update": {
+      phase: "idle",
+      development: null,
+      held: null,
+      by_hand: [],
+      holds: [{ name: "heinzel-crm", why: "source", how: "commit" }],
+    },
+  });
+  const user = userEvent.setup();
+  renderAt("/");
+  await user.click(await screen.findByRole("button", { name: "Heinzelmännchen 0.2.0 is available, warning" }));
+  expect(await screen.findByText("heinzel-crm from git stays at the commit you installed")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Update heinzel-crm" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Skipped by auto updates/)).not.toBeInTheDocument();
+  expect(calls.some((call) => call.url.includes("/api/system/plugin/refresh"))).toBe(false);
+});
+
 const plan = {
   enabled: true,
   reason: null,

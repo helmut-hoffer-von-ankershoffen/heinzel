@@ -138,9 +138,10 @@ const wherePhrase = (hold: PluginHold): string =>
 
 function holdText(hold: PluginHold): string {
   if (hold.why === "kept") return t("updates.keptPlugin", { name: hold.name });
-  return hold.why === "pinned"
-    ? t("updates.pinned", { name: hold.name, version: hold.version ?? "" })
-    : t("updates.bySource", { name: hold.name, where: wherePhrase(hold) });
+  if (hold.why === "pinned") return t("updates.pinned", { name: hold.name, version: hold.version ?? "" });
+  // One commit of a repository on the network: nothing to look for, so nothing for the person to do.
+  if (hold.how === "commit") return t("updates.atCommit", { name: hold.name });
+  return t("updates.bySource", { name: hold.name, where: wherePhrase(hold) });
 }
 
 /** The server's one line after an automatic update that worked: old news once anything newer is known. */
@@ -427,7 +428,7 @@ export function describe(input: Inputs): View {
       text: holdText(hold),
       keep: hold.why === "kept" ? hold.name : undefined,
       unpin: hold.why === "pinned" ? hold.name : undefined,
-      refresh: hold.why === "source" ? hold.name : undefined,
+      refresh: hold.why === "source" && hold.how !== "commit" ? hold.name : undefined,
     });
   // The headline of a failed check already says it for hz and the plugins: no second "couldn't check" line.
   const toldUnknown = kind === "unknown";
