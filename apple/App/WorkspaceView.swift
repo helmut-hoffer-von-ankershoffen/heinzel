@@ -106,6 +106,9 @@ struct WorkspaceView: WebRepresentable {
             context.coordinator, contentWorld: .page, name: "heinzelScreenshot"
         )
         configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelWidgetCards"
+        )
+        configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelWorkspaces"
         )
         #if os(iOS) && HEINZEL_APP_INTENTS
@@ -219,7 +222,8 @@ struct WorkspaceView: WebRepresentable {
                             && !!localStorage.getItem("hz.device");
                     } catch {}
                     const share = typeof request.share === "boolean" ? { share: request.share } : {};
-                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share });
+                    const widgets = Array.isArray(request.widgets) ? { widgets: request.widgets.map(String) } : {};
+                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share, ...widgets });
                 };
                 // `addFiles`: this app opens its file panel for the page.
                 Object.defineProperty(window, "heinzelDesktop", {

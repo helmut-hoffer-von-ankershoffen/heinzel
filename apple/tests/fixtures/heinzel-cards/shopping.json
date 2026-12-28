@@ -1,0 +1,548 @@
+{
+ "version": 1,
+ "generated_at": "2027-01-20T09:30:00Z",
+ "id": "art-00000021",
+ "title": "Shopping",
+ "maker": "Berry",
+ "chat": "hz-00000000000000000000000001",
+ "waiting": null,
+ "revision": "e9340637aefc15316a3d3e041679fa9d",
+ "private": false,
+ "as_of": "2027-01-20T09:26:00Z",
+ "fresh_until": "2027-01-20T11:30:00Z",
+ "look_again": "2027-01-20T10:00:00Z",
+ "language": "en",
+ "opens": "card",
+ "faces": {
+  "small": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Shopping",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "list",
+      "gap": 4,
+      "grow": true,
+      "rows": [
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-184a1aa0",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-15d8d966"
+           },
+           {
+            "is": "text",
+            "words": "Milk",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-7b61c85f"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-2a012b44",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-07030249"
+           },
+           {
+            "is": "text",
+            "words": "Bread",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-64900f04"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-ad4147fe",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-7c7172cb"
+           },
+           {
+            "is": "text",
+            "words": "Apples",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-870745df"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "medium": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Shopping",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "grid",
+      "columns": 2,
+      "gap": 4,
+      "parts": [
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-184a1aa0",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-9c64a4b3"
+           },
+           {
+            "is": "text",
+            "words": "Milk",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-51e37502"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-2a012b44",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-71bf5d04"
+           },
+           {
+            "is": "text",
+            "words": "Bread",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-50c1525e"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-ad4147fe",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-dcbfec52"
+           },
+           {
+            "is": "text",
+            "words": "Apples",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-18ee6d48"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "large": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Shopping",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "list",
+      "gap": 4,
+      "grow": true,
+      "rows": [
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-184a1aa0",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-16bbe99a"
+           },
+           {
+            "is": "text",
+            "words": "Milk",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-7ef37049"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-2a012b44",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-d8757d1f"
+           },
+           {
+            "is": "text",
+            "words": "Bread",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-2a4d0a6d"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-ad4147fe",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-b8d243f8"
+           },
+           {
+            "is": "text",
+            "words": "Apples",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-325cf828"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "extraLarge": {
+   "root": {
+    "is": "column",
+    "gap": 6,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Shopping",
+      "role": "note",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "list",
+      "gap": 4,
+      "grow": true,
+      "rows": [
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-184a1aa0",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-9147c39d"
+           },
+           {
+            "is": "text",
+            "words": "Milk",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-6f2a5e6c"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-2a012b44",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-c41d3241"
+           },
+           {
+            "is": "text",
+            "words": "Bread",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-34236cfd"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "is": "button",
+        "ground": "ground",
+        "key": "p-ad4147fe",
+        "parts": [
+         {
+          "is": "row",
+          "gap": 8,
+          "parts": [
+           {
+            "is": "icon",
+            "name": "circle",
+            "role": "body",
+            "color": "accent",
+            "key": "m-b118f697"
+           },
+           {
+            "is": "text",
+            "words": "Apples",
+            "role": "body",
+            "lines": 1,
+            "color": "ink",
+            "key": "m-f4dbd1d3"
+           },
+           {
+            "is": "space"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "circular": {
+   "root": {
+    "is": "column",
+    "gap": 0,
+    "align": "center",
+    "parts": [
+     {
+      "is": "number",
+      "value": 3,
+      "role": "title",
+      "say": "Shopping"
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "rectangular": {
+   "root": {
+    "is": "column",
+    "gap": 1,
+    "parts": [
+     {
+      "is": "text",
+      "words": "Shopping",
+      "role": "small",
+      "color": "quiet",
+      "weight": "medium",
+      "lines": 1
+     },
+     {
+      "is": "text",
+      "words": "Milk",
+      "role": "note",
+      "lines": 2
+     }
+    ]
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  },
+  "inline": {
+   "root": {
+    "is": "text",
+    "words": "Milk"
+   },
+   "ground": null,
+   "tint": null,
+   "opens": null
+  }
+ },
+ "later": [],
+ "workspace_id": "0000000000000000000000000000000000000000000000000000000000000000"
+}

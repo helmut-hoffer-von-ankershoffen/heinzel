@@ -42,8 +42,11 @@ export function number(host: HTMLElement, part: Element, rows: Rows | null): str
   const label = part.getAttribute("label") ?? part.getAttribute("title") ?? "";
   const unit = part.getAttribute("unit") ?? "";
   const typed = part.getAttribute("value") ?? (part.textContent ?? "").trim();
-  const value = rows ? oneOf(part, rows) : /^-?\d+(?:\.\d+)?$/.test(typed) ? Number(typed) : typed;
-  if (Array.isArray(value)) return say("noColumn", { name: value[0] ?? "" });
+  const read = rows ? oneOf(part, rows) : /^-?\d+(?:\.\d+)?$/.test(typed) ? Number(typed) : typed;
+  if (Array.isArray(read)) return say("noColumn", { name: read[0] ?? "" });
+  // How far it is from a goal: a page can't work that out itself without a script. 80.9 less 80 is 0.9 and no 0.9000000000000057.
+  const [from, less] = [numberOf(read), numberOf(part.getAttribute("minus") ?? "")];
+  const value = Number.isFinite(from) && Number.isFinite(less) ? Number((from - less).toFixed(6)) : read;
   if (label) host.append(make("span", { class: "hz-label" }, label));
   host.append(make("b", {}, words(value, unit)));
   const was = part.getAttribute("was");
@@ -171,7 +174,7 @@ export function choice(host: HTMLElement, part: Element, state: State): void {
   const options = (
     part.getAttribute("options") ?? [...part.querySelectorAll("option")].map((one) => one.textContent).join(",")
   )
-    .split(/[,|]/)
+    .split(/[,|]/, 50)
     .map((one) => one.trim())
     .filter(Boolean);
   const group = fresh("choice");

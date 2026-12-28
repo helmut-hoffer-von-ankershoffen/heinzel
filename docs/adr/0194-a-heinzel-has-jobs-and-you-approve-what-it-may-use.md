@@ -106,6 +106,10 @@ list is short, and the list is short enough to be read.
    is off, and several share one card. Agents get neither that card nor the reports: over MCP a Heinzel's chat says that
    there was a run and nothing of what it says. For the same reason `mail new` is no MCP tool: a person reads it at a
    terminal or in the app, and a Heinzel by its own tools under the yes on the card.
+   With the report hz keeps which mails, appointments, issues and documents the run was handed, a hundred at most: the
+   kind, the calendar or project, the id there, the subject and the time, and none of the text. So the Heinzel can find a
+   thing again when its person asks about it later. This list is as private as the report, for a subject is a stranger's
+   words. A run that failed keeps it too.
 10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
     after a crash. If hz is ended in the middle of a run, the service says so in the chat within a minute.
 11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While

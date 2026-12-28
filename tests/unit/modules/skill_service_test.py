@@ -55,6 +55,12 @@ def service(make_kernel, tmp_path):
     return make
 
 
+def test_a_core_skill_of_a_preview_feature_comes_with_the_feature(service, monkeypatch):
+    assert "make-a-native-widget" not in service().chat_allowed()
+    monkeypatch.setenv("HZ_FEATURES", "native_widgets")
+    assert "make-a-native-widget" in service().chat_allowed()
+
+
 def test_the_core_ships_explain_heinzel_and_the_chat_gets_the_core_skills(service):
     svc = service()
     listed = svc.listing()

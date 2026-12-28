@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_a_card",
     "heinzel.modules.heinzel._data_hour",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._native_open",
 ]
 
 import threading
@@ -36,6 +37,7 @@ from heinzel.modules.heinzel._data_journal import (
     turns_that_heard_a_stranger,
     turns_that_read,
 )
+from heinzel.modules.heinzel._native_open import strangers_from
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.spec._private_data import DataKind, DataRead, DataRights
 
@@ -212,6 +214,10 @@ class TurnDataRights:
         """Where the words from outside came from, as hz calls it."""
         with self._lock:
             return frozenset(self._strangers)
+
+    def strangers_from(self, of_a_plugin: Callable[[str], bool]) -> frozenset[str]:
+        """Where the words from outside in this turn came from: `web`, `plugin`, `server`…; `heard`: hz can't tell."""
+        return strangers_from(self._events(), self._turn, of_a_plugin)
 
     def has_read(self) -> bool:
         """Whether this turn read or heard private data, which holds words somebody else may have written."""

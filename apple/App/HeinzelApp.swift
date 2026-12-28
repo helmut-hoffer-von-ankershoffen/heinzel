@@ -302,6 +302,7 @@ struct HeinzelApp: App {
 
     init() {
         WorkspaceNotifications.shared.install()
+        HeinzelCardHost.install()
         PushNotifications.cloudSignIn = { origin in
             WorkspaceKeychain.signIn(address: origin.absoluteString, newerThan: nil).flatMap { Endpoint($0.link)?.token }
         }
@@ -2552,6 +2553,13 @@ struct ConnectionView: View {
                 return
             }
             #endif
+            if let card = HeinzelCardHost.destination(url) {
+                switch card {
+                case .address(let address): openURL(address)
+                case .route(let route): queueShortcut(route)
+                }
+                return
+            }
             if url == SoundscapeLink.artist {
                 openURL(SoundscapeLink.artist)
                 return

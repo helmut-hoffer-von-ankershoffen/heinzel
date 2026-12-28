@@ -10,11 +10,14 @@ import { t } from "@/i18n";
 import { MadeBy } from "./MadeCards";
 import { MadeGoesOn } from "./MadeGoesOn";
 import { MadePage } from "./MadePage";
+import { NativeLook } from "./NativeLook";
 import { type Made, useChangeMade, useMade } from "./queries";
 
 function InChat({ made }: { made: Made }) {
   const change = useChangeMade(made);
   const { artifact } = made;
+  const { shows } = artifact;
+  const drawn = shows.kind === "page" && (shows.html || shows.script);
   return (
     <section
       data-made={artifact.artifact_id}
@@ -25,9 +28,10 @@ function InChat({ made }: { made: Made }) {
         <h3 className="min-w-0 font-medium wrap-anywhere">{artifact.title}</h3>
         <MadeBy made={made} />
       </div>
-      <MadePage key={made.saved_at} made={made} whole />
+      {drawn && <MadePage key={made.saved_at} made={made} whole />}
+      {artifact.native && <NativeLook made={made} />}
       <MadeGoesOn made={made} />
-      {!artifact.places.includes("today") && (
+      {drawn && !artifact.places.includes("today") && (
         <PaneActions>
           <PaneAction
             icon={PanelsTopLeft}
@@ -51,7 +55,7 @@ export function MadeInTurn({ sessionId, turnId, newest }: { sessionId: string; t
   }, [client, newest, turnId]);
   const mine = (all ?? []).filter(
     ({ session_id, turns, artifact }) =>
-      session_id === sessionId && artifact.shows.kind === "page" && turns?.includes(turnId),
+      session_id === sessionId && (artifact.shows.kind === "page" || artifact.native) && turns?.includes(turnId),
   );
   return mine.map((made) =>
     made.shown_in === turnId && made.artifact.places.includes("chat") ? (

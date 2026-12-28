@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
+from heinzel.modules.heinzel._job_looked_models import LookedAt
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._model_names import TalkAsk
@@ -340,6 +341,11 @@ class JobRun(BaseModel):
         max_length=50,
         description="The mails that still want an answer, by hz's signs for them; the next run hears of them.",
     )
+    looked_at: list[LookedAt] | None = Field(
+        default=None,
+        description="What it was handed of your data, in its order; null when that is not known, and in lists of runs.",
+    )
+    looked_at_more: int = Field(default=0, ge=0, description="How many more things than `looked_at` names.")
     cost_usd: float | None = Field(
         default=None,
         description="What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",

@@ -39,6 +39,8 @@ FEATURES: dict[str, str] = {
     "`heinzel_hands`, and a project's hz.toml can't switch it.",
     "heinzel_things": "Files, photos and folders in the chat with a Heinzel (ADR 0214): add them beside your message "
     "and it answers about what is in them. Photos and PDFs need a Mac; a project's hz.toml can't switch it.",
+    "native_widgets": "Widgets your Heinzels make for the iPhone, the iPad and the Mac's desktop, drawn by one "
+    "widget of the app from what hz sends it (ADR 0249); a project's hz.toml can't switch it.",
     "work_sessions": "A Heinzel works in a folder you give it, inside a boundary hz proves first (ADR 0192); so far "
     "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }

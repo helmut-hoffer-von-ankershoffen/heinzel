@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_looked",
     "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reader",
@@ -48,6 +49,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
 from heinzel.modules.heinzel._job_limit import LEAST, answer_day, limit_of, open_day_ask, set_limit
 from heinzel.modules.heinzel._job_limit import go_on as let_go_on
+from heinzel.modules.heinzel._job_looked import without_things
 from heinzel.modules.heinzel._job_models import (
     MAX_TASK,
     Access,
@@ -169,7 +171,7 @@ def _view(
         state="paused" if job.paused else "on",
         paused_until=job.until if job.paused else None,
         next_run=next_time(job.job.when, before) if runs else None,
-        last_run=next(iter(journal.runs(session, job.job.job_id)), None),
+        last_run=next(map(without_things, journal.runs(session, job.job.job_id)), None),
     )
 
 
@@ -507,7 +509,7 @@ def _register_runs(module: Module) -> None:
         limit: Annotated[int, Field(ge=1, le=50, description="How many, newest first.")] = 10,
     ) -> list[JobRun]:
         """List the latest runs of a job with their reports."""
-        return JobJournal(service).runs(session_id, job_id, limit)
+        return [without_things(run) for run in JobJournal(service).runs(session_id, job_id, limit)]
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_run"))
     def job_run(

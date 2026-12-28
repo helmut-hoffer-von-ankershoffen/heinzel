@@ -951,6 +951,10 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `crew-net`: Show who of your Heinzels talks with whom,...
 * `crew-talk`: Read what two Heinzels wrote to each...
 * `data-rights`: Show what this Heinzel may read of your...
+* `device-card`: Show one of these widgets as a device...
+* `device-cards`: List the widgets your Heinzels made for...
+* `device-picture`: Show a picture that one of these widgets has.
+* `device-preview`: Show how a widget looks on your iPhone,...
 * `discover`: (expert) Find candidates for each...
 * `done-calls`: List every call a Heinzel made of a tool,...
 * `done-files`: List the files a Heinzel made, changed and...
@@ -993,11 +997,13 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `pause-own-entry`: Pause one entry of a Heinzel&#x27;s own...
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
+* `press-device-card`: Press a button of one of these widgets: it...
 * `profile`: Save this Heinzel&#x27;s name or look against...
 * `propose-check-in`: Propose local five-minute check-ins; the...
 * `propose-scheduled-agent`: Save an inert agent execution proposal; it...
 * `prune`: (expert) Delete drafts and records older...
 * `publish-draft-workflow`: Publish only the exact standing draft...
+* `put-on-devices`: Put a widget on your iPhone, iPad and the...
 * `refresh-place`: Ask a place anew which tools it has.
 * `release-workflow`: Read the published workflow and durable...
 * `remove-artifact`: Take away something a Heinzel made for...
@@ -1038,6 +1044,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skills`: List the skills of your Heinzels: what...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
 * `stop-chat-turn`: Stop the answer that is being written;...
+* `stop-device-readings`: Stop what hz reads again by itself for a...
 * `stop-sum-up`: Stop the summary that is being written;...
 * `sum-up`: Sum up the older part of a chat now, so...
 * `sum-up-at`: Choose how long a chat may get before its...
@@ -1056,6 +1063,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `topics-of`: List the topics a Heinzel follows and...
 * `undo-change`: Take one change back; the old words, times...
 * `undo-dream`: Take back one thing a night did; the note...
+* `undo-offered`: Press the Undo button under an answer;...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 * `web-search-standing`: Show who searches the web for your...
 * `web-searches`: Show what this Heinzel looked up in the...
@@ -1701,6 +1709,81 @@ $ hz heinzel data-rights [OPTIONS] {session_id}
 **Arguments**:
 
 * `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel device-card`
+
+Show one of these widgets as a device draws it.
+
+**Usage**:
+
+```console
+$ hz heinzel device-card [OPTIONS]
+```
+
+**Options**:
+
+* `--card-id <str>`: The card, as the list names it.  [default: none]
+* `--place <int>`: In place of the id: the newest is 1.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel device-cards`
+
+List the widgets your Heinzels made for your iPhone, iPad and the Mac&#x27;s desktop.
+
+**Usage**:
+
+```console
+$ hz heinzel device-cards [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel device-picture`
+
+Show a picture that one of these widgets has.
+
+**Usage**:
+
+```console
+$ hz heinzel device-picture [OPTIONS] {picture_id}
+```
+
+**Arguments**:
+
+* `picture_id <str>`: The card, as the list names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel device-preview`
+
+Show how a widget looks on your iPhone, iPad and the Mac&#x27;s desktop.
+
+**Usage**:
+
+```console
+$ hz heinzel device-preview [OPTIONS] {session_id} {artifact_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `artifact_id <str>`: The artifact, as `artifacts` names it.  [required]
 
 **Options**:
 
@@ -2571,6 +2654,29 @@ $ hz heinzel playbooks [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel press-device-card`
+
+Press a button of one of these widgets: it counts on the widget itself, and does nothing else.
+
+**Usage**:
+
+```console
+$ hz heinzel press-device-card [OPTIONS] {card_id} {revision} {key} {press}
+```
+
+**Arguments**:
+
+* `card_id <str>`: The card, as the list names it.  [required]
+* `revision <str>`: The card as you saw it.  [required]
+* `key <str>`: The button.  [required]
+* `press <str>`: An id of this press; the same one counts once.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel profile`
 
 Save this Heinzel&#x27;s name or look against the exact profile revision you saw.
@@ -2674,6 +2780,29 @@ $ hz heinzel publish-draft-workflow [OPTIONS] {session_id} {request_id} {JSON} {
 * `request_id <str>`: [required]
 * `JSON <str>`: The complete exact terms displayed at human review. JSON, @FILE with it, or - for standard input.  [required]
 * `approval_proof <str>`: Private proof supplied only by the trusted in-process confirmation boundary.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel put-on-devices`
+
+Put a widget on your iPhone, iPad and the Mac&#x27;s desktop as you see it, or take it off them.
+
+**Usage**:
+
+```console
+$ hz heinzel put-on-devices [OPTIONS] {session_id} {artifact_id} {design} {on}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `artifact_id <str>`: The artifact, as `artifacts` names it.  [required]
+* `design <str>`: The design you saw in the preview.  [required]
+* `on <bool>`: Yes, onto your devices; or off them.  [required]
 
 **Options**:
 
@@ -3557,6 +3686,27 @@ $ hz heinzel stop-chat-turn [OPTIONS] {session_id} {request_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel stop-device-readings`
+
+Stop what hz reads again by itself for a widget on your devices; it stays there as it is.
+
+**Usage**:
+
+```console
+$ hz heinzel stop-device-readings [OPTIONS] {session_id} {artifact_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `artifact_id <str>`: The artifact, as `artifacts` names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel stop-sum-up`
 
 Stop the summary that is being written; the chat stays as it was.
@@ -3924,6 +4074,28 @@ $ hz heinzel undo-dream [OPTIONS] {session_id} {night} {number}
 * `session_id <str>`: [required]
 * `night <str>`: The night, as `dreams` names it.  [required]
 * `number <int>`: The change, as `dreams` numbers it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel undo-offered`
+
+Press the Undo button under an answer; refused when it says something else by now.
+
+**Usage**:
+
+```console
+$ hz heinzel undo-offered [OPTIONS] {session_id} {turn_id} {digest}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `turn_id <str>`: The answer the button is under.  [required]
+* `digest <str>`: As `changes` gave it with the button.  [required]
 
 **Options**:
 
