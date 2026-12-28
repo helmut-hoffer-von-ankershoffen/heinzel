@@ -20,6 +20,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from tests.unit.modules.heinzel_job_cases_test import Life
+from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -67,7 +68,8 @@ class Chats:
 
     def say(self, session: str, text: str, *steps: tuple[str, dict]) -> str:
         """One message and its answer."""
-        self.steps, self.heard, self.back, self.count = list(steps), [], [], self.count + 1
+        self.steps = [(tool, judged(tool, arguments)) for tool, arguments in steps]
+        self.heard, self.back, self.count = [], [], self.count + 1
         request = f"request-{self.count}"
         chat = UserChatService(
             self.crud,

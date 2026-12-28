@@ -11,7 +11,15 @@ import { comings, WhenItComes } from "./WhenItComes";
 const NONE = /^Nothing planned/;
 const reminder: OwnTime = {
   ...{ entry_id: "own-choir", line: "Reminds you of the plan, every Wednesday at 18:00", prompt: "Remind them." },
-  ...{ state: "on", next_at: "2026-03-04T17:00:00Z", done: 0, by_person: false, after_reading: false, standing: false },
+  ...{
+    state: "on",
+    next_at: "2026-03-04T17:00:00Z",
+    done: 0,
+    by_person: false,
+    after_reading: false,
+    standing: false,
+    runs_on: null,
+  },
 };
 const nightly: OwnTime = {
   ...{ ...reminder, entry_id: "own-hz-tidy", line: "Tidies its notes, every day at 03:10", standing: true },

@@ -32,6 +32,7 @@ from heinzel.modules.heinzel._own_models import OwnTime, OwnTimes
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, MessageRequest, SessionMessage
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from tests.unit.modules.heinzel_change_test import Person, helga  # noqa: F401
+from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.heinzel_other_test import HOURLY, Two
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -87,7 +88,11 @@ class Crew(Two):
 
             def __call__(self, tool: str, /, **arguments) -> str:
                 with helga.user.local("cli"):
-                    return tools.dispatch(tool, arguments)
+                    return tools.dispatch(tool, judged(tool, arguments))
+
+            def raw(self, tool: str, arguments: dict[str, Any]) -> str:
+                """The call as the model made it, with nothing filled in."""
+                return tools.dispatch(tool, arguments)
 
             def answers(self, text: str = "Done.") -> str:
                 with helga.user.local("cli"):

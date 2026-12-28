@@ -5,8 +5,8 @@ effort that is. Whoever wants another one names it, and then it stands with the 
 the two and never both.
 
 A choice belongs to the way to the AI it was made for, as in a talk: on another one the Heinzel's own counts, so that
-nothing carries a dear model from a plan over to a key that pays for each run. A model that is no longer offered stops
-no run: the nearest one of the same maker does it, and the report says so once.
+nothing carries a dear model from a plan over to a key that pays for each run. A choice names one version. Once that is
+gone, the next higher one does the job, and the report says so once (ADR 0256, `_model_versions`).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -14,32 +14,30 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._model_names",
+    "heinzel.modules.heinzel._model_versions",
     "heinzel.modules.heinzel._talk_model",
 ]
 
 import re
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from heinzel.kernel import Effort
 from heinzel.modules.heinzel._levels import EFFORT_ORDER
-from heinzel.modules.heinzel._model_names import EFFORT_TITLES, short, title_of
-from heinzel.modules.heinzel._talk_model import Wanted, why_not
+from heinzel.modules.heinzel._model_names import EFFORT_TITLES, RanOn, short, title_of
+from heinzel.modules.heinzel._model_versions import StandIn, stands_in, version_of
+from heinzel.modules.heinzel._talk_model import Wanted
+from heinzel.spec._ai_model_types import Level as Tier
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from heinzel.kernel.ai._ai_models import ModelOffer
-    from heinzel.modules.heinzel._model_names import RanOn
-    from heinzel.spec._ai_model_types import Level as Tier
 
-_FAMILIES: Final = ("haiku", "sonnet", "opus", "fable")
-"""Claude's families from the smallest to the strongest: where one is gone, its neighbour is the nearest."""
-_BY_ITSELF: Final = "opus"
-"""The strongest one hz puts in the place of another one: the one above it only a person chooses."""
 _WORDS: Final = re.compile(r"[a-z]{3,}")
+MAX_REASON: Final = 160
 
 
 class JobModel(BaseModel):
@@ -53,6 +51,12 @@ class JobModel(BaseModel):
     effort: Effort | None = Field(default=None, description="How hard it thinks; null: as the Heinzel usually does.")
     access: str | None = Field(default=None, max_length=200, description="The way to the AI it was chosen for.")
     title: str = Field(default="", max_length=200, description="What the model was called for a person then.")
+    tier: Tier | None = Field(
+        default=None, description="How its AI had marked it: what is higher when it is gone and nothing else tells."
+    )
+    why: str = Field(
+        default="", max_length=MAX_REASON, description="Why the Heinzel chose this, in its own few words; else empty."
+    )
 
     @model_validator(mode="after")
     def says_something(self) -> "JobModel":
@@ -65,6 +69,32 @@ class JobModel(BaseModel):
             msg = "Choose a model, an effort or both"
             raise ValueError(msg)
         return self
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        """The same choice, whatever the model was called then and whoever gave which reason."""
+        return isinstance(other, JobModel) and self._choice == other._choice
+
+    @override
+    def __hash__(self) -> int:
+        return hash(self._choice)
+
+    @property
+    def _choice(self) -> tuple[str | None, str | None, str | None]:
+        return self.model, self.effort, self.access
+
+
+class JobRunsOn(BaseModel):
+    """What the next run of a job goes on, by name."""
+
+    now: RanOn | None = Field(
+        default=None, description="The model and effort; none when none can start, see `problem`."
+    )
+    words: str = Field(description="That for a person, e.g. `Sonnet 5.6, medium`; it also says what isn't known.")
+    chosen: str = Field(default="", description="What somebody chose for this job, in words; empty: hz chooses by it.")
+    why: str = Field(default="", description="Why the Heinzel chose that, in its own words.")
+    instead: str = Field(default="", description="Why it runs on something else than before or than was chosen.")
+    problem: str | None = Field(default=None, description="Why hz can't say it now, in a sentence.")
 
 
 def one_of_both(fields: "dict[str, Any]") -> "dict[str, Any]":
@@ -88,11 +118,11 @@ def in_words(chosen: JobModel | None, language: str = "English") -> str:
 
 
 def nearest_effort(offer: "ModelOffer", effort: "Effort | None") -> "Effort | None":
-    """The effort this model takes that comes closest without being above it; its least where all are above."""
+    """The effort this model takes that comes closest, the lower one of two as close."""
     if effort is None or offer.thinking is None or not offer.efforts:
         return None
-    takes, most = [EFFORT_ORDER.index(each) for each in offer.efforts], EFFORT_ORDER.index(effort)
-    return EFFORT_ORDER[max((each for each in takes if each <= most), default=min(takes))]
+    at = EFFORT_ORDER.index(effort)
+    return min(offer.efforts, key=lambda each: (abs(EFFORT_ORDER.index(each) - at), EFFORT_ORDER.index(each)))
 
 
 def words_in(offer: "ModelOffer", offers: "Sequence[ModelOffer]") -> frozenset[str]:
@@ -102,27 +132,9 @@ def words_in(offer: "ModelOffer", offers: "Sequence[ModelOffer]") -> frozenset[s
     return frozenset(_WORDS.findall(f"{offer.id} {offer.label}".casefold())) - common
 
 
-def nearest(chosen: JobModel, offers: "Sequence[ModelOffer]", marked: "Mapping[Tier, str]") -> "ModelOffer | None":
-    """The chosen model, or the one of the same maker that comes closest; None where hz knows of none.
-
-    The same model under its new number first, then the family beside it, and else the middle one of its maker. What hz
-    puts in its place is never the dearest: Fable runs a job only where a person has chosen Fable. None then is what the
-    Heinzel begins with.
-    """
-    usable = [offer for offer in offers if not why_not(offer)]
-    if (exact := next((offer for offer in usable if offer.id == chosen.model), None)) is not None:
-        return exact
-    was = frozenset(_WORDS.findall(f"{chosen.model} {chosen.title}".casefold()))
-    above = frozenset(_FAMILIES[_FAMILIES.index(_BY_ITSELF) + 1 :])
-    # The dearest does a job only where a person chose that very family.
-    usable = [each for each in usable if not above & words_in(each, ()) or above & words_in(each, ()) & was]
-    if (same := next((offer for offer in usable if words_in(offer, offers) & was), None)) is not None:
-        return same
-    ranks = {offer.id: rank for offer in usable for rank, name in enumerate(_FAMILIES) if name in offer.id.casefold()}
-    at = next((rank for rank, name in enumerate(_FAMILIES) if name in was), None)
-    if at is not None and (known := [offer for offer in usable if offer.id in ranks]):
-        return min(known, key=lambda offer: (abs(ranks[offer.id] - at), ranks[offer.id]))
-    return next((offer for offer in usable if offer.id == marked.get("medium")), None)
+def nearest(chosen: JobModel, offers: "Sequence[ModelOffer]", marked: "Mapping[Tier, str]") -> StandIn | None:
+    """The version that was chosen, or what stands in for it (`stands_in`); None where hz knows of nothing."""
+    return stands_in(chosen.model or "", chosen.tier, offers, marked.get("medium"))
 
 
 def as_chosen(stored: object) -> JobModel | None:
@@ -133,14 +145,22 @@ def as_chosen(stored: object) -> JobModel | None:
         return None
 
 
+def held_to(chosen: JobModel | None, access: str) -> tuple[str | None, str]:
+    """The model a job is held to on the way `access`, and its name; None where nobody chose one there."""
+    if chosen is None or chosen.model is None or chosen.access not in {None, access}:
+        return None, ""
+    return chosen.model, short(chosen.title or title_of(chosen.model))
+
+
 def for_run(chosen: JobModel, access: str, offers: "Sequence[ModelOffer]", marked: "Mapping[Tier, str]") -> Wanted:
     """What a run takes of the choice on the way `access`; nothing of one that was made for another way."""
     if chosen.access not in {None, access}:
         return Wanted()
     if chosen.model is None:
         return Wanted(None, chosen.effort, access)
-    if (offer := nearest(chosen, offers, marked)) is None:
+    if (found := nearest(chosen, offers, marked)) is None:
         return Wanted()
+    offer = found.offer
     return Wanted(offer.id, nearest_effort(offer, chosen.effort), access)
 
 
@@ -161,20 +181,63 @@ def on_this_way(
     return (own, True) if wanted.effort is None else (Wanted(own.model, wanted.effort, access), False)
 
 
-def instead(chosen: JobModel | None, access: str | None, got: "RanOn | None") -> str:
-    """Why a run goes on something else than what was chosen, in one sentence; empty when it does not."""
+def runs_words(got: RanOn) -> str:
+    """“Sonnet 5.6, medium”."""
+    return f"{got.title}, {got.effort_title.lower()}" if got.effort_title else got.title
+
+
+def same_version(chosen: str, got: str) -> bool:
+    """Whether it is the version that was chosen; a name without a number means the newest of its family."""
+    was, now = version_of(chosen), version_of(got)
+    return chosen == got or (was.family == now.family and was.number in {now.number, ()})
+
+
+def instead(  # noqa: PLR0913 - the choice, what came of it, and how that is said
+    chosen: JobModel | None,
+    access: str | None,
+    got: RanOn | None,
+    *,
+    dearer: bool = False,
+    lower: bool = False,
+    language: str = "",
+) -> str:
+    """Why a run goes on something else than what was chosen, in a sentence or two; empty when it does not.
+
+    `dearer`: whether that costs clearly more; `lower`: whether it is a lower one, for nothing higher is there.
+    """
     if chosen is None or got is None:
         return ""
-    runs = f"{got.title}, {got.effort_title.lower()}" if got.effort_title else got.title
+    german, runs = language == "German", runs_words(got)
     if chosen.access is not None and chosen.access != access:
+        what = _sentence(in_words(chosen, language or "English"))
         return (
-            f"{_sentence(in_words(chosen))} was chosen for another AI than this Heinzel has now, so it runs on {runs}."
+            f"{what} wurde für eine andere KI gewählt, als dieser Heinzel jetzt hat. Darum läuft dieser Job mit {runs}."
+            if german
+            else f"{what} was chosen for another AI than this Heinzel has now, so it runs on {runs}."
         )
-    if chosen.model is not None and chosen.model != got.model:
-        title = chosen.title or title_of(chosen.model)
-        return f"{short(title)} is not offered any more, so it runs on {runs}."
+    if chosen.model is not None and not same_version(chosen.model, got.model):
+        title = short(chosen.title or title_of(chosen.model))
+        return " ".join(
+            filter(
+                None,
+                [
+                    f"{title} gibt es nicht mehr, darum läuft dieser Job jetzt mit {runs}."
+                    if german
+                    else f"{title} is not offered any more, so it runs on {runs}.",
+                    ("Etwas Höheres gibt es hier nicht." if german else "There is nothing higher here.")
+                    if lower
+                    else "",
+                    ("Das kostet deutlich mehr." if german else "That costs clearly more.") if dearer else "",
+                ],
+            )
+        )
     if chosen.effort is not None and chosen.effort != got.effort:
-        return f"{got.title} does not think at “{EFFORT_TITLES[chosen.effort]}”, so it runs on {runs}."
+        effort = EFFORT_TITLES[chosen.effort]
+        return (
+            f"{got.title} kennt den Aufwand „{effort}“ nicht, darum läuft dieser Job mit {runs}."
+            if german
+            else f"{got.title} does not think at “{effort}”, so it runs on {runs}."
+        )
     return ""
 
 
@@ -183,14 +246,19 @@ def _sentence(words: str) -> str:
 
 
 __all__ = [
+    "MAX_REASON",
     "JobModel",
+    "JobRunsOn",
     "as_chosen",
     "for_run",
+    "held_to",
     "in_words",
     "instead",
     "nearest",
     "nearest_effort",
     "on_this_way",
     "one_of_both",
+    "runs_words",
+    "same_version",
     "words_in",
 ]

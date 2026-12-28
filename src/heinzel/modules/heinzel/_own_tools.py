@@ -10,6 +10,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._answer_said",
+    "heinzel.modules.heinzel._crew_schemas",
+    "heinzel.modules.heinzel._job_judged",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_end",
@@ -34,6 +36,8 @@ from pydantic import BeforeValidator, ConfigDict, Field
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
+from heinzel.modules.heinzel._crew_schemas import FIELDS
+from heinzel.modules.heinzel._job_judged import Judged, judged_words
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
 from heinzel.modules.heinzel._job_times import changed, next_time
 from heinzel.modules.heinzel._one_day import ONE_DAY, SaidDay, refuse_a_pause_for_one_day
@@ -65,6 +69,7 @@ from heinzel.spec._model import BaseModel
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
+    from heinzel.modules.heinzel._job_model import JobModel
     from heinzel.modules.heinzel._own_records import OwnFacts
 
 NAME: Final = "wake_me"
@@ -255,7 +260,7 @@ def moment(said: str, now: datetime, *, end: bool = False) -> datetime:
     return named
 
 
-def _schema() -> "dict[str, JsonValue]":
+def _schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
     def text(said: str, **more: "JsonValue") -> "JsonValue":
         return {"type": "string", **more, "description": said}
 
@@ -344,6 +349,7 @@ def _schema() -> "dict[str, JsonValue]":
         ),
         "paused_until": text("With pause: when it goes on by itself, if they said so."),
         "why": text("With pause, drop or change: why, in a few words your person reads."),
+        **runs,
     }
     schema: JsonValue = {
         "type": "object",
@@ -351,7 +357,8 @@ def _schema() -> "dict[str, JsonValue]":
         "additionalProperties": False,
         "required": ["do"],
     }
-    return {"name": NAME, "description": _DESCRIPTION, "schema": schema}
+    judged = f" An add always says {', '.join(runs)}; a change only to wake on another one, then all of them."
+    return {"name": NAME, "description": f"{_DESCRIPTION}{judged if runs else ''}", "schema": schema}
 
 
 def _again(when: OwnWhen, now: datetime) -> bool:
@@ -389,7 +396,9 @@ class OwnTools:
         """
         self._crud, self._session, self._kernel, self._of = crud, session, kernel, of
         self._turn, self._heard, self._theirs, self._read = turn, heard, theirs, read
-        self._words = words
+        self._words, self._judged = words, Judged(kernel, words)
+        self._runs_on: JobModel | None = None
+        """What the entry of this call wakes on."""
         self._asked = dict[str, float]()
         """What the model was asked about in this turn, and when: a second call after it has read that is meant."""
         self._dropped: str = ""
@@ -415,7 +424,7 @@ class OwnTools:
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees it."""
-        return [_schema()] if self._offered() else []
+        return [_schema(self._judged.fields(self._session))] if self._offered() else []
 
     def knows(self, name: str) -> bool:
         """Whether it is this tool."""
@@ -427,7 +436,11 @@ class OwnTools:
         Raises:
             HeinzelError: If it can't be done; the text is for the model.
         """
-        said = Wake.model_validate(dict(arguments))
+        rest = dict(arguments)
+        self._runs_on = None
+        if rest.get("do") == "add" or (rest.get("do") == "change" and FIELDS & set(rest)):
+            self._runs_on = self._judged.take(rest, self._session)
+        said = Wake.model_validate({name: value for name, value in rest.items() if name not in FIELDS})
         if said.do == "list":
             return self._listed()
         if said.do == "add":
@@ -472,6 +485,11 @@ class OwnTools:
     def _asks(self) -> bool:
         """Whether a new entry or other words and times wait for its person: they may be somebody else's wish."""
         return self._heard() and not self._theirs()
+
+    @property
+    def _dear(self) -> bool:
+        """Whether it would wake on what only its person chooses, which takes their press."""
+        return self._judged.is_dear(self._runs_on, self._session)
 
     def _facts(self) -> "OwnFacts":
         return self._journal.facts(self._session)
@@ -521,6 +539,7 @@ class OwnTools:
             tell=said.tell or "needs-you",
             where=said.where,
             skill=said.skill or None,
+            runs_on=self._runs_on,
             ends_when=self._named_end(said) if when.once is None else None,
             after_reading=self._heard(),
             alone=self._alone,
@@ -542,7 +561,7 @@ class OwnTools:
                 return f"You have this already: {self._line(each, now)}."
         self._refuse_never(entry, now)
         self._refuse_unknown(when)
-        if self._asks:
+        if self._asks or self._dear:
             return self._card(entry, None, now)
         return self._kept(self._journal.save_entry(self._session, entry, self._author(said)))
 
@@ -573,7 +592,7 @@ class OwnTools:
             self._ask_if_all_ends(each, when, said, now)
             self._refuse_never(each.entry.model_copy(update={"when": when}), now)
             self._refuse_unknown(when)
-        if said.do == "change" and self._asks:
+        if said.do == "change" and (self._asks or self._dear):
             return self._card(change(each.entry), each.entry, now)
         entry = self._journal.change_entry(
             self._session, each.entry.entry_id, change, self._author(said), watched=not self._alone
@@ -591,6 +610,8 @@ class OwnTools:
             said.where if self._watched else None
         )  # only its person says where: a run could make it quieter
         fields: dict[str, Any] = {name: value for name, value in named.items() if value is not None}
+        if self._runs_on is not None:
+            fields["runs_on"] = self._runs_on
         if said.skill is not None:
             fields["skill"] = said.skill or None
         if said.ends_when is not None and self._watched:
@@ -636,8 +657,9 @@ class OwnTools:
         """Let its person decide: what this turn heard may be behind it."""
         asked = ask_for_wake(self._crud, self._session, entry, was)
         line = self._line(Kept.new(asked.model_copy(update={"pause": None}), now), now)
+        why = f"you read {self._read()}" if self._asks else "only your person chooses that model"
         return (
-            f"Not kept yet: you read {self._read()}, so it stands on a card right below your answer and waits for your "
+            f"Not kept yet: {why}, so it stands on a card right below your answer and waits for your "
             f"person: {line}. {one_press('I would wake at these times')} To put it right, call this again with the "
             f"same what; the new card takes the place of this one. {what_is_off(self._kernel, asked.tell, asked.where)}"
         ).rstrip()
@@ -704,6 +726,7 @@ class OwnTools:
         elif comes is not None:
             said.append(f"It comes next {moment_of(comes, now)}{self._then(entry.when, comes, now)}.")
         said.append(_TELLS[entry.tell])
+        said += filter(None, [judged_words(self._runs_on)])
         if self._watched and (off := what_is_off(self._kernel, entry.tell, entry.where)):
             said.append(off)
         if self._watched:
@@ -730,7 +753,7 @@ class OwnTools:
     def _listed(self) -> str:
         from heinzel.modules.heinzel._own_view import own_times  # noqa: PLC0415 - only a list needs it
 
-        times = own_times(self._crud, self._session)
+        times = own_times(self._crud, self._session, kernel=self._kernel)
         lines = list[str]()
         for each in times.entries:
             if each.after_reading and not self._hears_all:
@@ -740,7 +763,8 @@ class OwnTools:
                 self._repeats()
             comes = f" Next {moment_of(each.next_at, datetime.now(UTC))}." if each.next_at is not None else ""
             prompt = f" Your words: {each.prompt}" if each.prompt else " hz set this for every Heinzel."
-            lines.append(f"- {each.entry_id}: {each.line}.{comes}{prompt}")
+            on = f" It wakes on {each.runs_on.words}." if each.runs_on is not None else ""
+            lines.append(f"- {each.entry_id}: {each.line}.{comes}{on}{prompt}")
         for ask in open_own_asks(self._crud, self._session):
             if (wake := ask.wake) is not None:
                 if self._hears_all:

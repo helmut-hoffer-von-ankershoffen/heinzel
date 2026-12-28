@@ -79,6 +79,8 @@ export const heinzel = {
   "page.self.tells.never": "Without a notification, in the chat",
   "page.self.today": "Also show it on my Today page",
   "page.self.runsOn": "Runs on {model}",
+  "page.self.runsOn.chosen": "Chosen for it: {model}",
+  "page.self.runsOn.why": "Why this one: {why}",
   "page.self.rare": "Short name, and what it runs on",
   "page.self.name": "Short name",
   "page.self.start": "Switch it on",

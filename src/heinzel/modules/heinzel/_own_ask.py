@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._own_ask_models",
@@ -30,10 +31,11 @@ from pydantic import ValidationError
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import digest_of
+from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelAsk
 from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._own_ask_models import WakeAsk, WakeWords
-from heinzel.modules.heinzel._own_journal import OwnJournal, as_kept, seen_whole
+from heinzel.modules.heinzel._own_journal import OwnJournal, as_kept, model_beside, seen_whole, with_its_model
 from heinzel.modules.heinzel._own_models import OwnEntry
 from heinzel.modules.heinzel._own_records import OWN_DROPPED
 from heinzel.modules.heinzel._own_times import Kept, line_of
@@ -48,7 +50,7 @@ OWN_ASKED: Final = "own.asked"
 """The Heinzel asks for an entry; the newest question about one entry counts, by its key."""
 MOST: Final = 5
 """How many of these questions wait at once."""
-_WORDS: Final = ("what", "prompt", "when", "tell", "where", "skill")
+_WORDS: Final = ("what", "prompt", "when", "tell", "where", "skill", "runs_on")
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +98,8 @@ def ask_for_wake(crud: "SessionCrud", session: str, entry: OwnEntry, was: OwnEnt
         said: dict[str, JsonValue] = {
             "entry": as_kept(entry),
             "was": as_kept(was) if was is not None else None,
+            **model_beside(entry),
+            **({"was_on": model_beside(was).get("runs_on")} if was is not None and was.runs_on is not None else {}),
         }
         data: dict[str, JsonValue] = {
             **immutable_body(writer, "own-ask", said, control=True).model_dump(mode="json"),
@@ -157,7 +161,9 @@ def _asked(crud: "SessionCrud", session: str, event: SessionEvent) -> _Asked | N
             return None
         was = body["was"]
         return _Asked(
-            event, OwnEntry.model_validate(body["entry"]), OwnEntry.model_validate(was) if was is not None else None
+            event,
+            with_its_model(body["entry"], body),
+            with_its_model(was, {"runs_on": body.get("was_on")}) if was is not None else None,
         )
     except (HeinzelError, KeyError, OSError, TypeError, ValidationError):
         return None
@@ -195,7 +201,15 @@ def _would(asked: _Asked, today: OwnEntry | None) -> OwnEntry:
 def _in_words(entry: OwnEntry) -> dict[str, str]:
     now = datetime.now(UTC)
     line = line_of(Kept.new(entry.model_copy(update={"pause": None}), now), now)
-    return {"line": f"{line[:1].upper()}{line[1:]}", "prompt": entry.prompt, "tell": entry.tell}
+    on = in_words(entry.runs_on) if entry.runs_on is not None else ""
+    why = entry.runs_on.why if entry.runs_on is not None else ""
+    return {
+        "line": f"{line[:1].upper()}{line[1:]}",
+        "prompt": entry.prompt,
+        "tell": entry.tell,
+        "runs_on": on,
+        "why_model": why,
+    }
 
 
 def _card(crud: "SessionCrud", session: str, asked: _Asked) -> HeinzelAsk:

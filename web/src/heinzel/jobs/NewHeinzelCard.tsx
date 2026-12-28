@@ -21,6 +21,7 @@ import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
+import { chosenWords } from "./JobAsk";
 import { AfterReading } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
 import { useNoticePlace, useUsage } from "./thisHz";
@@ -74,6 +75,15 @@ export function NewHeinzelCard({
   const tells = [...new Set(jobs.map(({ tell }) => tell))].filter((tell) => !(today && tell === "never"));
   // Said only when the person spoke of it; else hz chooses by what the job needs.
   const thinking = [...new Set(jobs.map((job) => job.thinking))].filter((one) => !!one);
+  const judged = [
+    ...new Set(
+      jobs.flatMap(({ runs_on: on }) => {
+        const model = chosenWords(on);
+        if (!on || !model) return [];
+        return [on.why ? t("jobs.new.runsOn.why", { model, why: seen(on.why) }) : t("jobs.new.runsOn", { model })];
+      }),
+    ),
+  ];
   return (
     <section data-asks-you="" aria-labelledby={title} className={`${FRAME} border-warn`}>
       <Portrait heinzel={heinzel}>
@@ -101,6 +111,11 @@ export function NewHeinzelCard({
         {tells.map((tell) => (
           <Fact key={tell} icon={tell === "never" ? BellOff : Bell}>
             {t(`jobs.new.tell.${tell}`, { place: place ?? "" })}
+          </Fact>
+        ))}
+        {judged.map((one) => (
+          <Fact key={one} icon={Brain}>
+            {one}
           </Fact>
         ))}
         {thinking.map((one) => (

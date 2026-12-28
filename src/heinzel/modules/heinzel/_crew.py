@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_runs_on",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._message_told",
     "heinzel.modules.heinzel._new_self",
@@ -49,8 +50,9 @@ from heinzel.modules.heinzel._crew_beside import lives_at, mood_of, tags_of, wri
 from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words
 from heinzel.modules.heinzel._job_first import FIRST
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
-from heinzel.modules.heinzel._job_model import in_words
+from heinzel.modules.heinzel._job_model import in_words, runs_words
 from heinzel.modules.heinzel._job_records import CREW, STARTED, open_asks
+from heinzel.modules.heinzel._job_runs_on import runs_on_in
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._message_told import heard_outside
 from heinzel.modules.heinzel._new_self import restyle
@@ -65,7 +67,8 @@ from heinzel.modules.heinzel._turn_talk import moment_said
 
 if TYPE_CHECKING:
     from heinzel.kernel import Kernel
-    from heinzel.modules.heinzel._job_models import JobRun
+    from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
+    from heinzel.modules.heinzel._job_runs_on import RunsOn
     from heinzel.modules.heinzel._own_models import OwnTime
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._session_models import HeinzelAppearance
@@ -257,9 +260,9 @@ class Crew:
         """When it wakes itself, a line for each entry it has set; what hz set for every Heinzel tells none apart."""
         entries = list["OwnTime"]()
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
-            entries = own_times(self._crud, one.session, standing=False).entries
+            entries = own_times(self._crud, one.session, standing=False, kernel=self._kernel).entries
         all_of_it = one.session == self._session and self._hears_all
-        told = [entry.line for entry in entries if all_of_it or not entry.after_reading]
+        told = [_woken(entry) for entry in entries if all_of_it or not entry.after_reading]
         hidden = len(entries) - len(told)
         return [
             *told,
@@ -278,12 +281,13 @@ class Crew:
         role = self._journal.role(one.session, one.events)
         marked = self.others.hidden(one)
         told = one.jobs if self._hears_all else self._told(one)
+        on = runs_on_in(self._kernel, self._crud, one.session)
         jobs = [
             {
                 **job.job.model_dump(mode="json", include={"title", "task", "tell", "today"}),
                 **({"thinking": level} if (level := getattr(job.job, "thinking", None)) else {}),
                 **({"skill": skill} if (skill := getattr(job.job, "skill", None)) else {}),
-                **({"runs_on": in_words(chosen)} if (chosen := getattr(job.job, "runs_on", None)) else {}),
+                **_runs_on(on, job.job),
                 "runs": when_in_words(job.job.when),
                 "state": paused_for_the_model(job.until) if job.paused else "on",
                 **({"next": due} if (due := _due(job)) else {}),
@@ -413,6 +417,7 @@ class Crew:
             "at": moment_said(run.meant_for or run.started_at),
             "job": titles.get(run.job_id, gone),
             "outcome": run.outcome,
+            **({"ran_on": runs_words(on)} if (on := getattr(run, "ran_on", None)) is not None else {}),
         }
 
     @staticmethod
@@ -525,3 +530,16 @@ def taken_back_elsewhere(
                 changes = Changes(crud, other).taken_back(hidden=hidden, said_to=session)
                 lines += [f"{name}: {line}" for line in changes]
     return lines
+
+
+def _woken(entry: "OwnTime") -> str:
+    return f"{entry.line} (it wakes on {entry.runs_on.words})" if entry.runs_on is not None else entry.line
+
+
+def _runs_on(on: "RunsOn | None", job: "HeinzelJob") -> dict[str, str]:
+    """The model, its version and the effort of a job, and why it is on something else than was chosen."""
+    if on is None:
+        chosen = getattr(job, "runs_on", None)
+        return {"runs_on": in_words(chosen)} if chosen is not None else {}
+    said = on.of(job)
+    return {"runs_on": said.words, **({"why_not_what_was_chosen": said.instead} if said.instead else {})}

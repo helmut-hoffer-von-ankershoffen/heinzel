@@ -12,6 +12,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 
+from heinzel.modules.heinzel._job_model import JobModel, JobRunsOn
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen, OneLine, Tell
 from heinzel.modules.heinzel._one_day import apart
 from heinzel.modules.heinzel._own_months import MonthDay, is_one_of
@@ -150,6 +151,11 @@ class OwnEntry(BaseModel):
         description="The end its person named that is no time, in their own words: “until the parcel is there”. Only "
         "then a run may end it.",
     )
+    runs_on: JobModel | None = Field(
+        default=None,
+        description="The model and effort it wakes on, as the Heinzel judged it (ADR 0256); null: hz chooses.",
+        exclude_if=lambda value: value is None,
+    )
     pause: OwnPause | None = Field(default=None, description="Its pause, if it has one.")
     after_reading: bool = Field(
         default=False,
@@ -177,7 +183,13 @@ class OwnEntry(BaseModel):
         when = self.when.clock if self.when.once is None else JobWhen()
         title = self.what[:1].upper() + self.what[1:]
         return HeinzelJob(
-            job_id=self.entry_id, title=title, task=self.prompt, when=when, tell=self.tell, skill=self.skill
+            job_id=self.entry_id,
+            title=title,
+            task=self.prompt,
+            when=when,
+            tell=self.tell,
+            skill=self.skill,
+            runs_on=self.runs_on,
         )
 
 
@@ -193,6 +205,9 @@ class OwnTime(BaseModel):
     state: OwnState = Field(
         description="`waits` until tomorrow, for it woke as often today as it may; `missed`: its last time did not "
         "come, and none comes any more."
+    )
+    runs_on: JobRunsOn | None = Field(
+        default=None, description="The model, its version and the effort it wakes on; null for what needs no AI."
     )
     next_at: AwareDatetime | None = Field(default=None, description="When it comes next; null when it does not.")
     done: int = Field(default=0, description="How many times it came since its times were set.")

@@ -164,15 +164,21 @@ MODELS: Final = ("fable", *LEVEL_MODELS.values())
 """Every alias a turn may pass: those of the levels, and the one somebody has to choose (ADR 0227). A Heinzel's level
 and the choice for its talk are the only ways a turn passes a model; a configured model override is still refused."""
 EFFORTS: Final = ("low", "medium", "high", "xhigh", "max")
+_ONE_VERSION = re.compile(rf"claude-(?:{'|'.join(MODELS)})-[0-9]{{1,2}}(?:-[0-9]{{1,2}})?(?:-[0-9]{{8}})?")
+
+
+def takes_model(model: str) -> bool:
+    """Whether a turn may pass `model`: an alias, or one version of its family by its full name (ADR 0256)."""
+    return model in MODELS or _ONE_VERSION.fullmatch(model) is not None
 
 
 def command_flags(model: str | None, effort: str | None = None) -> tuple[str, ...]:
     """The bridge's exact flags, with `--model` and `--effort` where the turn has them.
 
     Raises:
-        SubscriptionDeniedError: If `model` isn't one of Claude Code's aliases, or `effort` none of its words.
+        SubscriptionDeniedError: If `model` is no alias or version of Claude Code's families, or `effort` no word of it.
     """
-    if (model is not None and model not in MODELS) or (effort is not None and effort not in EFFORTS):
+    if (model is not None and not takes_model(model)) or (effort is not None and effort not in EFFORTS):
         raise SubscriptionDeniedError(Denial.MODEL_OVERRIDE)
     return (
         *COMMAND_FLAGS,

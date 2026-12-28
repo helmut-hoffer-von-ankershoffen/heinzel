@@ -16,6 +16,8 @@ class WakeWords(BaseModel):
     line: str = Field(description="What it does then, when and until when, in one line.")
     prompt: str = Field(description="The words it wakes with, in full.")
     tell: Literal["needs-you", "every-time", "never"] = Field(description="When it sends a notification.")
+    runs_on: str = Field(default="", description="The model and effort it wakes on, by name; empty: hz chooses.")
+    why_model: str = Field(default="", description="Why that one, in the Heinzel's own words.")
 
 
 class WakeAsk(WakeWords):

@@ -1,0 +1,331 @@
+"""Which version of a model a job is held to, what is higher than it, and which ones are gone (ADR 0256).
+
+Versions are compared as numbers: 5.10 is higher than 5.6. A date in an id belongs to its version. Which models are
+there hz knows from the list of the AI in use, and from an answer that there is no such model; it never asks a model
+to find out. An outage, a limit or a missing sign-in says nothing about a model.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._model_names",
+    "heinzel.modules.heinzel._talk_model",
+]
+
+import contextlib
+import json
+import re
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
+
+from heinzel import HeinzelError
+from heinzel.kernel.ai._ai_models import ModelOffer
+from heinzel.modules.heinzel._model_names import remember, seen, title_of
+from heinzel.modules.heinzel._talk_model import claude_offers
+
+if TYPE_CHECKING:
+    from heinzel.spec._ai_model_types import Level as Tier
+
+FAMILIES: Final = ("haiku", "sonnet", "opus", "fable")
+"""Claude's families from the smallest to the strongest."""
+_TIERS: Final[tuple["Tier", ...]] = ("low", "medium", "high")
+_DATE: Final = re.compile(r"[-@._]?(?<!\d)20\d{2}-?\d{2}-?\d{2}(?!\d)|-v\d+:\d+$|[-_](?:latest|newest)$")
+_NUMBER: Final = re.compile(r"(?<!\d)\d{1,4}(?!\d)(?:[.-]\d{1,4}(?![\da-z]))*")
+_GONE: Final = "models-gone.json"
+_AGAIN: Final = timedelta(days=7)
+"""After so long hz asks for a model once more that was not there: a right to it may have come back."""
+_LOOKS: Final = 5
+_WAIT: Final = 0.2
+
+How = Literal["same", "higher", "stronger", "lower", "unknown"]
+"""What stands in for a version: itself, a higher one, a stronger family, a lower one, or one hz can't compare."""
+
+
+@dataclass(frozen=True, slots=True)
+class Version:
+    """A model's family, and its number as numbers; none where its name holds none."""
+
+    family: str
+    number: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class StandIn:
+    """The model a job runs on, and how it compares with the one that was chosen."""
+
+    offer: ModelOffer
+    how: How
+
+
+def version_of(model: str) -> Version:
+    """`claude-opus-5-6-20261001` is version 5.6 of `opus`, `gpt-5.10-mini` version 5.10 of `gpt-#-mini`."""
+    name = _DATE.sub("", model.casefold().rsplit("/", 1)[-1])
+    found = _NUMBER.search(name)
+    number = tuple(int(each) for each in re.split(r"[.-]", found[0])) if found is not None else ()
+    while len(number) > 1 and number[-1] == 0:
+        number = number[:-1]
+    claude = next((each for each in FAMILIES if re.search(rf"(?<![a-z]){each}(?![a-z])", name)), None)
+    if claude is not None:
+        return Version(claude, number)
+    return Version(name if found is None else f"{name[: found.start()]}#{name[found.end() :]}", number)
+
+
+def _order(offer: ModelOffer) -> tuple[bool, tuple[int, ...], int]:
+    """The lowest version first; one without a number is the newest of its family, so it comes last."""
+    number = version_of(offer.id).number
+    return not number, number, len(offer.id)
+
+
+def _strongest(offers: Sequence[ModelOffer]) -> ModelOffer:
+    return max(offers, key=lambda each: _order(each)[:2])
+
+
+def _of(offers: Sequence[ModelOffer], family: str) -> list[ModelOffer]:
+    return [each for each in offers if version_of(each.id).family == family]
+
+
+def _another_claude(family: str, usable: Sequence[ModelOffer]) -> StandIn | None:
+    """The lowest version of the next stronger family; where none is stronger, the newest of the nearest below."""
+    at = FAMILIES.index(family)
+    if stronger := next(filter(None, (_of(usable, each) for each in FAMILIES[at + 1 :])), None):
+        return StandIn(min(stronger, key=_order), "stronger")
+    weaker = next(filter(None, (_of(usable, each) for each in reversed(FAMILIES[: at + 1]))), None)
+    return StandIn(_strongest(weaker), "lower") if weaker else None
+
+
+def _another_marked(tier: "Tier", family: str, usable: Sequence[ModelOffer]) -> StandIn | None:
+    """The same for an AI whose families hz knows only by the level each is marked with."""
+    marked = {each.level: each for each in reversed(usable) if each.level is not None}
+    if (found := marked.get(tier)) is not None and version_of(
+        found.id
+    ).family != family:  # its AI has another name for the same strength
+        return StandIn(found, "unknown")
+    at = _TIERS.index(tier)
+    if stronger := next(filter(None, (marked.get(each) for each in _TIERS[at + 1 :])), None):
+        return StandIn(min(_of(usable, version_of(stronger.id).family), key=_order), "stronger")
+    if own := _of(usable, family):
+        return StandIn(_strongest(own), "lower")
+    weaker = next(filter(None, (marked.get(each) for each in reversed(_TIERS[:at]))), None)
+    return StandIn(weaker, "lower") if weaker is not None else None
+
+
+def stands_in(
+    model: str, tier: "Tier | None", offers: Sequence[ModelOffer], usual: str | None = None
+) -> StandIn | None:
+    """What a job runs on that was given `model`; None where nothing of this AI can be compared with it.
+
+    The same version first, then the next higher one of its family, then the lowest version of the next stronger
+    family. Only where nothing higher is there, the nearest one below, and whoever asks says so. `tier`: how its AI
+    marked it, for families hz doesn't know the order of; `usual`: the one for the middle, where even that is unknown.
+    """
+    if (exact := next((each for each in offers if model == each.id or model in each.aliases), None)) is not None:
+        return StandIn(exact, "same")
+    usable, was = [each for each in offers if each.tools and each.available], version_of(model)
+    own = sorted(_of(usable, was.family), key=_order)
+    if was.number and (same := next((each for each in own if version_of(each.id).number == was.number), None)):
+        return StandIn(same, "same")
+    if higher := [each for each in own if not (number := version_of(each.id).number) or number > was.number]:
+        return StandIn(higher[0], "higher")
+    if was.family in FAMILIES:
+        other = _another_claude(was.family, usable)
+    elif tier is not None:
+        other = _another_marked(tier, was.family, usable)
+    else:
+        other = StandIn(_strongest(own), "lower") if own else None
+    if other is not None:
+        return other
+    found = next((each for each in usable if each.id == usual), None)
+    return StandIn(found, "unknown") if found is not None else None
+
+
+# Which ones are gone --------------------------------------------------------------------------------------------------
+
+
+def _kept(folder: Path) -> dict[str, dict[str, str]]:
+    try:
+        said: object = json.loads((folder / _GONE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    ways = cast("dict[object, object]", said).items() if isinstance(said, dict) else ()
+    return {
+        str(way): {str(model): str(at) for model, at in cast("dict[object, object]", models).items()}
+        for way, models in ways
+        if isinstance(models, dict)
+    }
+
+
+def gone(folder: Path | None, access: str | None, now: datetime | None = None) -> frozenset[str]:
+    """The models of this way to the AI that answered lately that there is no such model."""
+    if folder is None or access is None:
+        return frozenset()
+    since, found = (now or datetime.now(UTC)) - _AGAIN, set[str]()
+    for model, at in _kept(folder).get(access, {}).items():
+        with contextlib.suppress(ValueError, TypeError):
+            if datetime.fromisoformat(at) > since:
+                found.add(model)
+    return frozenset(found)
+
+
+def _write(folder: Path, kept: dict[str, dict[str, str]]) -> None:
+    with contextlib.suppress(OSError):  # the next answer says it again
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fresh = folder / f".{_GONE}.new"
+        fresh.write_text(json.dumps(kept), encoding="utf-8")
+        fresh.replace(folder / _GONE)
+
+
+def note_gone(folder: Path | None, access: str, model: str) -> None:
+    """Keep that the AI knows no such model."""
+    if folder is None:
+        return
+    kept = _kept(folder)
+    kept.setdefault(access, {})[model] = datetime.now(UTC).isoformat()
+    _write(folder, kept)
+
+
+def note_there(folder: Path | None, access: str, model: str | None) -> None:
+    """Keep that a model has answered, so it is there again."""
+    if folder is None or model is None:
+        return
+    kept = _kept(folder)
+    if there := {model, version_of(model).family} & kept.get(access, {}).keys():
+        kept[access] = {each: at for each, at in kept[access].items() if each not in there}
+        _write(folder, kept)
+
+
+def note_answer(folder: Path | None, access: str, model: str | None) -> None:
+    """Keep that Claude Code answered with this version; an older one some job is held to is not its family's newest."""
+    if folder is None or model is None:
+        return
+    note_there(folder, access, model)
+    was = version_of(model)
+    newest = seen(folder).get(was.family)
+    if newest is None or newest in gone(folder, access) or version_of(newest).number <= was.number:
+        remember(folder, model)
+
+
+def says_no_such_model(status: object, body: object, model: str) -> bool:
+    """Whether an error means that there is no such model, and not that a server or an address is missing."""
+    said = str(body or "").casefold()
+    return status == 404 and (model.casefold() in said or "model_not_found" in said)  # noqa: PLR2004
+
+
+def claude_watched[**P, R](
+    execute: Callable[P, R], folder: Path | None, access: str, model: str | None
+) -> Callable[P, R]:
+    """`execute` for the bridge to Claude Code, which notes when it answers that there is no such `model`."""
+    if folder is None or model is None:
+        return execute
+
+    def watched(*args: P.args, **kwargs: P.kwargs) -> R:
+        outcome = execute(*args, **kwargs)
+        for line in str(getattr(outcome, "stdout", "")).splitlines()[-5:]:
+            with contextlib.suppress(ValueError):
+                row: Any = json.loads(line)
+                if isinstance(row, dict) and _no_such_model(cast("dict[str, object]", row)):
+                    note_gone(folder, access, model)
+        return outcome
+
+    return watched
+
+
+def _no_such_model(row: dict[str, object]) -> bool:
+    """A closing line of Claude Code that ended on the answer 404: it asks its maker for nothing but the model."""
+    return row.get("type") == "result" and row.get("is_error") is True and str(row.get("api_error_status")) == "404"
+
+
+# What there is for a job ----------------------------------------------------------------------------------------------
+
+
+def by_version() -> bool:
+    """Whether the bridge to Claude Code takes one version by its name; one of before the update takes a family."""
+    from heinzel.kernel import _claude_code  # noqa: PLC0415 - only on its path
+
+    return hasattr(_claude_code, "takes_model")
+
+
+def claude_job_offers(folder: Path | None, access: str, held: str | None = None) -> list[ModelOffer]:
+    """Claude Code's models by their versions, as far as hz has heard them; `held`: the one a job is held to.
+
+    A family no answer has come from yet stands there by its name alone: Claude Code runs the newest one then.
+    """
+    known, away = seen(folder) if folder is not None else {}, gone(folder, access)
+    found = list[ModelOffer]()
+    for offer in claude_offers(folder):
+        exact = known.get(offer.id)
+        there = [
+            offer.model_copy(update={"id": each, "title": title_of(each), "aliases": [offer.id]})
+            for each in dict.fromkeys([exact, held])
+            if each is not None and each not in away and version_of(each).family == offer.id and version_of(each).number
+        ]
+        numbers = set[tuple[int, ...]]()
+        for each in there:  # one version once, also with another date
+            if (number := version_of(each.id).number) not in numbers:
+                found.append(each if each.id == exact else each.model_copy(update={"aliases": []}))
+                numbers.add(number)
+        if (exact is None or exact in away) and offer.id not in away:
+            found.append(offer.model_copy(update={"title": title_of(offer.id)}))
+    return found
+
+
+def sure_offers(
+    read: Callable[[], tuple[list[ModelOffer], str]], folder: Path | None, access: str, held: str | None, title: str
+) -> list[ModelOffer]:
+    """What a plugin offers for a job, without what is gone; `read` asks for its list.
+
+    Raises:
+        HeinzelError: If `held` is not on it, and hz can't be sure that the list is the one of today.
+    """
+    offers, note = read()
+    for _ in range(_LOOKS):
+        if held is None or "being read again" not in note or any(each.id == held for each in offers):
+            break
+        time.sleep(_WAIT)
+        offers, note = read()
+    if held is not None and (not offers or ("showing the" in note and all(each.id != held for each in offers))):
+        msg = (
+            f"hz can't read now which models this AI has, so it doesn't guess: the job stays on {title}, and its next "
+            "run tries again"
+        )
+        raise HeinzelError(msg)
+    away = gone(folder, access)
+    return [each for each in offers if each.id not in away]
+
+
+def marked_for_jobs(
+    marked: "Mapping[Tier, str]", offers: Sequence[ModelOffer], away: frozenset[str] | None = None
+) -> "dict[Tier, str]":
+    """The model of each level as `offers` name it, and the next higher one for one that is gone.
+
+    `away`: only these are looked at, and every other one keeps its name.
+    """
+    found = dict(marked)
+    for tier, model in marked.items():
+        if away is None or model in away:
+            other = stands_in(model, tier, offers)
+            found[tier] = other.offer.id if other is not None else model
+    return found
+
+
+__all__ = [
+    "FAMILIES",
+    "How",
+    "StandIn",
+    "Version",
+    "by_version",
+    "claude_job_offers",
+    "claude_watched",
+    "gone",
+    "marked_for_jobs",
+    "note_answer",
+    "note_gone",
+    "note_there",
+    "says_no_such_model",
+    "stands_in",
+    "sure_offers",
+    "version_of",
+]

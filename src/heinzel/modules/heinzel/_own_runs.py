@@ -185,6 +185,12 @@ class OwnRuns(JobRuns):
             return "It broke; the log has more"
 
     @override
+    def _begin_again(self, session: str, _run: JobRun, following: JobRun) -> HeinzelJob | None:
+        """As the run of an entry: the one before it was skipped, so its time is still due."""
+        self._its[following.run_id] = self._its[_run.run_id]
+        return self._journal.begin(session, following, LONGEST)
+
+    @override
     def _notice(self, session: str, run_id: str, job: HeinzelJob) -> RunNotice:
         """The run's one notice; it comes where the person wants it, also when hz ends a run that was cut off."""
         notice = super()._notice(session, run_id, job)

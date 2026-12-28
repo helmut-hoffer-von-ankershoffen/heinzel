@@ -41,6 +41,7 @@ from tests.unit.modules.heinzel_job_operations_test import (  # noqa: F401 - fix
     user,
 )
 from tests.unit.modules.heinzel_job_runs_test import House
+from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -203,7 +204,7 @@ def turn(pip, request: str, *steps, elsewhere: bool = False) -> None:
     """One turn in the app, which the person watches; `elsewhere`: they write in their connected chat."""
     if request in {"day", "later"}:
         pip.crud.accept(pip.session, MessageRequest(request_id=request, text="What is on today?"))
-    pip.steps = list(steps)
+    pip.steps = [(tool, judged(tool, arguments)) for tool, arguments in steps]
     chat = UserChatService(
         pip.crud,
         pip.user,

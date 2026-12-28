@@ -14,6 +14,12 @@ import { lines, seen } from "./words";
 export const chosenWords = (on: HeinzelJob["runs_on"] | undefined): string | null =>
   on ? [on.title || on.model, on.effort && t(`jobs.effort.${on.effort}`)].filter(Boolean).join(" · ") : null;
 
+/** The same with the Heinzel's reason, where it judged that itself (ADR 0256). */
+const chosenAndWhy = (on: HeinzelJob["runs_on"]): string | null => {
+  const words = chosenWords(on);
+  return words && on?.why ? `${words}: ${seen(on.why)}` : words;
+};
+
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
   part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "today";
@@ -25,7 +31,7 @@ const PARTS: readonly {
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
   {
     part: "thinking",
-    words: ({ thinking, runs_on }) => chosenWords(runs_on) ?? t(`jobs.field.thinking.${thinking ?? "auto"}`),
+    words: ({ thinking, runs_on }) => chosenAndWhy(runs_on) ?? t(`jobs.field.thinking.${thinking ?? "auto"}`),
   },
   { part: "skill", words: ({ skill }) => (skill ? seen(skill) : t("jobs.field.skill.none")) },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },

@@ -396,7 +396,10 @@ class Changes:
                 who = PersonalProfile.model_validate(body, strict=False)
                 return {"name": (who.name, who.name), "look": (who.appearance, "")}
             case "entry" | "artifact" as kind:
-                return cast("Fields", words_of_entry(body, _TELLS) if kind == "entry" else words_of_artifact(body))
+                return cast(
+                    "Fields",
+                    words_of_entry(body, _TELLS, state.saved.data) if kind == "entry" else words_of_artifact(body),
+                )
             case "job":
                 job = HeinzelJob.model_validate(as_read(HeinzelJob, body, state.saved.data))
                 level = getattr(job, "thinking", None)  # an hz in memory may know none yet

@@ -60,12 +60,15 @@ export function OwnRow({
           <span className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
             <span className={cn(!entry.standing && "font-medium")}>{line}</span>
             {more && <span className="text-foreground/80">{more}</span>}
+            {entry.runs_on && <span>{t("page.self.runsOn", { model: entry.runs_on.words })}</span>}
           </span>
           <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open:rotate-180" />
         </summary>
         <div className="flex min-w-0 flex-col gap-3 px-3 pb-4">
           {entry.standing && <p>{t("own.standing")}</p>}
           {entry.after_reading && <AfterReading />}
+          {entry.runs_on?.instead && <p className="text-warn [overflow-wrap:anywhere]">{entry.runs_on.instead}</p>}
+          {entry.runs_on?.why && <p>{t("page.self.runsOn.why", { why: seen(entry.runs_on.why) })}</p>}
           {entry.prompt && (
             <figure className="flex flex-col gap-0.5">
               <figcaption className="text-xs font-medium text-muted-foreground">{t("own.prompt")}</figcaption>

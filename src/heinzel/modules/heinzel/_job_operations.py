@@ -71,6 +71,7 @@ from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_runs_on import RunsOn
 from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
@@ -162,8 +163,14 @@ def _changed(service: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     return jobs_view(service, kernel, session)
 
 
-def _view(
-    journal: JobJournal, session: str, job: StandingJob, *, retired: bool, held_until: datetime | None = None
+def _view(  # noqa: PLR0913 - the job, and what says how it stands
+    journal: JobJournal,
+    session: str,
+    job: StandingJob,
+    on: RunsOn,
+    *,
+    retired: bool,
+    held_until: datetime | None = None,
 ) -> JobView:
     runs = not (job.paused or retired)
     before = held_until - timedelta(microseconds=1) if held_until is not None else datetime.now(UTC)
@@ -172,6 +179,7 @@ def _view(
         saved=job.saved,
         state="paused" if job.paused else "on",
         paused_until=job.until if job.paused else None,
+        runs_on=on.of(job.job),
         next_run=next_time(job.job.when, before) if runs else None,
         last_run=next(map(without_things, journal.runs(session, job.job.job_id)), None),
     )
@@ -188,10 +196,11 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     journal, chat = JobJournal(crud), kernel.resolve(UserChatService)
     events = crud.repository.control_read(session).events
     now, new, limit = journal.standing(session), chat.access_problem(), limit_of(crud, session)
+    on = RunsOn(chat, crud, session, now.access)
     return HeinzelJobs(
         session_id=session,
         role=now.role,
-        jobs=[_view(journal, session, job, retired=now.retired, held_until=limit.until) for job in now.jobs],
+        jobs=[_view(journal, session, job, on, retired=now.retired, held_until=limit.until) for job in now.jobs],
         access=now.access,
         asks=[
             with_what_was_heard(ask if ask.heinzel is None else ask.model_copy(update={"problem": new}), events)

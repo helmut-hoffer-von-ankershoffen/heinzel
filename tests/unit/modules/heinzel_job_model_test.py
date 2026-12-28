@@ -510,25 +510,23 @@ MARKED = {"high": "claude-opus-6", "medium": "claude-sonnet-6"}
     ("was", "effort", "now"),
     [
         ("claude-opus-5-6", "max", ("claude-opus-6", "high")),  # its new number, and the most it takes
-        ("claude-haiku-5-5", "medium", ("claude-sonnet-6", "low")),  # the family beside it
+        ("claude-haiku-5-5", "medium", ("claude-sonnet-6", "low")),  # the family above it
         ("claude-osprey-1", None, ("claude-sonnet-6", None)),  # nobody knows it: the middle one
         ("claude-fable-6", "max", ("claude-fable-6", "max")),  # still there
     ],
 )
-def test_the_nearest_of_the_same_maker_does_it(was, effort, now):
+def test_what_takes_over_keeps_the_nearest_effort(was, effort, now):
     wanted = for_run(JobModel(model=was, effort=effort, access="key"), "key", OFFERS, MARKED)
     assert (wanted.model, wanted.effort) == now
 
 
-def test_hz_never_puts_the_dearest_in_the_place_of_another():
-    wanted = for_run(JobModel(model="claude-fable-5", access="key"), "key", OFFERS[1:], MARKED)
-    assert wanted.model == "claude-opus-6"
-    only = [OFFERS[0], OFFERS[2]]
-    assert for_run(JobModel(model="claude-opus-5", access="key"), "key", only, MARKED).model == "claude-sonnet-6"
-
-
-def test_where_only_the_dearest_is_left_the_heinzels_own_counts():
-    assert for_run(JobModel(model="claude-opus-5", access="key"), "key", OFFERS[:1], {}).model is None
+def test_the_dearest_comes_only_by_going_up():
+    """The owner ordered it: a version that is gone goes on the next higher one there is (ADR 0256)."""
+    gone, only = JobModel(model="claude-opus-5", access="key"), [OFFERS[0], OFFERS[2]]
+    assert for_run(gone, "key", OFFERS, MARKED).model == "claude-opus-6"
+    assert for_run(gone, "key", only, MARKED).model == "claude-fable-6"
+    dearest = JobModel(model="claude-fable-5", access="key")
+    assert for_run(dearest, "key", OFFERS[1:], MARKED).model == "claude-opus-6"  # none is higher, and that is said
 
 
 def test_a_helper_of_a_run_has_what_was_asked_for_it():
