@@ -17,6 +17,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._deed_check",
     "heinzel.modules.heinzel._few_tools",
     "heinzel.modules.heinzel._go_on",
+    "heinzel.modules.heinzel._instruction_reads",
+    "heinzel.modules.heinzel._instruction_turn",
     "heinzel.modules.heinzel._long_turn",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._note_tools",
@@ -74,6 +76,8 @@ from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, Tur
 from heinzel.modules.heinzel._few_tools import as_wanted
 from heinzel.modules.heinzel._go_on import GOES_ON, WENT_ON, begins, kept, know_again, waits_for_hz
 from heinzel.modules.heinzel._host_tools import HostToolCatalog
+from heinzel.modules.heinzel._instruction_reads import reads
+from heinzel.modules.heinzel._instruction_turn import folders_line
 from heinzel.modules.heinzel._job_turn import JobTurn
 from heinzel.modules.heinzel._long_turn import answer_text, run_long_turn
 from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, connected_model
@@ -343,7 +347,13 @@ class InteractiveTurn(TurnRecords):
             summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
             itself = about_itself(self._crud, session_id, room, hears_all=hears_all) if wakes else None
             skills = skills_line(playbook_kernel, session_id) if wakes else None
-            front = in_front(rights.why_untold() if rights is not None and untold else None, itself, skills)
+            folders = folders_line(playbook_kernel, self._crud, session_id) if wakes and hears_all else None
+            front = in_front(
+                rights.why_untold() if rights is not None and untold else None,
+                itself,
+                skills,
+                folders,
+            )
             notes = [
                 *before_it_answers(toolbox),
                 *(pages_here(self._crud, session_id, hears_all=hears_all) if wakes else []),
@@ -485,7 +495,12 @@ class InteractiveTurn(TurnRecords):
             if job is None and isinstance(job_tools, CrewTools):
                 once_more = partial(self._direct_event, session_id, turn, 0, ASKED_AGAIN, "completed", looks=True)
                 order = job_tools.plain_order(once_more)
-            capabilities = [SensesAtWork(self._crud, session_id), *capabilities, *checks_of(toolbox, job, order)]
+            capabilities = [
+                SensesAtWork(self._crud, session_id),
+                *reads(job_tools),
+                *capabilities,
+                *checks_of(toolbox, job, order),
+            ]
             direct, anew = as_wanted(direct)
             if isinstance(model, ClaudeSubscriptionModel):  # every other model hears the whole schema of each tool
                 direct += details_tool(ToolWords.of(tool.tool_def) for tool in direct)

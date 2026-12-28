@@ -454,6 +454,11 @@ class SpaceRecord:
             ).fetchall()
         return [change_of(row) for row in rows]
 
+    def looked(self) -> bool:
+        """Whether hz ever looked at the files in here, as it does before the first command."""
+        with self._list() as db:
+            return db.execute("SELECT 1 FROM files LIMIT 1").fetchone() is not None
+
     def last(self, path: str) -> Change | None:
         """The change by a Heinzel that made this file what it is now; None if hz knows of none.
 
@@ -468,7 +473,8 @@ class SpaceRecord:
             seen = db.execute("SELECT ino, size, mtime FROM files WHERE path = ?", (path,)).fetchone()
         if seen == (now.st_ino, now.st_size, now.st_mtime_ns):
             newest = next(iter(self.page(Page(1, path=path))), None)
-            return newest if newest is not None and newest.whose else None
+            by_one = newest is not None and any(each.session != YOU for each in newest.whose)
+            return newest if by_one else None
         if not (whose := tuple(each.whose for each in self._runs())):
             return None
         return Change(0, now.st_mtime, "changed", path, now.st_size, before=False, outside=GIVEN, whose=whose)

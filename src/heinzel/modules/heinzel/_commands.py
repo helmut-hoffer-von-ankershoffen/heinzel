@@ -17,6 +17,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._instruction_place",
     "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
@@ -66,7 +67,8 @@ from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
 from heinzel.modules.heinzel._command_start import keep, prove, service_of
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
-from heinzel.modules.heinzel._repository_copy import copy_at
+from heinzel.modules.heinzel._instruction_place import Place
+from heinzel.modules.heinzel._repository_copy import copies_of, copy_at
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._skill_closed import lay_for_a_command, skills_for_commands
@@ -196,10 +198,16 @@ class Commands:
         name = "files" if folder is None else hashlib.sha256(os.fsencode(folder)).hexdigest()[:24]
         return self._state / RECORDS / name
 
+    def _known_around(self, file: Path) -> list[Path]:
+        return [above for above in file.parents if (self._kept_of(above) / "space.sqlite").is_file()]
+
+    def keeps_a_record(self, file: Path) -> bool:
+        """Whether hz notes who changes what in a folder around this file, for a Heinzel worked there."""
+        return any(self.record(above).looked() for above in self._known_around(file))
+
     def changed_last(self, file: Path) -> Change | None:
         """The change by a Heinzel that made this file what it is now, whichever folder around it was given for that."""
-        known = [above for above in file.parents if (self._kept_of(above) / "space.sqlite").is_file()]
-        found = (self.record(above).last(str(file.relative_to(above))) for above in known)
+        found = (self.record(above).last(str(file.relative_to(above))) for above in self._known_around(file))
         return next((each for each in found if each is not None), None)
 
     def _write_in(self, folder: Path) -> list[Runs]:
@@ -456,6 +464,23 @@ class Commands:
             raise HeinzelError(msg)
         one.hidden += len(closed)
         return closed
+
+    def begins_at(self, folder: str) -> Place | None:
+        """The place in a folder of its person where such a command begins; None if it begins elsewhere.
+
+        Raises:
+            HeinzelError: If it may not begin there.
+        """
+        at, given, _ = self._place(folder)
+        if given is None:
+            return None
+        return self._of_the_person(at, given.path) if given.code else Place(at)
+
+    def _of_the_person(self, at: Path, copy: Path) -> Place | None:
+        """The same place in the folder a copy of code was made from."""
+        copies = copies_of(self._kernel.settings, self._crud, self._session)
+        made = next((each for each in copies if each.place == copy), None)
+        return Place(Path(made.folder, at.relative_to(copy)), at) if made is not None else None
 
     def _place(self, folder: str) -> tuple[Path, GivenTo | None, str]:
         """Where a command begins, the folder of its person that is in, and what to call it.
