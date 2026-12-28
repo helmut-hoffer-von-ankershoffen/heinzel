@@ -147,12 +147,17 @@ def entry_key(entry: str) -> str:
 
 
 def entries(notes: str) -> list[tuple[str, str]]:
-    """Each top-level list entry of the notes with its heading; indented lines below an entry belong to it."""
+    """Each top-level list entry of the notes with its heading; indented lines below an entry belong to it.
+
+    The lists of earlier versions under "What is new" (`#### X.Y.ZrcN`) are not new in this one and are left out.
+    """
     found: list[tuple[str, str]] = []
-    heading = ""
+    heading, earlier = "", False
     for line in notes.splitlines():
         if line.startswith("### "):
-            heading = line
+            heading, earlier = line, False
+        elif earlier or line.startswith("#### "):
+            earlier = True
         elif line.startswith("- "):
             found.append((heading, line))
         elif found and line.startswith("  "):

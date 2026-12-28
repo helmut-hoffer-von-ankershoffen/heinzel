@@ -4,20 +4,27 @@ import re
 
 import pytest
 
-from heinzel.modules.system._plain_notes import VERSIONS, leads_to, plain_notes, sentences
+from heinzel.modules.system._plain_notes import EARLIER, leads_to, notes_of, plain_notes, sentences
 from heinzel.modules.system._plain_words import LONGEST, MOST, problem
 
 pytestmark = pytest.mark.unit
 
 PULL = "https://github.com/o/r/pull/"
-COMMIT = "([099c871](https://github.com/o/r/commit/099c871))"
 
 
 def entry(title: str, number: int, scope: str | None = "web", via: int | None = None) -> str:
     """One line of a section, as git-cliff and `changelog_combines.py` write it."""
     carried = f", via [#{via}]({PULL}{via})" if via else ""
     place = f"**{scope}:** " if scope else ""
-    return f"- {place}{title} ([#{number}]({PULL}{number}){carried}) {COMMIT}"
+    commit = f"{via or number:07x}"  # what lands together shares its commit
+    return (
+        f"- {place}{title} ([#{number}]({PULL}{number}){carried}) ([{commit}](https://github.com/o/r/commit/{commit}))"
+    )
+
+
+def told(notes) -> tuple[str, list[str], list[str]]:
+    """A version with its sentences and the titles of its changes."""
+    return notes.version, notes.sentences, [change.title for change in notes.changes]
 
 
 def release(version: str, text: str, day: str = "2026-12-25") -> str:
@@ -92,9 +99,10 @@ def test_a_candidate_names_only_what_the_one_before_it_did_not_have():
     changelog = "# Changelog\n\n" + release("0.9.99rc3", f"{CUT}\n\n### ✨ Features\n\n{old}\n{new}")
     changelog += release("0.9.99rc2", f"{CUT}\n\n### ✨ Features\n\n{old}", "2026-12-24")
     found = plain_notes(changelog, "0.9.99rc3")
-    assert [(notes.version, notes.sentences) for notes in found] == [
-        ("0.9.99rc3", ["The second thing you can do."]),
-        ("0.9.99rc2", ["The first thing you can do."]),
+    # Without a sentence of its own, a title stands with the changes, once.
+    assert [told(notes) for notes in found] == [
+        ("0.9.99rc3", [], ["The second thing you can do"]),
+        ("0.9.99rc2", [], ["The first thing you can do"]),
     ]
     assert str(found[1].day) == "2026-12-24"
 
@@ -103,7 +111,7 @@ def test_the_list_the_cut_wrote_counts_alone_and_brings_the_versions_before_it()
     text = (
         f"{CUT}\n\n### What is new\n\n- You can ask for a change.\n\n"
         "#### 0.9.99rc2 - 2026-12-24\n\n- The clock is back.\n\n"
-        "#### 0.9.98rc1\n\n- Of another number.\n\n### ✨ Features\n\n" + entry("Never shown at all", 1)
+        "#### 0.9.98rc1\n\n- Of another number.\n\n### ✨ Features\n\n" + entry("A title of a change", 1)
     )
     changelog = release("0.9.99rc3", text) + release("0.9.98", "It counts too.", "2026-12-16")
     assert [(notes.version, notes.sentences) for notes in plain_notes(changelog, "0.9.99rc3")] == [
@@ -113,21 +121,60 @@ def test_the_list_the_cut_wrote_counts_alone_and_brings_the_versions_before_it()
     ]
 
 
+def test_each_version_has_the_changes_whose_commits_the_cut_named_for_it():
+    """What the owner missed: 0.9.99rc90 said "Small repairs", though its changelog had an entry."""
+    text = (
+        f"{CUT}\n\n### What is new\n\nChanges: 0000005\n\n"
+        "#### 0.9.99rc2 - 2026-12-24\n\n- The clock is back.\n\nChanges: 0000009, 0000003\n\n"
+        "#### 0.9.99rc1 - 2026-12-23\n\nSmall repairs, nothing you need to know.\n\n### ✨ Features\n\n"
+        + "\n".join([entry("The `clock` is a **big** one", 1, "clock", via=9), entry("One more thing", 3, None)])
+        + "\n\n### 🐛 Bug fixes\n\n"
+        + "\n".join([entry("Replies that were lost", 5, "chat"), entry("The second hand moves", 2, "clock", via=9)])
+    )
+    found = plain_notes(release("0.9.99rc3", text), "0.9.99rc3")
+    assert [told(notes) for notes in found] == [
+        ("0.9.99rc3", [], ["Replies that were lost"]),
+        ("0.9.99rc2", ["The clock is back."], ["The clock is a big one", "One more thing", "The second hand moves"]),
+        ("0.9.99rc1", [], []),
+    ]
+    assert found[0].changes[0].model_dump() == {
+        "kind": "Bug fixes",
+        "place": "chat",
+        "title": "Replies that were lost",
+        "number": 5,
+        "url": f"{PULL}5",
+    }
+
+
+def test_changes_of_every_kind_are_there_with_the_link_of_their_own_pull_request_only():
+    revert = f"- Bump it ([#7]({PULL}7)) ([#8]({PULL}8)) ([0000008](https://github.com/o/r/commit/0000008))"
+    joined = f"- 2 changes to build (via [#9]({PULL}9)) ([0000009](https://github.com/o/r/commit/0000009))"
+    odd = "- Look here ([#6](https://github.com.evil.example/o/r/pull/6)) ([0000006](https://github.com/o/r/commit/0000006))"
+    text = f"### ⏪ Reverts\n\n{revert}\n\n### 🏗️ Build and CI\n\n{joined}\n{odd}"
+    found = notes_of("0.9.99rc3", None, text).changes
+    assert [(change.kind, change.number, change.url) for change in found] == [
+        ("Reverts", 8, f"{PULL}8"),
+        ("Build and CI", 9, f"{PULL}9"),
+        ("Build and CI", 6, None),
+    ]
+
+
 def test_a_list_without_a_line_says_nothing_instead_of_the_titles():
     text = f"{CUT}\n\n### What is new\n\nNothing for a person.\n\n### ✨ Features\n\n" + entry("Never shown at all", 1)
     assert sentences(text) == []
 
 
-def test_the_installed_version_comes_first_even_without_a_word_and_an_empty_one_before_it_is_left_out():
+def test_every_version_is_there_with_its_changes_also_without_a_sentence():
     changelog = release("0.9.98", "### 🧪 Testing\n\n" + entry("A test waits", 1))
     changelog += release("0.9.97", "### 🧪 Testing\n\n" + entry("Another test waits", 2))
     changelog += release("0.9.96", "The clock is back.")
     found = plain_notes(changelog, "0.9.98")
-    assert [(notes.version, notes.sentences) for notes in found] == [
-        ("0.9.98", []),
-        ("0.9.96", ["The clock is back."]),
+    assert [told(notes) for notes in found] == [
+        ("0.9.98", [], ["A test waits"]),
+        ("0.9.97", [], ["Another test waits"]),
+        ("0.9.96", ["The clock is back."], []),
     ]
-    assert plain_notes("", "0.9.98")[0].sentences == []
+    assert [told(notes) for notes in plain_notes("", "0.9.98")] == [("0.9.98", [], [])]
 
 
 def test_whoever_has_a_final_version_hears_nothing_of_test_versions_or_newer_ones():
@@ -139,9 +186,13 @@ def test_whoever_has_a_final_version_hears_nothing_of_test_versions_or_newer_one
     assert [notes.version for notes in plain_notes(changelog, "0.9.100rc2")] == ["0.9.100rc2", "0.9.99"]
 
 
-def test_no_more_versions_than_fit_the_screen():
-    changelog = "".join(release(f"0.9.{n}", f"Something about number {n} for you.") for n in range(60, 20, -1))
-    assert len(plain_notes(changelog, "0.9.60")) == VERSIONS
+def test_a_test_version_has_all_of_its_own_number_before_it_and_then_a_few_others():
+    others = "".join(release(f"0.9.{n}", f"Something about number {n} for you.") for n in range(60, 20, -1))
+    assert len(plain_notes(others, "0.9.60")) == 1 + EARLIER
+    line = "".join(release(f"0.9.61rc{n}", f"Something about number {n} for you.") for n in range(40, 0, -1))
+    found = [notes.version for notes in plain_notes(line + others, "0.9.61rc40")]
+    assert found[:40] == [f"0.9.61rc{n}" for n in range(40, 0, -1)]
+    assert found[40:] == [f"0.9.{n}" for n in range(60, 60 - EARLIER, -1)]
 
 
 @pytest.mark.parametrize(
