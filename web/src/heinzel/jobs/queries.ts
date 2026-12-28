@@ -4,6 +4,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { heinzelChanged } from "@/heinzel/changed";
 import type { Example } from "@/heinzel/examples";
 import { comesSoon, useOwnSchedule } from "@/heinzel/own/queries";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
@@ -60,18 +61,15 @@ export function useChatFollowsRuns(sessionId: string) {
   }, [client, sessionId, now]);
 }
 
-/** What stands after a press: hz's answer at once, then everything that counts questions or runs. */
-async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs) {
+/** What stands after a press: hz's answer at once, then everything that shows them. `others`: whom else it changed. */
+async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs, others: readonly string[] = []) {
   if (jobs) {
     // A read that began before the press must not bring back what stood before it.
     await client.cancelQueries({ queryKey: keys.heinzel.jobs(sessionId) });
     client.setQueryData(keys.heinzel.jobs(sessionId), jobs);
   }
-  void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
-  void client.invalidateQueries({ queryKey: keys.heinzel.jobRuns.all(sessionId) });
-  void client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) });
-  void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
-  if (!jobs) await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
+  const read = heinzelChanged(client, [sessionId, ...others], jobs && [keys.heinzel.jobs(sessionId)]);
+  if (!jobs) await read;
 }
 
 /** One press on a question: it names the exact text that was on the screen. A yes to a new Heinzel says which it is. */
@@ -80,10 +78,14 @@ export function useAnswerAsk(sessionId: string) {
   return useMutation({
     mutationFn: async (press: { ask_id: string; digest: string; yes: boolean }): Promise<Answered> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body: { session_id: sessionId, ...press } }))),
-    onSuccess: async (jobs) => {
-      if (jobs.changed) void settle(client, jobs.changed.session_id);
-      await settle(client, sessionId, jobs);
-    },
+    // A yes to a picture, a name or a job of another one changes that Heinzel, and a new one is there from now on.
+    onSuccess: (jobs) =>
+      settle(
+        client,
+        sessionId,
+        jobs,
+        [jobs.changed?.session_id, jobs.created].filter((id) => typeof id === "string"),
+      ),
     // The question may have changed or gone: the card shows what stands now before anything is pressed again.
     onError: () => settle(client, sessionId),
   });
@@ -241,10 +243,7 @@ function useComeOrGo(path: "/heinzel/restore" | "/heinzel/retire", sessionId: st
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST(path, { body: { session_id: sessionId, request_id: crypto.randomUUID() } })),
-    onSuccess: async () => {
-      await settle(client, sessionId);
-      if (chat) await client.invalidateQueries({ queryKey: keys.heinzel.changes(chat) });
-    },
+    onSuccess: () => settle(client, sessionId, undefined, chat ? [chat] : []),
   });
 }
 
@@ -259,10 +258,7 @@ export function useTryJob(sessionId: string) {
   return useMutation({
     mutationFn: async (job_id: string): Promise<JobRun> =>
       (await unwrap(api.POST("/heinzel/run-job-now", { body: { session_id: sessionId, job_id } }))) as JobRun,
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
-      return settle(client, sessionId);
-    },
+    onSettled: () => settle(client, sessionId),
   });
 }
 

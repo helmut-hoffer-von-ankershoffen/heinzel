@@ -1,5 +1,7 @@
 // One query per operation the screens read; TanStack Query caches them, so screens share what they fetched.
+
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { heinzelChanged } from "@/heinzel/changed";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
 import { splash, unreachableError } from "@/splash/store";
@@ -58,7 +60,11 @@ export const useSetHeinzelLevel = (sessionId: string) => {
           },
         }),
       ),
-    onSuccess: (view) => client.setQueryData(keys.heinzel.level(sessionId), view),
+    onSuccess: (view) => {
+      client.setQueryData(keys.heinzel.level(sessionId), view);
+      // It raises the revision of the profile, which the next change of its name or look has to name.
+      void heinzelChanged(client, [sessionId], [keys.heinzel.level(sessionId)]);
+    },
     // A refused save (the profile moved on) is read again so the next try carries the new revision.
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
   });

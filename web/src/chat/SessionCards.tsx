@@ -11,6 +11,7 @@ import { SearchQuestion } from "@/chat/SearchQuestion";
 import { result } from "@/chat/sessionQuery";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
+import { heinzelChanged } from "@/heinzel/changed";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import { t } from "@/i18n";
 
@@ -305,7 +306,7 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
                       }
                       if (!decisionCurrent()) return;
                       rememberChat(updated, agentChat.id);
-                      await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+                      await heinzelChanged(client);
                     } catch (reason) {
                       if (!decisionCurrent()) return;
                       setScheduleError(true);
@@ -314,7 +315,7 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
                         const current = await readScopedChat(agentChat.id, controller?.signal);
                         if (!decisionCurrent()) return;
                         rememberChat(current, agentChat.id);
-                        await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+                        await heinzelChanged(client);
                       } catch {
                         // Keep the recovery link; a later reload reads the same action without replaying it.
                       }

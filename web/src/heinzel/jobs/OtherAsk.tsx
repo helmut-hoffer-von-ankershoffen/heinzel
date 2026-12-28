@@ -4,8 +4,8 @@ import { ArrowRight, Undo2 } from "lucide-react";
 import { useId } from "react";
 import { useNavigate } from "react-router";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
-import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
+import { useAsItIs } from "@/heinzel/asItIs";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,7 @@ import { inSentence, momentWords, timeWords, whenWords } from "./when";
 import { lines, seen } from "./words";
 
 type Other = NonNullable<HeinzelAsk["other"]>;
+type Appearance = NonNullable<HeinzelAsk["look"]>;
 
 /** Whether the time is all that would be different: then the card is one line, and one line of how it is. */
 const onlyWhen = (job: HeinzelJob, was: HeinzelJob) =>
@@ -119,8 +120,8 @@ const onlyTimes = (change: HeinzelChange | undefined) => {
 };
 
 /**
- * What a yes did to the other one: the card stays, with the same face. All it says is read from that Heinzel's own list
- * of changes, never from the question, so a change that was saved in another way is seen here.
+ * What a yes did to the other one: the card stays, with that Heinzel's face as it is now. All it says is read from its own
+ * list of changes, never from the question, so a change that was saved in another way is seen here.
  */
 export function ChangedOther({
   changed,
@@ -128,7 +129,8 @@ export function ChangedOther({
   several,
 }: {
   changed: NonNullable<Answered["changed"]>;
-  look: HeinzelLook | undefined;
+  /** Its look on the question, for as long as nothing newer is there. */
+  look: Appearance | null;
   /** It has more than one job, so the card goes on to say which one. */
   several: boolean;
 }) {
@@ -138,11 +140,12 @@ export function ChangedOther({
   const back = useBringBack(id);
   const all = useHeinzelChanges(id, !retired).data?.changes ?? [];
   const made = all.filter((one) => changed.changes.includes(one.change_id));
-  const name = seen(changed.name);
+  const now = useAsItIs(id, { name: changed.name, appearance: look });
+  const name = seen(now.name);
   const [only, ...others] = made;
   // Taken back, the times are those of the change that took it back.
-  const now = only?.undone ? all.find((one) => one.undoes.includes(only.change_id)) : only;
-  const when = others.length === 0 ? onlyTimes(now) : null;
+  const stands = only?.undone ? all.find((one) => one.undoes.includes(only.change_id)) : only;
+  const when = others.length === 0 ? onlyTimes(stands) : null;
   const open = (
     <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${id}`)}>
       <ArrowRight aria-hidden />
@@ -151,15 +154,17 @@ export function ChangedOther({
   );
   return (
     <section data-outcome="" aria-labelledby={title} className={cn(CARD, "border-border")}>
-      <CardHead id={title} look={look ?? {}}>
+      <CardHead id={title} look={now.look}>
         {retired
           ? t(back.isSuccess ? "other.back" : "other.retired", { name })
           : when
-            ? t("other.asks.when", { name: whom(name, several ? now?.title : undefined), when })
+            ? t("other.asks.when", { name: whom(name, several ? stands?.title : undefined), when })
             : name}
       </CardHead>
       {!only?.undone && <p role="status">{back.isSuccess ? t("other.back.jobs") : <Saved />}</p>}
-      {only && others.length === 0 && !when && <p className="[overflow-wrap:anywhere]">{seen((now ?? only).line)}</p>}
+      {only && others.length === 0 && !when && (
+        <p className="[overflow-wrap:anywhere]">{seen((stands ?? only).line)}</p>
+      )}
       {others.length > 0 &&
         made.map((change) => (
           <div key={change.change_id} className="flex min-w-0 flex-col gap-1">

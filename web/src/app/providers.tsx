@@ -4,6 +4,7 @@ import { type ReactNode, useEffect } from "react";
 import { ApiError, failedWorkspaceRead } from "@/api/client";
 import { timedOut } from "@/api/deadline";
 import { forgetRefused } from "@/api/standing";
+import { followHeinzels } from "@/heinzel/changed";
 import { nativeWorkspaces } from "@/layout/titlebar";
 import { splash, unreachableError } from "@/splash/store";
 
@@ -34,6 +35,7 @@ export function queryClient(): QueryClient {
 }
 
 export function Providers({ client, children }: Readonly<{ client: QueryClient; children: ReactNode }>) {
+  useEffect(() => followHeinzels(client), [client]);
   useEffect(() => {
     if (!nativeWorkspaces()) return;
     const restored = () => {

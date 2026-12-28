@@ -3,12 +3,14 @@
 // pause) widens it again: it opens the whole item first, and its one confirming press is the approval that hz checks
 // with its own proof (`propose-schedule-control`, then the runner chat's confirm), never a call behind the person's
 // back. Retire and Restore open a full confirmation too and are never bulk. Nothing here deletes a Heinzel.
+
 import { useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Pause, Play, Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, problem } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Button } from "@/components/ui/button";
+import { heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import { t } from "@/i18n";
 import { ConfirmDialog } from "../../heinzel/page/ConfirmDialog";
 import { when } from "../../heinzel/page/when";
@@ -168,11 +170,8 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
   const opener = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const settle = async (next: Snapshot | null) => {
-    if (next) client.setQueryData(["heinzel", "session", sessionId], next);
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] }),
-      client.invalidateQueries({ queryKey: ["heinzel", "sessions"] }),
-    ]);
+    if (next) heinzelIs(client, next);
+    await heinzelChanged(client, [sessionId]);
     status.current?.focus();
   };
   const run = async (call: () => Promise<Snapshot>, after?: () => void) => {

@@ -1,11 +1,13 @@
 // A Heinzel's name and look, saved with the press that changes them: the page shows the new ones at once, and Undo puts
 // back what stood before. One after the other, each over what hz answered to the one before, so quick presses never meet
 // each other; a change made elsewhere meanwhile (the chat, the CLI) is refused by hz and shown, never written over.
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api, problem } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import type { Look } from "@/heinzel/surprise";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
@@ -46,14 +48,14 @@ export function useProfile(snapshot: Snapshot) {
       return data;
     },
     onSuccess: (data, sent) => {
-      client.setQueryData(keys.heinzel.session(sessionId), data);
+      heinzelIs(client, data);
       setWanted((now) => (now === sent ? null : now)); // a newer press is still on its way
-      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+      void heinzelChanged(client, [sessionId], [keys.heinzel.session(sessionId)]);
     },
     onError: () => {
       setWanted(null);
       setEarlier([]);
-      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+      void heinzelChanged(client, [sessionId]);
     },
   });
   if (!save.isPending) seen.current = revision;

@@ -15,8 +15,10 @@ import {
 } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
+import type { HeinzelLook } from "@/components/heinzel";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
+import { useAsItIs } from "@/heinzel/asItIs";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { BetweenFact } from "./BetweenFact";
@@ -31,10 +33,10 @@ import { seen } from "./words";
 const FRAME = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm";
 
 /** The picture, as large before the press as after it, beside what is said about it. */
-function Portrait({ heinzel, children }: { heinzel: NewHeinzel; children: ReactNode }) {
+function Portrait({ look, children }: { look: HeinzelLook; children: ReactNode }) {
   return (
     <div className="flex items-center gap-4">
-      <HeinzelAvatar view="full" {...appearanceLook(heinzel.appearance)} className="h-24 w-auto shrink-0" />
+      <HeinzelAvatar view="full" {...look} className="h-24 w-auto shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
     </div>
   );
@@ -76,7 +78,7 @@ export function NewHeinzelCard({
   const thinking = [...new Set(jobs.map((job) => job.thinking))].filter((one) => !!one);
   return (
     <section data-asks-you="" aria-labelledby={title} className={`${FRAME} border-warn`}>
-      <Portrait heinzel={heinzel}>
+      <Portrait look={appearanceLook(heinzel.appearance)}>
         <p className="text-xs text-muted-foreground">{t("jobs.new.kind")}</p>
         <h3 id={title} className="text-lg font-semibold [overflow-wrap:anywhere]">
           {name}
@@ -136,15 +138,16 @@ export function NewHeinzelCard({
 /** hz has made it: read from the new Heinzel itself, so the sentence follows its first run. */
 export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; heinzel: NewHeinzel }) {
   const jobs = useHeinzelJobs(sessionId).data;
+  const { name, look } = useAsItIs(sessionId, heinzel);
   return (
     <div data-outcome="" className={`${FRAME} border-border`}>
-      <Portrait heinzel={heinzel}>
-        <p className="text-lg font-semibold [overflow-wrap:anywhere]">{heinzel.name}</p>
+      <Portrait look={look}>
+        <p className="text-lg font-semibold [overflow-wrap:anywhere]">{name}</p>
         <p role="status" className="[overflow-wrap:anywhere]">
-          {jobs ? createdWords(heinzel.name, jobs) : t("jobs.new.justCreated")}
+          {jobs ? createdWords(name, jobs) : t("jobs.new.justCreated")}
         </p>
       </Portrait>
-      <p>{t("jobs.new.there", { name: heinzel.name })}</p>
+      <p>{t("jobs.new.there", { name })}</p>
       <PaneActions className="mt-0 px-0" words="fit">
         {heinzel.jobs.some((job) => job.today) && (
           <PaneAction icon={Sun} to="/">
@@ -152,7 +155,7 @@ export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; hein
           </PaneAction>
         )}
         <PaneAction icon={ArrowRight} to={`/heinzel/${sessionId}`}>
-          {t("jobs.new.page", { name: heinzel.name })}
+          {t("jobs.new.page", { name })}
         </PaneAction>
       </PaneActions>
     </div>

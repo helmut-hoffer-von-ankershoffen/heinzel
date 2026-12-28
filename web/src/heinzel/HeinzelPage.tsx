@@ -7,13 +7,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router";
-import { api, problem } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useHeinzelSessions } from "@/api/queries";
 import { useConversationBusy } from "@/chat/conversationBusy";
 import { InsideTabs } from "@/chat/inside/InsideTabs";
 import { PARAM } from "@/chat/inside/parts";
 import { MessageBox } from "@/chat/MessageBox";
+import { sessionOptions } from "@/chat/sessionQuery";
 import { WrongAiLine } from "@/chat/WrongAiLine";
 import { turnMark, useReadAfterTurns } from "@/heinzel/afterTurns";
 import { examplesFor } from "@/heinzel/examples";
@@ -58,18 +58,8 @@ export function HeinzelPage() {
   const toTab = useRef(false);
   const [params] = useSearchParams();
   toTab.current = params.has(PARAM) || params.has(OPEN);
-  const snapshot = useQuery({
-    // The chat's own key for its first page: a save here shows in the chat header at once, and the other way round.
-    queryKey: ["heinzel", "session", id],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/heinzel/session", { params: { query: { session_id: id } } });
-      if (!response.ok || !data) throw problem(response.status, error);
-      if (data.session_id !== id) throw new Error("Unexpected personal session");
-      return data;
-    },
-    enabled: valid,
-    retry: false,
-  });
+  // The chat's own read of its first page: a save here shows in the chat header at once, and the other way round.
+  const snapshot = useQuery({ ...sessionOptions(id), enabled: valid });
   const sessions = useHeinzelSessions(valid);
   const jobsRead = useHeinzelJobs(id, valid);
   const own = useOwnSchedule(id).data;
@@ -77,8 +67,10 @@ export function HeinzelPage() {
   const chatBusy = useConversationBusy(id);
   const summary = sessions.data?.sessions?.find((item) => item.session_id === id);
   useReadAfterTurns(summary && turnMark(summary), [
+    { queryKey: keys.heinzel.session(id) },
     { queryKey: keys.heinzel.ownSchedule(id) },
     { queryKey: keys.heinzel.jobs(id) },
+    { queryKey: keys.heinzel.level(id) },
   ]);
   const data = snapshot.data?.session_id === id ? snapshot.data : undefined;
   const loaded = data !== undefined;
