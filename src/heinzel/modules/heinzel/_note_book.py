@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._note_names",
     "heinzel.modules.heinzel._note_text",
+    "heinzel.modules.heinzel._note_versions",
     "heinzel.modules.heinzel._okf_lists",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._this_workspace",
