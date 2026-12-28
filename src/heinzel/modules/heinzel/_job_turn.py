@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_language",
     "heinzel.modules.heinzel._job_reads",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
 ]
 

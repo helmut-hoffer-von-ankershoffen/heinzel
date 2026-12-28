@@ -44,10 +44,10 @@ def test_one_that_can_not_start_is_a_no(pip, monkeypatch):
     def nothing(*_args, **_more):
         raise OSError(1, "Operation not permitted")
 
-    from heinzel.modules.heinzel import _commands
-
-    monkeypatch.setattr(_commands, "keep", nothing)
-    assert "could not start" in asked(pip, "true")
+    monkeypatch.setattr(Commands, "_begin", nothing)
+    assert asked(pip, "true") == (
+        "It was left out: the command that is asked first did not run. It could not start: Operation not permitted."
+    )
 
 
 def test_what_a_stranger_may_have_written_is_not_repeated(pip):

@@ -6,6 +6,10 @@ after, and the tablets of today were never spoken of.
 A file of its own, which no published hz has loaded (ADR 0180): an hz in memory may hold times that know no such day.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._own_months",
+]
+
 import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta

@@ -8,6 +8,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._command_may",
+    "heinzel.modules.heinzel._command_models",
     "heinzel.modules.heinzel._command_words",
 ]
 
@@ -45,7 +47,7 @@ def no_to(hands: "Commands | None", command: str, ends: "Callable[[], bool]") ->
     except HeinzelError as exc:
         asked, why = None, str(exc)
     if asked is None or asked.about is None:
-        return f"It was left out: the command that is asked first could not start. {why.rstrip('.')}."
+        return f"It was left out: the command that is asked first did not run. {why.rstrip('.')}."
     hands.wait([asked], ends, _PATIENCE)
     ended = asked.ended or hands.stop(asked.about.id)
     if ends():

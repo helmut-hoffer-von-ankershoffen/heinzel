@@ -3,9 +3,7 @@
 Every fact is one short record in the Heinzel's control journal; long texts stand in an immutable body beside it. Words
 and times change at once (ADR 0194). What it may use is the text of the one question a person said yes to: it is read
 from there at every use, and its digest must be the one that person's press named. So no later record, and no hand on
-the journal, can widen it.
-
-A file of its own, which no published hz has loaded (ADR 0180).
+the journal, can widen it. A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
@@ -14,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_going",
     "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._session_bodies",

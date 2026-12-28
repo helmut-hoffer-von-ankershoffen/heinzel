@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._own_records",
@@ -624,9 +625,8 @@ class Changes:
                 raise HeinzelError(msg)
             undone = _undone(steps)
             if change_id not in undone:
-                if newest and any(
-                    each.thing == steps[at].thing and _number(each.change_id) > _number(newest) for each in steps[at:]
-                ):
+                same = (each for each in steps[at:] if each.thing == steps[at].thing)
+                if newest and any(_number(each.change_id) > _number(newest) for each in same):
                     raise HeinzelError(_LOOK_AGAIN)
                 plan = self._plan(steps, at, undone, now)
                 if not isinstance(plan, _Plan):

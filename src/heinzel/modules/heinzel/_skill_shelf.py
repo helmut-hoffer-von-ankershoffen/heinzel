@@ -32,12 +32,7 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._shared_space import SKILLS, shared_folder
 from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder
-from heinzel.modules.heinzel._skill_models import (
-    MAX_WHY,
-    SkillState,
-    SkillUse,
-    Went,
-)
+from heinzel.modules.heinzel._skill_models import MAX_WHY, SkillState, SkillUse, Went
 from heinzel.modules.heinzel._skill_records import (
     ChangedMeanwhileError,
     Kept,
