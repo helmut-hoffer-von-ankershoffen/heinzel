@@ -106,7 +106,7 @@ class Moves(Moving):
         )
 
     def silent(self, connection: "Connection") -> None:
-        """The other side is not there at all; who has been decided about and could not begin needs it no more."""
+        """The other side is not there at all; what is missing of one that works here already needs it no more."""
         self.coming.go_on()
         for one in self.leaving(connection.id):
             self.going.nobody_there(one.move)

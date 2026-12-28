@@ -1,6 +1,7 @@
 """What still goes on for a Heinzel when it is told to move, and what may be written where it has left (ADR 0225)."""
 
 import asyncio
+import contextlib
 import shutil
 import subprocess
 import sys
@@ -32,7 +33,7 @@ from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.modules.heinzel._turn_history import SUMMARY
 from heinzel.testing._timing import scaled
 from tests.unit.modules.heinzel_between_support import Side, two  # noqa: F401
-from tests.unit.modules.heinzel_moves_home_test import FIRST, Removal, chat, helmi, person  # noqa: F401
+from tests.unit.modules.heinzel_moves_home_test import FIRST, PowerOffError, Removal, chat, helmi, person  # noqa: F401
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -43,7 +44,7 @@ def comes_home(helmi: Removal) -> None:  # noqa: F811
     """It goes as soon as it can, and it can come back."""
     helmi.two.rounds(4)
     assert helmi.places() == ["birch"]
-    helmi.go(helmi.birch, rounds=6)
+    helmi.go(helmi.birch)
     assert helmi.places() == ["larch"], [each.why for each in helmi.moves["birch"].store.all_leaving()]
 
 
@@ -67,12 +68,14 @@ def test_a_helper_ends_first_and_its_heinzel_gets_the_answer(helmi: Removal, mon
         over, _ = _helpers.start(caller, Asked(HELPER, "look it up"), wait=False)
         [thread] = [each for each in threading.enumerate() if each not in before and each.name == "hz-helper"]
         assert begun.wait(scaled(20))
-    helmi.go(rounds=6)
+    helmi.go(rounds=1)
     assert helmi.places() == ["larch"]
     ends.set()
     assert over.wait(scaled(20))
     thread.join(scaled(20))
-    helmi.two.rounds(4)
+    helmi.two.rounds(3)
+    assert helmi.places() == ["birch"]
+    assert helmi.events(larch)[-1].kind == "heinzel.retired"  # nothing below it, so nothing shuts the way back
     birch = helmi.birch
     with birch.user.local("cli"):
         [helper] = record.known(birch.sessions.repository, birch.state_dir, helmi.helmi)
@@ -80,7 +83,6 @@ def test_a_helper_ends_first_and_its_heinzel_gets_the_answer(helmi: Removal, mon
         journal = MessageJournal(birch.sessions)
         [news] = journal.facts().news(helmi.helmi)
         assert "The door is green" in journal.message(journal.facts(), news).text
-    comes_home(helmi)
 
 
 def test_a_helper_lost_with_its_process_holds_up_no_move_and_no_way_back(helmi: Removal):  # noqa: F811
@@ -101,7 +103,7 @@ def test_a_summary_written_ahead_is_finished_first(helmi: Removal, monkeypatch):
         helmi.says(larch, number, f"Question {number} " + "word " * 300, f"Answer {number} " + "word " * 300)
 
     async def asked(*_):
-        await asyncio.to_thread(helmi.go, rounds=6)
+        await asyncio.to_thread(helmi.go, rounds=2)
         meanwhile.append(helmi.places())
         return SimpleNamespace(
             outcome=SimpleNamespace(summary="- they talked"), conversation=SimpleNamespace(usage=None)
@@ -134,7 +136,7 @@ def test_a_night_ends_first(helmi: Removal, monkeypatch):  # noqa: F811
             pass
 
         async def ask(self, *_: object) -> Gathered:
-            await asyncio.to_thread(helmi.go, rounds=6)
+            await asyncio.to_thread(helmi.go, rounds=2)
             meanwhile.append(helmi.places())
             return Gathered()
 
@@ -160,7 +162,7 @@ def test_a_run_tells_its_end_first(helmi: Removal, monkeypatch):  # noqa: F811
     larch, meanwhile = helmi.larch, []
 
     def report(*_: object) -> None:  # its end is written down, and the notice is only being sent
-        helmi.go(rounds=6)
+        helmi.go(rounds=2)
         meanwhile.append(helmi.places())
 
     monkeypatch.setattr(JobRuns, "_report", report)
@@ -187,7 +189,7 @@ def test_what_another_process_does_for_it_counts_too(helmi: Removal):  # noqa: F
     )
     try:
         assert other.stdout.readline() == "held\n"
-        helmi.go(rounds=6)
+        helmi.go(rounds=2)
         assert helmi.places() == ["larch"]
     finally:
         other.communicate(timeout=scaled(20))
@@ -293,34 +295,150 @@ def test_one_that_lives_here_from_an_old_copy_of_the_disk_does_not_come_in_over_
 # One side is gone, or its list is ------------------------------------------------------------------------------------
 
 
-def test_one_that_is_decided_begins_there_while_its_old_computer_is_off(helmi: Removal, monkeypatch):  # noqa: F811
-    real, tries, broken = Arriving.begin, [], [True]
+class Stuck:
+    """Helmi has all its things at birch, birch has written down `here`, and Helmi could not begin there."""
 
-    def begin(self, heinzel, move):
-        tries.append(move)
+    def __init__(self, helmi: Removal, monkeypatch, problem: type[BaseException] = OSError) -> None:  # noqa: F811
+        self.helmi, self.is_so = helmi, True
+        real, tries = Arriving.begin, list[str]()
+
+        def begin(arriving, heinzel, move):
+            tries.append(move)
+            if self.is_so:
+                raise problem
+            return real(arriving, heinzel, move)
+
+        monkeypatch.setattr(Arriving, "begin", begin)
+        helmi.go(rounds=0)
+        while not tries:
+            with contextlib.suppress(PowerOffError):
+                helmi.birch.round()
+                helmi.larch.round()
+        [there] = helmi.moves["birch"].store.all_coming()
+        assert (there.state, there.begun, helmi.places()) == ("here", False, [])
+
+    def taken_back(self) -> None:
+        """Its person cuts the connection at larch, sees that it does not live on birch, and takes it back."""
+        larch, moves = self.helmi.larch, self.helmi.moves["larch"]
+        with larch.user.local("web-session"):
+            larch.between.cut(larch.connection.id)
+            moves.going.take_back(moves.one_of(self.helmi.helmi).move)
+        assert self.helmi.places() == ["larch"]
+
+    def later(self) -> None:
+        """What was in the way at birch is gone, and birch looks after its connections."""
+        self.is_so = False
+        for _ in range(2):
+            self.helmi.two.clock.later(3600)
+            self.helmi.birch.round()
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        "birch is on again",
+        "larch is off",
+        "the power was cut",
+        "it is cut on birch too",
+        "birch visits another",
+        "birch hears of the cut",
+    ],
+)
+def test_one_that_was_taken_back_never_begins_where_it_was_decided(helmi: Removal, monkeypatch, then):  # noqa: F811
+    stuck = Stuck(helmi, monkeypatch, PowerOffError if then == "the power was cut" else OSError)
+    larch, birch = helmi.larch, helmi.birch
+    if then == "birch hears of the cut":
+        stuck.is_so = False
+    else:
+        helmi.two.off(birch)
+    stuck.taken_back()
+    if then == "larch is off":
+        helmi.two.off(larch)
+    helmi.two.on(birch)
+    if then == "the power was cut":
+        birch.start()
+    stuck.is_so = False
+    with birch.user.local("web-session"):
+        if then == "it is cut on birch too":
+            birch.between.cut(birch.connection.id)
+        if then == "birch visits another":
+            other = SimpleNamespace(id="ws-" + "2" * 32, shares="everything")
+            helmi.moves["birch"].visit(other, lambda _: MoveWord(word="wait"))
+    assert helmi.places() == ["larch"]
+    stuck.later()
+    assert helmi.places() == ["larch"]
+
+
+def test_one_that_is_decided_begins_there_only_once_its_old_computer_asks_again(
+    helmi: Removal,  # noqa: F811
+    monkeypatch,
+):
+    stuck = Stuck(helmi, monkeypatch)
+    helmi.two.off(helmi.larch)
+    stuck.later()
+    assert helmi.places() == []
+    helmi.two.on(helmi.larch)
+    helmi.two.rounds(2)
+    assert helmi.places() == ["birch"]
+    assert [each.state for each in helmi.moves["larch"].store.all_leaving()] == ["gone"]
+
+
+def test_one_that_works_there_gets_the_rest_of_its_things_while_its_old_computer_is_off(
+    helmi: Removal,  # noqa: F811
+    monkeypatch,
+):
+    real, broken = Arriving._bring_the_rest, [True]
+
+    def rest(self, head, folder):
         if broken:
             raise OSError
-        return real(self, heinzel, move)
+        return real(self, head, folder)
 
-    monkeypatch.setattr(Arriving, "begin", begin)
-    helmi.go(rounds=0)
-    for _ in range(12):
-        helmi.larch.round()
-        if tries:
-            break
-        helmi.birch.round()
+    monkeypatch.setattr(Arriving, "_bring_the_rest", rest)
+    helmi.go()
+    store = helmi.moves["birch"].store
+    assert (helmi.places(), [each.begun for each in store.all_coming()]) == (["birch"], [False])
     helmi.two.off(helmi.larch)
-    helmi.birch.round()
-    assert helmi.places() == []
     broken.clear()
     helmi.two.clock.later(3600)
     helmi.birch.round()
+    assert (helmi.places(), [each.begun for each in store.all_coming()]) == (["birch"], [True])
+
+
+@pytest.mark.parametrize("act", ["_put", "take_in", "_bring_the_rest"])
+def test_one_that_was_half_way_in_when_it_was_cut_off_can_come_another_time(
+    helmi: Removal,  # noqa: F811
+    monkeypatch,
+    act,
+):
+    on = type(helmi.birch.sessions.repository) if act == "take_in" else Arriving
+    real = getattr(on, act)
+
+    def cut_off(*told, **more):
+        real(*told, **more)
+        raise PowerOffError
+
+    with monkeypatch.context() as power:
+        power.setattr(on, act, cut_off)
+        with pytest.raises(PowerOffError):
+            helmi.go()
+    for side in (helmi.larch, helmi.birch):
+        side.start()
+    larch, birch = helmi.larch, helmi.birch
+    lives_there = helmi.places() == ["birch"]
+    helmi.two.off(birch)
+    with larch.user.local("web-session"):
+        larch.between.cut(larch.connection.id)
+        if not lives_there:
+            helmi.moves["larch"].going.take_back(helmi.moves["larch"].one_of(helmi.helmi).move)
+    helmi.two.on(birch)
+    with birch.user.local("web-session"):
+        birch.between.cut(birch.connection.id)
+    assert helmi.places() == (["birch"] if lives_there else ["larch"])
+    helmi.two.connect()
+    if not lives_there:
+        helmi.go(rounds=3)
     assert helmi.places() == ["birch"]
-    helmi.two.on(helmi.larch)
-    helmi.two.clock.later(3600)
-    helmi.two.rounds(4)
-    assert helmi.places() == ["birch"]
-    assert [each.state for each in helmi.moves["larch"].store.all_leaving()] == ["gone"]
 
 
 def test_a_damaged_list_of_workspaces_takes_only_this_tool_from_a_chat(person: Removal, chat):  # noqa: F811

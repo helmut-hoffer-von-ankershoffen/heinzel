@@ -407,6 +407,32 @@ def test_it_lives_there_only_once_it_works_there(tmp_path):
     assert (ends(both), world.works, world.starts) == (("gone", "here"), {"old": False, "new": True}, 1)
 
 
+def test_wherever_the_power_goes_off_one_that_was_taken_back_never_begins(tmp_path):
+    """Its person looks at the new place, does not find it there, and takes it back; the new place knows nothing."""
+    taken = 0
+    for number in itertools.count(1):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        world = World(folder, off_at=number)
+        start(world)
+        both = Both(world)
+        with contextlib.suppress(PowerOffError):
+            for _ in range(4):
+                both.round()
+        if world.acts < number:
+            break
+        both = Both(world)
+        both.old.cut(LINK)
+        [one] = both.old._store.all_leaving()
+        if one.state == "settling" and not world.works["new"]:
+            both.old.take_back(one.move)
+            taken += 1
+        for act in (both.new.go_on, lambda both=both: both.new.cut(LINK), both.new.go_on):
+            act()
+            assert in_one_place(world), (number, ends(both))
+    assert taken > 3
+
+
 @pytest.mark.parametrize("off_at", [None, 1, 2, 3, 4])
 def test_one_that_could_not_begin_never_does_once_its_person_can_take_it_back(tmp_path, off_at):
     world = World(tmp_path, stuck=True)
