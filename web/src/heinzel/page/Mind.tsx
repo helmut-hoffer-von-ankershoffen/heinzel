@@ -2,6 +2,7 @@
 // opens it to read and to change. Nothing stands here before it has written something.
 import { Check, ChevronDown, PencilLine, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
@@ -21,6 +22,8 @@ const OWN = {
   "What I learned": "page.mind.learned",
   "Who I work with": "page.mind.others",
 } as const;
+/** Only this Heinzel hears it; what the person wants of all of them stands in their profile. */
+const ABOUT_YOU: keyof typeof OWN = "What I know about you";
 const wordsOf = (heading: string) => (heading in OWN ? OWN[heading as keyof typeof OWN] : null);
 
 /** The beginning in one line, without the signs of Markdown. */
@@ -113,7 +116,7 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
 }
 
 function Row(props: PartProps) {
-  const { part, title, kept } = props;
+  const { name, part, title, kept } = props;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -141,6 +144,15 @@ function Row(props: PartProps) {
         {open && !writing && (
           <>
             <Words kept={kept} text={part.text} />
+            {part.heading === ABOUT_YOU && (
+              <p className="text-sm text-foreground/80">
+                {t("mine.only", { name })}{" "}
+                <Link to="/profile" className="underline underline-offset-2">
+                  {t("mine.only.link")}
+                </Link>
+                .
+              </p>
+            )}
             {wordsOf(part.heading) && (
               <Button type="button" className="min-h-11" onClick={() => setWriting(true)}>
                 <PencilLine aria-hidden />
