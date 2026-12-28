@@ -133,6 +133,8 @@ def test_versions_that_can_not_be_deleted_are_said_and_tried_again(kernel, book,
 def dropped_while_the_index_is_read(kernel, book, monkeypatch) -> str:
     """A note of the trash whose person pressed Delete for good while somebody read the index for too long."""
     note = book.make(ME, "Beans", f"In May, with {SECRET}.").note
+    with book.looking() as look:  # a note comes into the index with the next look at the notes
+        assert look.search(words_of(SECRET))[0] == 1
     monkeypatch.setattr("heinzel.modules.heinzel._note_index._WAIT", 0.1)
     with closing(sqlite3.connect(book.own / "index.sqlite", isolation_level=None)) as reader:
         reader.execute("BEGIN")
