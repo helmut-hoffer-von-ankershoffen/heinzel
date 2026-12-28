@@ -35,6 +35,7 @@ export const add = {
   "add.placeOut": "Where a photo was taken is removed.",
   "add.understood": "OK",
   "add.pasted": "Pasted picture",
+  "add.tooLong": "Not pasted: the message would have {count} characters, and one takes {most}.",
   "add.photo": "Photo",
   "add.size.kb": "{size} KB",
   "add.size.mb": "{size} MB",

@@ -1,6 +1,6 @@
 // The message box on the page of the Heinzels: the first message makes one and is sent to it; later ones go to the one
 // talked to last (ADR 0157, 0194).
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it } from "vitest";
 import { base } from "@/test/chat";
@@ -195,4 +195,17 @@ it.each([
     await new Promise((done) => setTimeout(done, 100));
     expect(screen.queryByText(/can’t answer yet/)).toBeNull();
   }
+});
+
+it("takes what hz takes as one message, and leaves a longer paste out whole with a word", async () => {
+  fresh();
+  renderAt("/heinzel");
+  const field = (await box()) as HTMLTextAreaElement;
+  expect(field.maxLength).toBe(32_000);
+  const words = (length: number) => ({ clipboardData: { files: [], getData: () => "a".repeat(length) } });
+  expect(fireEvent.paste(field, words(32_000))).toBe(true);
+  expect(fireEvent.paste(field, words(32_001))).toBe(false);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Not pasted: the message would have 32,001 characters, and one takes 32,000.",
+  );
 });

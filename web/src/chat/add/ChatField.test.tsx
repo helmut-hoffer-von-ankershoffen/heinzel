@@ -300,6 +300,22 @@ it("takes a pasted picture, and leaves pasted words to the field", async () => {
   expect(await screen.findByText("Pasted picture.png")).toBeInTheDocument();
 });
 
+it("leaves a paste that does not fit out whole, and says so", async () => {
+  mockApi({ "/api/heinzel/adding": adding, ...list });
+  shown();
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Pip" });
+  await userEvent.type(field, "Hi ");
+  const words = (text: string) => ({ clipboardData: { files: [], types: ["text/plain"], getData: () => text } });
+  expect(fireEvent.paste(field, words("a".repeat(3_997)))).toBe(true);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(fireEvent.paste(field, words("a".repeat(3_998)))).toBe(false);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Not pasted: the message would have 4,001 characters, and one takes 4,000.",
+  );
+  await userEvent.type(field, "!");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("shows a place to let files go, and never lets a file beside the chat take the page away", async () => {
   mockApi({ "/api/heinzel/adding": adding, ...list });
   shown();
