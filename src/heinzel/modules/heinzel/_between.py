@@ -204,6 +204,7 @@ class Between(WorkspaceDoors):
             opener or Direct(),
             here=here or Here(cards=lambda _: {}),
             lives_here=self.lives_here,
+            lives_there=self.lives_there,
             as_owner=self.as_owner,
             nudge=self.rounds.nudge,
             clock=clock,
@@ -517,20 +518,40 @@ class Between(WorkspaceDoors):
     # Who lives in the others ------------------------------------------------------------------------------------------
 
     def neighbours(self) -> list[Neighbour]:
-        """Every Heinzel of the other workspaces as it was heard of last. It never waits for a network."""
+        """Every Heinzel of the other workspaces as it was heard of last. It never waits for a network.
+
+        Whoever lives here, or did, is nobody else's, whatever another workspace says: what its person writes to it
+        stays here. The same holds between two others: the first that named it has it.
+        """
         joined = [each for each in self.store.connections() if each.joined]
         if not joined:
             return []
         pages = {(each.workspace, each.session): each for each in self._crew.pages()}
         crew = {each.folder for each in joined if self.of_the_crew(each.folder)}
         opens = {each.id for each in joined if opens_chats(each, self.store.chats(each.id))}
+        taken, theirs = self._ever_here(), list[tuple[Connection, Person]]()
+        for there in reversed(joined):  # the oldest connection first
+            for each in there.people or []:
+                if each.id not in taken:
+                    taken.add(each.id)
+                    theirs.append((there, each))
+        place = {there.id: number for number, there in enumerate(joined)}
+        theirs.sort(key=lambda one: place[one[0].id])
         return [
             _neighbour(
                 there, each, pages.get((there.folder, each.id)), believed=there.folder in crew, chats=there.id in opens
             )
-            for there in joined
-            for each in there.people or []
+            for there, each in theirs
         ]
+
+    def _ever_here(self) -> set[str]:
+        """The Heinzels that live here or did, also a retired one and one whose records are damaged."""
+        with self.as_owner("neighbours"):
+            return {each.session for each in self.sessions.repository.heads()}
+
+    def lives_there(self, connection: str, heinzel: str) -> bool:
+        """Whether this Heinzel lives in that workspace, and neither here nor in another one."""
+        return any((each.connection, each.id) == (connection, heinzel) for each in self.neighbours())
 
     def told(self, about: str = "") -> list[dict[str, Any]]:
         """Who lives in the other workspaces, in a few words for the model of a chat here; `about`: only whom it fits.
@@ -721,6 +742,7 @@ class Between(WorkspaceDoors):
         if connection.joined and self.store.can_have_copies(connection):
             self.store.part(connection, self._clock())
         self.store.change(connection.id, "asks", "asked", "joined", state="ended", there=0, until=None)
+        self.store.kept_no_more(connection.id)  # what waited for it never goes
         with self.as_owner(connection.id):
             self._cargo.given_up(connection, f"{connection.name} cut the connection")
 

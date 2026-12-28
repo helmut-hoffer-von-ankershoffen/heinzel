@@ -178,6 +178,9 @@ class Store:
             with contextlib.closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA synchronous=FULL")
+                db.execute(
+                    "PRAGMA secure_delete = ON"
+                )  # a message that waited and may not go is gone from the file, too
                 db.execute("BEGIN IMMEDIATE")
                 try:
                     self._made(db)
@@ -306,10 +309,22 @@ class Store:
     def people(
         self, connection: str, people: Sequence[Person] | None, now: float, nameless: Sequence[str] = ()
     ) -> None:
-        """Keep who lives there; `nameless`: those whose name that workspace does not tell."""
-        said = None if people is None else json.dumps([each.model_dump_json() for each in people])
-        self.change(connection, "joined", people=said, people_at=now)
+        """Keep who lives there; `nameless`: those whose name that workspace does not tell.
+
+        A Heinzel that another workspace has named already stays that one's: an id lives in one place.
+        """
         with self._open() as db:
+            words = "SELECT people FROM connection WHERE id<>? AND state='joined' AND people IS NOT NULL"
+            taken = {
+                Person.model_validate_json(each).id
+                for row in db.execute(words, (connection,))
+                for each in json.loads(row["people"])
+            }
+            said = None if people is None else [each.model_dump_json() for each in people if each.id not in taken]
+            db.execute(
+                "UPDATE connection SET people=?, people_at=? WHERE id=? AND state='joined'",
+                (None if said is None else json.dumps(said), now, connection),
+            )
             db.execute("DELETE FROM nameless WHERE connection=?", (connection,))
             db.executemany("INSERT INTO nameless VALUES (?,?)", [(connection, each) for each in {*nameless}])
 

@@ -15,6 +15,7 @@ __lazy_modules__ = [
 
 import contextlib
 import http.client
+import io
 import re
 import socket
 import ssl
@@ -22,7 +23,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
-from typing import Final, Protocol, override
+from typing import Any, Final, Protocol, cast, override
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._between_keys import PREFIX
@@ -33,6 +34,8 @@ CONNECTS: Final = 3.0
 """How long a workspace may take to pick up: a Mac that sleeps never does, and a chat waits for this."""
 WHOLE: Final = 30.0
 """How long an answer may take from its first to its last byte."""
+LOOKS: Final = 0.5
+"""Seconds between two looks whether the answer is still wanted, also while not one byte comes."""
 _PART: Final = 64 * 1024
 _ADDRESS: Final = re.compile(r"^(https?)://(\[::1\]|[A-Za-z0-9.-]{1,253})(?::([1-9][0-9]{0,4}))?$")
 _HERE: Final = frozenset({"127.0.0.1", "localhost", "[::1]"})
@@ -88,15 +91,26 @@ class Opened:
     status: int
     signature: str
     read: Callable[[int], bytes]
-    """Exactly so many bytes."""
+    """Exactly so many bytes, within `WHOLE` seconds."""
+    rest: Callable[[int], bytes]
+    """All that still comes, at most so many bytes, within the same time."""
     close: Callable[[], None]
 
 
 class Opener(Protocol):
     """What opens an answer that comes bit by bit."""
 
-    def open(self, address: str, door: str, headers: Mapping[str, str], body: bytes) -> Opened:
+    def open(
+        self,
+        address: str,
+        door: str,
+        headers: Mapping[str, str],
+        body: bytes,
+        wanted: Callable[[], bool] = lambda: True,
+    ) -> Opened:
         """Send one signed request to a door and bring back the beginning of its answer.
+
+        `wanted`: looked at while it is read; what nobody wants any more is over, however slowly it comes.
 
         Raises:
             NotThereError: If nobody answers.
@@ -171,6 +185,60 @@ def checked(where: Place, lookup: Lookup = look_up) -> str:
     return found[0]
 
 
+class _Timed(io.RawIOBase):
+    """What comes from a connection, up to a moment and as long as it is wanted.
+
+    The time limit of a socket begins anew with each byte, so whoever sends one now and then could hold a thread here
+    for as long as they like, also in the first lines of an answer.
+    """
+
+    def __init__(self, sock: socket.socket, wanted: Callable[[], bool]) -> None:
+        super().__init__()
+        self._sock, self._wanted = sock, wanted
+        self._kept = sock.makefile("rb", buffering=0)  # the socket stays open until this is closed
+        self._until = self._looked = 0.0
+        self.anew()
+
+    def anew(self) -> None:
+        """Begin the time for the next piece."""
+        self._until = time.monotonic() + WHOLE
+
+    @override
+    def readable(self) -> bool:
+        return True
+
+    @override
+    def readinto(self, buffer: Any, /) -> int:
+        silent = time.monotonic() + TIMEOUT
+        while True:
+            now = time.monotonic()
+            if now > min(self._until, silent):
+                raise TimeoutError
+            if now - self._looked >= LOOKS:
+                self._looked = now
+                if not self._wanted():
+                    raise TimeoutError
+            self._sock.settimeout(LOOKS)
+            with contextlib.suppress(TimeoutError):
+                return self._sock.recv_into(buffer)
+
+    @override
+    def close(self) -> None:
+        if not self.closed:
+            self._kept.close()
+        super().close()
+
+
+class _Source:
+    """What `http.client` takes for a socket: it only wants a file to read from."""
+
+    def __init__(self, timed: _Timed) -> None:
+        self._timed = timed
+
+    def makefile(self, *_: object, **__: object) -> io.BufferedReader:
+        return io.BufferedReader(self._timed)
+
+
 class _Plain(http.client.HTTPConnection):
     """A connection to an address that was checked, whatever its name leads to by now."""
 
@@ -216,11 +284,13 @@ class Direct:
         """`lookup`: how a name becomes addresses."""
         self._lookup = lookup
 
-    def ask(self, address: str, door: str, headers: Mapping[str, str], body: bytes) -> Answered:
-        """Send one signed request to a door and bring back the answer.
+    def _call(
+        self, address: str, door: str, headers: Mapping[str, str], body: bytes, wanted: Callable[[], bool]
+    ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse, _Timed]:
+        """Send it, and read the first lines of the answer.
 
         Raises:
-            NotThereError: If nobody answers, or with more than an answer may have.
+            NotThereError: If nobody answers in time.
         """
         where = place(address)
         call = (_Secure if where.secure else _Plain)(where, checked(where, self._lookup))
@@ -228,7 +298,27 @@ class Direct:
             call.request(
                 "POST", PREFIX + door, body, {**headers, "Host": where.named, "Content-Type": "application/json"}
             )
-            with contextlib.closing(call.getresponse()) as answer:
+            timed = _Timed(call.sock, wanted)
+            answer = http.client.HTTPResponse(cast("socket.socket", _Source(timed)), method="POST")
+            try:
+                answer.begin()
+            except BaseException:
+                answer.close()
+                raise
+        except (OSError, http.client.HTTPException) as exc:
+            call.close()
+            raise NotThereError from exc
+        return call, answer, timed
+
+    def ask(self, address: str, door: str, headers: Mapping[str, str], body: bytes) -> Answered:
+        """Send one signed request to a door and bring back the answer.
+
+        Raises:
+            NotThereError: If nobody answers, or with more than an answer may have.
+        """
+        call, answer, _ = self._call(address, door, headers, body, lambda: True)
+        try:
+            with contextlib.closing(answer):
                 told = _all_of(answer)
                 signature = answer.getheader("Heinzel-Signature") or ""
         except (OSError, http.client.HTTPException) as exc:
@@ -237,28 +327,30 @@ class Direct:
             call.close()
         return Answered(answer.status, signature, told)
 
-    def open(self, address: str, door: str, headers: Mapping[str, str], body: bytes) -> Opened:
+    def open(
+        self,
+        address: str,
+        door: str,
+        headers: Mapping[str, str],
+        body: bytes,
+        wanted: Callable[[], bool] = lambda: True,
+    ) -> Opened:
         """Send one signed request to a door and bring back the beginning of its answer.
 
         Raises:
             NotThereError: If nobody answers.
         """
-        where = place(address)
-        call = (_Secure if where.secure else _Plain)(where, checked(where, self._lookup))
-        try:
-            call.request(
-                "POST", PREFIX + door, body, {**headers, "Host": where.named, "Content-Type": "application/json"}
-            )
-            answer = call.getresponse()
-        except (OSError, http.client.HTTPException) as exc:
-            call.close()
-            raise NotThereError from exc
+        call, answer, timed = self._call(address, door, headers, body, wanted)
 
-        def read(size: int) -> bytes:
+        def rest(most: int) -> bytes:
+            timed.anew()
             try:
-                told = answer.read(size)
+                return answer.read(most)
             except (OSError, ValueError, http.client.HTTPException) as exc:
                 raise NotThereError from exc
+
+        def read(size: int) -> bytes:
+            told = rest(size)
             if len(told) != size:
                 raise NotThereError
             return told
@@ -267,4 +359,4 @@ class Direct:
             answer.close()
             call.close()
 
-        return Opened(answer.status, answer.getheader("Heinzel-Signature") or "", read, close)
+        return Opened(answer.status, answer.getheader("Heinzel-Signature") or "", read, rest, close)

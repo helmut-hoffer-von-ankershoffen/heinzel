@@ -1,5 +1,6 @@
 """The web head: another workspace of the person comes in by its signature alone, through six doors (ADR 0219)."""
 
+import contextlib
 import socket
 import threading
 import time
@@ -10,7 +11,8 @@ import httpx
 import pytest
 import uvicorn
 
-from heinzel.modules.heinzel._between_call import Direct
+from heinzel.modules.heinzel import _between_call
+from heinzel.modules.heinzel._between_call import Direct, NotThereError
 from heinzel.modules.heinzel._this_workspace import name_workspace
 from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
@@ -137,6 +139,75 @@ def test_the_signature_opens_none_of_the_other_ways_in(make_kernel, settings, tm
     signed = sign_request(new_key(), "ws-" + "0" * 32, "who", b"{}", time.time()).headers
     for path in ("/api/heinzel/workspaces", "/api/heinzel/sessions", "/api/lifecycle"):
         assert client.get(path, headers=signed).status_code in {401, 403}, path
+
+
+@contextlib.contextmanager
+def slowly(first: bytes, drop: bytes = b"") -> Iterator[int]:
+    """A workspace that says `first`, and then one `drop` after the other for as long as anybody listens."""
+    over = threading.Event()
+
+    def serve() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                near, _ = listener.accept()
+                threading.Thread(target=drip, args=(near,), daemon=True).start()
+
+    def drip(near: socket.socket) -> None:
+        with near, contextlib.suppress(OSError):
+            near.recv(65536)
+            near.sendall(first)
+            while not over.wait(0.02):
+                near.sendall(drop)
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        threading.Thread(target=serve, daemon=True).start()
+        try:
+            yield listener.getsockname()[1]
+        finally:
+            over.set()
+
+
+OK, CHUNKED = b"HTTP/1.1 200 OK\r\n", b"Transfer-Encoding: chunked\r\n\r\n"
+SLOW = {
+    "its first line": (b"", b"H"),
+    "its headers": (OK + b"X: ", b"x"),
+    "a length": (OK + CHUNKED, b"0"),
+    "its words": (OK + b"Content-Length: 9999\r\n\r\n", b"x"),
+    "nothing": (OK + b"Content-Length: 9999\r\n\r\n", b""),
+}
+
+
+def _reads(there: str, piece: str) -> None:
+    opened = Direct().open(there, "chat", {}, b"{}")
+    try:
+        getattr(opened, piece)(5000)
+    finally:
+        opened.close()
+
+
+@pytest.mark.parametrize("how", SLOW)
+def test_an_answer_that_comes_byte_by_byte_holds_nobody(how, monkeypatch):
+    monkeypatch.setattr(_between_call, "WHOLE", 1.0)
+    with slowly(*SLOW[how]) as port:
+        began, there = time.monotonic(), f"http://127.0.0.1:{port}"
+        for piece in ("read", "rest"):
+            with pytest.raises(NotThereError):
+                _reads(there, piece)
+        with pytest.raises(NotThereError):
+            Direct().ask(there, "who", {}, b"{}")
+        assert time.monotonic() - began < scaled(8)
+
+
+def test_an_answer_nobody_wants_any_more_ends_while_it_is_read(monkeypatch):
+    monkeypatch.setattr(_between_call, "LOOKS", 0.05)
+    wanted = [True]
+    with slowly(*SLOW["nothing"]) as port:
+        opened = Direct().open(f"http://127.0.0.1:{port}", "chat", {}, b"{}", lambda: wanted[0])
+        wanted[0], began = False, time.monotonic()
+        with pytest.raises(NotThereError):
+            opened.read(10)
+        opened.close()
+        assert time.monotonic() - began < scaled(5)
 
 
 def test_the_direct_way_reaches_only_this_computer_or_the_private_network():

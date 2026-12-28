@@ -16,10 +16,14 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncGenerator, MutableMapping
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
 
+import anyio.to_thread
+from anyio import CapacityLimiter
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -43,6 +47,10 @@ LOOKS: Final = 0.5
 """Seconds between two looks whether the person still lets chats in."""
 PART: Final = 128 * 1024
 """The most bytes of one part."""
+MOST_WAIT: Final = 64
+"""So many parts of an answer wait for a reader that is slow; then the operation waits, as for a slow browser."""
+AT_ONCE: Final = 8
+"""So many threads read what one other workspace says. The rest of this server never waits for them."""
 _AT_THE_APP: Final = frozenset({"web-session", "web-device"})
 _MEDIA: Final = frozenset({"application/json", "text/event-stream"})
 """What an operation answers with; nothing else of this server goes over."""
@@ -69,7 +77,7 @@ class _Inside:
     def __init__(self, api: FastAPI, errand: Errand, port: int | None) -> None:
         self._api, self._errand = api, errand
         self._host = f"127.0.0.1:{port}" if port is not None else "127.0.0.1"
-        self._told: asyncio.Queue[_Message | None] = asyncio.Queue()
+        self._told: asyncio.Queue[_Message | None] = asyncio.Queue(MOST_WAIT)
         self._over = asyncio.Event()
         self._asked = False
         self._work: asyncio.Task[None] | None = None
@@ -103,13 +111,12 @@ class _Inside:
         return {"type": "http.disconnect"}
 
     async def _send(self, message: _Message) -> None:
-        self._told.put_nowait(message)
+        await self._told.put(message)
 
     async def _run(self) -> None:
-        try:
+        with contextlib.suppress(Exception):  # it broke off: whoever reads hears no end
             await self._api(self._scope(), self._receive, self._send)
-        finally:
-            self._told.put_nowait(None)
+        await self._told.put(None)
 
     def begin(self) -> None:
         """Ask it now."""
@@ -213,7 +220,7 @@ def add_chat_door(app: FastAPI, api: FastAPI, kernel: "_head_view.HeadKernel", p
 # The page -------------------------------------------------------------------------------------------------------------
 
 
-async def _shown(came: Came) -> AsyncGenerator[bytes]:
+async def _shown(came: Came, threads: CapacityLimiter) -> AsyncGenerator[bytes]:
     """The answer as the page reads it: an empty part only said that the other side is there.
 
     Yields:
@@ -224,17 +231,17 @@ async def _shown(came: Came) -> AsyncGenerator[bytes]:
         return next(came.parts, None)
 
     try:
-        while (part := await run_in_threadpool(following)) is not None:
+        while (part := await anyio.to_thread.run_sync(following, limiter=threads)) is not None:
             if part:
                 yield part
     finally:
         came.close()
 
 
-async def _at_once(came: Came) -> Response:
+async def _at_once(came: Came, threads: CapacityLimiter) -> Response:
     """An answer that isn't a stream, whole or not at all: a half one is never shown."""
     try:
-        whole = b"".join([part async for part in _shown(came)])
+        whole = b"".join([part async for part in _shown(came, threads)])
     except Exception as exc:  # noqa: BLE001 - cut off on its way, or no longer allowed: the same for the page
         log_event(_EVENTS, "web.there.cut", level=logging.INFO, problem=type(exc).__name__)
         said = {"error": "The connection broke off on the way", "code": "away"}
@@ -242,14 +249,14 @@ async def _at_once(came: Came) -> Response:
     return Response(whole, came.status, NO_STORE, media_type="application/json")
 
 
-async def _as_it_comes(came: Came) -> AsyncGenerator[bytes]:
+async def _as_it_comes(came: Came, threads: CapacityLimiter) -> AsyncGenerator[bytes]:
     """A stream; one that is cut off just ends, without its `result`, and the page asks how the turn stands.
 
     Yields:
         What was said, part by part.
     """
     try:
-        async for part in _shown(came):
+        async for part in _shown(came, threads):
             yield part
     except Exception as exc:  # noqa: BLE001 - the same
         log_event(_EVENTS, "web.there.cut", level=logging.INFO, problem=type(exc).__name__)
@@ -257,6 +264,8 @@ async def _as_it_comes(came: Came) -> AsyncGenerator[bytes]:
 
 def add_chats_there(api: FastAPI, kernel: "_head_view.HeadKernel") -> None:
     """Add the person's way into the chats of their other workspaces to the web head's API app."""
+    readers: WeakValueDictionary[str, CapacityLimiter] = WeakValueDictionary()
+    """The threads for each connection, as long as something of it is open."""
 
     @api.api_route(THERE, methods=["GET", "POST"], include_in_schema=False)
     async def there(connection: str, heinzel: str, path: str, request: Request) -> Response:
@@ -270,11 +279,14 @@ def add_chats_there(api: FastAPI, kernel: "_head_view.HeadKernel") -> None:
             return _no(HTTPStatus.BAD_REQUEST, "Refused")
         if (body := await read_body(request)) is None:
             return _no(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "This is too long to go there")
-        came = await run_in_threadpool(chats.ask, connection, heinzel, request.method, path, query, body)
+        if (threads := readers.get(connection)) is None:
+            threads = readers[connection] = CapacityLimiter(AT_ONCE)
+        asks = partial(chats.ask, connection, heinzel, request.method, path, query, body)
+        came = await anyio.to_thread.run_sync(asks, limiter=threads)
         if came.media != "text/event-stream":
-            return await _at_once(came)
+            return await _at_once(came, threads)
         streams = {**NO_STORE, "X-Accel-Buffering": "no"}
-        return StreamingResponse(_as_it_comes(came), came.status, streams, media_type="text/event-stream")
+        return StreamingResponse(_as_it_comes(came, threads), came.status, streams, media_type="text/event-stream")
 
 
 __all__ = ["DOOR", "add_chat_door", "add_chats_there"]

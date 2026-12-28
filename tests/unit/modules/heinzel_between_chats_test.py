@@ -31,7 +31,7 @@ class Post:
         self.closed = 0
         self.reads = 0
 
-    def open(self, address: str, door: str, headers, body: bytes) -> Opened:
+    def open(self, address: str, door: str, headers, body: bytes, wanted=lambda: True) -> Opened:
         assert (address, door) == (self.two.birch.address, "chat")
         lower = {name.lower(): value for name, value in headers.items()}
         self.asked.append((lower, body))
@@ -49,7 +49,10 @@ class Post:
             some, told = told[:size], told[size:]
             return some
 
-        return Opened(status, signature, read, lambda: setattr(self, "closed", self.closed + 1))
+        def rest(most: int) -> bytes:
+            return read(min(most, len(told)))
+
+        return Opened(status, signature, read, rest, lambda: setattr(self, "closed", self.closed + 1))
 
     @staticmethod
     def _sign(errand: Errand):
@@ -74,6 +77,7 @@ class Talks:
             self.post,
             here=Here(cards=lambda _: {}),
             lives_here=larch.lives_here,
+            lives_there=larch.lives_there,
             as_owner=larch.as_owner,
             nudge=lambda: None,
             clock=two.clock,
@@ -159,18 +163,9 @@ def test_a_no_that_birch_did_not_sign_closes_nothing(talks, signs, monkeypatch):
     connection = talks.two.larch.connection.id
     body = b'{"error": "Chats are not open from there"}'
 
-    def forges(address, door, headers, _body):
+    def forges(address, door, headers, _body, _wanted):
         signed = {} if signs == "nobody" else sign_answer(new_key(), connection, door, headers[NONCE], 403, body)
-        told = body
-
-        def read(size: int) -> bytes:
-            nonlocal told
-            if not told:
-                raise NotThereError
-            some, told = told[:size], told[size:]
-            return some
-
-        return Opened(403, signed.get(SIGNATURE, ""), read, lambda: None)
+        return Opened(403, signed.get(SIGNATURE, ""), lambda size: body[:size], lambda most: body[:most], lambda: None)
 
     with monkeypatch.context() as between:
         between.setattr(talks.post, "open", forges)
@@ -275,7 +270,7 @@ def test_a_press_while_the_first_one_goes_over_counts_for_what_comes_after_it(ta
 
 def test_an_answer_that_does_not_begin_is_not_waited_for_without_end(talks, monkeypatch):
     talks.post.makes = lambda sign: [sign(number, b"") for number in range(50)]
-    monkeypatch.setattr(_between_chats, "BEGINS_WITHIN", 0.0)
+    monkeypatch.setattr(_between_chats, "SHORT", 0.0)
     assert json.loads(talks.ask()[1])["code"] == "away"
     assert (talks.post.reads, talks.post.closed) == (1, 1)
 
@@ -295,6 +290,87 @@ def test_switched_off_here_nobody_waits_for_the_beginning_of_an_answer(talks, mo
     assert talks.says() == (400, "chats-closed")
     assert (talks.post.reads, talks.post.closed) == (1, 1)
     assert larch.between.store.kept(larch.connection.id) == [], "and nothing waits for a door that was shut"
+
+
+def test_what_a_workspace_says_of_a_heinzel_that_lives_here_moves_nobody(talks):
+    larch, helmi = talks.two.larch, talks.two.larch.heinzel("Helmi")
+    one = larch.connection
+    pip = one.people[0]
+    larch.between.store.people(one.id, [pip, pip.model_copy(update={"id": helmi})], talks.two.clock())
+    assert [each.id for each in larch.between.neighbours()] == [talks.pip]
+    body = json.dumps({"session_id": helmi, "request_id": "one", "message": "Hello"}).encode()
+    asked = len(talks.post.asked)
+    came = talks.chats.ask(one.id, helmi, "POST", "heinzel/chat", {}, body)
+    assert json.loads(b"".join(came.parts))["code"] == "only-there"
+    with larch.user.local("cli"):
+        larch.sessions.retire(helmi, "retire-one")
+    assert [each.id for each in larch.between.neighbours()] == [talks.pip], "nor of one that lived here"
+    assert (len(talks.post.asked), larch.between.store.kept(one.id)) == (asked, [])
+
+
+def test_a_heinzel_stays_with_the_workspace_that_named_it_first(talks):
+    store, one = talks.two.larch.between.store, talks.two.larch.connection
+    other, about = f"ws-{'9' * 32}", {"name": "oak", "address": "https://oak.example.ts.net", "folder": "oak"}
+    store.add(other, "joined", **about, shares="everything", made=1.0, until=0.0, peer_key="k")  # the older one
+    store.set_chats(other, there=True)
+    store.people(other, one.people, talks.two.clock())
+    [seen] = talks.two.larch.between.neighbours()
+    assert (seen.id, seen.connection) == (talks.pip, one.id)
+    body = json.dumps({"session_id": talks.pip, "request_id": "one", "message": "Hello"}).encode()
+    came = talks.chats.ask(other, talks.pip, "POST", "heinzel/chat", {}, body)
+    assert json.loads(b"".join(came.parts))["code"] == "only-there"
+    assert store.kept(other) == []
+
+
+def _bytes_of(store) -> bytes:
+    return b"".join(each.read_bytes() for each in store.folder.glob("between.db*"))
+
+
+def test_what_waited_and_may_not_go_is_gone_from_the_disk_too(talks):
+    larch = talks.two.larch.between
+    for end in (
+        lambda: larch.show_chats(talks.two.larch.connection.id, on=False),
+        lambda: larch.cut(talks.two.larch.connection.id),
+    ):
+        larch.show_chats(talks.two.larch.connection.id, on=True)
+        talks.two.off(talks.two.birch)
+        talks.post.makes = lambda sign: []
+        assert talks.says(text="The-key-lies-under-the-stone " * 300) == (424, "kept")
+        assert b"under-the-stone" in _bytes_of(larch.store)
+        end()
+        assert b"under-the-stone" not in _bytes_of(larch.store)
+
+
+def test_cut_over_there_what_waited_for_it_never_goes(talks):
+    talks.post.makes = lambda sign: []
+    assert talks.says() == (424, "kept")
+    talks.two.birch.between.cut(talks.two.birch.connection.id)
+    assert talks.two.larch.connection.state == "ended"
+    assert talks.two.larch.between.store.kept(talks.two.larch.connection.id) == []
+
+
+@pytest.mark.parametrize("status", [204, 205, 302, 401, 403])
+def test_a_word_about_signing_in_or_another_place_is_none_that_birch_can_say(talks, status):
+    begins = json.dumps({"status": status, "media": "application/json"}).encode()
+    talks.post.makes = lambda sign: [sign(0, begins), sign(1, SAID), sign(2, b"", last=True)]
+    told, said = talks.ask()
+    assert (told, json.loads(said)["code"]) == (502, "only-there")
+    assert talks.post.closed
+
+
+def test_an_answer_that_is_shown_whole_has_to_come_in_time(talks, monkeypatch):
+    monkeypatch.setattr(_between_chats, "SHORT", 0.0)
+    came = [BEGINS, SAID]
+    talks.post.makes = lambda sign: [
+        *(sign(number, part) for number, part in enumerate(came)),
+        *(sign(number, b"") for number in range(2, 50)),
+        sign(50, b"", last=True),
+    ]
+    talks.chats._first = lambda to, opened, nonce, within: (talks.chats._part(to, opened, nonce, 0)[0], False, 1)
+    with pytest.raises(NotThereError):
+        talks.ask()
+    came[0] = b'{"status": 200, "media": "text/event-stream"}'
+    assert talks.ask() == (200, SAID), "a long answer may take its time"
 
 
 def test_what_waited_two_weeks_is_told_and_never_goes(talks):

@@ -13,6 +13,10 @@ carries out what the person typed, also a plain “yes”, asks `heard_from_else
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, Final
 

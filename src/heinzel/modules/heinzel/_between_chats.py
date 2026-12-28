@@ -52,11 +52,16 @@ DOOR: Final = "chat"
 MOST_PART: Final = 256 * 1024
 """The most bytes of one part of an answer."""
 MOST_WHOLE: Final = 64 * 1024 * 1024
-"""The most bytes of one answer: a page of a large picture, or a long turn as it is written."""
+"""The most bytes of a long turn as it is written."""
+MOST_AT_ONCE: Final = 24 * 1024 * 1024
+"""The most bytes of an answer that is shown whole: a page of a large picture."""
 LOOKS: Final = 0.5
 """Seconds between two looks whether chats are still open while an answer comes."""
 BEGINS_WITHIN: Final = 600.0
 """Seconds until an answer has to begin; till then the other side may say that it is still at it."""
+SHORT: Final = 60.0
+"""The same for a look and for a message that is handed over, which nobody there has to think about; and until an answer
+that is shown whole has come over."""
 WAITS_AT_MOST: Final = 14 * 86_400.0
 MOST_KEPT: Final = 200
 """Messages that can wait here for one workspace."""
@@ -69,6 +74,17 @@ _JSON: Final = "application/json"
 _LATER: Final = frozenset({"chats-closed", "not-now"})
 _MOST_NO: Final = 8 * 1024
 """The most bytes of a refusal."""
+_STREAM: Final = "text/event-stream"
+_DONE: Final = frozenset({HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.ACCEPTED})
+_ABOUT_THIS_WINDOW: Final = frozenset({HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN})
+
+
+def _may_say(status: int) -> bool:
+    """Whether the page may hear this from there: it is done, or why it is not.
+
+    Never that somebody has to sign in, which is about this window and this hz alone, nor to look at another place.
+    """
+    return status in _DONE or (status >= HTTPStatus.BAD_REQUEST and status not in _ABOUT_THIS_WINDOW)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,12 +121,17 @@ class Chats(WorkspaceChats):
         *,
         here: Here,
         lives_here: Callable[[str], bool],
+        lives_there: Callable[[str, str], bool],
         as_owner: Callable[[str], AbstractContextManager[None]],
         nudge: Callable[[], None],
         clock: Callable[[], float] = time.time,
     ) -> None:
-        """`here`: what only this workspace knows of its cards; `nudge`: has the other workspaces visited now."""
+        """`here`: what only this workspace knows of its cards; `nudge`: has the other workspaces visited now.
+
+        `lives_there`: whether a connection is where a Heinzel lives, and not this workspace or another one.
+        """
         self._store, self._keys, self._doors, self._opener = store, keys, doors, opener
+        self._lives_there = lives_there
         self._here, self._lives_here, self._as_owner, self._nudge = here, lives_here, as_owner, nudge
         self._clock = clock
 
@@ -219,6 +240,8 @@ class Chats(WorkspaceChats):
         except ValueError:
             why = "This can't be asked from here"
         else:
+            if why is None and not self._lives_there(connection, heinzel):
+                why = f"This Heinzel does not live on {to.name}"
             if why is None:
                 return self._go(to, does)
         return _told(HTTPStatus.BAD_REQUEST, "only-there", why, workspace=to.name)
@@ -229,7 +252,7 @@ class Chats(WorkspaceChats):
         if says and waits:
             return self._keep(to, does)
         try:
-            came = self._send(to, does)
+            came = self._send(to, does, SHORT if says or does.method == "GET" else BEGINS_WITHIN)
         except NotThereError:
             if not self._opens(to.id):  # switched off meanwhile: nothing is kept for it either
                 return self._shut()
@@ -241,8 +264,8 @@ class Chats(WorkspaceChats):
             self._nudge()  # it is back: what waited goes now, not at the next round
         return came
 
-    def _send(self, to: Connection, does: Does) -> Came:
-        """Ask, and bring back the beginning of the answer once it is sure who gives it.
+    def _send(self, to: Connection, does: Does, within: float) -> Came:
+        """Ask, and bring back the beginning of the answer once it is sure who gives it; `within` so many seconds.
 
         Raises:
             NotThereError: If nobody answers, or somebody who can't sign for that workspace, or if the answer doesn't
@@ -254,33 +277,45 @@ class Chats(WorkspaceChats):
         if len(body) > MOST_BODY:
             return _told(HTTPStatus.BAD_REQUEST, "too-long", "This is too long to go there")
         asked = sign_request(key, to.id, DOOR, body, self._clock())
-        opened = self._opener.open(to.address, DOOR, asked.headers, body)
+        opened = self._opener.open(to.address, DOOR, asked.headers, body, lambda: self._opens(to.id))
         came = False
         try:
             if opened.status != HTTPStatus.OK:
                 return self._refused(to, opened, asked.nonce)
-            first, last, number = b"", False, 0
-            began = looked = time.monotonic()
-            while not first and not last:  # an empty part says that it is still at it
-                first, last = self._part(to, opened, asked.nonce, number)
-                number, now = number + 1, time.monotonic()
-                if now - began > BEGINS_WITHIN:
-                    raise NotThereError
-                if now - looked >= LOOKS:
-                    looked = now
-                    if not self._opens(to.id):
-                        raise NotThereError
+            first, last, number = self._first(to, opened, asked.nonce, within)
             try:
                 begins = Begins.model_validate_json(first)
             except ValidationError:
                 raise NotThereError from None
             self._store.heard(to.id, self._clock())
+            if not _may_say(begins.status):
+                return _told(HTTPStatus.BAD_GATEWAY, "only-there", f"{to.name} gave no answer that fits here")
             came = True
-            parts = iter(()) if last else self._parts(to, opened, asked.nonce, number)
+            whole = begins.media != _STREAM
+            parts = iter(()) if last else self._parts(to, opened, asked.nonce, number, whole=whole)
             return Came(begins.status, begins.media, parts, opened.close)
         finally:
             if not came:
                 opened.close()
+
+    def _first(self, to: Connection, opened: Opened, nonce: str, within: float) -> tuple[bytes, bool, int]:
+        """The first part that says something, whether it is the last, and the number of the next one.
+
+        Raises:
+            NotThereError: If it doesn't come `within` so many seconds, or before chats are switched off here.
+        """
+        first, last, number = b"", False, 0
+        began = looked = time.monotonic()
+        while not first and not last:  # an empty part says that it is still at it
+            first, last = self._part(to, opened, nonce, number)
+            number, now = number + 1, time.monotonic()
+            if now - began > within:
+                raise NotThereError
+            if now - looked >= LOOKS:
+                looked = now
+                if not self._opens(to.id):
+                    raise NotThereError
+        return first, last, number
 
     @staticmethod
     def _part(to: Connection, opened: Opened, nonce: str, number: int) -> tuple[bytes, bool]:
@@ -298,8 +333,8 @@ class Chats(WorkspaceChats):
             raise NotThereError
         return body, last
 
-    def _parts(self, to: Connection, opened: Opened, nonce: str, number: int) -> Iterator[bytes]:
-        """What follows, as long as chats are open here.
+    def _parts(self, to: Connection, opened: Opened, nonce: str, number: int, *, whole: bool) -> Iterator[bytes]:
+        """What follows, as long as chats are open here; what is shown `whole` has to come over in a short time.
 
         Yields:
             Each part once it is sure that it is from there, and at its place.
@@ -307,16 +342,17 @@ class Chats(WorkspaceChats):
         Raises:
             NotThereError: If the end never came: whoever reads this must not take it for the whole.
         """
-        whole, looked = 0, time.monotonic()
+        came, began = 0, time.monotonic()
+        looked, most = began, MOST_AT_ONCE if whole else MOST_WHOLE
         try:
             while True:
                 body, last = self._part(to, opened, nonce, number)
-                number, whole = number + 1, whole + len(body)
-                if time.monotonic() - looked >= LOOKS:
-                    looked = time.monotonic()
+                number, came, now = number + 1, came + len(body), time.monotonic()
+                if now - looked >= LOOKS:
+                    looked = now
                     if not self._opens(to.id):
                         raise NotThereError
-                if whole > MOST_WHOLE:
+                if came > most or (whole and now - began > SHORT):
                     raise NotThereError
                 yield body
                 if last:
@@ -330,17 +366,12 @@ class Chats(WorkspaceChats):
         Raises:
             NotThereError: If it is not signed: an hz from before, or somebody else at its address.
         """
-        told = bytearray()
-        while len(told) < _MOST_NO:
-            try:
-                told += opened.read(1)
-            except NotThereError:
-                break  # its end
-        if not answer_fits(to.peer_key, opened.signature, to.id, DOOR, nonce, opened.status, bytes(told)):
+        told = opened.rest(_MOST_NO)
+        if not answer_fits(to.peer_key, opened.signature, to.id, DOOR, nonce, opened.status, told):
             raise NotThereError
         self._store.heard(to.id, self._clock())
         try:
-            why = str(json.loads(bytes(told))["error"])[:300]
+            why = str(json.loads(told)["error"])[:300]
         except (ValueError, KeyError, TypeError):
             why = "It said no"
         if opened.status == HTTPStatus.FORBIDDEN:
@@ -404,7 +435,7 @@ class Chats(WorkspaceChats):
             if self._clock() - each.at > WAITS_AT_MOST:
                 self._store.kept_for_nothing(to.id, each.request, TOO_LATE)
                 continue
-            status, said = _whole(self._send(to, Does.model_validate_json(each.body)))
+            status, said = _whole(self._send(to, Does.model_validate_json(each.body), SHORT))
             if status == HTTPStatus.OK:
                 arrived.setdefault(each.heinzel, []).append(each)
             elif said.get("code") in _LATER or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
@@ -415,7 +446,7 @@ class Chats(WorkspaceChats):
             if self._still_waiting(to.id).isdisjoint(each.request for each in messages):
                 continue  # taken back, or chats were switched off: what arrived only stands there
             begins = json.dumps({"session_id": heinzel, "request_id": messages[0].request})
-            answer = self._send(to, Does(heinzel=heinzel, method="POST", path=STREAM + ANSWER, body=begins))
+            answer = self._send(to, Does(heinzel=heinzel, method="POST", path=STREAM + ANSWER, body=begins), SHORT)
             answer.close()  # it works on without anybody who listens; the chat reads it from the record
             for each in messages:
                 self._store.kept_no_more(to.id, each.request)
