@@ -755,7 +755,10 @@ async function folder(options) {
   const second = next.page.getByRole("region", { name: "Pip asks for more access" });
   await says(second, [
     "Works in ~/blog by itself, with your rights and internet",
+    "Where git signs in with https, a command can read the password or token git uses there.",
+    "Closed to it: your other folders, your apps, your other passwords and keys, and background services",
     "Told to leave to you: any spending, every message, deleting for good outside the folder.",
+    "What it leaves there, such as a script or a git hook, runs with all your rights",
     "Asks nobody while it runs, up to an hour. You can stop it at any time",
   ]);
   await next.sound("asks", second);

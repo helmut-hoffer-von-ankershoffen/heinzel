@@ -42,7 +42,14 @@ from heinzel.modules.heinzel._job_fields import (
     still_as_seen,
     words_alone,
 )
-from heinzel.modules.heinzel._job_folder import NOT_THEMSELF, UNPROVEN, folder_asked, folder_of, refuse_own_words
+from heinzel.modules.heinzel._job_folder import (
+    NOT_THEMSELF,
+    UNPROVEN,
+    asked_how,
+    folder_asked,
+    folder_of,
+    refuse_own_words,
+)
 from heinzel.modules.heinzel._job_going import goes_on
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayRead, NewHeinzel
 from heinzel.modules.heinzel._job_place_models import MayTools
@@ -105,10 +112,6 @@ def digest_of(asked: "Asked | JsonValue") -> str:
     fields = as_stored(asked) if isinstance(asked, BaseModel) else asked
     text = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def _asked_how(person: str) -> "dict[str, JsonValue]":
-    return {"person": person} if person else {}
 
 
 def _asked(ask: HeinzelAsk) -> dict[str, Any]:
@@ -551,7 +554,7 @@ class JobJournal:
         ask = self.open_ask(session, ask_id, digest)
         if yes and person not in THEMSELF and folder_asked(ask) is not None:
             raise HeinzelError(NOT_THEMSELF)
-        new, how = ask.heinzel, _asked_how(person)
+        new, how = ask.heinzel, asked_how(person, folder_asked(ask) if yes else None)
         read = ask.after_reading
         made = self.make(ask_id, new, after_reading=read, asked_in=session, how=how) if yes and new else None
         if new is not None and not yes:

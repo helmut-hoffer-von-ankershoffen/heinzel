@@ -1,6 +1,6 @@
 // A folder on a question (ADR 0224): what a yes to it means, in the words hz itself says at a terminal (`agreed_to`), and
 // that the person's Mac asks them itself after the press (ADR 0199), because a press alone can come from any program.
-import { Copy, Fingerprint, Globe, Hand, Hourglass, KeyRound, Lock } from "lucide-react";
+import { Copy, FileCode, Fingerprint, Globe, Hand, Hourglass, KeyRound, Lock, LockOpen } from "lucide-react";
 import { t } from "@/i18n";
 import { Fact } from "./Facts";
 import type { Access, HeinzelAsk, May } from "./types";
@@ -25,8 +25,10 @@ export function FolderFacts({ access }: { access: Access }) {
         <>
           <Fact icon={KeyRound}>{t("jobs.folder.reaches")}</Fact>
           <Fact icon={Globe}>{t("jobs.folder.online")}</Fact>
+          <Fact icon={LockOpen}>{t("jobs.folder.password")}</Fact>
           <Fact icon={Lock}>{t("jobs.folder.closed")}</Fact>
           <Fact icon={Hand}>{t("jobs.folder.leaves")}</Fact>
+          <Fact icon={FileCode}>{t("jobs.folder.later")}</Fact>
         </>
       )}
       <Fact icon={Hourglass}>{t("jobs.folder.nobody")}</Fact>

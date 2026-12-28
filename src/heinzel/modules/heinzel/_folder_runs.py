@@ -20,7 +20,9 @@ __lazy_modules__ = [
 ]
 
 import contextlib
+import fcntl
 import logging
+import os
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -33,14 +35,16 @@ from heinzel.modules.heinzel._folder_commands import Works
 from heinzel.modules.heinzel._folder_launch import launch
 from heinzel.modules.heinzel._folder_rehearsal import copied, make_room, tidy
 from heinzel.modules.heinzel._folder_space import servers
-from heinzel.modules.heinzel._job_folder import LAST_WORDS, MINUTES, folder_of
+from heinzel.modules.heinzel._job_folder import LAST_WORDS, MINUTES, agreed_servers, folder_of
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_left import at_work
+from heinzel.modules.heinzel._job_left import RunFile, at_work
+from heinzel.modules.heinzel._job_left import folder_of as files_of
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, MayFolder
 from heinzel.modules.heinzel._job_person import short_folder, tell_of_folder, unable_now
 from heinzel.modules.heinzel._job_records import HANDED, STARTED
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
+from heinzel.services.core._private_control import private_directory
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -52,6 +56,35 @@ AT_ONCE: Final = 4
 _REHEARSED: Final = (
     "This was a rehearsal: {folder} is as it was. What it did is in the copy {copy}, until the next run."
 )
+_NEW_SERVERS: Final = (
+    "git signs in at no new server: {names} came into the settings of git in {folder} after your yes. To allow it, "
+    "take the folder back on this Heinzel's page and give it again."
+)
+_NAMED: Final = 3
+"""New servers the report names; of more it says how many."""
+
+
+@contextmanager
+def _one_begins(state_dir: Path) -> Generator[None]:
+    """Let one run after the other count and begin, whichever process of hz begins it.
+
+    Yields:
+        While nobody else is in here.
+    """
+    private_directory(files_of(state_dir))
+    lock = os.open(files_of(state_dir) / "begin.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(lock)
+
+
+def _allowed(now: dict[str, list[str]], agreed: dict[str, list[str]]) -> tuple[dict[str, list[str]], tuple[str, ...]]:
+    """Of the servers in the folder's settings those its person said yes to, and the names of the others."""
+    known = {kind: [each for each in names if each in agreed.get(kind, ())] for kind, names in now.items()}
+    others = (each.rpartition("@")[2] for kind, names in now.items() for each in names if each not in known[kind])
+    return {kind: names for kind, names in known.items() if names}, tuple(dict.fromkeys(others))
 
 
 class FolderRuns:
@@ -72,11 +105,14 @@ class FolderRuns:
 
     def hand_over(self, session: str, run: JobRun, longest: timedelta) -> str:
         """Start a process of its own for a run that has begun; why it can't, or nothing."""
-        state_dir = self._kernel.settings.state_dir
-        if len(at_work(state_dir)) >= AT_ONCE:
-            return f"{AT_ONCE} Heinzels work in folders already; one of them must be done first."
+        state_dir, until = self._kernel.settings.state_dir, run.started_at + longest
         try:
-            launch(state_dir, session, run.run_id, run.started_at + longest)
+            with _one_begins(state_dir):
+                if len(at_work(state_dir)) >= AT_ONCE:
+                    return f"{AT_ONCE} Heinzels work in folders already; one of them must be done first."
+                # In this process's name until its own is there: if hz ends in between, that is noticed (`_job_left`).
+                with RunFile(state_dir, session, run.run_id, until=until).kept_unless(HeinzelError, OSError):
+                    launch(state_dir, session, run.run_id, until)
         except (HeinzelError, OSError) as exc:
             log_event(logger, "heinzel.folder.not_started", level=logging.ERROR, error=broke(exc))
             return "hz could not start it."
@@ -111,6 +147,9 @@ class FolderRuns:
         state, folder = self._kernel.settings.state_dir, Path(may.folder)
         cache = make_room(state, session)
         try:
+            events = self._crud.repository.control_read(session).events
+            agreed = agreed_servers(events, self._journal.yes(session))
+            known, new = _allowed({} if may.rehearsal else servers(folder), agreed)
             at = copied(state, session, run.run_id, folder, ends) if may.rehearsal else folder
             yield Works(
                 folder=at,
@@ -118,7 +157,8 @@ class FolderRuns:
                 run=run.run_id,
                 until=time.monotonic() + MINUTES * 60,
                 rehearsal=may.rehearsal,
-                servers={} if may.rehearsal else servers(folder),
+                servers=known,
+                new=new,
             )
         finally:
             tidy(state, session)
@@ -128,7 +168,9 @@ class FolderRuns:
         yes = self._journal.yes(session)
         told = tell_of_folder(self._crud, self._kernel.resolve(Notifications), session, job, may, yes)
         copy = _REHEARSED.format(folder=short_folder(may.folder), copy=works.folder) if works.rehearsal else ""
-        return "\n\n".join(filter(None, [told, copy]))
+        names = ", ".join(works.new[:_NAMED]) + (f" and {more} more" if (more := len(works.new) - _NAMED) > 0 else "")
+        new = _NEW_SERVERS.format(names=names, folder=short_folder(may.folder)) if works.new else ""
+        return "\n\n".join(filter(None, [told, copy, new]))
 
 
 __all__ = ["AT_ONCE", "FolderRuns"]

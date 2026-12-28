@@ -9,7 +9,7 @@ fence, does one of two things and nothing else:
   anywhere else.
 - `ssh`: run ssh for git itself, with the command's own pipes. No key and no agent comes near the fence.
 
-Both only for the servers of the folder's own remotes, as hz read them before the command began. A rehearsal has no such
+Both only for the servers of the folder's remotes that its person said yes to with the folder. A rehearsal has no such
 socket, and no network: nothing in it can sign in or send.
 
 The keeper loads this file by its place, without hz: only the standard library is here.

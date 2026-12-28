@@ -56,6 +56,20 @@ class RunFile:
         finally:
             self._path.unlink(missing_ok=True)
 
+    @contextmanager
+    def kept_unless(self, *errors: type[Exception]) -> Generator[None]:
+        """Write the file and leave it for whoever goes on, unless the block ends with one of these errors.
+
+        Yields:
+            Nothing.
+        """
+        self.write()
+        try:
+            yield
+        except errors:
+            self._path.unlink(missing_ok=True)
+            raise
+
     def began(self, says: str, group: int) -> None:
         """Note the command that runs now, by the number of its group."""
         self._said |= {"command": says, "group": group, "group_born": born(group)}

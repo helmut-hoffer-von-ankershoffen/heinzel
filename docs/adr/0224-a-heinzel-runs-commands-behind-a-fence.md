@@ -93,18 +93,22 @@ folder differ. There is one fence and one record of what ran and changed.
    | --- | --- | --- | --- |
    | Reads and changes | `Files`; a given folder; reads `Notes` | `Files`; reads `Notes` | The whole folder, hidden files too, and nothing the Heinzels share |
    | Network | With a clean turn, or one press | None | Web servers |
-   | Sign-ins | None | None | git's, at the servers of the folder's own remotes |
+   | Sign-ins | None | None | git's, at the servers the folder's remotes named at the yes |
    | The person's own programs | None | None | Those in `~/.local/bin` and the like, to read |
    | The limit of a command | Its own time, also in the background | Its own time | The time of the run; nothing goes on without it |
    | A run may take | | 5 minutes, 12 requests | 60 minutes, 60 requests, 3 million tokens where they are paid |
    | Other tools of hz | All | Those for its data and places | One notice; no notes, no messages, no web tools |
-   | Who gives the orders | The person | The person, and the Heinzel with an undo | The person alone |
+   | Who gives the orders | The person | The person, and the Heinzel with an undo | The person, by the job as it stands at the yes and what they change later |
 
    **git signs in outside the fence.** A small program beside the keeper answers for two things only: the password of an
-   `https` server and a connection by `ssh`, both only to the servers in the folder's git settings as they were when the
-   run began. No key and no agent is in the fence. **The words of such a run are its person's**: no chat changes its
-   job or what the Heinzel is there for, it goes by no skill whose newest steps somebody else wrote, and what a Heinzel
-   set itself to do runs without the folder. **The run is a process of its own**, so that the background service stays
+   `https` server and a connection by `ssh`, both only to the servers that stood in the folder's git settings when the
+   person said yes. A server that comes in later gets no sign-in, and the report of the run says so; the person allows
+   it by giving the folder again. No key and no agent is in the fence, but the password of an `https` server is, once
+   git has asked for it: the card says so. **From the yes on the words of such a run are its person's**: no chat changes
+   its job or what the Heinzel is there for, it goes by no skill whose newest steps somebody else wrote, and what a
+   Heinzel set itself to do runs without the folder. Before the yes a Heinzel may have changed its job in a clean chat,
+   as every Heinzel may; the run follows those words, the notice of the first run names the job, and the card does not
+   show it. **The run is a process of its own**, so that the background service stays
    free, and at most four go on at once. hz's own update waits for them, three hours at most. Stop, taking the folder
    back and pausing the job each end it; when commands are switched off, none starts any more.
 11. **A rehearsal can send nothing.** If the person wants to see first what a Heinzel would do, each run works in a copy
@@ -131,9 +135,10 @@ Known limits:
 - Two commands that run at the same time both stand behind a change that one of them made.
 - In a folder, no command reaches a server on this Mac, not even one that another command started, so tests that need
   one start it themselves in a form that needs no port.
-- With the sign-in of `https`, git inside the fence sees the password it uses. A command could keep it, and could send it.
-- A run can change the folder's git settings, so the next run signs in at the servers that stand there then.
-- What a run changes in the folder, such as a script or a git hook, runs with all rights when somebody starts it later.
+- With the sign-in of `https`, git inside the fence sees the password it uses. A command could keep it, and could send it;
+  the card says so.
+- What a run changes in the folder, such as a script or a git hook, runs with all rights when somebody starts it later;
+  the card says so.
 - Tools that keep their sign-in in the Keychain or in a hidden folder, such as `gh`, are not signed in there.
 - While a run with a folder goes on, the chat with that Heinzel waits. Stop ends the run.
 

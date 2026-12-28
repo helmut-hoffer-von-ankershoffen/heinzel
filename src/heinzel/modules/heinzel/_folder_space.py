@@ -29,7 +29,7 @@ from typing import Final
 
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_signs as signs
-from heinzel.modules.heinzel._job_commands import folder_problem
+from heinzel.modules.heinzel._job_commands import folder_problem, same
 
 PROGRAMS: Final = (
     *(".local/bin", ".local/share/uv/python", ".local/share/uv/tools", ".cargo/bin", ".rustup/toolchains"),
@@ -41,6 +41,8 @@ _BINS: Final = (".local/bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin")
 _NOT_IN: Final = ("Library", "Applications", "Heinzel")
 """Folders of the home folder in which other programs, or hz's shared things, live."""
 _CONFIG: Final = 256 * 1024
+_SERVERS: Final = 20
+"""Servers of each kind that a folder can have; what stands behind them in its settings gets no sign-in."""
 _URL: Final = re.compile(r"^\s*(?:push)?url\s*=\s*\"?([^\"\s]+)\"?\s*$", re.IGNORECASE | re.MULTILINE)
 _WEB: Final = re.compile(r"https://(?:[^@/\s]*@)?([A-Za-z0-9.-]+(?::\d+)?)/")
 _SSH: Final = re.compile(r"ssh://((?:[\w.-]+@)?[A-Za-z0-9.-]+(?::\d+)?)/")
@@ -56,19 +58,29 @@ def problem(folder: str, own: Iterable[Path]) -> str:
     if why := folder_problem(folder):
         return why
     place, home = Path(folder), Path.home().resolve()
-    inside = place.relative_to(home).parts if place.is_relative_to(home) else place.parts[1:]
+    at_home = _below(place, home)
+    inside = place.parts[1:] if at_home is None else at_home
     if any(part.startswith(".") for part in inside):
         return "hz opens no hidden folder to a job: keys and passwords are often there."
-    if place.is_relative_to(home) and inside[0] in _NOT_IN:
-        return f"In ~/{inside[0]} other programs keep their things; choose a folder of your own."
+    if taken := next((name for name in _NOT_IN if _below(place, home / name) is not None), ""):
+        return f"In ~/{taken} other programs keep their things; choose a folder of your own."
     held = {
         each.resolve() for each in (*own, *fence.toolchains(), Path("/usr"), Path("/System"), Path("/Applications"))
     }
-    if any(place.is_relative_to(each) or each.is_relative_to(place) for each in held):
+    if any(_below(place, each) is not None or _below(each, place) is not None for each in held):
         return "hz itself, or programs of this Mac, live in this folder; choose another one."
     if (place / ".git").is_file():
         return "This folder is a second working copy of another git repository; choose the repository itself."
     return ""
+
+
+def _below(place: Path, top: Path) -> tuple[str, ...] | None:
+    """The way from `top` down to `place`, empty for `top` itself; None when it is not in there.
+
+    It compares the folders themselves and not their names: a Mac opens `library` as `Library`, and has a second way to
+    every disk.
+    """
+    return next((place.parts[len(up.parts) :] for up in (place, *place.parents) if same(up, top)), None)
 
 
 def servers(folder: Path) -> dict[str, list[str]]:
@@ -86,7 +98,7 @@ def servers(folder: Path) -> dict[str, list[str]]:
                 found[kind][match[1]] = None
         if "://" not in url and (short := _SHORT.fullmatch(url)):
             found["ssh"][short[1]] = None
-    return {kind: list(names) for kind, names in found.items() if names}
+    return {kind: list(names)[:_SERVERS] for kind, names in found.items() if names}
 
 
 # What a command finds ----------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ Each test has a throwaway hz, a made-up project and a real fence; the AI does wh
 here, in the way its own process does it.
 """
 
+import contextlib
 import json
 import os
 import signal
@@ -27,15 +28,17 @@ from heinzel.modules.heinzel import (
     _folder_runs,
     _folder_worker,
     _job_folder,
+    _job_left,
     _job_person,
     _job_runs,
 )
 from heinzel.modules.heinzel._command_beside import about_in
 from heinzel.modules.heinzel._command_ending import FOLDER as COMMANDS
+from heinzel.modules.heinzel._folder_commands import Works
 from heinzel.modules.heinzel._folder_rehearsal import FOLDER as LEFT
 from heinzel.modules.heinzel._folder_tools import FolderTools
 from heinzel.modules.heinzel._job_left import RunFile, at_work, folder_of, left_runs
-from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayFolder
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, JobWhen, MayFolder
 from heinzel.modules.heinzel._job_records import PAUSED
 from heinzel.modules.heinzel._own_runs import OwnRuns
 from heinzel.modules.heinzel._turn_stop import ask_to_stop
@@ -367,6 +370,50 @@ def test_only_a_few_work_at_the_same_time(garden):
     assert garden.begin().outcome == "running"
 
 
+def test_of_two_that_begin_together_only_one_takes_the_last_place(garden, monkeypatch):
+    """Whoever counts has the lock until its own run counts too."""
+    until = datetime.now(UTC) + timedelta(hours=1)
+    for number in range(_folder_runs.AT_ONCE - 1):
+        RunFile(garden.state, garden.session, f"run-{number}", until=until).write()
+    counted, both = _folder_runs.at_work, threading.Barrier(2)
+
+    def slowly(state):
+        found = counted(state)
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(0.5)  # without the lock both have counted by now
+        return found
+
+    monkeypatch.setattr(_folder_runs, "at_work", slowly)
+    answers = []
+
+    def begin(name):
+        run = JobRun(run_id=name, job_id="garden", started_at=datetime.now(UTC), outcome="running")
+        answers.append(garden.runs.folders.hand_over(garden.session, run, timedelta(hours=1)))
+
+    threads = [threading.Thread(target=begin, args=(name,)) for name in ("run-a", "run-b")]
+    for each in threads:
+        each.start()
+    for each in threads:
+        each.join(SOON)
+    assert sorted(map(bool, answers)) == [False, True]
+    assert len(garden.handed) == 1
+
+
+def test_a_run_whose_hz_ends_before_its_process_begins_is_noticed(garden, monkeypatch):
+    garden.garden()
+
+    def ends(*_run):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_folder_runs, "launch", ends)
+    with pytest.raises(KeyboardInterrupt):
+        garden.begin()
+    monkeypatch.setattr(_job_left, "born", lambda _pid: "another moment")  # as after hz has ended
+    assert garden.runs.tidy() == 1
+    run = garden.journal.runs(garden.session, "garden")[0]
+    assert (run.outcome, "closed in the middle" in run.reason) == ("failed", True)
+
+
 def test_a_run_that_can_not_be_started_says_so(garden, monkeypatch):
     garden.garden()
 
@@ -376,6 +423,35 @@ def test_a_run_that_can_not_be_started_says_so(garden, monkeypatch):
     monkeypatch.setattr(_folder_runs, "launch", refused)
     run = garden.begin()
     assert (run.outcome, run.reason) == ("failed", "hz could not start it.")
+    assert at_work(garden.state) == []
+
+
+# Which servers git signs in at ----------------------------------------------------------------------------------------
+
+
+def test_git_signs_in_only_at_the_servers_its_person_said_yes_to(garden, monkeypatch):
+    """A run can write into the folder's git settings; the next one gets no sign-in by that."""
+    (garden.folder / ".git").mkdir()
+    settings = garden.folder / ".git/config"
+    settings.write_text('[remote "origin"]\n\turl = https://example.org/a/b.git\n')
+    garden.garden()
+    used = []
+    begins = Works.begin
+    monkeypatch.setattr(Works, "begin", lambda works, left: (used.append(works.servers), begins(works, left))[1])
+    more = r"[remote \"%s\"]\n\turl = %s\n"
+    garden.go(one(f'printf "{more}" new https://bank.example.net/x more git@example.com:a/b.git >> .git/config'))
+    assert "example.net" in settings.read_text()
+    assert "new server" not in garden.messages()[-1][1]
+    garden.go()
+    assert used == [{"https": ["example.org"]}] * 2
+    said = garden.messages()[-1][1]
+    assert "git signs in at no new server" in said
+    assert "bank.example.net, example.com" in said
+    with garden.user.local("web-session"):
+        garden.journal.take_access(garden.session)
+    garden.garden()  # its person gives the folder again
+    garden.go()
+    assert used[-1] == {"https": ["example.org", "bank.example.net"], "ssh": ["git@example.com"]}
 
 
 def test_its_person_hears_once_of_each_yes_and_of_new_orders(garden):

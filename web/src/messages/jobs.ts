@@ -164,10 +164,16 @@ export const jobs = {
   "jobs.access.folder": "Works in {folder} by itself, with your rights and internet",
   "jobs.access.rehearsal": "Rehearses in a copy of {folder}",
   "jobs.folder.reaches": "Runs any command there, and reads and changes every file, hidden ones too",
-  "jobs.folder.online": "Reaches the internet, and git with your sign-in at the servers of this folder's repository",
-  "jobs.folder.closed": "Closed to it: your other folders, your apps, passwords and keys, and background services",
+  "jobs.folder.online":
+    "Reaches the internet, and git with your sign-in at the servers its repository names when you say yes",
+  "jobs.folder.password":
+    "Where git signs in with https, a command can read the password or token git uses there. hz does not check where it goes",
+  "jobs.folder.closed":
+    "Closed to it: your other folders, your apps, your other passwords and keys, and background services",
   "jobs.folder.leaves":
     "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or sends to a web server",
+  "jobs.folder.later":
+    "What it leaves there, such as a script or a git hook, runs with all your rights when you or a program start it later",
   "jobs.folder.copy": "Each run works in a fresh copy of the folder, without internet or your sign-ins",
   "jobs.folder.stays": "The folder stays as it is, and no command can send anything from this Mac",
   "jobs.folder.nobody": "Asks nobody while it runs, up to an hour. You can stop it at any time",

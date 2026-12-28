@@ -67,7 +67,7 @@ def folder_problem(folder: str) -> str:
     if not stat.S_ISDIR(info.st_mode) or str(real) != folder:
         return f"{folder} is not the folder you agreed to any more; it leads to another place."
     home = Path.home().resolve()
-    if any(_same(real, each) for each in (home, *home.parents)):
+    if any(same(real, each) for each in (home, *home.parents)):
         return "hz runs no command in your home folder or in a folder above it; choose a folder inside it."
     if info.st_uid != me:
         return f"The folder {folder} belongs to somebody else."
@@ -77,7 +77,7 @@ def folder_problem(folder: str) -> str:
     return f"Other people can replace the folder {folder}, because they can write in {above}." if above else ""
 
 
-def _same(one: Path, other: Path) -> bool:
+def same(one: Path, other: Path) -> bool:
     """Whether both are one folder, also under another name: large and small letters, or a second way to the disk."""
     try:
         return one.samefile(other)

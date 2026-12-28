@@ -5,14 +5,23 @@ What it may use is on the Heinzel (ADR 0194); the folder there is the switch, an
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._folder_space", "heinzel.modules.heinzel._job_records"]
+
 from datetime import timedelta
-from typing import TYPE_CHECKING, Final
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._folder_space import servers
 from heinzel.modules.heinzel._job_models import Access, MayFolder
+from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._turn_pace import TurnPace
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from pydantic import JsonValue
+
     from heinzel import SessionEvent
     from heinzel.modules.heinzel._change_models import Author
     from heinzel.modules.heinzel._job_models import HeinzelAsk
@@ -54,13 +63,22 @@ is ready: let one command wait for it. Leave the work where a next run can go on
 At the end answer once: put what your person reads into `report`, at most 250 words, plainly: what you did, what is \
 different now, what did not work, what waits for them. Leave every other field out."""
 _ONLINE: Final = (
-    "You reach web servers (https and http). git can fetch from and push to the servers of this folder's own remotes, "
-    "with the sign-in this Mac has; you never see the sign-in itself."
+    "You reach web servers (https and http). git can fetch from and push to the servers this folder's remotes named "
+    "when your person said yes, with the sign-in this Mac has. With https a command can read the password or token git "
+    "uses there: never look at it, keep it or send it anywhere. Add no server to the settings of git."
 )
 _REHEARSAL: Final = (
     "This is a rehearsal: the folder is a copy, made for this run, and no command has any network. So nothing can be "
     "fetched, installed from the web or pushed, and that is no failure: do the work as far as it goes without, and say "
     "in the report what a real run would send, and where."
+)
+_READS_SIGN_IN: Final = (
+    "Where git signs in with https, a command can read the password or token git uses there. "
+    "hz does not check where it goes."
+)
+_LATER: Final = (
+    "What it leaves there, such as a script or a git hook, runs with all your rights when you or a program start it "
+    "later."
 )
 CLOSED: Final = (
     "It is told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check "
@@ -92,6 +110,23 @@ def refuse_own_words(access: "SessionEvent | None", author: "Author") -> None:
         raise HeinzelError(PERSONS_WORDS)
 
 
+def asked_how(person: str, may: MayFolder | None) -> "dict[str, JsonValue]":
+    """What stands beside a yes: how the person themself was asked, and the servers git may sign in at from then on.
+
+    A run can write into the folder's git settings, so what stands there later opens no server.
+    """
+    if not person:
+        return {}
+    known = servers(Path(may.folder)) if may is not None and not may.rehearsal else {}
+    return {"person": person, **({"servers": cast("JsonValue", known)} if known else {})}
+
+
+def agreed_servers(events: "Iterable[SessionEvent]", yes: str) -> dict[str, list[str]]:
+    """The servers that stand beside the yes to the question `yes`; none beside any other one."""
+    given = [event.data for event in events if event.kind == ANSWERED and event.key == yes and event.data.get("yes")]
+    return cast("dict[str, Any]", given[-1].get("servers") or {}) if given else {}
+
+
 def longest(access: Access) -> timedelta | None:
     """How long a run may work; None for one without a folder, which has the time of every other run."""
     return timedelta(minutes=MINUTES) + LAST_WORDS if folder_of(access) is not None else None
@@ -113,10 +148,12 @@ def agreed_to(may: MayFolder) -> list[str]:
         ]
     return [
         "With your rights in this folder: it runs any command, reads and changes every file there, hidden ones too.",
-        "With internet, and git with this Mac's sign-in at the servers of this folder's repository.",
+        "With internet, and git with this Mac's sign-in at the servers its repository names when you say yes.",
+        _READS_SIGN_IN,
         "It asks nobody while it runs, up to an hour. You can stop it at any time.",
-        "Closed to it: your other folders, your apps, passwords and keys, and background services.",
+        "Closed to it: your other folders, your apps, your other passwords and keys, and background services.",
         CLOSED,
+        _LATER,
     ]
 
 
@@ -128,7 +165,9 @@ __all__ = [
     "REQUESTS",
     "TOKENS",
     "UNPROVEN",
+    "agreed_servers",
     "agreed_to",
+    "asked_how",
     "folder_asked",
     "folder_of",
     "longest",

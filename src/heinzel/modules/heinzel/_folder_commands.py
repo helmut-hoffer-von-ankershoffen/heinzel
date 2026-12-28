@@ -63,7 +63,9 @@ class Works:
     """When its work is over, on the monotonic clock."""
     rehearsal: bool = False
     servers: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
-    """Those of the folder's remotes as they were when the run began: no command of the run can add one."""
+    """Those of the folder's remotes that its person said yes to with the folder: no command can add one."""
+    new: tuple[str, ...] = ()
+    """Servers that came into the folder's git settings after that yes: git signs in at none of them."""
 
     @property
     def left(self) -> float:
