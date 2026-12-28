@@ -10,9 +10,9 @@ const DEAR = 0.015;
 
 export function NextPrice({ name, room, pays }: Readonly<{ name: string; room: Room; pays: Pays }>) {
   useAgainAt(room.cached_until ? [room.cached_until] : []);
-  if (pays === "subscription") return <p className="text-sm">{t("room.next.plan")}</p>;
   const next = nextCost(room);
-  if (next === null) return null;
+  // Who paid for the last answer says nothing about the next one: its AI may have been changed since.
+  if (next === null) return room.next_billing === "plan" ? <p className="text-sm">{t("room.next.plan")}</p> : null;
   // Why it is more stands there only when hz knows it: before the first answer, and once the moment has passed until
   // which its AI had the talk at hand. Without that moment the amount stands alone.
   const begins = pays === null;

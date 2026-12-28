@@ -53,6 +53,7 @@ const room = {
     talk_room: 13_700,
     on_demand: 41,
     questions_left: 26,
+    next_billing: "api",
     next_usd: 0.02,
     next_usd_cold: 0.3,
     cached_until: null,
@@ -360,12 +361,34 @@ it("says what the person can do where files and connectors fill it", async () =>
 it("says no amount of money anywhere while a subscription pays", async () => {
   const [asks, answer] = messages as [SchemaSessionMessage, SchemaSessionMessage];
   const covered = { ...facts, so_far: { ...facts.so_far, covered_usd: 0.01 } };
-  const { user } = show(true, { "/api/heinzel/chat-inside": covered }, [asks, { ...answer, billing: "plan" }]);
+  const { user } = show(
+    true,
+    {
+      "/api/heinzel/chat-inside": covered,
+      "/api/heinzel/chat-context": { ...room, next_billing: "plan", next_usd: null, next_usd_cold: null },
+    },
+    [asks, { ...answer, billing: "plan" }],
+  );
   expect(await screen.findByText("Your subscription pays for it.")).toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Customize" }));
   await user.click(await screen.findByRole("button", { name: /cost/ }));
   expect(await screen.findByText("Your subscription pays")).toBeInTheDocument();
   expect(screen.queryByText(/cent|\$/)).not.toBeInTheDocument();
+});
+
+it("names the price once a key pays for the next question, though the plan paid for the last answer", async () => {
+  const [asks, answer] = messages as [SchemaSessionMessage, SchemaSessionMessage];
+  show(true, {}, [asks, { ...answer, billing: "plan" }]);
+  expect(await screen.findByText("The next question costs about 30 cents.")).toBeInTheDocument();
+  expect(screen.queryByText("Your subscription pays for it.")).not.toBeInTheDocument();
+});
+
+it("says nothing of who pays while nobody can tell", async () => {
+  const [asks, answer] = messages as [SchemaSessionMessage, SchemaSessionMessage];
+  const nobody = { ...room, next_billing: null, next_usd: null, next_usd_cold: null };
+  show(true, { "/api/heinzel/chat-context": nobody }, [asks, { ...answer, billing: "plan" }]);
+  expect(await screen.findByText("15 % used")).toBeInTheDocument();
+  expect(screen.queryByText(/subscription|next question costs/)).not.toBeInTheDocument();
 });
 
 it("answers with one sentence and a press where a read fails, and goes on beside it", async () => {

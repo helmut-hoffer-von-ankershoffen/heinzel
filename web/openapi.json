@@ -41680,6 +41680,22 @@
             "description": "The model that answered last; null before the first answer.",
             "title": "Model"
           },
+          "next_billing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plan",
+                  "api"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who pays for the next question: `plan` or `api`; null while nobody can tell.",
+            "title": "Next Billing"
+          },
           "next_usd": {
             "anyOf": [
               {

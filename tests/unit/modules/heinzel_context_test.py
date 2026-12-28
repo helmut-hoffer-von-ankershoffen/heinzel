@@ -321,6 +321,28 @@ def test_the_next_question_is_cheap_while_the_cache_holds_the_talk(room):
     assert 0 < now.next_usd < now.next_usd_cold / 3
 
 
+def test_who_pays_next_is_the_ai_chosen_now_not_the_last_one(room):
+    """After an answer on a plan and a change to a key, the key pays, and there is a price."""
+    room.turn(1)
+    kept = room.events(CONTEXT)[-1]
+    seen = {"cached": True, "model": "claude-sonnet-5-6", "asked": "claude-sonnet-5-6", "access": "claude-code"}
+    body = room.crud.read_body(room.session, kept) | seen
+    read_body = room.crud.read_body
+    room.crud.read_body = lambda session, event: body if event.kind == CONTEXT else read_body(session, event)
+    offer = ModelOffer(id="claude-sonnet-5-6", context_window=1_000_000)
+
+    def now(billing, **more):
+        source = SimpleNamespace(name="another", billing=billing, prices="anthropic")
+        choice = SimpleNamespace(source=source, offer=offer) if billing else None
+        return context_of(room.crud, room.session, 4000, choice, **more)
+
+    key, plan, claude, unknown = now("api"), now("plan"), now(None), now(None, known=False)
+    assert (key.next_billing, plan.next_billing, claude.next_billing) == ("api", "plan", "plan")
+    assert key.next_usd > 0
+    assert (plan.next_usd, claude.next_usd) == (None, None)
+    assert (unknown.next_billing, unknown.next_usd) == (None, None), "which AI answers can't be said right now"
+
+
 def test_a_cache_that_has_run_out_says_since_when(room, monkeypatch):
     """The page tells why the next question is dearer, and does not guess it."""
     room.turn(1)

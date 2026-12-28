@@ -32657,6 +32657,11 @@ export interface components {
              */
             model: string | null;
             /**
+             * Next Billing
+             * @description Who pays for the next question: `plan` or `api`; null while nobody can tell.
+             */
+            next_billing?: ("plan" | "api") | null;
+            /**
              * Next Usd
              * @description What the next question costs without its answer; null on a plan.
              */
