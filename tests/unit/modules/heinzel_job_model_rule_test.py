@@ -14,6 +14,7 @@ from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._model_names import RanOn
 from heinzel.modules.heinzel._other_heinzels import Others
+from heinzel.modules.heinzel._talk_model import claude_offers
 from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_job_model_test import chosen, runs, said, saves
@@ -249,6 +250,68 @@ def test_a_card_for_an_effort_alone_keeps_the_model_chosen_after_it(nele, words,
         nele("answer-ask", ask_id=before.ask_id, digest=before.digest, yes=True)
     nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
     assert (stands(nele), runs(nele)) == ((model, effort), (model, effort))
+
+
+def another_ai(monkeypatch) -> None:
+    """The Heinzel answers from now on with another AI, which changes no record of any job."""
+    offers = claude_offers(None)
+    monkeypatch.setattr(UserChatService, "access_of", lambda _self, _session: "other-key")
+    monkeypatch.setattr("heinzel.modules.heinzel._job_choice.way_of", lambda *_a: ("other-key", "Another", offers))
+
+
+def another_model_behind_the_choice(monkeypatch) -> None:
+    """The model that does the work of the job's choice becomes another one, and no record of the job changes."""
+    kept = JobChoices.kept
+    monkeypatch.setattr(JobChoices, "kept", lambda self, job: "fable" if kept(self, job) == "opus" else kept(self, job))
+
+
+@pytest.mark.parametrize("moves", [another_ai, another_model_behind_the_choice])
+def test_a_card_seen_before_what_it_would_do_changed_can_not_be_pressed(nele, monkeypatch, moves):  # noqa: F811
+    said(nele, THEIR_MAX[0], **THEIR_MAX[2])
+    has(nele, OPUS)
+    [seen] = nele("jobs").asks
+    job = nele.job()
+    moves(monkeypatch)
+    [ask] = nele("jobs").asks
+    assert ask.other.job.runs_on != seen.other.job.runs_on
+    with pytest.raises(HeinzelError, match="not the text you saw"):
+        nele("answer-ask", ask_id=seen.ask_id, digest=seen.digest, yes=True)
+    assert (nele.job(), len(nele("jobs").asks)) == (job, 1)
+    nele("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)
+    assert (nele.job().runs_on, nele("jobs").asks) == (ask.other.job.runs_on, [])
+
+
+@pytest.mark.parametrize(
+    ("now", "words"),
+    [(None, THEIR_MAX), (LOW_ALONE, THEIR_MAX), (OPUS, THEIR_MAX), (None, THEIR_FABLE_MAX)],
+    ids=["no-choice", "an-effort", "a-model", "fable-max"],
+)
+def test_a_card_written_for_another_ai_says_so_and_can_not_be_pressed(nele, monkeypatch, now, words):  # noqa: F811
+    with monkeypatch.context() as before:
+        another_ai(before)
+        has(nele, now)
+        said(nele, words[0], **words[2])
+        [seen] = nele("jobs").asks
+        assert seen.problem is None
+    job = nele.job()
+    [ask] = nele("jobs").asks
+    assert ask.problem == "This was asked for another AI than this Heinzel has now. So nothing would change."
+    for view in (seen, ask):
+        with pytest.raises(HeinzelError, match="for another AI than this Heinzel has now"):
+            nele("answer-ask", ask_id=view.ask_id, digest=view.digest, yes=True)
+    assert (nele.job(), len(nele("jobs").asks)) == (job, 1)
+
+
+def test_a_card_says_why_where_no_heinzel_can_work_on_the_ai_now(nele, monkeypatch):  # noqa: F811
+    said(nele, THEIR_FABLE_MAX[0], **THEIR_FABLE_MAX[2])
+
+    def none_now(_self, _session):
+        msg = "Heinzels can't work through this AI."
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(UserChatService, "access_of", none_now)
+    [ask] = nele("jobs").asks
+    assert ask.problem == "Heinzels can't work through this AI. So nothing would change."
 
 
 def test_a_card_for_an_effort_that_the_model_chosen_after_it_refuses_says_so(nele, monkeypatch):  # noqa: F811
