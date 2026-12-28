@@ -48,8 +48,7 @@ export const point = {
   "point.along.picture": "Picture",
   "point.along.picture.yes": "As shown above",
   "point.along.picture.no": "None",
-  "point.goes":
-    "It goes to {tracker} and nowhere else. The bell tells you when it is done or declined.",
+  "point.goes": "It goes to {tracker} and nowhere else. The bell tells you when it is done or declined.",
   "point.theme.dark": "dark",
   "point.theme.light": "light",
   "point.again": "Point again",
