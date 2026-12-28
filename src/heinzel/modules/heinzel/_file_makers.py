@@ -10,17 +10,22 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._space_maker",
+    "heinzel.modules.heinzel._thing_folder",
 ]
 
+import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._shared_space import NOTES, SKILLS, lies_in, shared_folder
 from heinzel.modules.heinzel._space_maker import Maker
+from heinzel.modules.heinzel._thing_folder import SharedFolder
 
 if TYPE_CHECKING:
     from heinzel import Settings
     from heinzel.modules.heinzel._commands import Commands
+    from heinzel.modules.heinzel._space_record import SpaceRecord
 
 
 class FileMakers:
@@ -30,18 +35,43 @@ class FileMakers:
         self._hands, self._settings = hands, settings
 
     def of(self, file: Path) -> Maker:
-        """Who made this file what it is now; a Heinzel that one list knows of counts more than what others say."""
-        found = [record.maker(path) for record, path in self._hands.records_around(file)]
-        known = next((each for each in found if each.change is not None), None)
-        return known or Maker(unsure=any(each.unsure for each in found) or self._is_hzs_own(file))
+        """Who made this file what it is now; a Heinzel that one list knows of counts more than what others say.
+
+        Where the person brought back what a file was before the first change in one list, that list does not say whose
+        that text is. If another one ever noted a Heinzel at this file, it may be theirs, and hz can't tell.
+        """
+        around = self._around(file)
+        found = [record.maker(path) for record, path in around]
+        if (known := next((each for each in found if each.change is not None), None)) is not None:
+            return known
+        unsure = any(each.unsure for each in found) or self._is_hzs_own(file)
+        return Maker(unsure=unsure or any(each.restored and self._others(around, at) for at, each in enumerate(found)))
+
+    @staticmethod
+    def _others(around: "list[tuple[SpaceRecord, str]]", but: int) -> bool:
+        """Whether any other list than this one ever noted a Heinzel at the file."""
+        return any(record.names_somebody(path) for at, (record, path) in enumerate(around) if at != but)
 
     def watches(self, file: Path) -> bool:
         """Whether hz notes who changes what in a folder around this file, for a Heinzel worked there."""
         return any(record.looked() for record, _ in self._hands.records_around(file))
 
+    def _around(self, file: Path) -> "list[tuple[SpaceRecord, str]]":
+        """The lists of the folders around it, each with its place there as the disk writes it, for so a look does.
+
+        The person may have changed the capitals of a folder on the way since they gave it.
+        """
+        return [(record, _as_written(record.folder, path)) for record, path in self._hands.records_around(file)]
+
     def _is_hzs_own(self, file: Path) -> bool:
         shared = shared_folder(self._settings)
         return any(lies_in(file, shared / name) is not None for name in (NOTES, SKILLS))
+
+
+def _as_written(folder: Path, path: str) -> str:
+    with contextlib.suppress(HeinzelError):  # it is gone, or has a name that no list has
+        return SharedFolder(folder).written(path)
+    return path
 
 
 __all__ = ["FileMakers"]

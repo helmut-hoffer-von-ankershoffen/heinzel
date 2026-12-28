@@ -49,7 +49,8 @@ from heinzel.modules.heinzel._space_changes import (
     to_replace,
     whose_of,
 )
-from heinzel.modules.heinzel._space_maker import UNSURE, Doubts, Maker, above_of, as_seen, is_unlisted
+from heinzel.modules.heinzel._space_maker import NO_LINKS as _NO_LINKS
+from heinzel.modules.heinzel._space_maker import UNSURE, Doubts, Maker, above_of, as_seen, is_unlisted, names_somebody
 
 KEPT_DAYS: Final = 30
 LARGE: Final = 10 * 1024 * 1024
@@ -73,8 +74,6 @@ STRANGER: Final = 2
 _MARK: Final = b"dev.heinzel.outside"
 _FROM_THE_WEB: Final = b"com.apple.quarantine"
 """What a browser or a mail program leaves on a file it saved."""
-_NO_LINKS: Final = 0x20000000 if sys.platform == "darwin" else os.O_NOFOLLOW
-"""`O_NOFOLLOW_ANY`: no link on the whole way."""
 _NO_COPIES: Final = 2
 """In a list whose last look kept no copies."""
 _TABLES: Final = """
@@ -351,13 +350,7 @@ class SpaceRecord:
         return found, True, shut, twice
 
     def _taken(
-        self,
-        path: str,
-        found: tuple[int, int, int, int],
-        marked: int,
-        room: int,
-        *,
-        keep: bool,
+        self, path: str, found: tuple[int, int, int, int], marked: int, room: int, *, keep: bool
     ) -> tuple[_Row | None, int]:
         """The file as it is now, with a copy if there is to be one; and how many bytes may still be copied."""
         try:
@@ -483,14 +476,19 @@ class SpaceRecord:
         no look has seen yet counts as its work.
         """
         try:
-            now = (self.folder / path).stat(follow_symlinks=False)  # it is only compared, never opened
+            now = (self.folder / path).stat(follow_symlinks=False)
         except OSError:
             return Maker()
         with self._list() as db:
-            found, other = as_seen(db, path, now)
+            found, other = as_seen(db, path, now, self.folder / path, self._copies)
         if other and (whose := tuple(each.whose for each in self._runs())):
             return Maker(Change(0, now.st_mtime, "changed", path, now.st_size, False, GIVEN, whose))  # noqa: FBT003
         return found
+
+    def names_somebody(self, path: str) -> bool:
+        """Whether a Heinzel ever changed this file as far as hz knows here, or hz can't tell."""
+        with self._list() as db:
+            return names_somebody(db, path)
 
     def files(self, wanted: Page) -> list[Newest]:
         """The files something was done to, each once: by its newest change, the newest first."""

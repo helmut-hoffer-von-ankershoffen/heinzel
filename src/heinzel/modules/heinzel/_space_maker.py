@@ -8,9 +8,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import json
+import os
 import sqlite3
+import stat
+import sys
 from collections.abc import Iterable
 from os import stat_result
+from pathlib import Path
 from typing import Final, NamedTuple
 
 from heinzel.modules.heinzel._space_changes import SINCE, YOU, Change, change_of
@@ -20,6 +24,8 @@ UNSURE: Final = """
 -- it another one from now on may be a command hz can't see: no look got to the file, or it has a second name elsewhere.
 CREATE TABLE IF NOT EXISTS unsure (path TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (path, until));
 """
+NO_LINKS: Final = 0x20000000 if sys.platform == "darwin" else os.O_NOFOLLOW
+"""`O_NOFOLLOW_ANY`: no link on the whole way."""
 _NOW: Final = 0
 _MISSED: Final = -1
 _UNSEEN: Final = frozenset({"node_modules", "__pycache__"})
@@ -32,6 +38,8 @@ class Maker(NamedTuple):
     """The change by a Heinzel that did."""
     unsure: bool = False
     """Whether hz can't tell. With neither of the two it was no Heinzel."""
+    restored: bool = False
+    """Whether its person brought back what it was before the first change in this list. Another one may know more."""
 
 
 class Doubts:
@@ -74,15 +82,42 @@ class Doubts:
         )
 
 
-def as_seen(db: sqlite3.Connection, path: str, now: stat_result) -> tuple[Maker, bool]:
-    """Who made a file what the last look saw, and whether something about it is different by now."""
-    row = db.execute("SELECT ino, size, mtime, ctime FROM files WHERE path = ?", (path,)).fetchone()
+def as_seen(db: sqlite3.Connection, path: str, now: stat_result, file: Path, copies: Path) -> tuple[Maker, bool]:
+    """Who made a file what the last look saw, and whether something about it is different by now.
+
+    `file`: where it is. `copies`: where those of this list are.
+    """
+    row = db.execute("SELECT ino, size, mtime, ctime, copy FROM files WHERE path = ?", (path,)).fetchone()
     is_now = (now.st_ino, now.st_size, now.st_mtime_ns, now.st_ctime_ns)
-    if row == is_now:
+    if row is not None and row[:4] == is_now:
         return _maker(db, path), False
     if _is_unsure(db, path, _MISSED) or (row is None and (_partly(db) or _is_shut_in(db, path))):
         return Maker(unsure=True), True
-    return (_maker(db, path) if row is not None and row[:3] == is_now[:3] else Maker()), True
+    if row is None or (row[:3] != is_now[:3] and not (row[4] and _same_text(file, now, copies / row[4]))):
+        return Maker(), True
+    return _maker(db, path), True
+
+
+def _same_text(file: Path, now: stat_result, copy: Path) -> bool:
+    """Whether a file still holds what the last look saw, though it was touched, saved again or brought back since."""
+    if not stat.S_ISREG(now.st_mode):
+        return False
+    try:
+        if copy.stat().st_size != now.st_size:
+            return False
+        with os.fdopen(os.open(file, os.O_RDONLY | NO_LINKS | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as text:
+            return text.read(now.st_size + 1) == copy.read_bytes()
+    except OSError:
+        return False
+
+
+def names_somebody(db: sqlite3.Connection, path: str) -> bool:
+    """Whether a Heinzel ever changed this file by what the list says, or nobody can tell."""
+    found = db.execute(
+        "SELECT 1 FROM changes WHERE path = ? AND whose != '[]' UNION ALL SELECT 1 FROM unsure WHERE path = ? LIMIT 1",
+        (path, path),
+    )
+    return found.fetchone() is not None
 
 
 def _maker(db: sqlite3.Connection, path: str) -> Maker:
@@ -96,7 +131,7 @@ def _maker(db: sqlite3.Connection, path: str) -> Maker:
         ).fetchone()
         change = change_of(row) if row is not None else None
         if change is None or not change.whose:
-            return Maker()
+            return Maker(restored=until != _NOW)
         if any(each.session != YOU for each in change.whose):
             return Maker(change)
         undone = change.whose[0].command  # the number of the change that was undone
@@ -133,4 +168,4 @@ def is_unlisted(path: str) -> bool:
     return any(part.startswith(".") or part in _UNSEEN for part in path.split("/"))
 
 
-__all__ = ["UNSURE", "Doubts", "Maker", "above_of", "as_seen", "is_unlisted"]
+__all__ = ["NO_LINKS", "UNSURE", "Doubts", "Maker", "above_of", "as_seen", "is_unlisted", "names_somebody"]

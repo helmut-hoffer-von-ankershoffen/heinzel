@@ -19,7 +19,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable, Generator, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from socket import gethostname
 from typing import Final, NamedTuple
@@ -155,7 +155,9 @@ def look(path: str) -> Seen:
 
 
 def to_give(path: str) -> Seen:
-    """The folder at `path`, if a person can give it to a Heinzel.
+    """The folder at `path`, if a person can give it to a Heinzel, by its name as the disk writes it.
+
+    A Mac opens `shop` as `SHOP` too, and hz keeps by the path what it knows of a folder.
 
     Raises:
         HeinzelError: If it is the whole home folder, or can't be read.
@@ -166,7 +168,9 @@ def to_give(path: str) -> Seen:
     seen = look(path)
     if seen.closed:
         raise HeinzelError(seen.closed)
-    return seen
+    home = _home()
+    there = home / GivenFolder(str(home)).written("/".join(_parts(path)))
+    return replace(seen, name=there.name, path=str(there), parent=str(there.parent))
 
 
 def why_closed(path: str) -> str:

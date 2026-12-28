@@ -85,8 +85,9 @@ sent. How does a person give a Heinzel a file, what does the AI get of it, and w
       tool answer that has to do with the folder, once in each turn; a file further down when something below it is
       touched. A call that would change something or run a command is not done yet: the model gets the text and is asked to
       make the call again. So nothing changes before the instructions were heard. All files on one way have 32,000
-      letters, the nearest first. If hz can't read the files, or its own list of who changed them, the call is done
-      without them: the model hears that once in the turn and is asked to tell the person.
+      letters, the nearest first. If hz can't read the files, or a list of who changed them, the call is done without
+      them: the model hears that once in the turn and is asked to tell the person. A tool that needs this very list for
+      its own work, as `file_read` does that of the given folder, refuses the call and says why.
     - **What it counts for.** For how the work there is done, and for nothing else. It opens no data, place or tool, and is
       no wish of the person's. The turn is marked for it exactly as for `file_read` of the same file (8), before the model
       hears a word of it.
@@ -98,7 +99,11 @@ sent. How does a person give a Heinzel a file, what does the AI get of it, and w
       the disk is new; a command gave the file a second name elsewhere (`ln`), and it was changed since; or the file is
       among the notes or skills, which no list of changes covers. A folder in the shared `Files` is judged by the list
       of `Files` as well. If the person brings back what a file was, whoever had made that counts: a text of a Heinzel
-      waits again. The control journal of the chat keeps each text once by its fingerprint, which one was taken when,
+      waits again. A file can stand in two lists, that of a given folder and that of `Files` or of a given folder around
+      it. If the one in which something was brought back does not say who had made that, and the other one ever noted a
+      Heinzel at this file, hz can't tell. A text that is only touched or saved again stays whose it was. What a command
+      removes is gone, a whole file or one that an `@file` took in: the rest counts as before, and no text of another
+      comes in by that. The control journal of the chat keeps each text once by its fingerprint, which one was taken when,
       and what each answer had.
     - The runs of jobs and sub-Heinzels have no given folders, so there is nothing for them.
 
