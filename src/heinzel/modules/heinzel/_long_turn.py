@@ -19,6 +19,7 @@ __lazy_modules__ = [
 ]
 
 import asyncio
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -269,13 +270,23 @@ def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
     return next((hook.text for hook in capabilities if isinstance(hook, ReplyShown)), "")
 
 
+def _unsaid(names: Sequence[str], said: str) -> set[str]:
+    """Those of `names` that do not stand in `said` as a whole: “my-report.txt” there says nothing of “report.txt”."""
+    unsaid = set[str]()
+    for name in sorted(names, key=lambda each: len(each.rpartition("/")[2]), reverse=True):  # “my a.txt”, then “a.txt”
+        whole = re.compile(rf"(?<![\w.-]){re.escape(name.rpartition('/')[2])}(?![\w-]|\.\w)")
+        if whole.search(said):
+            said = whole.sub("/", said)
+        else:
+            unsaid.add(name)
+    return unsaid
+
+
 def _made(names: Mapping[str, list[str]], said: str) -> str:
     """What the finished steps made, as far as an answer that was cut off has not `said` it; empty when it has."""
-    left = {
-        tool: [quoted(name) for name in those if name.rpartition("/")[2] not in said]
-        for tool, those in names.items()
-        if tool not in UNNAMED
-    }
+    named = {tool: those for tool, those in names.items() if tool not in UNNAMED}
+    unsaid = _unsaid([name for those in named.values() for name in those], said)
+    left = {tool: [quoted(name) for name in those if name in unsaid] for tool, those in named.items()}
     lines = [f"- {plain(tool, done=True)}: {in_words(those)}" for tool, those in left.items() if those]
     return "\n".join(["Done before it ended:", "", *lines]) if lines else ""
 
