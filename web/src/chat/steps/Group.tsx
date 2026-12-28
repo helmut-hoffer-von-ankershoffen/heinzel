@@ -89,7 +89,7 @@ export function Group(props: Readonly<{ sessionId: string; turnId: string; piece
         <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-icon", open && "rotate-90")} />
       </button>
       {open && (
-        <div id={steps} className="mb-1 min-w-0 border-l border-border pl-3">
+        <div id={steps} className="my-1 min-w-0 border-l border-border pl-3">
           <Steps {...props} />
         </div>
       )}

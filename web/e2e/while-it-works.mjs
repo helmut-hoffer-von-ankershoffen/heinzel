@@ -127,6 +127,7 @@ async function journey(page, width) {
   const folded = [...first, "Found it. I open two of the pages.", "2 pages read, 1 step still running"];
   const other = await page.context().newPage();
   await other.goto(page.url());
+  await other.locator("#splash").waitFor({ state: "hidden" });
   await toChat(other);
   await group(other, "2 pages read, 1 step still running").waitFor(waits);
   assert.deepEqual(await told(other), folded);
@@ -148,6 +149,7 @@ async function journey(page, width) {
   await read.waitFor(waits);
   await group(page, "1 question to you").waitFor(waits);
   await lineOf(page).getByText("thinks …").waitFor(waits); // only the window that asked hears that it is written
+  await group(other, "1 question to you").waitFor(waits); // it asks hz on its own beat
   const [before, theirs] = [await told(page), await told(other)];
   await picture("written");
   looked("answer");
