@@ -103,6 +103,17 @@ def dreamed_until(events: Sequence[SessionEvent]) -> int:
     return max((place for place in seen if isinstance(place, int)), default=0)
 
 
+TRIES: Final = 2
+"""So often a night breaks off over the same talk; after that it waits until the person says something new."""
+
+
+def broke_off(events: Sequence[SessionEvent]) -> int:
+    """How many nights have broken off over the talk as it stands: since the person's last words."""
+    said = max((e.seq for e in events if e.kind == "message.accepted" and own_words(e, "yes")), default=0)
+    failed = (event.data.get("until") for event in events if event.kind == DREAMED and event.data.get("failed"))
+    return sum(isinstance(place, int) and place >= said for place in failed)
+
+
 def day_of(crud: "SessionCrud", session: str, events: Sequence[SessionEvent], since: int | None = None) -> Day:
     """All that was said and that went wrong after `since`, by default since the last night that came to an end."""
     since = dreamed_until(events) if since is None else since
