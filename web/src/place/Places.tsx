@@ -84,7 +84,7 @@ function You({ view }: { view: SchemaPlacesView }) {
       )}
       {own && (
         <Toggle
-          label={t("places.jobs")}
+          label={t("place.jobs")}
           why={t("places.jobsWhy")}
           on={own.jobs}
           busy={busy}
