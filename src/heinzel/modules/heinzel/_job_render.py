@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import shutil
@@ -42,6 +43,7 @@ from heinzel.modules.heinzel._job_place_models import JobPlace, MayTools
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
 from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
+from heinzel.modules.heinzel._with_sound import WITH, rings
 
 if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
     from heinzel.modules.heinzel._job_models import JobReport, JobReports
@@ -87,7 +89,7 @@ def _job_lines(job: HeinzelJob) -> list[str]:
     return [
         *labelled("What to do:", job.task),
         f"  Runs: {when_in_words(job.when)}",
-        f"  Tells you: {_TELLS[job.tell]}",
+        f"  Tells you: {_TELLS[job.tell]}{f', {WITH}' if rings(job) else ''}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
         *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
     ]

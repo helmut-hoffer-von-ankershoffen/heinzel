@@ -1,4 +1,4 @@
-// When a Heinzel wakes itself, as the API gives it (`hz heinzel own-schedule`), and the three presses on an entry.
+// When a Heinzel wakes itself, as the API gives it (`hz heinzel own-schedule`), and the presses on an entry.
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
@@ -39,7 +39,7 @@ export const readOwn = (sessionId: string) =>
 
 export const useOwnSchedule = (sessionId: string) => useQuery(readOwn(sessionId));
 
-export type OwnChange = "pause" | "resume" | "remove";
+export type OwnChange = "pause" | "resume" | "remove" | "sound" | "silent";
 export function useChangeOwn(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
@@ -53,6 +53,12 @@ export function useChangeOwn(sessionId: string) {
           );
         case "resume":
           return mine(sessionId, await unwrap(api.POST("/heinzel/resume-own-entry", { body })));
+        case "sound":
+        case "silent":
+          return mine(
+            sessionId,
+            await unwrap(api.POST("/heinzel/sound-own-entry", { body: { ...body, on: change === "sound" } })),
+          );
         case "remove":
           return mine(sessionId, await unwrap(api.POST("/heinzel/drop-own-entry", { body })));
       }

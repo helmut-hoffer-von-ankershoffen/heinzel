@@ -72,6 +72,12 @@ it("says how hard it thinks only when the person spoke of it", async () => {
   expect(facts()).toContain("Thinks thoroughly each time, which uses the most");
 });
 
+it("says that it tells with a sound only when the person asked for one", async () => {
+  show({ ...kuno, jobs: kuno.jobs.map((job) => ({ ...job, tell: "every-time" as const, with_sound: true })) });
+  await screen.findByText("Uses a little of your Claude plan");
+  expect(facts()).toContain("Its notifications come with a sound");
+});
+
 const calendars = (more: object) => ({ provider: "larch", read: [], switched_off: [], problem: "", ...more });
 const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => ({
   data,

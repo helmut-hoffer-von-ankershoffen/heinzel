@@ -104,7 +104,7 @@ export function useSetRole(sessionId: string) {
 export type Seen = { current: Pick<JobView, "job" | "saved"> };
 
 async function putJob(sessionId: string, job: HeinzelJob, saw = 0): Promise<HeinzelJobs> {
-  const { job_id, title, task, when, tell, today, thinking, skill } = job;
+  const { job_id, title, task, when, tell, today, with_sound, thinking, skill } = job;
   const { times, days, every_minutes, first, last } = when;
   const often = every_minutes === null ? { at: times } : { every_minutes };
   const body = {
@@ -114,6 +114,7 @@ async function putJob(sessionId: string, job: HeinzelJob, saw = 0): Promise<Hein
     task,
     tell,
     today,
+    with_sound,
     thinking,
     skill: skill ?? "",
     days,

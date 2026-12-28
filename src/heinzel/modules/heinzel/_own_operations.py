@@ -64,12 +64,49 @@ def _switch(service: SessionCrud, session: str, entry_id: str, pause: OwnPause |
         journal.save_entry(session, entry.model_copy(update={"pause": pause}))
 
 
+def _with_sound(before: OwnEntry | None, said: bool | None) -> bool:
+    """What was said, else as it was before."""
+    return said if said is not None else before is not None and before.with_sound
+
+
+def _let_sound(service: SessionCrud, session: str, entry_id: str, *, on: bool) -> None:
+    journal = OwnJournal(service)
+    entry = journal.one(session, entry_id).entry if standing_entry(entry_id) is None else None
+    if entry is None or entry.tell == "never":
+        msg = "It sends no notification, so no sound can go with it"
+        raise HeinzelError(msg)
+    if entry.with_sound is not on:
+        journal.save_entry(session, entry.model_copy(update={"with_sound": on}))
+
+
+def _changed(service: SessionCrud, kernel: Kernel, session: str) -> OwnTimes:
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return own_times(service, session)
+
+
+def _register_sound(module: Module) -> None:
+    @module.operation(private=True, read_only=False, heads=CHANGES, audience="everyday", agents="never", render=_render)
+    def sound_own_entry(  # noqa: PLR0913, PLR0917 - which entry, and yes or no
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        session_id: Identity,
+        entry_id: EntryId,
+        on: Annotated[bool, Field(description="Whether its notification comes with a sound.")] = True,
+    ) -> OwnTimes:
+        """Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again.
+
+        Raises:
+            HeinzelError: If hz set it for every Heinzel, or it sends no notification.
+        """
+        owner_only(current)
+        _let_sound(service, session_id, entry_id, on=on)
+        return _changed(service, kernel, session_id)
+
+
 def register_own_operations(module: Module) -> None:
     """Declare the list and the four changes."""
-
-    def changed(service: SessionCrud, kernel: Kernel, session: str) -> OwnTimes:
-        _jobs_changed.tell(kernel.settings.state_dir)
-        return own_times(service, session)
+    _register_sound(module)
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render)
     def own_schedule(service: SessionCrud, current: CurrentUser, session_id: Identity) -> OwnTimes:
@@ -109,6 +146,9 @@ def register_own_operations(module: Module) -> None:
         where: Annotated[
             Where | None, Field(description="Where it comes: phone, here or both; empty: as before, else hz decides.")
         ] = None,
+        with_sound: Annotated[
+            bool | None, Field(description="Whether it comes with a sound; empty: as before, else without.")
+        ] = None,
         entry_id: Annotated[str, Field(max_length=128, description="The entry this replaces; empty: a new one.")] = "",
     ) -> OwnTimes:
         """Wake a Heinzel at times with your words, or write an entry of its schedule anew; it counts at once.
@@ -144,13 +184,14 @@ def register_own_operations(module: Module) -> None:
                 when=when,
                 tell=tell,
                 where=where or (before.where if before is not None else None),
+                with_sound=_with_sound(before, with_sound),
                 pause=before.pause if before is not None else None,
                 after_reading=before is not None and before.after_reading and before.prompt == prompt,
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
         journal.save_entry(session_id, entry)
-        return changed(service, kernel, session_id)
+        return _changed(service, kernel, session_id)
 
     @module.operation(private=True, read_only=False, heads=CHANGES, audience="everyday", agents="never", render=_render)
     def pause_own_entry(  # noqa: PLR0913, PLR0917 - which entry, until when and why
@@ -168,7 +209,7 @@ def register_own_operations(module: Module) -> None:
         owner_only(current)
         end = moment(until, datetime.now(UTC)) if until else None
         _switch(service, session_id, entry_id, OwnPause(by="person", why=why, until=end))
-        return changed(service, kernel, session_id)
+        return _changed(service, kernel, session_id)
 
     @module.operation(private=True, read_only=False, heads=CHANGES, audience="everyday", agents="never", render=_render)
     def resume_own_entry(
@@ -177,7 +218,7 @@ def register_own_operations(module: Module) -> None:
         """Let a paused entry of a Heinzel's own schedule go on; nothing of the pause is caught up on."""
         owner_only(current)
         _switch(service, session_id, entry_id, None)
-        return changed(service, kernel, session_id)
+        return _changed(service, kernel, session_id)
 
     @module.operation(private=True, read_only=False, heads=CHANGES, audience="everyday", agents="never", render=_render)
     def drop_own_entry(
@@ -193,4 +234,4 @@ def register_own_operations(module: Module) -> None:
             msg = "hz sets this for every Heinzel; you can pause it"
             raise HeinzelError(msg)
         OwnJournal(service).drop_entry(session_id, entry_id)
-        return changed(service, kernel, session_id)
+        return _changed(service, kernel, session_id)

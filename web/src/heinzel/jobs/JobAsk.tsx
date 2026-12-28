@@ -11,13 +11,17 @@ import { lines, seen } from "./words";
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
-  part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "today";
+  part: "task" | "when" | "title" | "tell" | "with_sound" | "thinking" | "skill" | "today";
   words: (job: HeinzelJob) => string;
 }[] = [
   { part: "task", words: ({ task }) => lines(task) },
   { part: "when", words: ({ when }) => whenWords(when) },
   { part: "title", words: ({ title }) => seen(title) },
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
+  {
+    part: "with_sound",
+    words: ({ with_sound: on }) => t(on ? "jobs.other.with_sound.yes" : "jobs.other.with_sound.no"),
+  },
   { part: "thinking", words: ({ thinking }) => t(`jobs.field.thinking.${thinking ?? "auto"}`) },
   { part: "skill", words: ({ skill }) => (skill ? seen(skill) : t("jobs.field.skill.none")) },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
@@ -67,7 +71,7 @@ export function Part({ label, now, before }: { label: string; now: string; befor
 export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null }) {
   const changed = was ? PARTS.filter(({ words }) => words(job) !== words(was)) : [];
   // With nothing to compare with, the whole job stands there.
-  const whole = PARTS.filter(({ part }) => part !== "skill" || job.skill);
+  const whole = PARTS.filter(({ part }) => (part !== "skill" && part !== "with_sound") || job[part]);
   const shown = changed.length > 0 ? changed : whole;
   return (
     <>

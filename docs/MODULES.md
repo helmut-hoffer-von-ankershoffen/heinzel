@@ -181,6 +181,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what changed about a Heinzel and its jobs: when, who did it, why, before and after. | `hz heinzel changes` | — | — | `GET /api/heinzel/changes` |  |  |
 | Take one change back; the old words, times or look count again at once. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
 | Press the Undo button under an answer; refused when it says something else by now. | `hz heinzel undo-offered` | — | — | `POST /api/heinzel/undo-offered` | yes |  |
+| Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again. | `hz heinzel sound-own-entry` | — | — | `POST /api/heinzel/sound-own-entry` | yes |  |
 | Show when a Heinzel wakes itself and with which words, each in one line. | `hz heinzel own-schedule` | `heinzel_own_schedule` | — | `GET /api/heinzel/own-schedule` |  |  |
 | Wake a Heinzel at times with your words, or write an entry of its schedule anew; it counts at once. | `hz heinzel save-own-entry` | — | — | `POST /api/heinzel/save-own-entry` | yes |  |
 | Pause one entry of a Heinzel's own schedule; it can't start that again itself. | `hz heinzel pause-own-entry` | — | — | `POST /api/heinzel/pause-own-entry` | yes |  |
@@ -191,6 +192,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take alerts off your screen, or put them off for ten minutes. | `hz heinzel answer-alerts` | — | — | `POST /api/heinzel/answer-alerts` | yes |  |
 | Show what a Heinzel may alert you to. | `hz heinzel alert-rights` | — | — | `GET /api/heinzel/alert-rights` |  |  |
 | Take back that a Heinzel may alert you to something; what is on the screen for it goes, too. | `hz heinzel end-alert-right` | — | — | `POST /api/heinzel/end-alert-right` | yes |  |
+| Let what a Heinzel alerts you to make a sound, or none again. | `hz heinzel sound-alert-right` | — | — | `POST /api/heinzel/sound-alert-right` | yes |  |
 | List what your Heinzels made for you, such as widgets on Today, with what each shows now. | `hz heinzel artifacts` | — | — | `GET /api/heinzel/artifacts` |  |  |
 | Show what one widget of a Heinzel says now; hz reads it, and the Heinzel hears nothing of it. | `hz heinzel artifact-value` | — | — | `GET /api/heinzel/artifact-value` |  |  |
 | Move, resize, rename or hide something a Heinzel made for you. | `hz heinzel change-artifact` | — | — | `POST /api/heinzel/change-artifact` | yes |  |

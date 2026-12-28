@@ -75,6 +75,25 @@ describe("what comes when", () => {
     await expectAccessible(container);
   });
 
+  it("says that it tells with a sound, and takes that back with its switch", async () => {
+    const { sent } = shown([on({ job: { ...DAILY, tell: "every-time", with_sound: true } })]);
+    const row = screen.getByRole("listitem");
+    expect(row).toHaveTextContent("Every day · next: tomorrow at 09:00 · with a sound");
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${DAILY.title}`) }));
+    const loud = screen.getByRole("switch", { name: "Tell me with a sound" });
+    expect(loud).toBeChecked();
+    await userEvent.click(loud);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ job_id: DAILY.job_id, with_sound: false });
+  });
+
+  it("says nothing of a sound for a job that sends no notifications", async () => {
+    shown([on({ job: { ...DAILY, tell: "never", with_sound: true } })]);
+    expect(screen.getByRole("listitem")).not.toHaveTextContent("with a sound");
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${DAILY.title}`) }));
+    expect(screen.queryByRole("switch", { name: "Tell me with a sound" })).toBeNull();
+  });
+
   it("says the one day that is different", () => {
     const but = [{ day: "2026-12-27", at: ["20:00"] }];
     shown([on({ job: { ...DAILY, when: { ...DAILY.when, but } } })]);

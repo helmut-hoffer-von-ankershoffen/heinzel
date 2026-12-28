@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sun,
   TriangleAlert,
+  Volume2,
 } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -103,6 +104,9 @@ export function NewHeinzelCard({
             {t(`jobs.new.tell.${tell}`, { place: place ?? "" })}
           </Fact>
         ))}
+        {jobs.some((job) => job.with_sound && job.tell !== "never") && (
+          <Fact icon={Volume2}>{t("jobs.other.with_sound.yes")}</Fact>
+        )}
         {thinking.map((one) => (
           <Fact key={one} icon={Brain}>
             {t(`jobs.new.thinking.${one}`)}

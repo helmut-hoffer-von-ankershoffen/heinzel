@@ -279,6 +279,9 @@ def _register_jobs(module: Module) -> None:
             str | None,
             Field(max_length=64, description="The skill whose steps it goes by; empty: none. Left out: as before."),
         ] = None,
+        with_sound: Annotated[
+            bool | None, Field(description="Whether its notifications come with a sound. Left out: as before.")
+        ] = None,
         saw: Annotated[
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
@@ -300,9 +303,9 @@ def _register_jobs(module: Module) -> None:
                     "days": days or [],
                 }
             )
-            now = {each.job.job_id: each.job.when for each in JobJournal(service).jobs(session_id)} if job_id else {}
+            now = {each.job.job_id: each.job for each in JobJournal(service).jobs(session_id)} if job_id else {}
             if job_id in now:  # the days that are different stay: this form knows nothing of them
-                when = when.model_copy(update={"but": now[job_id].but})
+                when = when.model_copy(update={"but": now[job_id].when.but})
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named),
                 title=named,
@@ -312,6 +315,7 @@ def _register_jobs(module: Module) -> None:
                 today=today,
                 thinking=thinking,
                 skill=_skill_of(kernel, service, session_id, job_id, skill),
+                with_sound=with_sound if with_sound is not None else job_id in now and now[job_id].with_sound,
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None

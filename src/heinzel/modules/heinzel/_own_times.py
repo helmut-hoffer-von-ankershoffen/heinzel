@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_months",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import re
@@ -25,6 +26,7 @@ from heinzel.modules.heinzel._own_models import LOOKS_EVERY, TURNS_A_DAY, OwnEnt
 from heinzel.modules.heinzel._own_months import month_words
 from heinzel.modules.heinzel._own_records import OwnFacts, Standing
 from heinzel.modules.heinzel._senses_so import IN_WORDS, Condition
+from heinzel.modules.heinzel._with_sound import WITH, rings
 
 CAUGHT_UP: Final = timedelta(days=7)
 """How long after its one moment an entry still comes; after that nobody waits for it any more."""
@@ -348,9 +350,8 @@ def _line(each: Kept, now: datetime) -> str:
         return f"{entry.what}: over"
     by = f", by the skill “{entry.skill.replace('-', ' ')}”" if entry.skill else ""
     ends = f", “{entry.ends_when}”" if entry.ends_when else ""
-    if entry.rests(now):
-        return f"{entry.what}, {when_of(entry.when, now)}{ends}{by}{where_of(entry)}: {pause_of(entry.pause, now)}"
-    return f"{entry.what}, {when_of(entry.when, now)}{ends}{by}{where_of(entry)}"
+    line = f"{entry.what}, {when_of(entry.when, now)}{ends}{by}{where_of(entry)}{sound_of(entry)}"
+    return f"{line}: {pause_of(entry.pause, now)}" if entry.rests(now) else line
 
 
 _WHERE: Final = {"phone": ", on your phone", "here": ", here in hz", "both": ", here and on your phone"}
@@ -359,6 +360,11 @@ _WHERE: Final = {"phone": ", on your phone", "here": ", here in hz", "both": ", 
 def where_of(entry: OwnEntry) -> str:
     """Where its notification comes, for the end of a line; empty when hz decides or none is sent."""
     return _WHERE[entry.where] if entry.where is not None and entry.tell != "never" else ""
+
+
+def sound_of(entry: OwnEntry) -> str:
+    """That its notification makes a sound, for the end of a line; empty when it makes none."""
+    return f", {WITH}" if rings(entry) else ""
 
 
 __all__ = [
@@ -371,6 +377,7 @@ __all__ = [
     "latest",
     "line_of",
     "next_at",
+    "sound_of",
     "wakes_a_day",
     "where_of",
 ]

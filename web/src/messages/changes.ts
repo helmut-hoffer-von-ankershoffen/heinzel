@@ -18,6 +18,7 @@ export const changes = {
   "changes.part.task": "What it does",
   "changes.part.when": "When",
   "changes.part.tell": "Notification",
+  "changes.part.with_sound": "Sound",
   "changes.part.thinking": "How hard it thinks",
   "changes.part.skill": "Skill it goes by",
   "changes.part.model": "The AI it talks with",

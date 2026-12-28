@@ -41,7 +41,9 @@ _LATER: Final = frozenset(
     }
 )
 """Fields that came after a release: they are stored when they say something, and only then."""
-BESIDE: Final = ("thinking", "skill")
+_ONLY_YES: Final = frozenset({"with_sound"})
+"""Those of them that say nothing with a no."""
+BESIDE: Final = ("thinking", "skill", "with_sound")
 """Those that stand beside the words of a job in its record."""
 
 
@@ -54,18 +56,23 @@ def as_stored(model: BaseModel, without: "Collection[str]" = ()) -> "JsonValue":
 
     def known(value: "JsonValue") -> "JsonValue":
         if isinstance(value, dict):
-            return {name: known(each) for name, each in value.items() if name not in _LATER or each is not None}
+            return {
+                name: known(each)
+                for name, each in value.items()
+                if (name not in _LATER or each is not None) and (name not in _ONLY_YES or each is True)
+            }
         return [known(each) for each in value] if isinstance(value, list) else value
 
     return known(model.model_dump(mode="json", exclude=set(without)))
 
 
 def beside(job: "HeinzelJob") -> "dict[str, JsonValue]":
-    """What stands beside the words of a job in its record: its level (ADR 0203), skill (ADR 0237) and other days.
+    """What stands beside the words of a job in its record: its level (ADR 0203), skill (ADR 0237), sound, other days.
 
     An hz of before there were any reads the job without them, and chooses for itself.
     """
     said: dict[str, JsonValue] = {name: getattr(job, name, None) for name in BESIDE}  # one in memory may be from before
+    said["with_sound"] = True if said["with_sound"] is True else None
     said["but"] = [{"day": f"{day}", "at": [*clocks]} for day, clocks in apart(job.when).items()] or None
     return {name: value for name, value in said.items() if value is not None}
 
@@ -78,7 +85,7 @@ def words_alone(job: "HeinzelJob") -> "JsonValue":
 
 
 def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, JsonValue]") -> "JsonValue":
-    """The words of a job with the level, the skill and the days that stand beside them.
+    """The words of a job with the level, the skill, the sound and the days that stand beside them.
 
     `job`: how this process knows one; one that began before an update has no such field, and there hz chooses.
     """
@@ -89,6 +96,8 @@ def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, Jso
         said["thinking"] = level
     if isinstance(skill := record.get("skill"), str) and "skill" in job.model_fields:
         said["skill"] = skill
+    if record.get("with_sound") is True and "with_sound" in job.model_fields:
+        said["with_sound"] = True
     when, days = stored.get("when"), record.get("but")
     if isinstance(when, dict) and days and "but" in JobWhen.model_fields:
         said["when"] = {**when, "but": days}

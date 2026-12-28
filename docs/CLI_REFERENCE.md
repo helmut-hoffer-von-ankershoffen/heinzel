@@ -1042,6 +1042,8 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-switch`: Switch a skill off for one Heinzel, or on...
 * `skill-undo`: Take the last change of a skill back;...
 * `skills`: List the skills of your Heinzels: what...
+* `sound-alert-right`: Let what a Heinzel alerts you to make a...
+* `sound-own-entry`: Let the notification of one entry of a...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
 * `stop-chat-turn`: Stop the answer that is being written;...
 * `stop-device-readings`: Stop what hz reads again by itself for a...
@@ -3087,6 +3089,7 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--job-id <str>`: The job this replaces; empty: a new one.
 * `--thinking <quick|normal|thorough>`: How hard it thinks in each run; empty: hz chooses by the job.
 * `--skill <str>`: The skill whose steps it goes by; empty: none. Left out: as before.
+* `--with-sound / --no-with-sound`: Whether its notifications come with a sound. Left out: as before.
 * `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -3124,6 +3127,7 @@ $ hz heinzel save-own-entry [OPTIONS] {session_id} {what} {prompt}
 * `--not-on ISO-8601`: Days it leaves out, like 2027-02-02.
 * `--tell <needs-you|every-time|never>`: When it sends you a notification.  [default: needs-you]
 * `--where <phone|here|both>`: Where it comes: phone, here or both; empty: as before, else hz decides.
+* `--with-sound / --no-with-sound`: Whether it comes with a sound; empty: as before, else without.
 * `--entry-id <str>`: The entry this replaces; empty: a new one.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -3640,6 +3644,50 @@ $ hz heinzel skills [OPTIONS]
 
 * `--heinzel <str>`: For the page of this Heinzel: without those that wait.
 * `--away / --no-away`: What is in the trash instead; it stays there for 30 days.  [default: no-away]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel sound-alert-right`
+
+Let what a Heinzel alerts you to make a sound, or none again.
+
+**Usage**:
+
+```console
+$ hz heinzel sound-alert-right [OPTIONS] {session_id} {right_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `right_id <str>`: The right, as `alert-rights` names it.  [required]
+
+**Options**:
+
+* `--on / --no-on`: Whether it makes a sound.  [default: on]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel sound-own-entry`
+
+Let the notification of one entry of a Heinzel&#x27;s own schedule come with a sound, or without one again.
+
+**Usage**:
+
+```console
+$ hz heinzel sound-own-entry [OPTIONS] {session_id} {entry_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `entry_id <str>`: [required]
+
+**Options**:
+
+* `--on / --no-on`: Whether its notification comes with a sound.  [default: on]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

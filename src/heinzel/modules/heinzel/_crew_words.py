@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import re
@@ -25,6 +26,7 @@ from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon, without_repeating
 from heinzel.modules.heinzel._said_language import Called, language_of, times
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
+from heinzel.modules.heinzel._with_sound import rings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -45,6 +47,7 @@ _GERMAN: Final = {
     "{who} does this too now: {title}, {runs}.": "{who} macht jetzt auch das: {title}, {runs}.",
     "{who} does this no more: {title}, {runs}.": "{who} macht das nicht mehr: {title}, {runs}.",
     "Next: {soon}.": "Als Nächstes: {soon}.",
+    "{who} makes a sound with its notifications now.": "{who} macht bei Mitteilungen ab jetzt einen Ton.",
     "{old} is called {who} now.": "{old} heißt jetzt {who}.",
     "{who} looks different now: {look}.": "{who} sieht jetzt anders aus: {look}.",
     "{who} goes by these tags now: {tags}.": "{who} hat jetzt diese Stichworte: {tags}.",
@@ -360,6 +363,8 @@ def _job(language: str, line: str, who: str, job: "StandingJob") -> str:
     """One line about a job that came or went, with its next time while it is on."""
     runs = times(language, when_in_words(job.job.when))
     said, now = _say(language, line, who=who, title=quoted(job.job.title, language), runs=runs), datetime.now(UTC)
+    if rings(job.job) and not line.startswith("{who} does this no more"):
+        said = f"{said} {_say(language, '{who} makes a sound with its notifications now.', who=who)}"
     if job.paused or line.startswith("{who} does this no more") or (due := next_time(job.job.when, now)) is None:
         return said
     return f"{said} {_say(language, 'Next: {soon}.', soon=times(language, soon(due, now)))}"

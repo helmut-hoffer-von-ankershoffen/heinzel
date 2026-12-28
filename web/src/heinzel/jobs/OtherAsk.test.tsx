@@ -165,6 +165,14 @@ it("shows other words beside those of today", async () => {
   expect(card).toHaveTextContent("Everything else about it stays as it is.");
 });
 
+it("asks for a sound in words, beside how it is", async () => {
+  hz(wish({ job: { ...clock, with_sound: true }, job_id: clock.job_id }, { was: clock }), did);
+  const card = await screen.findByRole("region", { name: "Change Anton?" });
+  const part = within(card).getByRole("region", { name: "Sound" });
+  expect(part).toHaveTextContent("Its notifications come with a sound");
+  expect(part).toHaveTextContent("Its notifications come without a sound");
+});
+
 it.each([
   ["pause", "Pause Anton?", "This stops", "Pause Anton"],
   ["resume", "Start Anton again?", "This goes on", "Start Anton again"],

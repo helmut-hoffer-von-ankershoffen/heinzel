@@ -137,6 +137,7 @@ class _Follow(_Said):
     stop: bool = False
     at_once: bool | None = None
     tell: Literal["collected", "at once", "alert"] | None = None
+    with_sound: bool | None = None
     who: list[str] = Field(default_factory=list[str], max_length=40)
 
 
@@ -290,6 +291,10 @@ def schemas(*, writes: bool) -> list[dict[str, JsonValue]]:
                     "“alert me”, “tell me when something new comes in there”. Do it before you ask others to write "
                     "there. “Stop alerting me” is `stop`.",
                 },
+                "with_sound": {
+                    "type": "boolean",
+                    "description": "With alert, only if they spoke of it: true makes a sound, false none.",
+                },
             },
             ["tag"],
         ),
@@ -325,6 +330,8 @@ class Turn:
     """Whether the message the person has just typed asks for an alert to this topic."""
     stranger: Callable[[str], bool] = lambda _topic: True
     """Whether an alert to this topic may be somebody else's wish: their words are here, and the message has it not."""
+    may_sound: Callable[[], bool] = lambda: False
+    """Whether a sound with an alert is the person's own wish, and not one of words that somebody else wrote."""
     only_one: bool = False
     """Whether it writes one note at most, so that hz asks for no other."""
     steered: Callable[[], bool] = lambda: False
@@ -729,7 +736,9 @@ class NoteKit:
         topic, author = topics.named(asked.tag), Author("heinzel", turn=self._whose().by.turn or None)
         if asked.tell == "alert" and not asked.stop:
             theirs = {"watched": self.turn.watched(), "stranger": self.turn.stranger(topic)}
-            topics.alert(session, topic, **theirs, asks_now=self.turn.asks_alert(topic), author=author)
+            loud = asked.with_sound and (self.turn.may_sound() or None)
+            asks_now = self.turn.asks_alert(topic)
+            topics.alert(session, topic, **theirs, asks_now=asks_now, with_sound=loud, author=author)
         elif asked.stop or asked.tell is not None or topic not in topics.alerts.of(session):
             at_once = asked.at_once if asked.tell is None else asked.tell == "at once"
             return topics.follow(session, topic, stop=asked.stop, at_once=at_once, ends_alert=author)

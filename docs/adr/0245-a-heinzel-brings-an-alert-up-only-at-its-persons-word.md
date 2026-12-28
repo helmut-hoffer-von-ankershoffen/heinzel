@@ -67,6 +67,8 @@ decides who may interrupt, and whoever watches something only says what happened
 - **Over other apps on the Mac** the app shows the same screen in a window like the countdown's, without a sound and
   without taking the keyboard. It asks hz through the open page. It stays away while hz itself is in front, while the
   countdown's window is up and while the screen is locked; when others see the screen it says only who has something.
+- **A sound** comes with the notice only if the person asked for one (`with_sound` of the right, ADR 0043). Beside the
+  words of somebody else, only what the person has just typed counts. The list of the rights has a switch for it.
 - **Words of others** stand in quotes under their writer's name, as plain text, without characters nobody sees.
 
 ### Consequences

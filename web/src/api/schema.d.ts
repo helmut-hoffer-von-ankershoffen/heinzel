@@ -4175,6 +4175,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/sound-alert-right": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let what a Heinzel alerts you to make a sound, or none again.
+         * @description Let what a Heinzel alerts you to make a sound, or none again.
+         */
+        post: operations["heinzel_sound_alert_right"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/sound-own-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again.
+         * @description Let the notification of one entry of a Heinzel's own schedule come with a sound, or without one again.
+         *
+         *     Raises:
+         *         HeinzelError: If hz set it for every Heinzel, or it sends no notification.
+         */
+        post: operations["heinzel_sound_own_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/space-changes": {
         parameters: {
             query?: never;
@@ -11583,7 +11626,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "with_sound" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
         };
         /**
          * ChangeRef
@@ -18197,6 +18240,12 @@ export interface components {
             today: boolean;
             /** @description When it runs. */
             when?: components["schemas"]["JobWhen"];
+            /**
+             * With Sound
+             * @description Whether its notifications come with a sound, as the person asked for it.
+             * @default false
+             */
+            with_sound: boolean;
         };
         /**
          * HeinzelJobs
@@ -22374,6 +22423,12 @@ export interface components {
             urgent: boolean;
             /** @description Where its person wants it: on the phone, here in hz and on this computer, or both; none: hz decides. */
             where?: components["schemas"]["NoticePlace"] | null;
+            /**
+             * With Sound
+             * @description Whether its person asked for a sound with it: then it makes one also where the switch for all notices is off, never in quiet mode, and only when it pops up.
+             * @default false
+             */
+            with_sound: boolean;
         };
         /**
          * NoticeClosed
@@ -23176,6 +23231,11 @@ export interface components {
              * @enum {string}
              */
             state: "on" | "paused" | "waits" | "missed";
+            /**
+             * With Sound
+             * @description Whether its notification comes with a sound; null when it sends none.
+             */
+            with_sound?: boolean | null;
         };
         /**
          * OwnTimes
@@ -29369,6 +29429,12 @@ export interface components {
              * @description The same in plain words, as the person reads it in the list.
              */
             what: string;
+            /**
+             * With Sound
+             * @description Whether it makes a sound, as the person asked for it.
+             * @default false
+             */
+            with_sound: boolean;
         };
         /**
          * StateStatus
@@ -35203,6 +35269,11 @@ export interface components {
              * @default false
              */
             today: boolean;
+            /**
+             * With Sound
+             * @description Whether its notifications come with a sound. Left out: as before.
+             */
+            with_sound?: boolean | null;
         };
         /** heinzel_save_own_entry_Input */
         heinzel_save_own_entry_Input: {
@@ -35303,6 +35374,11 @@ export interface components {
              * @description Where it comes: phone, here or both; empty: as before, else hz decides.
              */
             where?: ("phone" | "here" | "both") | null;
+            /**
+             * With Sound
+             * @description Whether it comes with a sound; empty: as before, else without.
+             */
+            with_sound?: boolean | null;
         };
         /** heinzel_schedule_control_Input */
         heinzel_schedule_control_Input: {
@@ -35619,6 +35695,44 @@ export interface components {
              * @description The skill, by its name.
              */
             name: string;
+        };
+        /** heinzel_sound_alert_right_Input */
+        heinzel_sound_alert_right_Input: {
+            /**
+             * On
+             * @description Whether it makes a sound.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Right Id
+             * @description The right, as `alert-rights` names it.
+             */
+            right_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
+        /** heinzel_sound_own_entry_Input */
+        heinzel_sound_own_entry_Input: {
+            /**
+             * Entry Id
+             * @description The entry, as `own-schedule` names it.
+             */
+            entry_id: string;
+            /**
+             * On
+             * @description Whether its notification comes with a sound.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
         };
         /** heinzel_space_restore_Input */
         heinzel_space_restore_Input: {
@@ -37136,6 +37250,8 @@ export type SchemaHeinzelSkillRetireInput = components['schemas']['heinzel_skill
 export type SchemaHeinzelSkillSaveInput = components['schemas']['heinzel_skill_save_Input'];
 export type SchemaHeinzelSkillSwitchInput = components['schemas']['heinzel_skill_switch_Input'];
 export type SchemaHeinzelSkillUndoInput = components['schemas']['heinzel_skill_undo_Input'];
+export type SchemaHeinzelSoundAlertRightInput = components['schemas']['heinzel_sound_alert_right_Input'];
+export type SchemaHeinzelSoundOwnEntryInput = components['schemas']['heinzel_sound_own_entry_Input'];
 export type SchemaHeinzelSpaceRestoreInput = components['schemas']['heinzel_space_restore_Input'];
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
 export type SchemaHeinzelStopDeviceReadingsInput = components['schemas']['heinzel_stop_device_readings_Input'];
@@ -43691,6 +43807,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelSkills"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_sound_alert_right: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_sound_alert_right_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_sound_own_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_sound_own_entry_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnTimes"];
                 };
             };
             /** @description Validation Error */

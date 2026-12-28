@@ -318,6 +318,32 @@ it("says until when an alert asked for in the evening comes at any hour", async 
   expect(screen.getAllByText(/^At any hour until /)).toHaveLength(1);
 });
 
+it("says which alert comes with a sound, and takes the sound back with a press", async () => {
+  const right = { key: "topic:mood", at_night: false, awake_until: null, since: alert().at };
+  let rights = [
+    { ...right, right_id: "right-1", what: "New in #mood", with_sound: true },
+    { ...right, right_id: "right-2", what: "New in #garden", with_sound: false },
+  ];
+  const pressed: unknown[] = [];
+  mockApi({
+    "/api/heinzel/alert-rights": () => ({ session_id: pip, rights }),
+    "/api/heinzel/sound-alert-right": async (request: Request) => {
+      const said = (await request.clone().json()) as { right_id: string; on: boolean };
+      pressed.push(said);
+      rights = rights.map((each) => (each.right_id === said.right_id ? { ...each, with_sound: said.on } : each));
+      return { session_id: pip, rights };
+    },
+  });
+  const { container } = renderPage(<AlertRights sessionId={pip} name="Helmi" />);
+  const mood = await screen.findByRole("switch", { name: "With a sound: New in #mood" });
+  expect(mood).toBeChecked();
+  expect(screen.getByRole("switch", { name: "With a sound: New in #garden" })).not.toBeChecked();
+  await expectAccessible(container);
+  fireEvent.click(mood);
+  await waitFor(() => expect(mood).not.toBeChecked());
+  expect(pressed).toEqual([{ session_id: pip, right_id: "right-1", on: false }]);
+});
+
 it("lists on the Heinzel's page what it may bring up, and takes it back there", async () => {
   let rights = [{ right_id: "right-1", key: "topic:mood", what: "New in #mood", at_night: true, since: alert().at }];
   mockApi({

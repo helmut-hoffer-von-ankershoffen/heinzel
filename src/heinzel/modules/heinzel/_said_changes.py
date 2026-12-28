@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._task_times",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from heinzel.modules.heinzel._said_language import (
     times,
 )
 from heinzel.modules.heinzel._task_times import timeless
+from heinzel.modules.heinzel._with_sound import rings
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_journal import StandingJob
@@ -302,6 +304,9 @@ def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool
         said.append(_text_line(who, language, old.task, new.task, says=_TASK))
     if old.tell != new.tell:
         said.append(say(language, _TELLS[new.tell], who=who))
+    if rings(old) is not rings(new) and new.tell != "never":  # without a notification nobody waits for a sound
+        line = "{who} makes a sound with its notifications now." if rings(new) else "{who} makes no sound any more."
+        said.append(say(language, line, who=who))
     said += _how_lines(language, who, old, new)
     if old.today is not new.today:
         said.append(say(language, "{who} is on Today now." if new.today else "{who} is no longer on Today.", who=who))

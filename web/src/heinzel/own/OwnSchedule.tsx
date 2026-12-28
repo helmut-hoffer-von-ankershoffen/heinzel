@@ -1,9 +1,10 @@
 // When a Heinzel wakes itself (ADR 0206): one row for each entry, in hz's own words, among its jobs. It opens to the
-// words the Heinzel wakes with, and to what its person can do: pause it and remove it. What hz set for every Heinzel can
+// words the Heinzel wakes with, and to what its person can do: pause it, remove it and let its notification make a sound. What hz set for every Heinzel can
 // only be paused.
 import { AlarmClock, ChevronDown, Moon, Pause, RotateCw, Trash2 } from "lucide-react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { AfterReading } from "@/heinzel/jobs/QuestionCard";
 import { momentWords } from "@/heinzel/jobs/when";
@@ -45,6 +46,7 @@ export function OwnRow({
   const change = useChangeOwn(sessionId);
   const [removing, setRemoving] = useState(false);
   const back = useRef<HTMLElement>(null);
+  const sound = useId();
   const line = seen(entry.line);
   const paused = entry.state === "paused";
   const more = (!paused && waits) || stands(entry, zone);
@@ -73,6 +75,19 @@ export function OwnRow({
                 {lines(entry.prompt)}
               </blockquote>
             </figure>
+          )}
+          {typeof entry.with_sound === "boolean" && (
+            <div className="flex min-h-11 items-center gap-3">
+              <Switch
+                labelledBy={sound}
+                on={entry.with_sound}
+                disabled={change.isPending}
+                onToggle={() =>
+                  change.mutate({ entry_id: entry.entry_id, change: entry.with_sound ? "silent" : "sound" })
+                }
+              />
+              <span id={sound}>{t("own.sound")}</span>
+            </div>
           )}
           <div data-row-actions="" className="flex flex-wrap items-center gap-2">
             {entry.state !== "missed" && (

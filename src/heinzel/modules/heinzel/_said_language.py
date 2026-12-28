@@ -68,6 +68,8 @@ _GERMAN: Final = {
         "{who} schickt dir nur noch eine Mitteilung, wenn du gebraucht wirst."
     ),
     "{who} sends you no notifications any more.": "{who} schickt dir keine Mitteilungen mehr.",
+    "{who} makes a sound with its notifications now.": "{who} macht bei Mitteilungen ab jetzt einen Ton.",
+    "{who} makes no sound any more.": "{who} macht keinen Ton mehr.",
     "{who} thinks {hard} now.": "{who} denkt ab jetzt {hard} nach.",
     "How hard {who} thinks is up to this app again.": "Wie gründlich {who} nachdenkt, wählt wieder diese App.",
     "{who} goes by the skill {skill} now.": "{who} geht jetzt nach dem Skill {skill} vor.",

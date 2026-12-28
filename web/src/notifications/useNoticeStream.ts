@@ -10,7 +10,7 @@ import { subscribeAuthority, token } from "@/api/token";
 import { updateLine } from "@/features/runtime/updates/updateLine";
 import { workerRegistration } from "@/pwa/register";
 import { appRoute, nativeNotices, useDesktopState } from "./desktop";
-import { dingForStreamEvent, notificationSoundEnabled, primeNotificationSound } from "./sound";
+import { dingForStreamEvent, unlockNotificationSound } from "./sound";
 import { follow } from "./stream";
 
 /** The notice's screen with its id, so the app opens on it (`?event=<id>`). */
@@ -21,7 +21,7 @@ export function noticePath(notice: Pick<SchemaNotice, "id" | "route">): string {
 
 /** Pop up a notification through the service worker, else from the page; whether it was shown. */
 export async function popUp(
-  notice: Pick<SchemaNotice, "id" | "title" | "body" | "route" | "expires">,
+  notice: Pick<SchemaNotice, "id" | "title" | "body" | "route" | "expires" | "with_sound">,
   navigate: NavigateFunction,
   registration: () => Promise<ServiceWorkerRegistration | null> = workerRegistration,
 ): Promise<boolean> {
@@ -38,10 +38,10 @@ export async function popUp(
     if (native) {
       const expires = notice.expires ? Date.parse(notice.expires) : null;
       if (expires !== null && !(Date.now() < expires)) return false;
-      return (
-        (await native({ action: "show", id: notice.id, title: notice.title, body: notice.body, path, expires })) ===
-        true
-      );
+      const { id, title, body } = notice;
+      // A page in sight makes the sound itself; the app makes it for a window nobody sees.
+      const sound = notice.with_sound === true && document.visibilityState !== "visible";
+      return (await native({ action: "show", id, title, body, path, expires, ...(sound && { sound }) })) === true;
     }
     const worker = await registration();
     // A suspended tab or delayed service worker must not present a meeting after its boundary.
@@ -95,10 +95,10 @@ export function useNoticeStream() {
     return () => worker?.removeEventListener("message", onMessage);
   }, [navigate]);
   useEffect(() => {
-    // A saved preference survives reloads; the first user gesture resumes Web Audio under browser autoplay policy.
+    // Under browser autoplay policy the first user gesture unlocks Web Audio: for a saved preference, which survives
+    // reloads, and for a notice somebody asked a sound for.
     const prime = () => {
-      if (!notificationSoundEnabled()) return;
-      void primeNotificationSound().then((ready) => {
+      void unlockNotificationSound().then((ready) => {
         if (ready) {
           window.removeEventListener("pointerdown", prime);
           window.removeEventListener("keydown", prime);

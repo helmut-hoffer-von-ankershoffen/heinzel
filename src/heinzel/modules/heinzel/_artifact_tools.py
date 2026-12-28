@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._alert_word",
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_memory",
     "heinzel.modules.heinzel._artifact_pages",
@@ -32,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, cast, get_args
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._alert_word import asks_sound
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
 from heinzel.modules.heinzel._artifact_memory import recall
 from heinzel.modules.heinzel._artifact_models import (
@@ -611,7 +613,8 @@ class ArtifactTools:
             looks, told = (made.looks, made.told) if made is not None else (None, ())
             author = Author("heinzel", turn=self._turn)
             self._used |= {(rule.do, rule.limit): (rule.value, rule.way) for rule in told}
-            keep_page(self._kernel, self._crud, self._session, artifact, looks, told, author)
+            loud = asks_sound(self._said.message) or None  # only what the person typed in this turn
+            keep_page(self._kernel, self._crud, self._session, artifact, looks, told, author, with_sound=loud)
         return made
 
     def _places(self, wish: Wish, shows: Shows, now: list[Place]) -> list[Place]:
