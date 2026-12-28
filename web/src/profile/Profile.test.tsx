@@ -181,7 +181,8 @@ describe("what I want of every Heinzel", () => {
     const user = userEvent.setup();
     const { sent } = shown({
       now: view("", { beside: { note: "n-1", text: "Be kind.", version: "v-note" } }),
-      save: ({ text, version }) => (version === "v-note" ? view(text) : { status: 400, body: { detail: "Look at it" } }),
+      save: ({ text, version }) =>
+        version === "v-note" ? view(text) : { status: 400, body: { detail: "Look at it" } },
     });
     await user.type(await field(), "Short answers.");
     await user.click(button("Save"));
