@@ -1,6 +1,7 @@
 """The kernel discovers modules and injects their lets; heads expose them."""
 # ruff: noqa: F405
 
+from heinzel.kernel import _sign_in_exports
 from heinzel.kernel._afresh import asked_afresh
 from heinzel.kernel._api_access import ConfiguredApiAccess, ConfiguredApiLease, ConfiguredApiSnapshot
 from heinzel.kernel._bindings import HOWS, Adapters, CapabilitySettings, CapabilityView, How, Requester
@@ -441,7 +442,6 @@ __all__ = [
     "DEFAULT_THEME",
     "ENTRY_POINT_GROUP",
     "FILENAME",
-    "FLOW_ENDED",
     "FONT_ROUTE",
     "FOUND_MODULE",
     "GIT_HARDENING",
@@ -598,8 +598,6 @@ __all__ = [
     "EventChange",
     "EventDraft",
     "Exposed",
-    "FinishOn",
-    "FlowState",
     "FoundMcpDiagnostic",
     "FoundMcpServers",
     "FoundMcpTool",
@@ -607,9 +605,6 @@ __all__ = [
     "FreeBusy",
     "Gathered",
     "GitRunner",
-    "Grant",
-    "GrantState",
-    "GrantStatus",
     "GraphicRow",
     "GraphicWidget",
     "HeadRefresh",
@@ -764,12 +759,6 @@ __all__ = [
     "SettingsLet",
     "SetupLet",
     "SetupPhase",
-    "SignInLet",
-    "SignInOutcome",
-    "SignInProgress",
-    "SignInProvider",
-    "SignInSecret",
-    "SignInStatus",
     "Signal",
     "SignalLet",
     "Skill",
@@ -919,3 +908,4 @@ __all__ = [
     "verify_integration_directory",
     "walk",
 ]
+__all__ += _sign_in_exports.__all__

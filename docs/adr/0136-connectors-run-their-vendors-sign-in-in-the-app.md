@@ -108,7 +108,7 @@ provider; `web/src/layout/ConnectorSignIn.test.tsx` and `web/e2e/sign-in.mjs` fo
 sign-in is tested against a fake `gws` that prints a consent page and succeeds. Still to come: Slack and Atlassian
 sign-ins.
 
-## Amendment 2026-12-12: a secret no sign-in can fetch
+## Amendment: a secret no sign-in can fetch
 
 Some vendors issue a secret only on their own settings page (Slack's app-level token and Client Secret). Sending the
 person to a terminal for it breaks the flow, so a `SignInStatus` may list `secrets`: the name of a credential, a
