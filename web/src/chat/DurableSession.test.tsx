@@ -2536,8 +2536,17 @@ it("opens and highlights a search match beyond the loaded conversation page", as
   const search = within(panel.getByRole("search", { name: "Search Heinzel chats" }));
   fireEvent.change(search.getByLabelText("Search messages"), { target: { value: "matching" } });
   fireEvent.click(search.getByRole("button", { name: "Search" }));
+  // Where the keyboard stands in the very moment the message comes onto the page, before anything is left to run.
+  let focusedWhenShown: Element | null | undefined;
+  const shows = new MutationObserver(() => {
+    if (focusedWhenShown === undefined && document.getElementById("message-154"))
+      focusedWhenShown = document.activeElement;
+  });
+  shows.observe(document.body, { childList: true, subtree: true });
   fireEvent.click(await search.findByRole("button", { name: /Old matching message/ }));
   await waitFor(() => expect(panel.getByText("Search result")).toBeInTheDocument());
+  shows.disconnect();
+  expect(focusedWhenShown).toBe(document.getElementById("message-154"));
   expect(panel.getByText("Search result").parentElement).toHaveTextContent("Old matching message");
   // The message has a stable anchor, is focused, and the search field is closed.
   const anchor = panel.getByText("Old matching message").closest("#message-154");
