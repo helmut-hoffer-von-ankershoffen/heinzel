@@ -2,6 +2,7 @@
 
 import errno
 import os
+import re
 import stat
 from pathlib import Path
 
@@ -11,6 +12,9 @@ RECORD = ".heinzel-startup-state"
 PENDING = ".heinzel-startup-pending"
 FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 DIRECTORY = FLAGS | os.O_DIRECTORY
+LEFT_RECORD = re.compile(r"\.heinzel-continuity-[0-9a-f]{32}")
+RECORD_BYTES = 65
+"""A fingerprint in hex and its newline."""
 
 
 class RecordUnreadableError(HeinzelError):
@@ -135,3 +139,20 @@ def put_back_records(prefix: Path, kept: dict[str, bytes]) -> None:
         os.fsync(directory)
     finally:
         os.close(directory)
+
+
+def remove_left_records(directory: int) -> None:
+    """Remove records a killed writer had not put in place; the caller holds the writer lock.
+
+    Only `record`'s own names, and only private regular files of this user with no more than a record's bytes.
+
+    Raises:
+        OSError: If the folder can't be read or one can't be removed.
+    """
+    with os.scandir(directory) as scan:
+        names = [entry.name for entry in scan if LEFT_RECORD.fullmatch(entry.name)]
+    for name in names:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        private = info.st_uid == os.getuid() and not info.st_mode & 0o077 and info.st_nlink == 1
+        if stat.S_ISREG(info.st_mode) and private and info.st_size <= RECORD_BYTES:
+            os.unlink(name, dir_fd=directory)
