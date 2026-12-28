@@ -144,7 +144,7 @@ class Topics:
         return {page.session: frozenset(_words(page.facts, AT_ONCE)) for page in self._living()}
 
     def _changed(self) -> None:
-        for name in ("_every_page", "_everybody", "_by_topic", "_awake"):
+        for name in ("_every_page", "_page_names", "_everybody", "_by_topic", "_awake"):
             self.__dict__.pop(name, None)
 
     # One vocabulary ---------------------------------------------------------------------------------------------------
@@ -153,7 +153,7 @@ class Topics:
     def _noted(self) -> dict[str, int]:
         """How many notes have each tag."""
         with self._book.looking() as look:
-            return {tag: len(notes) for tag, notes in look.tags().items()}
+            return look.tag_counts()
 
     def named(self, wanted: str) -> str:
         """The topic somebody means: a near word is one that is there, and a tag that was made another is that one.
@@ -312,7 +312,7 @@ class Topics:
     def _how(self, topic: str, every_alert: Iterable[tuple[str, str]]) -> list[Follower]:
         alerts, those = [session for its, session in every_alert if its == topic], self._by_topic.get(topic, ())
         both = {who.heinzel for who in those if who.here}
-        names = {page.session: page.name for page in self._every_page if page.mine}
+        names = self._page_names
         return [
             Follower(
                 **who.model_dump(),
@@ -325,6 +325,11 @@ class Topics:
             for session in alerts
             if session not in both
         ]
+
+    @cached_property
+    def _page_names(self) -> dict[str, str]:
+        """What each Heinzel here is called; made once, not for each topic."""
+        return {page.session: page.name for page in self._every_page if page.mine}
 
     def _living(self) -> "list[Profile]":
         return [each for each in self._every_page if each.mine and each.facts.get("state") != "retired"]
@@ -484,7 +489,7 @@ def tell(kernel: "Kernel", wrote: "Written", by: "NoteBy") -> int:
     """
     from heinzel.modules.heinzel._message_wakes import MessageWakes  # noqa: PLC0415 - it needs the topics itself
 
-    if not wrote.news:
+    if not wrote.news or not wrote.tags:  # nobody can follow it, so nobody is looked for
         return 0
     told = 0
     try:

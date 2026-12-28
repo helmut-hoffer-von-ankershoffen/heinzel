@@ -58,7 +58,7 @@ class Tags:
         topics = Topics(self._kernel)
         followed = topics.known()
         with self._book.looking() as look:
-            noted = look.tags()
+            noted = look.tag_counts()
         there = [*noted, *followed]
         [old] = tags_of([old], there)
         [new] = tags_of([new], [tag for tag in there if tag != old])
