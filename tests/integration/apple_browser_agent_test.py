@@ -451,7 +451,7 @@ def test_long_pages_are_cut_and_a_page_that_hangs_holds_nobody_up(app: App) -> N
         assert len(cut["content"]) == 300
     app.person(probe="patience")
     app.script(LONG, "setTimeout(() => { const end = Date.now() + 3000; while (Date.now() < end); }, 0); 0")
-    time.sleep(0.3)
+    time.sleep(scaled(0.3))
     assert app.refused("text", tab) == ("timeout", "The page did not answer. Try again in a moment.")
     assert app.agent("tabs", who="another") == {"tabs": []}
 
@@ -479,7 +479,7 @@ def test_the_limits_are_those_of_the_desktop_app(app: App) -> None:
         return [tab["id"] for tab in app.agent("tabs", who="one")["tabs"]]
 
     _until(lambda: kept not in left())
-    time.sleep(0.3)
+    time.sleep(scaled(0.3))
     assert taken in left(), "the person has it, so no time runs"
     app.person(action="hand-back", tab=taken)
     _until(lambda: taken not in left())
