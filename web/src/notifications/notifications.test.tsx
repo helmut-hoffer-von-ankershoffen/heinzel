@@ -288,7 +288,7 @@ describe("desktop notifications", () => {
     const { container } = renderSettings();
     const sound = await screen.findByRole("switch", { name: "Play a sound for new notifications" });
     expect(sound).not.toBeChecked();
-    expect(screen.getByText(/^A short ding while this app is open, apart from your music\./)).toBeInTheDocument();
+    expect(screen.getByText("If off, only what you asked for with a sound makes one.")).toBeInTheDocument();
     await user.click(sound);
     await waitFor(() => expect(sound).toBeChecked());
     expect(localStorage.getItem("hz.notification-sound")).toBe("on");
