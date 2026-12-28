@@ -22,6 +22,9 @@ type Lay = (data: unknown) => unknown;
 type Open = { said: unknown; lays: { lay: Lay }[]; draw: () => void; stop: () => void };
 const over = new WeakMap<QueryClient, Map<string, Open>>();
 
+const put = (client: QueryClient, queryKey: QueryKey, data: unknown, updatedAt: number) =>
+  client.setQueryData(queryKey, data as object, { updatedAt });
+
 function opened(client: QueryClient, queryKey: QueryKey): Open {
   const cache = client.getQueryCache();
   const hash = hashKey(queryKey);
@@ -35,7 +38,7 @@ function opened(client: QueryClient, queryKey: QueryKey): Open {
       const { dataUpdatedAt: updatedAt, isInvalidated } = query.state;
       const shown = open.lays.reduce<unknown>((data, one) => one.lay(data), open.said);
       ours = true;
-      client.setQueryData(queryKey, shown as object, { updatedAt });
+      put(client, queryKey, shown, updatedAt);
       ours = false;
       if (isInvalidated) query.invalidate(); // it is as old as it was
     },

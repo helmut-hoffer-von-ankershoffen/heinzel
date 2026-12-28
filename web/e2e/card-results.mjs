@@ -14,22 +14,20 @@ const token = decodeURIComponent(/(?:^#|&)token=([^&]+)/.exec(hz.hash)?.[1] ?? "
 const pictures = process.env.HZ_CARDS_PICTURES;
 if (pictures) mkdirSync(pictures, { recursive: true });
 
+const ask = async (path, body) => {
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const sent = body && { method: "POST", body: JSON.stringify({ session_id: session, ...body }) };
+  const answer = await fetch(`${hz.origin}/api/heinzel/${path}`, { headers, ...sent });
+  assert.equal(answer.status, 200, path);
+  return answer.json();
+};
 /** Somebody else changes it: the CLI, another device. */
 async function wears(hat) {
-  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  const body = {
-    session_id: session,
-    request_id: crypto.randomUUID(),
-    name: "Helmi",
-    appearance: { hat },
-    parts: ["hat"],
-  };
-  const answer = await fetch(`${hz.origin}/api/heinzel/profile`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
+  const { profile_revision: expected_revision, name, appearance } = await ask(`session?session_id=${session}`);
+  await ask("profile", {
+    ...{ request_id: crypto.randomUUID(), expected_revision, name },
+    appearance: { ...appearance, hat },
   });
-  assert.equal(answer.status, 200, await answer.text());
 }
 
 const browser = await { chromium, webkit }[engine].launch({ headless: true });
@@ -90,6 +88,7 @@ try {
   await chat(mine).getByText("Your press did not reach hz. Nothing was changed yet.").waitFor();
   await step("1-lost", { mine });
 
+  await mine.waitForTimeout(1_000); // a card that has just come takes no press for a moment (`useSteadyCards`)
   await yes(mine).click();
   for (const page of Object.values(all)) {
     await says(page, "Saved: a blue hat.", "blue");

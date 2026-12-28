@@ -161,8 +161,12 @@ async function walk(browser, width) {
     );
     const quick = ["Rust", "Blue", "Green", "Ochre", "Rust", "Grey", "Teal", "Blue", "Green", "Purple"];
     sent = 0;
-    for (const hat of quick)
-      await editor.getByRole("radio", { name: hat, exact: true }).evaluate((radio) => radio.click());
+    const hats = await Promise.all(
+      quick.map((name) => editor.getByRole("radio", { name, exact: true }).elementHandle()),
+    );
+    await page.evaluate((radios) => {
+      for (const radio of radios) radio.click();
+    }, hats);
     if (!phone)
       for (const drawing of [figure, head])
         assert.equal(await drawing.getAttribute("data-hat"), "purple", "every figure has the last press at once");
