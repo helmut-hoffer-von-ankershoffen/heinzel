@@ -73,8 +73,8 @@ class Service:
                     with visitor:
                         visitor.recv(65536)
                         visitor.sendall(says)
-                        for _ in range(int(scaled(30) / 0.05) if trickles else 0):
-                            if self.ended.wait(0.05):
+                        for _ in range(600 if trickles else 0):
+                            if self.ended.wait(scaled(0.05)):
                                 return
                             visitor.sendall(b" ")
 

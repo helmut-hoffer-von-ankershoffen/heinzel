@@ -586,7 +586,7 @@ def test_what_is_no_answer_counts_as_a_failure(monkeypatch: pytest.MonkeyPatch, 
         # A sign no name has makes no other script of it.
         *((typed, ["Vilar"], None) for typed in ("Vilra/Xyz", "Vilra!", "Vilra & Umgebung", "me@example.org")),
         *((typed, ["Vilar"], None) for typed in ("Вилар Xyz", ", Spain", "?!, Spain")),
-        ("Frankfurt/Oder", ["Frankfurt", "Frankfurt (Oder)"], "Frankfurt (Oder)"),
+        ("Frankfurt/Main", ["Frankfurt", "Frankfurt (Main)"], "Frankfurt (Main)"),
     ],
 )
 def test_the_town_that_was_meant(make, online: Map, typed: str, found: list[str], name: str | None) -> None:
