@@ -2,6 +2,7 @@
 const PREFERENCE = "hz.notification-sound";
 const PLAYED = "hz.notification-sound.played";
 const MAX_PLAYED = 200;
+const WAKE_MS = 1000;
 
 let context: AudioContext | null = null;
 /** Audio ran once after a gesture, so it may be resumed without another one. */
@@ -120,23 +121,42 @@ async function claimNotice(id: string): Promise<boolean> {
   return claim();
 }
 
-/** A list refresh is not a new notice; call only for the stream's `notice` event. `asked`: this one with a sound. */
-export async function dingForNotice(id: string, expires?: string | null, asked = false): Promise<boolean> {
+/** The page's audio, ready again after a rest; a browser that never answers must not hold the notice. */
+async function wake(): Promise<void> {
+  if (!unlocked) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise((done) => {
+    timer = setTimeout(done, WAKE_MS);
+  });
+  await Promise.race([primeNotificationSound(), late]);
+  clearTimeout(timer);
+}
+
+/**
+ * A list refresh is not a new notice; call only for the stream's `notice` event. `asked`: this one with a sound. True:
+ * this page made it. "app": the app around the page (`inApp`) has to, as nobody sees the page or it may not play yet.
+ */
+export async function dingForNotice(
+  id: string,
+  expires?: string | null,
+  asked = false,
+  inApp = false,
+): Promise<boolean | "app"> {
   if (seenThisTab.has(id)) return false;
   seenThisTab.add(id);
   const may = () => (asked || notificationSoundEnabled()) && document.visibilityState === "visible";
-  if (!may()) return false;
+  const app = asked && inApp;
+  if (!may() && !app) return false;
   try {
-    if (!(await claimNotice(id))) return false;
-    if (unlocked) await primeNotificationSound();
+    if (!(await claimNotice(id))) return false; // another window makes it, or its app
+    if (may()) await wake();
   } catch {
     return false;
   }
   // A queued Web Lock or suspended tab may resume after this meeting's boundary.
   if (expires && !(Date.now() < Date.parse(expires))) return false;
-  if (!may()) return false;
-  // Consume the ID even when browser autoplay policy suspended audio: reconnects must never replay an old notice.
-  return playDing();
+  // The ID stays consumed also when browser autoplay policy suspended audio: reconnects must never replay an old notice.
+  return (may() && playDing()) || (app && "app");
 }
 
 /** The stream's changed event refreshes history; only its due notice event can produce a sound. */
@@ -144,8 +164,9 @@ export function dingForStreamEvent(
   event:
     | { event: "changed"; latest: string | null }
     | { event: "notice"; notice: { id: string; expires?: string | null; with_sound?: boolean } },
-): Promise<boolean> {
+  inApp = false,
+): Promise<boolean | "app"> {
   if (event.event !== "notice") return Promise.resolve(false);
   const { id, expires, with_sound: asked } = event.notice;
-  return dingForNotice(id, expires, asked === true);
+  return dingForNotice(id, expires, asked === true, inApp);
 }

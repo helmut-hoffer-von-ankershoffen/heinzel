@@ -11,7 +11,7 @@ extension PushNotice {
         content.threadIdentifier = chatSession ?? kind
         if let category { content.categoryIdentifier = category }
         content.userInfo = userInfo(workspace: workspace)
-        content.sound = sound
+        content.sound = withSound ? .default : sound
         return content
     }
 }

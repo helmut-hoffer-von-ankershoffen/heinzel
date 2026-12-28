@@ -157,8 +157,7 @@ export const notify = {
   "notify.state.unsupported": "This browser can't show them. Read them inside this app.",
   "notify.state.install": IOS_INSTALL,
   "notify.sound.toggle": "Play a sound for new notifications",
-  "notify.sound.help":
-    "A short ding while this app is open, apart from your music. What you asked for with a sound dings also when this is off.",
+  "notify.sound.help": "If off, only what you asked for with a sound makes one.",
   "notify.sound.gesture": "Audio couldn't start. Click or tap the page, then try again.",
   "notify.sound.unsupported": "This browser doesn't support notification sounds.",
   "push.title": "Also on your devices",

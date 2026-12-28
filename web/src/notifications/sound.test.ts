@@ -135,6 +135,52 @@ describe("notification sound", () => {
     expect(sound.notificationSoundEnabled()).toBe(false);
   });
 
+  it("leaves the sound somebody asked for to the app around it where the page can't make it, once", async () => {
+    installAudio();
+    const looks = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const made = vi.spyOn(FakeAudioContext.prototype, "createOscillator");
+    const sound = await import("./sound");
+    const come = (id: string, with_sound = true) =>
+      sound.dingForStreamEvent({ event: "notice", notice: { id, with_sound } }, true);
+    expect(await come("app-0")).toBe("app"); // in sight, and nobody has pressed anything since it loaded
+    expect(await come("app-0")).toBe(false);
+    expect(await come("app-1", false)).toBe(false);
+    await sound.unlockNotificationSound();
+    expect(await come("app-2")).toBe(true);
+    looks.mockReturnValue("hidden");
+    expect(await come("app-3")).toBe("app");
+    localStorage.setItem("hz.notification-sound.played", JSON.stringify(["app-4"]));
+    expect(await come("app-4")).toBe(false); // another window made it
+    expect(made).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait for audio that never starts again", async () => {
+    installAudio();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    let stuck = false;
+    vi.stubGlobal(
+      "AudioContext",
+      class extends FakeAudioContext {
+        resume = vi.fn(() => {
+          if (stuck) return new Promise<void>(() => undefined);
+          this.state = "running";
+          return Promise.resolve();
+        });
+      },
+    );
+    const sound = await import("./sound");
+    await sound.unlockNotificationSound();
+    stuck = true;
+    vi.useFakeTimers();
+    try {
+      const made = sound.dingForNotice("stuck", null, true, true);
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(await made).toBe("app");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lets audio rest between two such notices, and keeps it ready for the preference", async () => {
     installAudio();
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");

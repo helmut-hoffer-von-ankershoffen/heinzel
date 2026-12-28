@@ -258,9 +258,18 @@ with `--apply`. The cause: an "hz X is available" notice stayed on Today after X
 process worded and compared it with its own in-memory version and nothing withdrew it.
 
 **Amendment: a sound a person asked for.** `sound` stays the one switch for all notices, off by default. A notice may
-also carry `with_sound`: its person asked for a sound with this job, reminder or alert. Heinzel Notifier then makes its
-sound with `sound` off too, and the open page makes its short tone once, only in a visible page, whatever the browser's
-own switch says. The Mac app makes it for a page nobody sees. `with_sound` never changes whether or when a notice comes:
-what quiet mode or the working hours hold makes no sound while it is held, and quiet mode switched on later takes the
-sound off what still waits. A notice pushed to a device sounds as the device is set, with or without it (ADR 0176).
-No operation plays a sound by itself. An hz from before the field shows the notice without it.
+also carry `with_sound`: its person asked for a sound with this job, reminder or alert. It never changes whether or when
+a notice comes, and one notice makes one sound:
+
+- **On the computer** Heinzel Notifier makes its sound, with `sound` off too.
+- **The open page** makes its short tone, whatever the browser's own switch says, only while it is in sight and somebody
+  has pressed something on it since it loaded. It hears of a notice only where notifications are switched on for this
+  browser or app; without that, Heinzel Notifier shows the notice and makes the sound.
+- **The Mac app** makes the sound where its page can't: nobody sees the page, or it may not play yet.
+- **An iPhone or iPad**: the relay's push has no sound, so a pushed notice is silent there. For one with `with_sound` the
+  sealed payload says `sound`, and the notification extension then sets the device's standard sound. The relay does not
+  learn of it, and an app from before the field stays silent. A Mac app that gets a push made its sound for every notice
+  before, and still does.
+
+Quiet mode wins over both: what it holds makes no sound and is not pushed, and switched on later it takes the sound off
+what still waits. No operation plays a sound by itself. An hz from before the field shows the notice without it.
