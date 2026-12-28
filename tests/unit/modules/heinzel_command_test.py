@@ -21,6 +21,7 @@ from heinzel.modules.heinzel import _command_kept as kept
 from heinzel.modules.heinzel._command_mark import inside
 from heinzel.modules.heinzel._command_models import Asked
 from heinzel.modules.heinzel._command_operations import command_jobs
+from heinzel.modules.heinzel._command_start import programs
 from heinzel.modules.heinzel._command_tools import HandTools
 from heinzel.modules.heinzel._commands import Commands, Turn
 from heinzel.modules.heinzel._data_journal import STRANGER, note_stranger, turns_that_heard_a_stranger, turns_that_read
@@ -530,7 +531,7 @@ def test_the_network_never_runs_beside_what_sees_private_or_marked_things(pip):
 def test_with_the_network_a_program_can_tell_which_web_server_is_real(pip):
     said = pip.run(one('head -c 9999999 "$SSL_CERT_FILE" "$CURL_CA_BUNDLE" | grep -c BEGIN', network=True))
     assert int(re.search(r"\n(\d+)\n", said)[1]) > 100
-    if "node" in pip.commands.programs():
+    if "node" in programs():
         assert "\n3\n" in pip.run(one("node -p 1+2"))
 
 
@@ -647,11 +648,9 @@ def test_a_thousand_notes_are_searched_in_less_than_a_second(pip):
 
 
 def test_the_words_for_the_model_name_what_is_here(pip, monkeypatch):
-    monkeypatch.setattr(
-        Commands, "programs", staticmethod(lambda: {"bash": Path("/bin/bash"), "git": Path("/bin/git")})
-    )
-    from heinzel.modules.heinzel._command_tools import _schemas
+    from heinzel.modules.heinzel import _command_tools
 
-    run, _processes = _schemas(sorted(Commands.programs()), online=True)
+    monkeypatch.setattr(_command_tools, "programs", lambda: {"bash": Path("/bin/bash"), "git": Path("/bin/git")})
+    run, _processes = _command_tools._schemas(sorted(_command_tools.programs()), online=True)
     assert "bash with bash, git." in str(run["description"])
     assert sys.platform == "darwin"

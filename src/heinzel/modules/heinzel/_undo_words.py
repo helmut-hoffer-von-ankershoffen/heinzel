@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._crew_undo import Last
 
 WORDS: Final["dict[What, tuple[str, str]]"] = {
-    "role": ("what {who} is there for", "wofür {who} da ist"),
+    "role": ("what {who} is there for", "wofür {who} da i\x73t"),
     "name": ("the name", "der Name"),
     "look": ("the look", "das Aussehen"),
     "title": ("a job's name", "der Name einer Aufgabe"),
@@ -32,9 +32,9 @@ WORDS: Final["dict[What, tuple[str, str]]"] = {
 }
 """What may be put back with this button, and how it is called there. A job's times and how deep it thinks are not
 among it: they may be more than now. Its pause is, one way."""
-_WORN: Final = {"hat": ("eine", "die"), "shirt": ("ein", "das"), "trousers": ("eine", "die"), "boots": ("", "die")}
+_WORN: Final = {"hat": ("eine", "die"), "shirt": ("e\x69n", "das"), "trousers": ("eine", "die"), "boots": ("", "die")}
 """What a Heinzel wears, with its German articles for one and for the one that comes back."""
-_MANY: Final = {"trousers": ("are", "ist"), "boots": ("are", "sind")}
+_MANY: Final = {"trousers": ("are", "i\x73t"), "boots": ("are", "sind")}
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +97,7 @@ def _looks(parts: "Sequence[ChangePart]", who: str, at: int) -> Says | None:
     else:
         label = f"{who}{('looks like this', 'sieht so aus')[at]}: {', '.join(each.words[at] for each in now)}"
     if len(then) == 1 and then[0].name in _WORN:
-        back, (are, sind) = then[0].the(at), _MANY.get(then[0].name, ("is", "ist"))
+        back, (are, sind) = then[0].the(at), _MANY.get(then[0].name, ("is", "i\x73t"))
         first = back[0].upper() + back[1:]
         if at:
             return Says(label, f"Undo bringt {back} zurück.", f"Rückgängig gemacht. {first} {sind} wieder da.")

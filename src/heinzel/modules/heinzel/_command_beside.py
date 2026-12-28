@@ -27,7 +27,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel import _command_store as store
 from heinzel.modules.heinzel._command_kept import printed_in
 from heinzel.modules.heinzel._command_models import ABOUT, Command
-from heinzel.modules.heinzel._space_record import STRANGER
+from heinzel.modules.heinzel._space_record import STRANGER, Whose
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -53,6 +53,11 @@ class Mark(NamedTuple):
     def beside(self, other: "Mark") -> "Mark":
         """The mark of one that runs at the same time as `other`."""
         return Mark(max(self.outside, other.outside), self.read or other.read, self.private or other.private)
+
+
+def whose(about: Command) -> Whose:
+    """The command a change came from."""
+    return Whose(about.session, about.id, about.name)
 
 
 def mark_of(about: Command) -> Mark:
@@ -198,5 +203,6 @@ __all__ = [
     "noted",
     "raised",
     "unnoted",
+    "whose",
     "write_down",
 ]

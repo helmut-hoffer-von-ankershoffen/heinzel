@@ -47,7 +47,7 @@ from heinzel.modules.heinzel import _command_beside as beside
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel import _command_kept as kept
-from heinzel.modules.heinzel._command_beside import Mark, beside_all
+from heinzel.modules.heinzel._command_beside import Mark, beside_all, whose
 from heinzel.modules.heinzel._command_ending import (
     BORN,
     FOLDER,
@@ -64,7 +64,7 @@ from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
-from heinzel.modules.heinzel._command_start import keep, prove, service_of
+from heinzel.modules.heinzel._command_start import keep, programs, prove, service_of
 from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -90,7 +90,6 @@ MEMORY: Final = min(8 << 30, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_S
 KEPT: Final = 7 * 86_400.0
 """Seconds the output of a command stays."""
 _ALPHABET: Final = "0123456789abcdefghjkmnpqrstvwxyz"
-_PROGRAMS: Final = ("bash", "rg", "git", "python3", "node")
 
 
 class Reach(NamedTuple):
@@ -168,19 +167,6 @@ class Commands:
         """Whether a command may ask for the network at all."""
         return users_feature_enabled(NETWORK)
 
-    @staticmethod
-    def programs() -> dict[str, Path]:
-        """What is here of the programs a Heinzel is told about."""
-        path = ":".join([*fence.FOLDERS, os.environ.get("PATH", "")])
-        found = {name: shutil.which(name, path=path) for name in _PROGRAMS}
-        real = {name: Path(place) for name, place in found.items() if place}
-        if not any(each.exists() for each in fence.toolchains() if "Developer" in str(each)):
-            # Without Apple's tools these two only ask to install them.
-            real = {
-                name: at for name, at in real.items() if name not in {"git", "python3"} or at.parent != Path("/usr/bin")
-            }
-        return real
-
     def files(self) -> Path:
         """The shared folder where commands begin."""
         place = shared_folder(self._kernel.settings) / FILES
@@ -196,7 +182,7 @@ class Commands:
     def _write_in(self, folder: Path) -> list[Runs]:
         """The commands of all Heinzels that may have written in there since hz looked last."""
         return [
-            Runs(_whose(about), self._heard_beside(about, folder), about.started.timestamp())
+            Runs(whose(about), self._heard_beside(about, folder), about.started.timestamp())
             for about in beside.unnoted(self._root)
             if about.lost or meets(folder, [self.files(), *paths(about.given)])
         ]
@@ -495,7 +481,7 @@ class Commands:
     def _with_programs(self, openings: fence.Openings, home: Path) -> fence.Openings:
         """The same with the private folder of the command, and with programs that lie outside of every open folder."""
         tools, apart = [*fence.toolchains(), *map(Path, ("/usr/bin", "/bin"))], list[Path]()
-        for name, place in self.programs().items():
+        for name, place in programs().items():
             real = place.resolve()
             if name == "rg" and not any(real.is_relative_to(each) for each in tools):
                 (home / "bin" / name).symlink_to(real)
@@ -631,7 +617,7 @@ class Commands:
             return [(records[at], each) for at, each in known if (at, each.number) in done]
         about = beside.newest(self._root, about)
         there = place.is_dir()  # else its chat was deleted meanwhile, and no list names it again
-        mine = _whose(about) if there else Whose(*NOBODY)
+        mine = whose(about) if there else Whose(*NOBODY)
         found = [record.look([mine], outside=about.outside).changes for record in records]
         if there:
             for record in self._all_records(about)[len(records) :]:
@@ -806,10 +792,6 @@ class Commands:
             return is_retired(self._crud.repository.control_read(session).events)
         except (HeinzelError, OSError):
             return False
-
-
-def _whose(about: Command) -> Whose:
-    return Whose(about.session, about.id, about.name)
 
 
 __all__ = ["FLAG", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]

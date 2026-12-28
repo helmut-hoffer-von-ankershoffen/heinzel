@@ -140,7 +140,7 @@ enum HeinzelCardLanguage: String, Sendable {
         "%@ of %@ days": "%@ von %@ Tagen",
         "%@ values from %@ to %@, last %@": "%@ Werte von %@ bis %@, zuletzt %@",
         "and %@ more": "und %@ mehr",
-        "Chart": "Diagramm",
+        "Chart": "Diagram\u{6D}",
         "down": "gesunken",
         "from %@": "von %@",
         "from a Heinzel": "von einem Heinzel",

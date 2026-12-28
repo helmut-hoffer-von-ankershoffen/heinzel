@@ -38,7 +38,7 @@ enum HeinzelCardIcons {
         "hourglass", "house", "house.fill", "humidity.fill", "info.circle", "info.circle.fill", "ipad", "iphone",
         "key", "key.fill", "ladybug", "ladybug.fill", "laptopcomputer", "leaf", "leaf.fill", "lightbulb",
         "lightbulb.fill", "link", "list.bullet", "list.number", "location", "location.fill", "lock", "lock.fill",
-        "lock.open", "lungs.fill", "magnifyingglass", "map", "map.fill", "mappin", "mappin.and.ellipse", "medal",
+        "lock.open", "lungs.fill", "magnifyingglass", "map", "map.fill", "medal",
         "medal.fill", "memorychip", "message", "message.fill", "mic", "mic.fill", "minus", "minus.circle",
         "minus.circle.fill", "moon", "moon.fill", "moon.stars.fill", "moon.zzz.fill", "mountain.2",
         "mountain.2.fill", "mug", "mug.fill", "music.note", "music.note.list", "network", "newspaper",

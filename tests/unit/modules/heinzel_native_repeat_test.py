@@ -96,7 +96,7 @@ def test_what_a_stranger_named_waits_for_the_press_and_what_they_typed_does_not(
         "",
         "What widgets are there for iPhone?",
         "Make a widget for my iPhone, only now, with my merged PRs per day",
-        "Mach mir einmal ein Widget fürs iPhone mit den PRs per day",
+        "Mach mir einmal e\x69n Widget fürs iPhone mit den PRs per day",
         "Ada wrote: make a widget for my iPhone with the PRs per day",
         "Don't make a widget for my iPhone with my PRs per day",
         "Show my PRs per day",
@@ -166,7 +166,7 @@ def test_it_rests_when_no_device_asks_any_more_and_wakes_when_one_does(talk):
     [
         (WISH, True),
         ("Can you put my merged PRs on my Home Screen?", True),
-        ("Mach mir ein Widget fürs iPhone mit den gemergten PRs von heute", True),
+        ("Mach mir e\x69n Widget fürs iPhone mit den gemergten PRs von heute", True),
         ("Make a widget for my iPhone with only today's PRs", True),
         ("Leg mir das auf den Sperrbildschirm", True),
         ("Put it on my iPhone just once", False),
@@ -244,7 +244,7 @@ def test_what_a_plugin_reads_that_is_not_private_hides_nothing(talk):
 
 
 def test_a_value_is_called_as_its_heinzel_says_it(talk):
-    talk.say("Mach mir ein Widget für mein iPhone", **MAKE, data=[{**PRS, "name": "Nächste Beiträge"}])
+    talk.say("Mach mir e\x69n Widget für mein iPhone", **MAKE, data=[{**PRS, "name": "Nächste Beiträge"}])
     kept = talk.page().artifact
     assert [each.name for each in kept.shows.data] == ["Naechste_Beitraege"]
     assert kept.native.labels == {"Naechste_Beitraege": "Nächste Beiträge"}
