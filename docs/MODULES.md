@@ -208,6 +208,12 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show the model and effort of the talk with a Heinzel, and what there is to choose from. | `hz heinzel chat-model` | — | — | `GET /api/heinzel/chat-model` |  |  |
 | Choose the model and effort of a talk with a Heinzel, from its next answer on; its jobs keep theirs. | `hz heinzel set-chat-model` | — | — | `POST /api/heinzel/set-chat-model` | yes |  |
 | Show what your Heinzels wrote to each other, word for word. | `hz heinzel messages` | — | — | `GET /api/heinzel/messages` |  |  |
+| Give a Heinzel a task as an outside agent; it answers at once with the task's id. | `hz heinzel task-give` | — | — | — | yes | expert |
+| Answer a Heinzel's question about a task of an outside agent, or add something to the task. | `hz heinzel task-say` | — | — | — | yes | expert |
+| Wait until a task of an outside agent is over or wants something. | `hz heinzel task-wait` | — | — | — |  | expert |
+| List the outside agents that give your Heinzels tasks, with their last use and what they may hear. | `hz heinzel outside-agents` | — | — | `GET /api/heinzel/outside-agents` |  |  |
+| Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more. | `hz heinzel take-away-agent` | — | — | `POST /api/heinzel/take-away-agent` | yes |  |
+| Let an outside agent work with your Heinzels again; what it may hear is asked anew. | `hz heinzel let-agent-in` | — | — | `POST /api/heinzel/let-agent-in` | yes |  |
 | List the topics of your Heinzels: who follows each, and how much was said there. | `hz heinzel topics` | — | — | `GET /api/heinzel/topics` |  |  |
 | Read what was said in a topic, word for word, from its first day on. | `hz heinzel topic` | — | — | `GET /api/heinzel/topic` |  |  |
 | Write into a topic: every Heinzel that follows it hears of it. | `hz heinzel topic-write` | — | — | `POST /api/heinzel/topic-write` | yes |  |
@@ -228,7 +234,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Write one part of the page of a Heinzel; the other parts stay as they are. | `hz heinzel note-section-save` | — | — | `POST /api/heinzel/note-section-save` | yes |  |
 | Make two tags one, in all notes and pages of this workspace at once. | `hz heinzel note-tag-join` | — | — | `POST /api/heinzel/note-tag-join` | yes |  |
 | Bring two tags back that were made one. | `hz heinzel note-tag-undo` | — | — | `POST /api/heinzel/note-tag-undo` | yes |  |
-| Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing. | `hz heinzel bundle-check` | — | — | `GET /api/heinzel/bundle-check` |  |  |
+| Check whether a folder follows the Open Knowledge Format, and name what to mend. | `hz heinzel bundle-check` | — | — | `GET /api/heinzel/bundle-check` |  |  |
 | List the skills of your Heinzels: what each is for, who uses it, when, and how it went. | `hz heinzel skills` | — | — | `GET /api/heinzel/skills` |  |  |
 | Show one skill: its steps, its files, its versions and when it was used. | `hz heinzel skill` | — | — | `GET /api/heinzel/skill` |  |  |
 | Write a skill, or the next version of one. | `hz heinzel skill-save` | — | — | `POST /api/heinzel/skill-save` | yes |  |

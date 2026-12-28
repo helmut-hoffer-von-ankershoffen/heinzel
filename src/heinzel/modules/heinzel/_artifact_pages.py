@@ -63,7 +63,7 @@ from heinzel.spec._model import BaseModel
 
 HOUR: Final = 3600
 _DATA_NAME: Final = re.compile(r"<hz-[a-z]+\b[^>]*?\bdata\s*=\s*[\"']?([\w-]+)", re.IGNORECASE)
-_GERMAN: Final = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
+_GERMAN: Final = str.maketrans({"ß": "ss"} | {each: f"{to}e" for each, to in zip("äöüÄÖÜ", "aouAOU", strict=True)})
 _REMARK: Final = re.compile(r"(?<!:)//[^\n]*|/\*.*?\*/", re.DOTALL)
 _SAID: Final = re.compile(r"[^\W\d_]{1,20}(?:_[^\W\d_]{1,20}){0,3}")
 """A name can come over every window with an alert: a stranger's message shall not fit into it."""

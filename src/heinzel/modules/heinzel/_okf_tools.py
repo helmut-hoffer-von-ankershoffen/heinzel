@@ -12,70 +12,49 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._note_head",
+    "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._okf_check",
     "heinzel.modules.heinzel._okf_head",
     "heinzel.modules.heinzel._okf_links",
     "heinzel.modules.heinzel._okf_read",
-    "heinzel.modules.heinzel._okf_write",
+    "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._space_record",
     "heinzel.modules.heinzel._thing_mark",
+    "heinzel.modules.heinzel._thing_models",
 ]
 
 import contextlib
 import json
 import re
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
 from functools import cached_property
-from typing import TYPE_CHECKING, Final, Literal, cast
+from typing import TYPE_CHECKING, Final, cast
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
-from heinzel import HeinzelError, clean_text
-from heinzel.modules.heinzel._make_place import SHARED, Places, Source, name_for
-from heinzel.modules.heinzel._note_head import by_hand, facts_in, moment_said
+from heinzel import HeinzelError
+from heinzel.modules.heinzel._make_place import Places
 from heinzel.modules.heinzel._note_models import NoteMark
-from heinzel.modules.heinzel._note_text import key_of, plain, with_ways
+from heinzel.modules.heinzel._note_text import plain
 from heinzel.modules.heinzel._okf_check import checked, in_words, missing_for_a_check
 from heinzel.modules.heinzel._okf_head import (
     COMPUTATION,
-    ENDING,
     INDEX,
     LOG,
-    RESERVED,
     Facts,
-    facts_of,
-    moment_of,
-    taken_apart,
 )
-from heinzel.modules.heinzel._okf_links import computation_in, leads, way_to
+from heinzel.modules.heinzel._okf_links import computation_in, leads
 from heinzel.modules.heinzel._okf_read import About, Bundle, Leads, Page, of_a_place, roots_in, same
-from heinzel.modules.heinzel._okf_write import (
-    BY_HZ,
-    entry,
-    moment,
-    new_file,
-    new_index,
-    older_checks,
-    with_entry,
-    with_head,
-    with_log,
-    with_text,
-)
+from heinzel.modules.heinzel._okf_writing import Asked, Concept, New, Writing
 from heinzel.modules.heinzel._shared_space import FILES
 from heinzel.modules.heinzel._space_record import GIVEN, STRANGER
 from heinzel.modules.heinzel._thing_mark import mark_of_names
 from heinzel.modules.heinzel._thing_models import switched_on
-from heinzel.spec._model import BaseModel
-from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._note_book import Open
     from heinzel.modules.heinzel._note_kit import NoteKit
-    from heinzel.modules.heinzel._note_text import Link
 
 LOOK: Final = "bundle_look"
 WRITE: Final = "bundle_write"
@@ -96,11 +75,7 @@ _NOT_CHECKED: Final = (
 )
 
 
-class _Asked(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class _Look(_Asked):
+class _Look(Asked):
     folder: str = Field(max_length=1000)
     path: str = Field(default="", max_length=1000)
     words: str = Field(default="", max_length=400)
@@ -110,43 +85,13 @@ class _Look(_Asked):
     check: bool = False
 
 
-class _From(_Asked):
-    resource: str = Field(min_length=1, max_length=1000)
-    id: str = Field(default="", max_length=100)
-    title: str = Field(default="", max_length=300)
-
-
-class _Concept(_Asked):
-    path: str = Field(min_length=1, max_length=600)
-    type: str = Field(default="", max_length=100)
-    title: str = Field(default="", max_length=300)
-    description: str = Field(default="", max_length=600)
-    text: str | None = Field(default=None, max_length=200_000)
-    tags: list[str] | None = Field(default=None, max_length=20)
-    sources: list[_From] | None = Field(default=None, max_length=40)
-    status: Literal["draft", "stable", "deprecated"] | None = None
-    stale_after: str | None = Field(default=None, max_length=40)
-    superseded_by: str = Field(default="", max_length=600)
-
-
-class _Write(_Asked):
+class _Write(Asked):
     folder: str = Field(min_length=1, max_length=1000)
     title: str = Field(default="", max_length=300)
     about: str = Field(default="", max_length=600)
     notes: list[str] = Field(default_factory=list, max_length=MOST_WRITTEN)
     tag: str = Field(default="", max_length=60)
-    concepts: list[_Concept] = Field(default_factory=list[_Concept], max_length=MOST_WRITTEN)
-
-
-@dataclass(frozen=True, slots=True)
-class _New:
-    """A concept as it shall stand."""
-
-    path: str
-    raw: str
-    what: Literal["Creation", "Update", "Deprecation"]
-    before: Page | None
-    of: Source | None
+    concepts: list[Concept] = Field(default_factory=list[Concept], max_length=MOST_WRITTEN)
 
 
 class BundleTools:
@@ -373,8 +318,8 @@ class BundleTools:
         said = dict[str, JsonValue]()
         if to := [_way(each) for each in links if each.page is None or each.page.path in may]:
             said["links_to"] = [*filter(None, to)]
-        if froms := [{"path": each.path, "title": each.title} for each in back if each.path in may]:
-            said["linked_from"] = cast("JsonValue", froms)
+        if others := [{"path": each.path, "title": each.title} for each in back if each.path in may]:
+            said["linked_from"] = cast("JsonValue", others)
         return said
 
     def _checked(self, places: Places, top: str, bundle: Bundle) -> dict[str, JsonValue]:
@@ -403,7 +348,7 @@ class BundleTools:
             msg = "Say what to write: `notes` or a `tag`, or `concepts`"
             raise HeinzelError(msg)
         bundle = Bundle(folder, below) if below else of_a_place(folder)
-        writing = _Writing(places, top, bundle)
+        writing = Writing(places, top, bundle)
         news = [*writing.of_notes(picked), *(writing.of(each) for each in asked.concepts)]
         if len({each.path.casefold() for each in news}) < len(news):
             msg = "Two of these would be the same file. Name each once; of two notes with one title take one"
@@ -444,213 +389,10 @@ class BundleTools:
         return found
 
     @staticmethod
-    def _rest(writing: "_Writing", news: "Sequence[_New]", asked: _Write) -> None:
+    def _rest(writing: "Writing", news: "Sequence[New]", asked: _Write) -> None:
         """Bring the lists and the log up to date once the concepts stand there."""
         writing.lists(news, asked.title.strip(), asked.about.strip())
         writing.log([each for each in news if writing.changed(each)])
-
-
-class _Writing:
-    """One call that writes in one bundle."""
-
-    def __init__(self, places: Places, top: str, bundle: Bundle) -> None:
-        self._places, self._top, self._bundle = places, top, bundle
-        self._new = not bundle.concepts
-        """Whether nothing was there yet: then hz also begins a log."""
-        self._letters = {path.casefold(): path for path in bundle.files}
-
-    @staticmethod
-    def changed(new: _New) -> bool:
-        """Whether it is another file than before."""
-        return new.of is None or new.of.raw != new.raw.encode()
-
-    # A concept --------------------------------------------------------------------------------------------------------
-
-    def _path(self, said: str) -> str:
-        """Where a concept lies, by a name a file can have.
-
-        Raises:
-            HeinzelError: If it leads out of the bundle, or is the name of a list.
-        """
-        said = str(without_unseen(said)).strip()
-        way = leads(f"/{said.lstrip('/')}") if "%" in said else leads(f"/{_quoted(said.lstrip('/'))}")
-        if way.kind != "inside" or not way.path:
-            msg = f"“{said[:200]}” is no place in the bundle; name one such as people/nele.md"
-            raise HeinzelError(msg)
-        *above, name = way.path.removesuffix(ENDING).split("/")
-        path = "/".join([*(name_for(part) for part in above), f"{name_for(f'{name}{ENDING}', 'md')}"])
-        if path.rpartition("/")[2].casefold() in RESERVED:
-            msg = f"{path} is a list and never a concept; hz keeps it itself. Take another name"
-            raise HeinzelError(msg)
-        return self._letters.get(path.casefold(), path)  # one file, also where a disk minds large and small letters
-
-    def _before(self, path: str) -> "tuple[Page | None, Source | None, str]":
-        """The file as it is now, read so that nobody's change is written over.
-
-        Raises:
-            HeinzelError: If it can't be read as text.
-        """
-        page = self._bundle.pages.get(same(path))
-        if page is None:
-            return None, None, ""
-        source = self._places.source(self._top or SHARED, page.file.path)
-        try:
-            return page, source, source.raw.decode()
-        except UnicodeDecodeError:
-            msg = f"{path} is no text in UTF-8, so hz changes nothing in it"
-            raise HeinzelError(msg) from None
-
-    def of(self, asked: _Concept) -> _New:
-        """A concept the Heinzel writes or changes; what it does not name stays.
-
-        Raises:
-            HeinzelError: If something is missing, or can't be so.
-        """
-        path = self._path(asked.path)
-        page, source, raw = self._before(path)
-        folder = path.rpartition("/")[0]
-        fields = self._fields(asked, folder)
-        text = None if asked.text is None else self._text(asked.text, folder)
-        if page is None:
-            if not asked.type.strip() or not (text or "").strip():
-                msg = f"{path} is new, so it needs a `type` and a `text`"
-                raise HeinzelError(msg)
-            made: dict[str, JsonValue] = {"generated": {"by": BY_HZ, "at": moment()}}
-            return _New(path, new_file(_in_order(fields | made), text or ""), "Creation", None, None)
-        there = page.taken.fields or {}
-        if not there.get("type") and not asked.type.strip():
-            msg = f"{path} has no type, so it is no concept yet; say its `type`"
-            raise HeinzelError(msg)
-        fields = {key: value for key, value in fields.items() if there.get(key) != value}
-        other_text = text is not None and text.strip() != page.taken.body.replace("\r\n", "\n").strip()
-        if fields or other_text:
-            now = moment()
-            fields["generated"] = {**_mapping(there.get("generated")), "by": BY_HZ, "at": now}
-            fields |= older_checks(there, now)
-            raw = with_head(raw, fields)
-            raw = with_text(raw, text or "") if other_text else raw
-        what: Literal["Update", "Deprecation"] = "Deprecation" if fields.get("status") == "deprecated" else "Update"
-        return _New(page.path, raw, what, page, source)
-
-    def _fields(self, asked: _Concept, folder: str) -> dict[str, JsonValue]:
-        """The keys this call names, in the form the format gives them.
-
-        Raises:
-            HeinzelError: If a day is none, or what takes the place of a concept leads nowhere.
-        """
-        fields: dict[str, JsonValue] = {
-            key: _line(value)
-            for key, value in (("type", asked.type), ("title", asked.title), ("description", asked.description))
-            if value.strip()
-        }
-        if asked.tags is not None:
-            fields["tags"] = [_line(tag) for tag in asked.tags if tag.strip()]
-        if asked.sources is not None:
-            fields["sources"] = [
-                {key: _line(value) for key, value in each.model_dump().items() if value.strip()}
-                for each in asked.sources
-            ]
-        if asked.stale_after:
-            if moment_of(asked.stale_after) is None:
-                msg = f"`stale_after` is a day such as 2027-06-30, and “{asked.stale_after}” is none"
-                raise HeinzelError(msg)
-            fields["stale_after"] = asked.stale_after.strip()
-        if asked.status is not None:
-            fields["status"] = asked.status
-        if asked.superseded_by.strip():
-            page = self._bundle.find(asked.superseded_by)
-            path = page.path if page is not None else self._path(asked.superseded_by)
-            fields |= {"status": "deprecated", "superseded_by": way_to(path, folder)}
-        return fields
-
-    def _text(self, said: str, folder: str) -> str:
-        """A text as it is kept: without a head, and with `[[Title]]` as a link the format knows, or as its words."""
-
-        def lead(link: "Link") -> str | None:
-            if link.way:
-                return "/".join(filter(None, [link.folder, f"{link.title}{ENDING}"]))
-            page = self._bundle.find(link.title)
-            return page.path if page is not None else None
-
-        return with_ways(taken_apart(str(without_unseen(said))).body, folder, lead)
-
-    # Notes ------------------------------------------------------------------------------------------------------------
-
-    def of_notes(self, notes: "Sequence[Open]") -> list[_New]:
-        """A concept for each note, with what its head says; links between them stay, others become their words."""
-        paths = {each.note.path: self._path(f"{each.note.title}{ENDING}") for each in notes}
-        titles = {key_of(each.note.title): paths[each.note.path] for each in reversed(notes)}
-        found = list[_New]()
-        for each in notes:
-            path = paths[each.note.path]
-            text = with_ways(each.text, each.note.folder, lambda link: titles.get(key_of(link.title)), "")
-            facts = facts_in(each.head, each.note.at if by_hand(each.head, each.text) else None)
-            fields = _in_order(_of_a_note(each, facts, titles))
-            page, source, raw = self._before(path)
-            if page is None:
-                found.append(_New(path, new_file(fields, text), "Creation", None, None))
-                continue
-            there = page.taken.fields or {}
-            other = {key: value for key, value in fields.items() if there.get(key) != value}
-            if (other_text := text.strip() != page.taken.body.strip()) and "verified" not in fields:
-                other |= older_checks(there, str(_mapping(fields.get("generated")).get("at") or ""))
-            if other:
-                raw = with_head(raw, other)
-            if other_text:
-                raw = with_text(raw, text)
-            found.append(_New(page.path, raw, "Update", page, source))
-        return found
-
-    # Files ------------------------------------------------------------------------------------------------------------
-
-    def save(self, new: _New) -> None:
-        """Write one concept, if it is another one now."""
-        if self.changed(new):
-            self._put(new.path, new.raw, new.of, f"{new.what.casefold()} of a concept")
-
-    def _put(self, path: str, raw: str, of: Source | None, what: str) -> None:
-        folder, _, name = path.rpartition("/")
-        way = "/".join(filter(None, [self._top or FILES, self._bundle.root, folder]))
-        self._places.save(raw.encode(), name, of=of, folder=way, replace=of is not None, what=what)
-
-    def lists(self, news: "Sequence[_New]", title: str, about: str) -> None:
-        """Put each new concept into the list of its folder, or into the one at the root; begin that one if need be."""
-        raws = dict[str, tuple[str, Source | None]]()
-        _, source, raw = self._before(INDEX)
-        name = title or self._bundle.root.rpartition("/")[2] or self._bundle.folder.name
-        raws[INDEX] = raw or new_index(name, about), source
-        head = taken_apart(raw).fields or {}
-        if raw and (other := {k: v for k, v in (("title", title), ("description", about)) if v and head.get(k) != v}):
-            raws[INDEX] = with_head(raw, cast("dict[str, JsonValue]", other)), source
-        for new in news:
-            folder = new.path.rpartition("/")[0]
-            index = f"{folder}/{INDEX}" if folder and f"{folder}/{INDEX}" in self._bundle.pages else INDEX
-            if index not in raws:
-                _, source, raw = self._before(index)
-                raws[index] = raw, source
-            facts, at = _facts(new), index.rpartition("/")[0]
-            says = "" if _marked(taken_apart(new.raw).fields) else facts.description
-            line = entry(facts.title or _stem(new.path), new.path, says, at)
-            before = new.before
-            said = "" if before is None or _marked(before.taken.fields) else before.facts.description
-            old = entry(before.title, before.path, said, at) if before is not None else ""
-            raw, source = raws[index]
-            raws[index] = with_entry(raw, at, new.path, line, before=old, section=facts.kind), source
-        for path, (raw, source) in raws.items():
-            if source is None or source.raw != raw.encode():
-                self._put(path, raw, source, "the list of a bundle")
-
-    def log(self, news: "Sequence[_New]") -> None:
-        """Say in the log what changed; a bundle of somebody else's that keeps none gets none."""
-        page, source, raw = self._before(LOG)
-        if not news or (page is None and not self._new):
-            return
-        lines = [
-            f"**{new.what}**: {entry(_facts(new).title or _stem(new.path), new.path, '').removeprefix('* ')}."
-            for new in news
-        ]
-        now = with_log(raw, datetime.now(UTC).astimezone().date(), lines)
-        self._put(LOG, now, source, "the log of a bundle")
 
 
 # What is told ---------------------------------------------------------------------------------------------------------
@@ -659,11 +401,6 @@ class _Writing:
 def _says(page: Page, mark: str) -> JsonValue:
     """A mark hz wrote into the head of a file: that it may hold a stranger's words, or repeat private data."""
     return (page.taken.fields or {}).get(f"x-heinzel-{mark}") or None
-
-
-def _marked(fields: dict[str, JsonValue] | None) -> bool:
-    """Whether a concept has one of these marks: then a list has its title, and none of the words in it."""
-    return any((fields or {}).get(f"x-heinzel-{mark}") for mark in ("strangers", "private"))
 
 
 def _holds(bundle: Bundle, page: Page, *, whole: bool = False) -> dict[str, JsonValue]:
@@ -739,71 +476,6 @@ def _way(lead: Leads) -> JsonValue:
     if lead.page is not None and lead.page.is_concept:
         return {"path": lead.page.path, "title": lead.page.title, "type": lead.page.facts.kind}
     return {"path": lead.way.path, "is": "a file or folder" if lead.there else "not written yet"}
-
-
-# What is written ------------------------------------------------------------------------------------------------------
-
-_ORDER: Final = (
-    "type", "title", "description", "resource", "tags", "status", "superseded_by", "stale_after", "generated",
-    "verified", "sources", "usage_window",
-)  # fmt: skip
-
-
-def _in_order(fields: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    first = {key: fields[key] for key in _ORDER if key in fields}
-    return first | fields
-
-
-def _of_a_note(opened: "Open", facts: Facts, titles: dict[str, str]) -> dict[str, JsonValue]:
-    """The head of a concept that is made from a note: whatever the person wrote into it, and nothing of hz's own."""
-    note, head = opened.note, opened.head
-    fields = {key: value for key, value in head.more.items() if not key.startswith("x-heinzel-") and key != "title"}
-    fields |= {"type": head.kind, "title": note.title}
-    if not facts.description:
-        fields["description"] = _first_words(opened.text)
-    if head.tags:
-        fields["tags"] = [*head.tags]
-    if facts.made is not None:
-        fields["generated"] = {"by": facts.made.by, "at": facts.made.at or moment_said(note.at)}
-    if facts.superseded_by:
-        after = leads(facts.superseded_by, note.folder).path.rpartition("/")[2].removesuffix(ENDING)
-        if (path := titles.get(key_of(after))) is not None:
-            fields["superseded_by"] = way_to(path)
-        else:
-            fields.pop("superseded_by", None)
-    if note.mark.strangers:
-        fields["x-heinzel-strangers"] = True
-    if note.mark.private:
-        fields["x-heinzel-private"] = [*note.mark.private]
-    return {key: value for key, value in fields.items() if value not in (None, "", [], {})}
-
-
-def _first_words(text: str) -> str:
-    said = plain(text)
-    first = said.partition(". ")[0]
-    if len(first) > _SAID:
-        first = f"{first[:_SAID].rpartition(' ')[0]} …"
-    return f"{first}." if len(first) < len(said.rstrip(".")) and not first.endswith("…") else first or said
-
-
-def _facts(new: _New) -> Facts:
-    return facts_of(taken_apart(new.raw).fields or {})
-
-
-def _stem(path: str) -> str:
-    return path.rpartition("/")[2].removesuffix(ENDING)
-
-
-def _quoted(path: str) -> str:
-    return path.replace("#", "%23").replace("?", "%3F")
-
-
-def _line(said: str) -> str:
-    return " ".join(clean_text(said).split())
-
-
-def _mapping(value: JsonValue) -> dict[str, JsonValue]:
-    return value if isinstance(value, dict) else {}
 
 
 # How the model sees them ----------------------------------------------------------------------------------------------

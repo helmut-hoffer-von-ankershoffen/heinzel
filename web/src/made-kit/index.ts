@@ -20,9 +20,12 @@ let used = new Set<string>();
 /** The id of the one element that is drawn now; empty for the whole page. */
 let scope = "";
 let seen = new Map<string, number>();
-/** So long, in ms, may one drawing take before the rest of its parts only say so. */
+/** So long, in ms, may one drawing take before the rest of its parts only say so; */
 const LONG = 400;
+/** but so many are always drawn: a busy computer is no reason to leave a part of an ordinary page out. */
+const FEW = 30;
 let began = 0;
+let parts = 0;
 
 /** A part's own memory: what the person sorted, searched or opened stays when the page is drawn anew. */
 function memory(part: Element): State {
@@ -74,6 +77,7 @@ export function begin(page: Element, into = ""): void {
   seen = new Map();
   used = new Set();
   began = performance.now();
+  parts = 0;
   // A part of the page speaks as the page does.
   if (into) return;
   const words = [...page.querySelectorAll("*")].flatMap((one) => [
@@ -113,8 +117,8 @@ function again(one: Drawn): void {
 export function data(given: unknown): void {
   named = namedOf(given);
   const start = performance.now();
-  for (const one of drawn)
-    if (one.host.isConnected && one.part.hasAttribute("data") && performance.now() - start < LONG) again(one);
+  const shown = drawn.filter(({ host, part }) => host.isConnected && part.hasAttribute("data"));
+  for (const [at, one] of shown.entries()) if (at < FEW || performance.now() - start < LONG) again(one);
 }
 
 export const isPart = (name: string): boolean => PARTS.has(name);
@@ -125,7 +129,7 @@ export function part(from: Element, copy: Copy): HTMLElement {
   const host = document.createElement(name);
   if (from.id) host.id = from.id;
   const state = memory(from);
-  if (performance.now() - began > LONG) {
+  if (++parts > FEW && performance.now() - began > LONG) {
     problem(host, say("much"));
     return host;
   }

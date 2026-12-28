@@ -65,6 +65,8 @@ struct AlertItem: Decodable, Equatable, Identifiable {
 
 private struct AlertsAnswer: Decodable {
     let up: [AlertItem]
+    /// The person's "Hide titles", served with the words it is about; an hz from before says nothing.
+    var hide_titles: Bool?
 }
 
 enum AlertPress: String {
@@ -82,6 +84,8 @@ struct AlertWiring {
     var veiled: @MainActor () -> Bool
     /// Whether the window of a meeting stands: then this one waits.
     var waits: @MainActor () -> Bool
+    /// Whether somebody used this Mac lately: only then does a window that stands count as seen.
+    var present: @MainActor () -> Bool
 }
 
 // MARK: - Model
@@ -95,8 +99,13 @@ final class AlertModel {
     static let lost = 3
 
     private(set) var up: [AlertItem] = []
-    var locked = false
+    /// Coming back from the lock screen, the buttons rest again: a press on its way was meant for that screen.
+    var locked = false {
+        didSet { if oldValue && !locked { rest() } }
+    }
     private(set) var veiled = false
+    /// "Hide titles" as the last answer of hz said it.
+    private var hides = false
     private(set) var waiting = false
     private(set) var ready = false
     private(set) var busy = false
@@ -117,7 +126,7 @@ final class AlertModel {
     var windowShown: Bool { !up.isEmpty && !locked && !waiting }
 
     func tick() {
-        veiled = wiring.veiled()
+        veiled = hides || wiring.veiled()
         let held = wiring.waits()
         if waiting && !held { rest() }  // it comes back: its buttons rest again
         waiting = held
@@ -147,6 +156,13 @@ final class AlertModel {
             return
         }
         missed = 0
+        keep(now)
+    }
+
+    /// Whether others may read it is settled before the words are taken.
+    private func keep(_ now: AlertsAnswer) {
+        hides = now.hide_titles ?? false
+        veiled = hides || wiring.veiled()
         apply(now.up)
     }
 
@@ -155,10 +171,11 @@ final class AlertModel {
         up = now
     }
 
-    /// Seen here, so neither the Mac nor a phone says it again; not while the window stays away.
+    /// Seen here, so neither the Mac nor a phone says it again; not while the window stays away, and not while nobody
+    /// is at this Mac: the phone must still reach them.
     func acknowledge() async {
         tick()
-        guard windowShown else { return }
+        guard windowShown, wiring.present() else { return }
         let ids = up.compactMap(\.notice).filter { !said.contains($0) && $0.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil }
         guard !ids.isEmpty else { return }
         said.formUnion(ids)
@@ -170,8 +187,20 @@ final class AlertModel {
         guard let body, let data = await wiring.request("/api/heinzel/answer-alerts", String(decoding: body, as: UTF8.self), true),
               let now = try? JSONDecoder().decode(AlertsAnswer.self, from: data) else { return false }
         revision += 1
-        apply(now.up)
+        keep(now)
         return true
+    }
+
+    /// What others may read of the list: nothing before them.
+    var shown: [AlertItem] { veiled ? [] : up }
+
+    /// Who has something; before others it is all that is said.
+    var heading: String {
+        if up.count == 1 { return "\(up[0].name) has something for you" }
+        guard veiled else { return "\(up.count) things you asked to be alerted to" }
+        var names: [String] = []
+        for name in up.map(\.name) where !names.contains(name) { names.append(name) }
+        return "\(ListFormatter.localizedString(byJoining: names)) \(names.count == 1 ? "has" : "have") something for you"
     }
 
     /// Later or Seen, for everything that is up. None of them is a yes to anything.
@@ -195,6 +224,19 @@ final class AlertModel {
 
 // MARK: - The window's content
 
+/// As high as its content, up to `height`; more than that is offered no further room.
+private struct Capped: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
+    }
+}
+
 struct AlertView: View {
     let model: AlertModel
     var art: CountdownArt = .shared
@@ -202,8 +244,8 @@ struct AlertView: View {
 
     private var palette: CountdownPalette { CountdownPalette(scheme) }
 
-    /// Above so many lines the list scrolls.
-    private static let tall = 8
+    /// Above this height the list scrolls, so the buttons stay on a small display.
+    static let listHeight: CGFloat = 320
 
     var body: some View {
         if let first = model.up.first {
@@ -215,9 +257,9 @@ struct AlertView: View {
                 } else {
                     CountdownHeinzel(size: alone ? 72 : 48, hat: .countdownHat(""))
                 }
-                Text(verbatim: heading(first, alone: alone)).font(.system(size: 13.5, weight: .semibold))
+                Text(verbatim: model.heading).font(.system(size: 13.5, weight: .semibold))
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                if !model.veiled { list(alone: alone) }
+                if !model.shown.isEmpty { list(alone: alone) }
                 HStack(spacing: 6) {
                     button("Later") { await model.say(.later) }.help("It comes back in 10 minutes")
                     button("Seen") { await model.say(.gotIt) }
@@ -233,30 +275,22 @@ struct AlertView: View {
             .padding(6)
             .privacySensitive()
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(heading(first, alone: alone))
+            .accessibilityLabel(model.heading)
         }
-    }
-
-    /// Who has something; before others it is all that is said.
-    private func heading(_ first: AlertItem, alone: Bool) -> String {
-        if alone { return "\(first.name) has something for you" }
-        guard model.veiled else { return "\(model.up.count) things you asked to be alerted to" }
-        var names: [String] = []
-        for name in model.up.map(\.name) where !names.contains(name) { names.append(name) }
-        return "\(ListFormatter.localizedString(byJoining: names)) \(names.count == 1 ? "has" : "have") something for you"
     }
 
     @ViewBuilder private func list(alone: Bool) -> some View {
         let rows = VStack(spacing: 10) {
-            ForEach(model.up) { alert in
+            ForEach(model.shown) { alert in
                 if !alone { Divider() }
                 row(alert, alone: alone)
             }
         }
-        if model.up.reduce(0, { $0 + 2 + $1.before.count }) > Self.tall {
-            ScrollView { rows }.frame(height: 360)
-        } else {
-            rows
+        Capped(height: Self.listHeight) {
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+            }
         }
     }
 

@@ -8,6 +8,11 @@ Pure functions; what they give back is written by `Places`, with a version and a
 published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._okf_head",
+    "heinzel.modules.heinzel._okf_links",
+]
+
 import json
 import re
 from collections.abc import Mapping, Sequence

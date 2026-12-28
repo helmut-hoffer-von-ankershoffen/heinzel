@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_others",
+    "heinzel.modules.heinzel._command_switch",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._space_record",
@@ -25,7 +26,8 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobLet, Kernel, Module
 from heinzel.modules.heinzel import _command_words as words
 from heinzel.modules.heinzel._command_models import MINUTES, MOST_MINUTES, Asked, Ended, How, Row, State
 from heinzel.modules.heinzel._command_others import BEGINS, others, stop_other
-from heinzel.modules.heinzel._commands import Commands, Known, Turn
+from heinzel.modules.heinzel._command_switch import switched_off
+from heinzel.modules.heinzel._commands import FLAG, Commands, Known, Turn
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._space_record import YOU, Change
@@ -43,13 +45,16 @@ _STATES: Final[dict[How, State]] = {
     "retired": "stopped",
     "moved": "stopped",
     "off": "stopped",
+    "offline": "stopped",
     "restarted": "cut-off",
 }
 _NEWEST: Final = 20
 _LINES: Final = 200
 _ROOM: Final = 60_000
 _LINE: Final = 300
-_OFF: Final = "Heinzels run no commands here"
+_NONE: Final = "Heinzels run no commands here"
+_OFF: Final = "Commands are switched off; you switch them on in Settings, Heinzels"
+_UNREAD: Final = "hz can't read its settings, so it starts no command until you have corrected them"
 
 
 class CommandView(BaseModel):
@@ -145,8 +150,15 @@ def _hands(kernel: Kernel, crud: SessionCrud, current: CurrentUser, session: str
     """
     _person_only(current)
     if not (Commands.able(kernel, crud) if starts else Commands.its_owners(kernel, crud)):
-        raise HeinzelError(_OFF)
+        raise HeinzelError(_why_none(kernel, crud))
     return Commands(kernel, crud, session)
+
+
+def _why_none(kernel: Kernel, crud: SessionCrud) -> str:
+    """Why no command runs here: only where one could, the switch is named."""
+    if not Commands.possible(kernel, crud):
+        return _NONE
+    return _OFF if switched_off(FLAG) else _UNREAD
 
 
 def _person_only(current: CurrentUser) -> None:
@@ -223,17 +235,15 @@ def _listed(kernel: Kernel, crud: SessionCrud, session: str | None) -> CommandLi
     views.sort(key=lambda each: each.started, reverse=True)
     return CommandList(
         able=able,
-        why="" if able else f"{_OFF}.",
+        why="" if able else f"{_why_none(kernel, crud)}.",
         running=[each for each in views if each.state == "running"],
         ended=[each for each in views if each.state != "running"][:_NEWEST],
     )
 
 
 def changes_kept(kernel: Kernel, crud: SessionCrud) -> bool:
-    """Whether hz notes here what Heinzels do to files: their commands, or hz's own tools without any commands."""
-    from heinzel.modules.heinzel._thing_models import switched_on  # noqa: PLC0415 - as above
-
-    return (switched_on() and Commands.its_owners(kernel, crud)) or Commands.able(kernel, crud)
+    """Whether hz keeps here what Heinzels did to files; also while commands and files are switched off."""
+    return Commands.its_owners(kernel, crud)
 
 
 def given_place(hands: Commands, folder: str, made: Collection[str] = ()) -> Path:
@@ -260,7 +270,7 @@ def _restore(kernel: Kernel, crud: SessionCrud, session: str, number: int, folde
     from heinzel.modules.heinzel._made_files import MadeThings  # noqa: PLC0415 - as above
 
     if not changes_kept(kernel, crud):
-        raise HeinzelError(_OFF)
+        raise HeinzelError(_NONE)
     hands, place = Commands(kernel, crud, session), None
     if folder:
         lines = MadeThings(crud, session).lines().values() if session else ()

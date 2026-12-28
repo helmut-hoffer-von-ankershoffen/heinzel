@@ -49,7 +49,7 @@ def _person_only(current: CurrentUser) -> None:
 
 
 def _works(kernel: Kernel, crud: SessionCrud, session: str) -> Works:
-    hands = Commands(kernel, crud, session) if Commands.able(kernel, crud) else None
+    hands = Commands(kernel, crud, session) if Commands.its_owners(kernel, crud) else None
     if hands is not None:
         hands.settle()
     return Works(crud, session, kernel.settings.state_dir, hands)

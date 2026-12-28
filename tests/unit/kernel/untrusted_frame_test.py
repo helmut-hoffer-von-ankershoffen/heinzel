@@ -33,6 +33,7 @@ PLACES = {
     "modules/heinzel/_command_words.py": 1,  # what a command printed, when it ended
     "modules/heinzel/_done_copies.py": 1,  # frames nothing: it knows hz's own line again in what a call brought
     "modules/heinzel/_message_told.py": 1,  # what Heinzels wrote to each other
+    "modules/heinzel/_outside_turn.py": 1,  # the task of an outside agent, and what both said about it
     "heads/web/_share.py": 1,  # Send to Heinzel: a link or text a device shared
     "modules/heinzel/_job_place_tools.py": 2,  # what a place answers a run, and how a tool there is called
     "modules/heinzel/_job_uses.py": 2,  # the tools of a place, for a card that names one it does not have

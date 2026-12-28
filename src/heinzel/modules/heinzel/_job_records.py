@@ -189,6 +189,7 @@ def _pause(facts: Facts, job: str, event: SessionEvent, *, paused: bool) -> None
 def open_asks(events: Iterable[SessionEvent]) -> int:
     """How many questions wait for the person; none of a retired Heinzel."""
     from heinzel.modules.heinzel._job_limit import day_asked  # noqa: PLC0415 - it reads the kinds of this file
+    from heinzel.modules.heinzel._outside_ask import outside_asked  # noqa: PLC0415 - as above
     from heinzel.modules.heinzel._own_ask import own_asked  # noqa: PLC0415 - as above
     from heinzel.modules.heinzel._search_journal import waiting  # noqa: PLC0415 - it reads the chat, which reads this
     from heinzel.modules.heinzel._talk_ask import talk_asked  # noqa: PLC0415 - as above
@@ -198,7 +199,7 @@ def open_asks(events: Iterable[SessionEvent]) -> int:
         if event.kind in {RETIRED, RESTORED}:
             retired = event.kind == RETIRED
     beside = sum(each(found) is not None for each in (day_asked, talk_asked, waiting))
-    return 0 if retired else len(facts_of(found).open) + len(own_asked(found)) + beside
+    return 0 if retired else len(facts_of(found).open) + len(own_asked(found)) + len(outside_asked(found)) + beside
 
 
 def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime) -> str:

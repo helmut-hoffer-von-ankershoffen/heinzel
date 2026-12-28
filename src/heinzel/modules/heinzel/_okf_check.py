@@ -6,6 +6,11 @@ is not what these names stand for. Everything else is told so that somebody can 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._okf_head",
+    "heinzel.modules.heinzel._okf_links",
+]
+
 import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime

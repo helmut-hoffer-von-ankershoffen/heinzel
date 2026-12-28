@@ -8,7 +8,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel import _note_book
 from heinzel.modules.heinzel._between_notes import NoteFiles
 from heinzel.modules.heinzel._note_book import NoteBook
-from heinzel.modules.heinzel._note_kit import holds
+from heinzel.modules.heinzel._note_holds import holds
 from heinzel.modules.heinzel._note_models import NoteMark, Whose
 from heinzel.modules.heinzel._note_shown import shown
 from heinzel.modules.heinzel._note_told import told

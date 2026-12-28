@@ -8,6 +8,7 @@ its own tool (`_okf_tools`), which knows only what it was given. A file of its o
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._okf_check",
+    "heinzel.modules.heinzel._okf_models",
     "heinzel.modules.heinzel._okf_read",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._thing_folder",
@@ -62,7 +63,9 @@ def register_bundle_operations(module: Module) -> None:
             ),
         ],
     ) -> BundleCheck:
-        """Check whether a folder is as the Open Knowledge Format wants it, and what to mend. Changes nothing.
+        """Check whether a folder follows the Open Knowledge Format, and name what to mend.
+
+        It only reads: nothing in the folder changes.
 
         Raises:
             HeinzelError: If the folder is not there, can't be read, or has no Markdown file.

@@ -11,6 +11,10 @@ may read these lists in a turn that is not marked for it.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._okf_write",
+]
+
 from collections import Counter
 from datetime import date
 from typing import TYPE_CHECKING, Final

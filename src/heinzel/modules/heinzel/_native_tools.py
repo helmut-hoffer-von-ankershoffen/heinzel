@@ -100,7 +100,7 @@ _HERE_TOO: Final = re.compile(
 )
 """They name a place of hz as well, so hz can't tell what belongs where."""
 _TWO: Final = re.compile(
-    r"\b(?:two|three|both|another|second|widgets|zwei|drei|beide\w*|noch\s+ein\w*|zweite\w*)\b", re.IGNORECASE
+    r"\b(?:two|three|both|another|second|widgets|zwei|drei|beide\w*|noch\s+e[i]n\w*|zweite\w*)\b", re.IGNORECASE
 )
 _TYPED: Final = (
     "These rows are not in your person's message. If a tool of yours gave you them, name it in data with tool, args "

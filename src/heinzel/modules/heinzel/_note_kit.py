@@ -9,28 +9,27 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
+    "heinzel.modules.heinzel._note_holds",
     "heinzel.modules.heinzel._note_tags",
     "heinzel.modules.heinzel._note_text",
-    "heinzel.modules.heinzel._okf_head",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._topic_alert",
     "heinzel.modules.heinzel._topics",
 ]
 
 import json
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import Author
-from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE, PAGE, YOU, NoteMark, TagJoin, Whose, Written
+from heinzel.modules.heinzel._note_holds import day, holds, who
+from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE, PAGE, NoteMark, TagJoin, Whose, Written
 from heinzel.modules.heinzel._note_tags import Tags
 from heinzel.modules.heinzel._note_text import flat, plain, root_of, same_thing, tags_of, words_of
-from heinzel.modules.heinzel._okf_head import moment_of
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD
 from heinzel.modules.heinzel._topic_alert import alert_line
 from heinzel.modules.heinzel._topics import Topics
@@ -789,31 +788,6 @@ class NoteKit:
                 f"They can do it themselves: [{'the note' if note.mark else note.title}]({PAGE}{note.note})"
             )
             raise HeinzelError(msg)
-
-
-def who(notes: "Iterable[Indexed]") -> list[str]:
-    """Who wrote these notes last, each once."""
-    return list(dict.fromkeys(note.by.name or YOU for note in notes))
-
-
-def holds(note: "Indexed", instead: "Indexed | None" = None) -> dict[str, JsonValue]:
-    """What a Heinzel hears of how far a note holds; nothing while there is nothing to say."""
-    standing, said = note.standing, dict[str, JsonValue]()
-    if standing.status:
-        said["status"] = standing.status[:60]
-    if instead is not None:
-        said["instead"] = f"a marked note ({instead.note})" if instead.mark else f"{instead.title} ({instead.note})"
-    until = moment_of(standing.stale_after)
-    if standing.stale_after and until is None:
-        said["look_again"] = "on a day that can't be read, so don't take it for fresh"
-    elif until is not None and until <= datetime.now(UTC):
-        said["look_again"] = f"since {day(until)}: ask whether it still holds"
-    return said
-
-
-def day(at: datetime) -> str:
-    """The day something was written."""
-    return f"{at.astimezone():%Y-%m-%d}"
 
 
 def passage(text: str, words: Sequence[str]) -> str:

@@ -1,4 +1,4 @@
-import { Check, Copy, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
   type AgentActivity,
@@ -14,8 +14,10 @@ import {
 import { Loaded } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { OutsideAgents } from "@/heinzel/outside/OutsideAgents";
 import { format, t } from "@/i18n";
 import { Combobox } from "./Combobox";
+import { CopyButton } from "./CopyButton";
 import { McpHarness } from "./McpHarness";
 import { McpOwned } from "./McpOwned";
 
@@ -25,24 +27,6 @@ const AGENTS = [
   { value: "codex", label: "Codex" },
   { value: "cursor", label: "Cursor" },
 ];
-
-/** A copy button that says so for a moment. */
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard.writeText(text);
-    setDone(true);
-    window.setTimeout(() => setDone(false), 1500);
-  };
-  return (
-    <Button type="button" variant="ghost" size="sm" aria-label={label} title={label} onClick={() => void copy()}>
-      {done ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
-      <span className="sr-only" role="status">
-        {done ? t("mcp.copied") : ""}
-      </span>
-    </Button>
-  );
-}
 
 /** What a token's agent changed, as hz recorded it: a write token always has the line, a read token only if it tried. */
 function TokenWrites({ activity, write }: Readonly<{ activity: AgentActivity | undefined; write: boolean }>) {
@@ -83,6 +67,7 @@ export function McpSettings() {
     <section aria-label={t("mcp.title")} className="space-y-4 text-sm">
       <h3 className="text-ui font-medium">{t("mcp.title")}</h3>
       <p className="text-muted-foreground">{t("mcp.description")}</p>
+      <OutsideAgents />
       <McpHarness />
       <McpOwned />
       <Loaded query={state}>

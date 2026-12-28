@@ -115,7 +115,7 @@ def _said(note: "Indexed") -> str:
 
 
 def _writers(notes: "Sequence[Indexed]") -> list[str]:
-    from heinzel.modules.heinzel._note_kit import who  # noqa: PLC0415 - the tools and the app name them alike
+    from heinzel.modules.heinzel._note_holds import who  # noqa: PLC0415 - the tools and the app name them alike
 
     return who(notes)
 

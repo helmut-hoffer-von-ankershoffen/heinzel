@@ -8,6 +8,10 @@ knows never make a bundle unreadable.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._note_text",
+]
+
 import contextlib
 import unicodedata
 from dataclasses import dataclass, field

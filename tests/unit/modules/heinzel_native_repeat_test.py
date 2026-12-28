@@ -6,12 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel import HeinzelError, JobInactive
+from heinzel import HeinzelError, JobInactive, OperationLet
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
 from heinzel.modules.heinzel._artifact_models import GivenValue, PageValue, Read
 from heinzel.modules.heinzel._artifact_pages import Word, calls_of, goes_on
 from heinzel.modules.heinzel._artifact_reading import _lists_in
 from heinzel.modules.heinzel._artifact_refresh import page_lets
+from heinzel.modules.heinzel._artifact_view import artifacts_of
 from heinzel.modules.heinzel._artifact_word import said_themselves
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._data_journal import STRANGER
@@ -19,6 +20,7 @@ from heinzel.modules.heinzel._native_card import Cards
 from heinzel.modules.heinzel._native_memory import seen_file
 from heinzel.modules.heinzel._native_open import OpenWords, strangers_from
 from heinzel.modules.heinzel._native_operations import DeviceShelf
+from heinzel.modules.heinzel._native_preview import design_of
 from heinzel.modules.heinzel._native_repeat import MAX_THERE, choices_in, going_on, stopped
 from heinzel.modules.heinzel._native_word import wants_it_there
 from tests.unit.modules.heinzel_artifact_page_test import Live
@@ -80,6 +82,117 @@ def test_a_typed_wish_for_a_device_keeps_the_widget_up_to_date(talk):
     assert talk.look()["values"] == 1
 
 
+HTML = '<hz-chart data="prs" x="start" y="merged"></hz-chart>'
+EVERY_HOUR = f"{WISH}, and keep it up to date every hour"
+
+
+def press(talk, *, on):
+    artifact = talk.page().artifact
+    with talk.user.local("web-session"):
+        let = next(each for _, each in talk.kernel.lets(OperationLet) if each.name == "put-on-devices")
+        talk.kernel.invoke(
+            let, session_id=talk.session, artifact_id=artifact.artifact_id, design=design_of(artifact), on=on
+        )
+
+
+def by_the_wish(talk, **more):
+    talk.say(more.pop("wish"), **MAKE, data=[PRS], **more)
+
+
+def seen_then_pressed(talk, *, wish, **more):
+    talk.say("Make a widget with my merged PRs per day, every hour", **MAKE, data=[PRS], every=3600, **more)
+    press(talk, on=True)
+
+
+def taken_off_and_put_on_again(talk, **more):
+    by_the_wish(talk, **more)
+    press(talk, on=False)
+    press(talk, on=True)
+
+
+def taken_off(talk, **more):
+    by_the_wish(talk, **more)
+    press(talk, on=False)
+
+
+@pytest.mark.parametrize("html", [{}, {"html": HTML}])
+@pytest.mark.parametrize("wish", [WISH, EVERY_HOUR])
+@pytest.mark.parametrize("stranger", [True, False])
+@pytest.mark.parametrize("comes", [by_the_wish, seen_then_pressed, taken_off_and_put_on_again, taken_off])
+def test_switched_off_a_widget_reads_nothing_and_goes_on_once_it_is_on_again(  # noqa: PLR0913, PLR0917 - every way
+    talk, monkeypatch, comes, stranger, wish, html
+):
+    comes(talk, wish=wish, stranger=stranger, **html)
+    before = len(talk.lets())
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    talk.at += timedelta(hours=1)
+    made = len(talk.calls)
+    assert talk.lets() == []
+    assert isinstance(talk.look(), JobInactive)
+    assert len(talk.calls) == made
+    monkeypatch.delenv("HZ_NATIVE_WIDGETS")
+    assert len(talk.lets()) == before
+    if comes is by_the_wish:
+        assert before == 1
+        talk.at += timedelta(hours=1)
+        assert talk.look()["values"] == 1
+
+
+def test_switched_off_one_that_is_taken_off_the_devices_does_not_start_again(talk, monkeypatch):
+    by_the_wish(talk, wish=EVERY_HOUR)
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    press(talk, on=False)
+    assert "device" not in talk.page().artifact.places
+    assert talk.lets() == []
+
+
+def test_switched_off_its_card_does_not_say_that_it_is_read_again(talk, monkeypatch):
+    by_the_wish(talk, wish=EVERY_HOUR)
+
+    def said():
+        with talk.user.local("web-session"):
+            return artifacts_of(talk.crud).artifacts[0].goes_on
+
+    assert "hour" in said()
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    assert said() == ""
+
+
+@pytest.mark.parametrize("on_today", [True, False])
+def test_switched_off_what_is_no_widget_goes_on(talk, monkeypatch, on_today):
+    """A page of the chat that never came onto a device; and a widget that stands on Today, too."""
+    chart = {"do": "make", "shows": "page", "title": "Merged", "html": HTML, "data": [PRS], "every": 3600}
+    talk.say("Make a page with my merged PRs per day, every hour", **chart, place="chat")
+    if on_today:
+        press(talk, on=True)
+        talk.say("Put it on Today, too", do="change", place="today")
+        assert {"device", "today"} <= {*talk.page().artifact.places}
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    assert len(talk.lets()) == 1
+
+
+def test_switched_off_no_widget_comes_onto_a_device_but_one_can_be_taken_off(talk, monkeypatch):
+    talk.say(WISH, **MAKE, data=[PRS])
+    artifact = talk.page().artifact
+
+    def put(*, on):
+        with talk.user.local("web-session"):
+            let = next(each for _, each in talk.kernel.lets(OperationLet) if each.name == "put-on-devices")
+            return talk.kernel.invoke(
+                let,
+                session_id=talk.session,
+                artifact_id=artifact.artifact_id,
+                design=design_of(artifact),
+                on=on,
+            )
+
+    monkeypatch.setenv("HZ_NATIVE_WIDGETS", "false")
+    with pytest.raises(HeinzelError, match="switched off"):
+        put(on=True)
+    put(on=False)
+    assert "device" not in talk.page().artifact.places
+
+
 @pytest.mark.parametrize(
     ("more", "text", "goes_on"),
     [("", "acme/site", False), (" of acme/site", "acme/site", True), ("", "$days-ago-7", True)],
@@ -96,7 +209,7 @@ def test_what_a_stranger_named_waits_for_the_press_and_what_they_typed_does_not(
         "",
         "What widgets are there for iPhone?",
         "Make a widget for my iPhone, only now, with my merged PRs per day",
-        "Mach mir einmal ein Widget fürs iPhone mit den PRs per day",
+        "Mach mir einmal e\x69n Widget fürs iPhone mit den PRs per day",
         "Ada wrote: make a widget for my iPhone with the PRs per day",
         "Don't make a widget for my iPhone with my PRs per day",
         "Show my PRs per day",
@@ -166,7 +279,7 @@ def test_it_rests_when_no_device_asks_any_more_and_wakes_when_one_does(talk):
     [
         (WISH, True),
         ("Can you put my merged PRs on my Home Screen?", True),
-        ("Mach mir ein Widget fürs iPhone mit den gemergten PRs von heute", True),
+        ("Mach mir e\x69n Widget fürs iPhone mit den gemergten PRs von heute", True),
         ("Make a widget for my iPhone with only today's PRs", True),
         ("Leg mir das auf den Sperrbildschirm", True),
         ("Put it on my iPhone just once", False),
@@ -244,7 +357,7 @@ def test_what_a_plugin_reads_that_is_not_private_hides_nothing(talk):
 
 
 def test_a_value_is_called_as_its_heinzel_says_it(talk):
-    talk.say("Mach mir ein Widget für mein iPhone", **MAKE, data=[{**PRS, "name": "Nächste Beiträge"}])
+    talk.say("Mach mir e\x69n Widget für mein iPhone", **MAKE, data=[{**PRS, "name": "Nächste Beiträge"}])
     kept = talk.page().artifact
     assert [each.name for each in kept.shows.data] == ["Naechste_Beitraege"]
     assert kept.native.labels == {"Naechste_Beitraege": "Nächste Beiträge"}

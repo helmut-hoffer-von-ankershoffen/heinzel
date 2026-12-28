@@ -68,6 +68,7 @@ from heinzel.modules.heinzel._native_operations import register_native_operation
 from heinzel.modules.heinzel._native_preview import register_native_preview
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
 from heinzel.modules.heinzel._okf_operations import register_bundle_operations
+from heinzel.modules.heinzel._outside_operations import register_outside_operations
 from heinzel.modules.heinzel._own_operations import register_own_operations
 from heinzel.modules.heinzel._place_operations import register_place_operations
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
@@ -228,6 +229,7 @@ register_todo_operations(module)
 register_talk_operations(module)
 register_thing_operations(module)
 register_message_operations(module)
+register_outside_operations(module)
 register_topic_operations(module)
 register_crew_net_operations(module)
 register_inside_operations(module)

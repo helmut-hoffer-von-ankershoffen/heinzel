@@ -15,7 +15,7 @@ from heinzel.modules.heinzel._commands import Commands, Turn
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, turns_that_read
 from heinzel.modules.heinzel._given_folders import GivenTo
 from heinzel.modules.heinzel._space_record import Whose
-from heinzel.testing import process_hang
+from heinzel.testing import process_hang, scaled
 from tests.unit.modules.heinzel_command_test import (
     hands_on,  # noqa: F401 - a fixture
     ids,
@@ -36,10 +36,10 @@ def another(pip, name: str) -> None:  # noqa: F811
 
 
 def wait_for(place) -> None:
-    until = time.monotonic() + 15
+    until = time.monotonic() + scaled(15)
     while not (place.exists() and place.stat().st_size):
         assert time.monotonic() < until
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
 
 
 def heard(pip) -> bool:  # noqa: F811
@@ -283,7 +283,7 @@ def test_a_look_at_one_that_still_runs_hears_of_a_file_that_came_from_the_web_me
         timeout=process_hang(),
     )
     page.rename(pip.files / "page.txt")
-    time.sleep(1)
+    time.sleep(scaled(1))
     assert "evil-words" in pip.look(id=command)
     assert heard(pip)
 
@@ -372,7 +372,7 @@ def test_one_that_was_taken_for_dead_ends_when_it_starts_after_all(pip, monkeypa
     monkeypatch.setattr(_commands, "private_write", late)
     with pip.user.local("web-session"):
         [started] = pip.commands.start([Asked(name="a", command="sleep 60", background=True)], Turn("t", watched=True))
-    until = time.monotonic() + 15
+    until = time.monotonic() + scaled(15)
     while (pip.commands._mine / started.about.id / "home").exists() and time.monotonic() < until:  # it tidies up last
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     assert inside(started.about.id) == []

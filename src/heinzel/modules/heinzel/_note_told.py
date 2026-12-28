@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._note_holds",
     "heinzel.modules.heinzel._note_kit",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_profile",
@@ -19,7 +20,8 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue
 
-from heinzel.modules.heinzel._note_kit import WHOLE, holds, passage
+from heinzel.modules.heinzel._note_holds import holds
+from heinzel.modules.heinzel._note_kit import WHOLE, passage
 from heinzel.modules.heinzel._note_models import PAGE
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, section_of
 from heinzel.modules.heinzel._note_text import words_of

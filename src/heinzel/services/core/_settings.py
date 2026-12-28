@@ -234,7 +234,7 @@ class Settings(ModuleSettings):
         default=True,
         title="Widgets from your Heinzels",
         description="A Heinzel makes a widget for the iPhone, the iPad and the Mac's desktop, and you see it before "
-        "you add it. Off, no Heinzel makes one and the widgets you added say that they are switched off.",
+        "you add it. Off, no Heinzel makes one, and those you added get no new values until you switch this on again.",
         json_schema_extra={"x-live": True},
     )
     work_sessions: bool = Field(

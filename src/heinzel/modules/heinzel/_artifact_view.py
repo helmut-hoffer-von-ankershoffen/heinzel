@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_pages",
     "heinzel.modules.heinzel._artifact_refresh",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._native_repeat",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -26,6 +27,7 @@ from heinzel.modules.heinzel._artifact_models import Artifact, Countdown, Page, 
 from heinzel.modules.heinzel._artifact_pages import calls_of, goes_on, waiting
 from heinzel.modules.heinzel._artifact_refresh import rule_key
 from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._native_repeat import while_off
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.spec._model import BaseModel
@@ -124,8 +126,8 @@ def artifacts_of(crud: SessionCrud) -> Artifacts:
                     after_reading=each.repeats,
                     shown_in=each.shown_in,
                     turns=list(each.turns),
-                    goes_on=goes_on(page) if (page := _page(each.artifact)) is not None else "",
-                    calls=calls_of(page) if page is not None else [],
+                    goes_on=goes_on(now) if (now := _page(while_off(each.artifact))) is not None else "",
+                    calls=calls_of(page) if (page := _page(each.artifact)) is not None else [],
                     asks=waiting(page) if page is not None else [],
                     awake_until=_awake_until(crud, head.session, each.artifact, page),
                 )
