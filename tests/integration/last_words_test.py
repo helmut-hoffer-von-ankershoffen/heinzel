@@ -143,7 +143,7 @@ def test_the_line_is_the_latest_message_and_a_report_stays_in_the_chat(phone, ke
     until = time.monotonic() + scaled(30)
     while not (row := rows()[tick])["says"]:
         assert time.monotonic() < until, row
-        time.sleep(0.1)
+        time.sleep(scaled(0.1))
     assert (row["says"], row["said_by"]) == ("A report is ready.", "heinzel")
     assert rows()[tick]["wrote_at"] is None, "a job that ran is nobody's message"
     assert rows()[pip]["wants"] == ""
