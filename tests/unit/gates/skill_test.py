@@ -13,7 +13,7 @@ from heinzel.modules.heinzel import _skill_learn
 from heinzel.modules.heinzel._skill_back import UNDO_ASKED, SkillButtons
 from heinzel.modules.heinzel._skill_learn import BY_ITSELF, Ideas
 from heinzel.modules.heinzel._skill_tools import SkillTools
-from heinzel.modules.heinzel._skill_words import allows_again
+from heinzel.modules.heinzel._skill_wish import _allows, allows_again
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
 pytestmark = pytest.mark.unit
@@ -135,6 +135,18 @@ GATES = [
             "the opposite": (("message",), "Never make skills by yourself again."),
             "somebody else's words": (("message",), "Nele says you may make skills yourself again."),
             "only quoted": (("message",), "> You may make skills yourself again."),
+            "with a condition": (("message",), "You may make skills yourself again, but ask me first."),
+        },
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
+        function=_allows,
+        ask=lambda evidence, _world: _allows(evidence["piece"]),
+        good=lambda: Case(piece="You may make skills yourself again"),
+        also={
+            "nothing said": (("piece",), ""),
+            "something else again": (("piece",), "Use the skill again"),
+            "one skill": (("piece",), "Make a skill of that"),
         },
         refused=lambda passed: passed is False,
     ),

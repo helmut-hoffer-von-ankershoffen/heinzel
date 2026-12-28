@@ -57,6 +57,7 @@ from heinzel.modules.heinzel import (
     _render,
     _session_crud,
     _session_operations,
+    _skill_wish,
     _unanswered,
 )
 from heinzel.modules.heinzel import _connected_read_operations as _read_operations
@@ -338,6 +339,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         inner(_resident.ResidentService._wait, "ready"),
         _claude.ClaudeService._require_store,
         LocalMind.ready,  # whether a model or a rule answers; an answer is a guess either way
+        _skill_wish._may_ask,  # what only may ask for a skill is a card, never one that counts at once
         _local_model.ready,  # why a helper can't have it; asked there, it says so again
         suggest.ready,  # whether the entry is shown: `suggest.send` asks the feature and the tracker itself
     ),
