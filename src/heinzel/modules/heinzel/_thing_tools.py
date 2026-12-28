@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._code_tools",
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._answer_language",
     "heinzel.modules.heinzel._beside",
@@ -51,6 +52,7 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel import _thing_text as reading
 from heinzel.modules.heinzel._answer_language import answer_in
 from heinzel.modules.heinzel._beside import apart, as_said, keep_beside, told_before, with_time
+from heinzel.modules.heinzel._code_tools import CodeTools
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._context_kept import files_again, goes_along_for
@@ -575,6 +577,15 @@ class ThingTools(MoodTools, WebTools):
         )
         things.sees, things.record = self._sees, self._knows
         self._work = WorkTool(self._journal.crud, self._session, things, self._hands)
+        self._code = CodeTools(
+            self._kernel,
+            self._journal.crud,
+            self._session,
+            self._hands,
+            turn=self._turn,
+            stands=self._as_it_stands,
+            heard=self._sees,
+        )
         self._make = MakeTools(
             self._kernel,
             self._journal.crud,
@@ -615,6 +626,7 @@ class ThingTools(MoodTools, WebTools):
         """The tools this turn has."""
         own = super().names | self._said.names | self._talk.names | self._make.names
         own |= self._work.names if self._work.knows(FILE_WORK) else frozenset[str]()
+        own |= self._code.names
         return own | (IN_A_CHAT if self._things.offered else frozenset[str]())
 
     @override
@@ -626,6 +638,7 @@ class ThingTools(MoodTools, WebTools):
             *self._talk.schemas(),
             *self._things.schemas(),
             *self._work.schemas(),
+            *self._code.schemas(),
             *self._make.schemas(),
         ]
 
@@ -666,8 +679,9 @@ class ThingTools(MoodTools, WebTools):
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if self._work.knows(name):
             return self._work.dispatch(arguments)
-        if self._make.knows(name):
-            return self._make.dispatch(name, arguments)
+        for tools in (self._code, self._make):
+            if tools.knows(name):
+                return tools.dispatch(name, arguments)
         if name == "date_count":
             answer, day = self._things.do(name, arguments), str(arguments.get("day"))
             known = day == datetime.now().astimezone().date().isoformat() or not self._things.said.lacks("day", day)

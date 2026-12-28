@@ -104,6 +104,8 @@ class Openings:
     """What stays closed inside all of these."""
     programs: tuple[Path, ...] = ()
     """Single programs that lie somewhere else; it starts them and sees nothing beside them."""
+    code: tuple[Path, ...] = ()
+    """Those of `change` that are a copy of code: whatever is called `.git` in there it reads and never writes."""
     network: bool = False
 
 
@@ -127,7 +129,16 @@ def toolchains() -> tuple[Path, ...]:
 
 
 def rules(  # noqa: PLR0913, PLR0917 - how many there are of each kind of place
-    change: int, look: int, given: int, closed: int, tools: int, programs: int, held: int, *, network: bool
+    change: int,
+    look: int,
+    given: int,
+    closed: int,
+    tools: int,
+    programs: int,
+    held: int,
+    code: int = 0,
+    *,
+    network: bool,
 ) -> str:
     """The rules for so many places of each kind."""
 
@@ -182,6 +193,10 @@ def rules(  # noqa: PLR0913, PLR0917 - how many there are of each kind of place
     ]
     if closed:
         text.append(f"(deny {_EVERYTHING} {each('CLOSED', closed)})")
+    text += [  # else a git that somebody starts in there, outside of the fence, would obey what a command wrote
+        f'(deny file-write* file-link (require-all (subpath (param "CODE{number}")) (regex #"/[.][gG][iI][tT](/|$)")))'
+        for number in range(code)
+    ]
     if held:
         # The rules know a file by its path. A folder above a closed one that was moved away would open it.
         text.append(f"(deny file-write-unlink {each('HELD', held, 'literal')})")
@@ -211,6 +226,7 @@ def around(run_id: str, openings: Openings, argv: Sequence[str]) -> list[str]:
         "TOOL": tools,
         "PROGRAM": openings.programs,
         "HELD": held,
+        "CODE": openings.code,
     }
     named = {f"{kind}{number}": str(path) for kind, paths in places.items() for number, path in enumerate(paths)}
     named |= {"HOME": str(openings.home), "MARK": mark(run_id)}
