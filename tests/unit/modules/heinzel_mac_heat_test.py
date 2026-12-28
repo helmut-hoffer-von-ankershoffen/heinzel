@@ -4,6 +4,7 @@ import ast
 import ctypes
 import inspect
 import struct
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -311,8 +312,9 @@ def test_after_two_minutes_it_is_no_longer_told_as_now(warm):
 
 
 def test_the_clock_of_a_reading_counts_the_sleep_of_a_mac():
-    assert _mac_heat.clock() >= time.monotonic() - 1
-    assert _mac_heat.clock() == pytest.approx(time.clock_gettime(time.CLOCK_MONOTONIC), abs=5)
+    assert _mac_heat.clock() == pytest.approx(time.clock_gettime(time.CLOCK_MONOTONIC_RAW), abs=5)
+    if sys.platform == "darwin":  # Python's own stands still in sleep, so this one is never behind it
+        assert _mac_heat.clock() >= time.monotonic() - 1
 
 
 # It costs nothing ---------------------------------------------------------------------------------------------------

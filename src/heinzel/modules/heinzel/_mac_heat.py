@@ -112,8 +112,11 @@ class Heat:
 
 
 def clock() -> float:
-    """Seconds that also pass while the Mac sleeps, which Python's own `monotonic` doesn't count on macOS."""
-    return time.clock_gettime(time.CLOCK_MONOTONIC)
+    """Seconds that also pass while the Mac sleeps, which Python's own `monotonic` doesn't count on macOS.
+
+    `CLOCK_MONOTONIC` counts them too, but macOS sets it right as it goes: after two days it was five seconds behind.
+    """
+    return time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
 
 
 type _Library = Any
