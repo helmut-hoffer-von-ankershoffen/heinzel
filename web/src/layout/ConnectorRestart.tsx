@@ -32,7 +32,8 @@ export function ConnectorRestart({
 function Restart({ title }: Readonly<{ title: string }>) {
   const client = useQueryClient();
   return (
-    <div className="mt-3 space-y-2 border-t border-border pt-3">
+    <div className="mt-3 space-y-2">
+      <hr className="mb-3 border-border" />
       <p role="status">{t("connectors.restart")}</p>
       <RestartAndApply changes={[title]} direct bare onApplied={() => client.invalidateQueries()} />
     </div>

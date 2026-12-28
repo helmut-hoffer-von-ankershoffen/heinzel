@@ -111,7 +111,8 @@ export function ConnectorAccounts({ name, title }: Readonly<{ name: string; titl
   };
   const isNew = open?.what === "signIn" && !names.includes(open.account);
   return (
-    <section className="mt-4 space-y-2 border-t border-border pt-3">
+    <section className="mt-4 space-y-2">
+      <hr className="mb-3 border-border" />
       <h4 className="font-medium">{t("connectors.accounts")}</h4>
       {accounts.length > 1 && <p className="text-muted-foreground">{t("connectors.accountsHint")}</p>}
       <ul className="space-y-2">

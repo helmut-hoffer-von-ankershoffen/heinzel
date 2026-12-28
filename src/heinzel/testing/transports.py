@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from heinzel.heads.mcp import TokenStore
     from heinzel.heads.web import Devices
+    from heinzel.heads.web._browser_bridge import BridgeSlots
     from heinzel.heads.web._sign_ins import SignIns
     from heinzel.kernel._head_view import HeadKernel
     from heinzel.kernel.ai._agents import ChatToolSet
@@ -55,7 +56,7 @@ class RestHarness:
 class WebHarness(RestHarness):
     """Use the real web factory with stores rooted in the supplied kernel settings."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the web factory's own parts, each by name
         self,
         kernel: HeadKernel,
         *,
@@ -63,8 +64,12 @@ class WebHarness(RestHarness):
         static: Path | None = None,
         port: int | None = None,
         sign_ins: Callable[[Devices], SignIns] | None = None,
+        bridge_token: BridgeSlots | None = None,
     ) -> None:
-        """Build with explicitly supplied isolated stores without global patches; `sign_ins` makes one-time links."""
+        """Build with explicitly supplied isolated stores without global patches; `sign_ins` makes one-time links.
+
+        `bridge_token`: what an app's browser must present; without it every such socket is refused.
+        """
         from heinzel.heads import web  # noqa: PLC0415 - selected transport only
         from heinzel.modules.system.client import Devices, McpTokens  # noqa: PLC0415 - web storage
 
@@ -81,6 +86,7 @@ class WebHarness(RestHarness):
             devices=self.devices,
             mcp_tokens=self.mcp_tokens,
             sign_ins=self.sign_ins,
+            bridge_token=bridge_token,
         )
 
     def client(self) -> TestClient:
