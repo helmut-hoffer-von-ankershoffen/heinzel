@@ -210,7 +210,15 @@ export function StepsTaken({
 }
 
 /** Closed until it is asked for; what it holds is read only then. */
-export function Fold({ summary, className, children }: { summary: ReactNode; className?: string; children: ReactNode }) {
+export function Fold({
+  summary,
+  className,
+  children,
+}: {
+  summary: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <details className="min-w-0" onToggle={(event) => setOpen(event.currentTarget.open)}>
