@@ -122,3 +122,28 @@ export function DataQuestions({
     </section>
   );
 }
+
+/**
+ * What this answer asked and the person left by writing something else (ADR 0193, point 4): it stays where it was asked,
+ * says so, and takes no press.
+ */
+export function TurnClosedQuestions({
+  sessionId,
+  turnId,
+  newest,
+  name,
+}: {
+  sessionId: string;
+  turnId: string;
+  newest: string;
+  name: string;
+}) {
+  const { data } = useDataRights(sessionId, newest);
+  return (data?.closed ?? [])
+    .filter(({ turn_id }) => turn_id === turnId)
+    .map(({ id, kind }) => (
+      <p key={id} className={cn(CARD, "text-muted-foreground")}>
+        {t("data.closed", { name, kind: t(`data.kind.${kind}`) })}
+      </p>
+    ));
+}

@@ -8,7 +8,7 @@ import { Providers, queryClient } from "@/app/providers";
 import { dataRights } from "@/test/dataRights";
 import { posted, sessionId } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
-import { DataQuestions } from "./DataQuestions";
+import { DataQuestions, TurnClosedQuestions } from "./DataQuestions";
 
 const items = { id: `data-${"a".repeat(32)}`, kind: "work-items" as const };
 const mail = { id: `data-${"b".repeat(32)}`, kind: "mail" as const };
@@ -131,5 +131,24 @@ describe("the question", () => {
     show({ session_id: "hz-ZZZZZZZZZZZZZZZZZZZZZZZZZZ", questions: [items] });
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load what your Heinzel asks you.");
     expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
+  });
+});
+
+describe("a question left by writing something else", () => {
+  it("stays where it was asked, says so in one line and takes no press", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    mockApi(dataRights(sessionId, { closed: [{ ...items, turn_id: "turn-1" }] }));
+    const { container } = render(
+      <Providers client={queryClient()}>
+        <TurnClosedQuestions sessionId={sessionId} turnId="turn-1" newest="1" name="Pip" />
+        <TurnClosedQuestions sessionId={sessionId} turnId="turn-2" newest="1" name="Pip" />
+      </Providers>,
+    );
+    expect(await screen.findByText(/^Pip asked to read your work items\./)).toHaveTextContent(
+      "Closed because you wrote something else: nothing was done or shared. Ask again to get the question back.",
+    );
+    expect(screen.getAllByText(/Closed because/)).toHaveLength(1);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    await expectAccessible(container);
   });
 });

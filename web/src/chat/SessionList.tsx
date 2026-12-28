@@ -12,6 +12,7 @@ import { SignText } from "@/chat/at/SignText";
 import { signsOf } from "@/chat/at/signs";
 import { CardsBelow } from "@/chat/CardsBelow";
 import { ChatSearch } from "@/chat/ChatSearch";
+import { TurnClosedQuestions } from "@/chat/DataQuestions";
 import type { DurableChat } from "@/chat/DurableSession";
 import { EmptyChat } from "@/chat/EmptyChat";
 import { GrowingAnswer } from "@/chat/growingAnswer";
@@ -469,6 +470,14 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 )}
                 {message.role === "assistant" && message.turn_id && (
                   <TurnSearched sessionId={sessionId} turnId={message.turn_id} newest={newestKey} />
+                )}
+                {message.role === "assistant" && message.turn_id && (
+                  <TurnClosedQuestions
+                    sessionId={sessionId}
+                    turnId={message.turn_id}
+                    newest={newestKey}
+                    name={heinzelName}
+                  />
                 )}
                 {message.changed && message.turn_id && (
                   <MadeInTurn sessionId={sessionId} turnId={message.turn_id} newest={message.id === lastMessage?.id} />

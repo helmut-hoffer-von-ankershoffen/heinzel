@@ -14384,6 +14384,28 @@ export interface components {
             request_id: string | null;
         };
         /**
+         * DataClosed
+         * @description A question of this Heinzel that was never answered and can't be any more: you wrote something else.
+         */
+        DataClosed: {
+            /**
+             * Id
+             * @description The question.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description The kind of data it asked to read.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Turn Id
+             * @description The answer it asked in.
+             */
+            turn_id: string;
+        };
+        /**
          * DataHour
          * @description A kind of your data this Heinzel may read in this chat for a while.
          */
@@ -14469,6 +14491,11 @@ export interface components {
              * @description What it may always read, until you take it back.
              */
             allowed: components["schemas"]["DataRight"][];
+            /**
+             * Closed
+             * @description What it asked and you left by writing something else.
+             */
+            closed: components["schemas"]["DataClosed"][];
             /**
              * Hours
              * @description What it may read in this chat for an hour, until you take it back.
@@ -35707,6 +35734,7 @@ export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
 export type SchemaCrossHistoryRequest = components['schemas']['CrossHistoryRequest'];
 export type SchemaDaemonStatus = components['schemas']['DaemonStatus'];
 export type SchemaDataAnswered = components['schemas']['DataAnswered'];
+export type SchemaDataClosed = components['schemas']['DataClosed'];
 export type SchemaDataHour = components['schemas']['DataHour'];
 export type SchemaDataMissed = components['schemas']['DataMissed'];
 export type SchemaDataQuestion = components['schemas']['DataQuestion'];
