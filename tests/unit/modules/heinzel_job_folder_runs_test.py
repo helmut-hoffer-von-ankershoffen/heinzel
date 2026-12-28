@@ -40,7 +40,7 @@ from heinzel.modules.heinzel._job_records import PAUSED
 from heinzel.modules.heinzel._own_runs import OwnRuns
 from heinzel.modules.heinzel._turn_stop import ask_to_stop
 from heinzel.services.core._settings import Settings
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.unit.modules.heinzel_job_runs_test import ALL, House
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 
@@ -431,9 +431,9 @@ def test_a_rehearsal_can_not_push(garden):
     """The fence says so and not the AI: a push to a folder beside it, and one to a server, both end there."""
     beside = garden.person / "beside.git"
     for line in (["init", "-q", "--bare", str(beside)], ["init", "-q", "-b", "main", str(garden.folder)]):
-        subprocess.run(["git", *line], check=True, stdin=subprocess.DEVNULL, timeout=scaled(20))
+        subprocess.run(["git", *line], check=True, stdin=subprocess.DEVNULL, timeout=process_hang())
     subprocess.run(
-        ["git", "-C", str(garden.folder), "remote", "add", "origin", str(beside)], check=True, timeout=scaled(20)
+        ["git", "-C", str(garden.folder), "remote", "add", "origin", str(beside)], check=True, timeout=process_hang()
     )
     garden.garden(rehearsal=True)
     who = "-c user.name=a -c user.email=a@example.com"

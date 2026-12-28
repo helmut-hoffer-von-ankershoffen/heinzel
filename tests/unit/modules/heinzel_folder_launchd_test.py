@@ -15,7 +15,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.unit.modules.heinzel_folder_space_test import Work
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 
@@ -42,7 +42,7 @@ def is_virtual() -> bool:
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     return said.stdout.strip() == "1"
 
