@@ -91,8 +91,14 @@ class Topics:
     # change here writes is read again (`_changed`).
 
     @cached_property
+    def _notes(self) -> "tuple[dict[str, int], list[Profile]]":
+        """How many notes have each tag, and every page: asked together, so the folder is gone through once."""
+        with self._book.looking() as look:
+            return look.tag_counts(), self._pages.all(look, kept=True)
+
+    @property
     def _every_page(self) -> "list[Profile]":
-        return self._pages.all()
+        return self._notes[1]
 
     @cached_property
     def _names_since(self) -> dict[str, str]:
@@ -144,16 +150,15 @@ class Topics:
         return {page.session: frozenset(_words(page.facts, AT_ONCE)) for page in self._living()}
 
     def _changed(self) -> None:
-        for name in ("_every_page", "_page_names", "_everybody", "_by_topic", "_awake"):
+        for name in ("_notes", "_page_names", "_everybody", "_by_topic", "_awake"):
             self.__dict__.pop(name, None)
 
     # One vocabulary ---------------------------------------------------------------------------------------------------
 
-    @cached_property
+    @property
     def _noted(self) -> dict[str, int]:
         """How many notes have each tag."""
-        with self._book.looking() as look:
-            return look.tag_counts()
+        return self._notes[0]
 
     def named(self, wanted: str) -> str:
         """The topic somebody means: a near word is one that is there, and a tag that was made another is that one.

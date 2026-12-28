@@ -21,6 +21,7 @@ from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_tools import ANSWER_FIRST, _speaks_of
 from heinzel.modules.heinzel._message_wrote import wrote
 from heinzel.modules.heinzel._note_book import NoteBook
+from heinzel.modules.heinzel._note_folder import NoteFolder
 from heinzel.modules.heinzel._note_kit import NoteKit, Turn
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_profile import Profiles
@@ -600,3 +601,17 @@ def test_what_one_wrote_in_a_time_with_marks_and_without_private_words(choir):
     assert told(began, ended, hears_all=True)[0].words is None  # its AI is another company's
     assert told(began - timedelta(days=1), rows[-1].at) == []
     assert len(told(rows[-1].at, ended)) == len(rows)
+
+
+def test_an_untouched_page_is_not_read_again_however_often_a_topic_is_asked_for(choir, monkeypatch):
+    with choir.user.local("cli"):
+        Topics(choir.kernel).all()
+        opened, read = list[str](), NoteFolder.read
+        monkeypatch.setattr(NoteFolder, "read", lambda self, path: opened.append(path) or read(self, path))
+        for _ in range(3):
+            assert [who.name for who, _ in Topics(choir.kernel).followers(["choir"])] == ["Lumi", "Nele"]
+        assert not opened, "counted in files, for that is what grows with the Heinzels"
+        page = Profiles(choir.kernel).of(choir.ids["Nele"])
+        file = NoteBook(choir.kernel).folder.root / page.file
+        file.write_text(file.read_text(encoding="utf-8").replace("choir", "garden"), encoding="utf-8")
+        assert [who.name for who, _ in Topics(choir.kernel).followers(["garden"])] == ["Nele"], "a change is read"

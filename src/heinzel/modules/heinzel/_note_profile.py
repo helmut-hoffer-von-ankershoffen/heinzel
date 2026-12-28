@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from heinzel import Kernel
     from heinzel.modules.heinzel._note_book import Open
     from heinzel.modules.heinzel._note_head import Head
+    from heinzel.modules.heinzel._note_index import Look
 
 HERE_FOR: Final = "What I am here for"
 TO_DO: Final = "To do"
@@ -108,10 +109,17 @@ class Profiles:
         page = self.book.page_of(session)
         return self._seen(page) if page is not None else None
 
-    def all(self) -> list[Profile]:
-        """Every Heinzel with a page, those of other workspaces last; what those say of themselves is their word."""
-        with self.book.looking() as look:
-            pages = look.pages()
+    def all(self, look: "Look | None" = None, *, kept: bool = False) -> list[Profile]:
+        """Every Heinzel with a page, those of other workspaces last; what those say of themselves is their word.
+
+        `kept`: a page whose file was not touched since it was last read is not read again.
+        """
+        if look is None:
+            with self.book.looking() as looking:
+                return self.all(looking, kept=kept)
+        pages = look.pages()
+        if not kept:
+            return [self._seen(self.book.opened(page)) for page in pages]
         root = self.book.folder.root
         before, now = _PAGES_READ.get(root, {}), dict[str, "tuple[_Stamp, Open]"]()
         found = list[Profile]()
