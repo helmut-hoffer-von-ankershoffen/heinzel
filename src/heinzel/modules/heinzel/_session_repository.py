@@ -26,7 +26,7 @@ from heinzel import (
     SessionWriter,
 )
 from heinzel.kernel import Authentication
-from heinzel.modules.heinzel._news_parts import QUIET_STORES, tell_record
+from heinzel.modules.heinzel._news_parts import QUIET_STORES, tell_gone, tell_record
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
 
 _SESSION = TypeAdapter(SessionId)
@@ -214,6 +214,7 @@ class PersonalSessionRepository:
         data: dict[str, JsonValue] = {"session_id": session_id}
         with catalog.writer("creations", wait=True) as writer:
             writer.append(_DELETING, key=f"delete:{session_id}", data=data)
+        tell_gone(self.current.directory.parent, session_id)
 
     def remove_session_store(self, namespace: str, session_id: str) -> None:
         """Remove one per-Heinzel folder of a session marked for deletion; an absent folder is already done.
@@ -239,6 +240,7 @@ class PersonalSessionRepository:
         catalog = self._store("catalog")
         with catalog.writer("creations", wait=True) as writer:
             writer.append(_DELETED, key=f"deleted:{session_id}", data={"session_id": session_id})
+        tell_gone(self.current.directory.parent, session_id)
 
     def reserve(self, request_id: str, payload_hash: str) -> str:
         """Reserve a stable identity before initialization; replay repairs an interrupted creation.

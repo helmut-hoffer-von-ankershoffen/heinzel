@@ -10,7 +10,7 @@ import { sessionOptions } from "@/chat/sessionQuery";
 import { BLUE, changingHeinzel, RED } from "@/test/changingHeinzel";
 import { sessionId } from "@/test/heinzelPage";
 import { mockApi } from "@/test/render";
-import { followAnswers, type HeinzelNews, newsNumber, pressed, standsOpen, takeNews, useNow } from "./news";
+import { followAnswers, type HeinzelNews, leaves, newsNumber, pressed, standsOpen, takeNews, useNow } from "./news";
 import { EVERY_KIND, kindsAbout } from "./newsParts";
 
 type Hz = ReturnType<typeof changingHeinzel>;
@@ -279,6 +279,68 @@ describe("how a Heinzel stands now", () => {
     act(() => takeNews(client, news(hz, 1000), 1000));
     act(() => takeNews(client, old, 1000));
     await shows(["Fritz blue awake", "Fritz blue"]);
+  });
+});
+
+describe("a Heinzel deleted for good", () => {
+  const goneNow: HeinzelNews = { number: 1001, all: false, heinzels: [], gone: [sessionId], shared: [] };
+  /** Its page and the list, in an hz that no longer knows it. */
+  async function deleted(before: (client: QueryClient) => void = () => {}) {
+    const hz = changingHeinzel();
+    let there = true;
+    const list = hz.answers["/api/heinzel/sessions"];
+    const one = hz.answers["/api/heinzel/session"];
+    const answers = {
+      ...hz.answers,
+      "/api/heinzel/sessions": list,
+      "/api/heinzel/session": (request: Request) =>
+        there
+          ? typeof one === "function"
+            ? one(request)
+            : one
+          : new Response(JSON.stringify({ error: "No such personal Heinzel" }), { status: 404 }),
+    };
+    mockApi(answers as Parameters<typeof mockApi>[0], hz.number);
+    const client = queryClient();
+    const row = hz.row();
+    watched(client, keys.heinzel.sessions, () => ({ sessions: [row, { ...row, session_id: OTHER }] }));
+    const notes = watched(client, keys.heinzel.notes.all);
+    render(
+      <QueryClientProvider client={client}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(says("page")).toBe("Helmi red"));
+    await act(() => soon());
+    before(client);
+    there = false;
+    act(() => takeNews(client, goneNow, 1000));
+    await act(() => soon());
+    const listed = () =>
+      client
+        .getQueryData<{ sessions: { session_id: string }[] }>(keys.heinzel.sessions)
+        ?.sessions.map((r) => r.session_id);
+    return { client, notes, listed };
+  }
+
+  it("leaves every list and its page at once, and no answer from before brings it back", async () => {
+    const { client, notes, listed } = await deleted();
+    expect(listed()).toEqual([OTHER]);
+    expect(says("page")).toBe("undefined undefined");
+    expect(notes.reads).toBe(2); // its name stands among the notes
+    await act(() => client.refetchQueries({ queryKey: keys.heinzel.sessions })); // still answered with both
+    expect(listed()).toEqual([OTHER]);
+  });
+
+  it("stays on the page that asks about it until the person has read what came of it", async () => {
+    let end = () => {};
+    const { listed } = await deleted((client) => {
+      end = leaves(client, sessionId);
+    });
+    expect(listed()).toEqual([OTHER]);
+    expect(says("page")).toBe("Helmi red");
+    act(() => end());
+    await waitFor(() => expect(says("page")).toBe("undefined undefined"));
   });
 });
 

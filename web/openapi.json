@@ -17746,6 +17746,14 @@
             "title": "All",
             "type": "boolean"
           },
+          "gone": {
+            "description": "The Heinzels that were deleted for good, by their ids.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gone",
+            "type": "array"
+          },
           "heinzels": {
             "description": "The Heinzels that changed, the one that changed last at the end.",
             "items": {

@@ -177,6 +177,7 @@ PRESSES: dict[str, tuple[set[str], Press]] = {
     "set-level": ({"level"}, lambda h: h.once("set-level", expected_revision=h.revision, level="high")),
     "retire": ({"self", "jobs"}, lambda h: h.once("retire")),
     "restore": ({"self", "jobs"}, lambda h: (h.once("retire"), h.once("restore"))),
+    "delete-for-good": ({"self", "crew"}, lambda h: h.of("delete-for-good", cannot_be_undone=True)),
     "set-role": ({"self", "jobs", "changes"}, lambda h: h.of("set-role", role="Looks after the garden.")),
     "undo-change": ({"self", "changes"}, lambda h: h.of("undo-change", change_id=_changed(h))),
     "calendar-heinzel-choose": ({"calendar"}, lambda h: h("calendar-heinzel-choose", session_id=h.pip)),
@@ -344,6 +345,8 @@ _LIST: Final = "the list of workspaces is hz's own; its page asks for it again b
 _PROGRAM: Final = "what runs stands in the program's own file, and its card asks for it again by itself"
 _KEY: Final = "a setting of hz, for all Heinzels, on its own page"
 _TERMINAL: Final = "the drafts of the terminal, from before there were Heinzels one can talk to"
+_AWAY: Final = "it sends a branch to where the code lives; nothing about the Heinzel is another one"
+_DAMAGED: Final = "a damaged chat that no window shows; the question itself takes it off its list"
 _DEVICE: Final = "a card on a device is asked for by the device"
 CHANGES_NO_HEINZEL: dict[str, str] = {
     "space-restore": "it brings back a file, and tells `notes`, for it may be one: `heinzel_command_off_test.py`",
@@ -355,6 +358,8 @@ CHANGES_NO_HEINZEL: dict[str, str] = {
     **dict.fromkeys(("run-command", "command-stop"), _PROGRAM),
     **dict.fromkeys(("set-web-search-key", "remove-web-search-key"), _KEY),
     **dict.fromkeys(("new", "sent", "wake", "prune"), _TERMINAL),
+    "code-send": _AWAY,
+    "delete-unclear-chat": _DAMAGED,
     **dict.fromkeys(("put-on-devices", "stop-device-readings"), _DEVICE),
 }
 """Each of the others with the reason why no window has to hear of it."""
@@ -459,6 +464,14 @@ def test_the_open_questions_of_the_news_are_those_of_its_page(hands):
     hands.of("answer-ask", ask_id=asked.ask_id, digest=asked.digest, yes=False)
     [row] = [one for one in hands("news", since=0).heinzels if one.now.session_id == hands.pip]
     assert row.asks == [ask.ask_id for ask in hands.of("jobs").asks] == []
+
+
+def test_a_heinzel_deleted_for_good_is_told_as_gone_and_never_again_as_one_that_stands(hands):
+    """Without that word every other window would list it until its next look, and offer a chat that is gone."""
+    before = news.number(hands.root)
+    hands.of("delete-for-good", cannot_be_undone=True)
+    now = hands("news", since=before)
+    assert (now.gone, now.heinzels, now.all) == ([hands.pip], [], False)
 
 
 def test_a_new_look_reads_no_page_anew_and_a_new_word_on_it_does(hands):

@@ -19026,6 +19026,11 @@ export interface components {
              */
             all: boolean;
             /**
+             * Gone
+             * @description The Heinzels that were deleted for good, by their ids.
+             */
+            gone?: string[];
+            /**
              * Heinzels
              * @description The Heinzels that changed, the one that changed last at the end.
              */

@@ -2,13 +2,14 @@
 // and the gentler way. The chat's own menu and the Heinzel's page open the same one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Trash2 } from "lucide-react";
-import { type RefObject, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { keys } from "@/api/keys";
 import { result } from "@/chat/sessionQuery";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { dayHeading } from "@/lib/dayTime";
+import { leaves } from "./news";
 import { ConfirmDialog } from "./page/ConfirmDialog";
 
 /** Drop what this browser keeps of a chat that is gone: every key that names it, and every one that points to it. */
@@ -129,6 +130,9 @@ export function DeleteForGood({
     gcTime: 0,
     retry: false,
   });
+  /** Its page behind this question stays while it is asked, and goes with it. */
+  const ends = useRef<(() => void) | null>(null);
+  useEffect(() => () => ends.current?.(), []);
   const leave = () => {
     void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     onGone();
@@ -143,6 +147,7 @@ export function DeleteForGood({
         leave();
         return;
       }
+      ends.current ??= leaves(client, sessionId);
       const deleted = await result(
         api.POST("/heinzel/delete-for-good", { body: { session_id: sessionId, cannot_be_undone: true } }),
       );

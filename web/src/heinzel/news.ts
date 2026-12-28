@@ -45,6 +45,11 @@ const told = new Map<string | null, Map<string, number>>();
 let floor = 0;
 let heardUpTo = 0;
 
+/** Deleted for good: no list shows these again, whatever an answer from before says. */
+const gone = new Set<string>();
+/** Being deleted in this window: its page and its chat stay until the person has read what came of it. */
+const leaving = new Set<string>();
+
 const listeners = new Set<() => void>();
 let version = 0;
 const changed = () => {
@@ -78,7 +83,7 @@ export function hasCome(there: () => boolean, ms: number): Promise<boolean> {
 
 /** Somebody else is signed in here, or the page begins anew: nothing of before is known. */
 export function forgetNews(): void {
-  for (const each of [known, newest, presses, told, met]) each.clear();
+  for (const each of [known, newest, presses, told, met, gone, leaving]) each.clear();
   [floor, heardUpTo] = [0, 0];
   forgetNumbers();
   changed();
@@ -124,8 +129,10 @@ function laidRow(row: Row, number: number | undefined, again = false): Row {
 }
 
 function laidList(list: List, number: number | undefined, again = false): List {
-  const rows = list.sessions?.map((row) => laidRow(row, number, again));
-  return rows?.some((row, at) => row !== list.sessions?.[at]) ? { ...list, sessions: rows } : list;
+  const rows = list.sessions?.filter((row) => !gone.has(row.session_id)).map((row) => laidRow(row, number, again));
+  return rows?.length !== list.sessions?.length || rows?.some((row, at) => row !== list.sessions?.[at])
+    ? { ...list, sessions: rows }
+    : list;
 }
 
 /** Its messages and its place in the record stay those of the answer: only a real one says how new they are. */
@@ -184,7 +191,7 @@ function layOver(client: QueryClient, id: string): void {
   const cache = client.getQueryCache();
   put(cache.find<List>({ queryKey: keys.heinzel.sessions, exact: true }), (list) => {
     const row = known.get(id)?.row;
-    const isNew = row && list.sessions && !list.sessions.some((one) => one.session_id === id);
+    const isNew = row && !gone.has(id) && list.sessions && !list.sessions.some((one) => one.session_id === id);
     const all = isNew ? { ...list, sessions: inOrder([...(list.sessions ?? []), row]) } : list;
     const next = laidList(all, undefined, true);
     return next === list ? list : { ...next, sessions: inOrder(next.sessions ?? []) };
@@ -361,6 +368,32 @@ function layLevel(client: QueryClient, one: HeinzelNow): boolean {
   return true;
 }
 
+/** Its own answers go; a page or a chat that still shows it asks hz once more, and hears that nobody is there. */
+function forgetOne(client: QueryClient, id: string): void {
+  const its = { predicate: ({ queryKey }: Query) => queryKey[0] === "heinzel" && queryKey[2] === id };
+  client.removeQueries({ ...its, type: "inactive" });
+  void client.resetQueries({ queryKey: keys.heinzel.session(id), exact: true });
+}
+
+/** This window deletes it, and says what came of it before it leaves: call the result then. */
+export function leaves(client: QueryClient, id: string): () => void {
+  leaving.add(id);
+  return () => {
+    leaving.delete(id);
+    if (gone.has(id)) forgetOne(client, id);
+  };
+}
+
+/** It was deleted for good, here or elsewhere. */
+function isGone(client: QueryClient, id: string, number: number): void {
+  gone.add(id);
+  for (const each of [known, newest, presses]) each.delete(id);
+  layOver(client, id);
+  tellPart(id, "names", number); // what is said about it among the others
+  tellPart(id, "crew", number);
+  if (!leaving.has(id)) forgetOne(client, id);
+}
+
 /**
  * Everything that was told, from the stream, another window or the answer of a press: into every place at once. `since`:
  * the number it was asked with; 0 says what it is now, and nothing of what came before.
@@ -398,6 +431,7 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
       void client.invalidateQueries({ queryKey: keys.ui.widgets });
     }
   }
+  for (const id of news.gone ?? []) isGone(client, id, news.number);
   for (const part of news.shared ?? []) tellPart("", part, news.number);
   heardUpTo = Math.max(heardUpTo, news.number);
   readOld(client);

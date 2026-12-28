@@ -67,8 +67,17 @@ def news_since(kernel: "Kernel", crud: "SessionCrud", number: int, only: Collect
     return HeinzelNews(
         number=0 if only is not None else max([newest, *(word.number for word in words or ())]),
         heinzels=_as_they_stand(kernel, crud, list(of.values())),
+        gone=[session for session in of if _is_gone(crud, session)],
         shared=list(shared.parts) if shared is not None and only is None else [],
     )
+
+
+def _is_gone(crud: "SessionCrud", session: str) -> bool:
+    """Whether this one was deleted for good, or is being deleted; not one that nobody here ever made."""
+    try:
+        return crud.repository.deletion_state(session) != "live"
+    except _UNREAD:
+        return False
 
 
 def _as_they_stand(kernel: "Kernel", crud: "SessionCrud", words: "list[told.Word]") -> list[HeinzelNow]:
@@ -78,7 +87,7 @@ def _as_they_stand(kernel: "Kernel", crud: "SessionCrud", words: "list[told.Word
     rows = dict[str, tuple[SessionSummary, int]]()
     for word in words:
         if (head := heads.get(word.session)) is None:
-            continue  # somebody else's, or one that is only being made
+            continue  # somebody else's, deleted, or one that is only being made
         try:
             rows[word.session] = summary_of(crud, head, now), crud.intelligence(word.session)[1]
         except _UNREAD as exc:  # one that is damaged says so in the list; the others are told all the same

@@ -38,6 +38,8 @@ _PROPOSED: Final = ("self", "chat")
 KINDS: Final[Mapping[str, tuple[str, ...]]] = {
     # Who it is -------------------------------------------------------------------------------------------------------
     "creation.reserved": QUIET,  # `session.created` says it once there is something to read
+    "creation.deleting": QUIET,  # the catalog's journal names no Heinzel, so `tell_gone` says which one
+    "creation.deleted": QUIET,
     "session.created": ("self",),
     "profile.updated": ("self", "changes", "level"),
     "profile.proposed": _PROPOSED,
@@ -133,6 +135,7 @@ KINDS: Final[Mapping[str, tuple[str, ...]]] = {
     "artifact.value": ("made",),
     # With the others -------------------------------------------------------------------------------------------------
     "crew.did": ("changes",),
+    "crew.tagged": ("changes",),  # its page tells the tags
     "crew.undo-offered": ("changes",),
     "crew.undo-asked": QUIET,
     "message.written": ("crew", "topics"),
@@ -242,6 +245,11 @@ def tell_record(root: Path, session: str, kind: str) -> None:
         tell(root, session if session.startswith("hz-") else "", *parts)
 
 
+def tell_gone(root: Path, session: str) -> None:
+    """Say that a Heinzel is deleted for good: once when it begins, once when nothing of it is left to read."""
+    tell(root, session, "self", "crew")
+
+
 def tell_pages(root: Path, sessions: Iterable[str]) -> None:
     """Say that notes changed, the pages of these Heinzels among them; with none it is about the notes alone."""
     for session in sessions:
@@ -265,4 +273,14 @@ def tell_shelf(root: Path, before: tuple[object, ...], db: "sqlite3.Connection")
         tell(root, "", "skills")
 
 
-__all__ = ["KINDS", "PARTS", "QUIET_STORES", "parts_of", "shelf_sign", "tell_pages", "tell_record", "tell_shelf"]
+__all__ = [
+    "KINDS",
+    "PARTS",
+    "QUIET_STORES",
+    "parts_of",
+    "shelf_sign",
+    "tell_gone",
+    "tell_pages",
+    "tell_record",
+    "tell_shelf",
+]

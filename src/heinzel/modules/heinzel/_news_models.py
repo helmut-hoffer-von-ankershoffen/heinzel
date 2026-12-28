@@ -41,6 +41,9 @@ class HeinzelNews(BaseModel):
     heinzels: list[HeinzelNow] = Field(
         default_factory=list[HeinzelNow], description="The Heinzels that changed, the one that changed last at the end."
     )
+    gone: list[str] = Field(
+        default_factory=list[str], description="The Heinzels that were deleted for good, by their ids."
+    )
     shared: list[str] = Field(
         default_factory=list[str], description="What changed that belongs to no one Heinzel, such as the notes."
     )
