@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { EMPTY_JOB } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
+import { chosenWords } from "@/heinzel/jobs/JobAsk";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
 import { useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
@@ -151,6 +152,7 @@ function Row({
   const [picked, setPicked] = useState(false);
   const clock = useRef<HTMLButtonElement>(null);
   const { days, next, last, wrong } = glance(view, jobs, name, waits);
+  const runsOn = chosenWords(job.runs_on);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
   const failure = attempt.error ?? change.error;
   const time = oneTime(job.when);
@@ -216,6 +218,7 @@ function Row({
                 ? days
                 : (off || held ? [next, days] : [days, next]).filter(Boolean).join(" · ")}
           </p>
+          {runsOn && !open && <p>{t("page.self.runsOn", { model: runsOn })}</p>}
           {last && !open && <p className={cn("line-clamp-3 [overflow-wrap:anywhere]", wrong && "text-warn")}>{last}</p>}
         </div>
       </div>
@@ -329,7 +332,7 @@ function Editor({ sessionId, name, view }: { sessionId: string; name: string; vi
   const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view);
   return (
     <div className="flex flex-col gap-1">
-      <JobWords job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
+      <JobWords sessionId={sessionId} job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
       <p role="status" className="min-h-5">
         {!missing && state === "saving" && t("jobs.save.saving")}
         {!missing && state === "saved" && <Saved />}
@@ -387,6 +390,7 @@ function NewRow({
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 text-sm"
     >
       <JobWords
+        sessionId={sessionId}
         job={job}
         name={name}
         missing={missing}

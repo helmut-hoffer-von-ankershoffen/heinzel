@@ -29,6 +29,7 @@ const blog = {
   tell: "needs-you",
   today: false,
   thinking: null,
+  runs_on: null,
   skill: "",
 };
 const talks = {
@@ -39,6 +40,7 @@ const talks = {
   tell: "every-time",
   today: false,
   thinking: null,
+  runs_on: null,
 };
 const meals = {
   job_id: "job-meals",
@@ -48,6 +50,7 @@ const meals = {
   tell: "every-time",
   today: false,
   thinking: null,
+  runs_on: null,
 };
 const asked = (letter, rest = {}) => ({
   ask_id: `ask-${letter}`,
@@ -72,6 +75,47 @@ const asked = (letter, rest = {}) => ({
   problem: null,
   ...rest,
 });
+const runsOn = (model, title, effort = null) => ({
+  model,
+  title,
+  effort,
+  effort_title: effort && effort[0].toUpperCase() + effort.slice(1),
+});
+const offered = (model, title, line) => ({
+  model,
+  title,
+  line,
+  efforts: ["low", "medium", "high"].map((effort) => ({ effort, title: runsOn(model, title, effort).effort_title })),
+  usual_effort: "medium",
+  usable: true,
+  why_not: "",
+});
+/** What a job runs on: Opus is the dear one here. */
+function jobModel(query) {
+  const dear = query.get("thinking") === "thorough" || query.get("model") === "opus";
+  const now = runsOn("haiku", "Haiku 5.5");
+  return {
+    models: [
+      offered("opus", "Opus 5.6", "For hard work that needs care."),
+      offered("sonnet", "Sonnet 5.6", "For everyday work: a good answer in good time."),
+      offered("haiku", "Haiku 5.5", "Fast, and costs the least. Good for short questions and reminders."),
+    ],
+    simple: [
+      { thinking: null, runs_on: now },
+      { thinking: "quick", runs_on: runsOn("haiku", "Haiku 5.5", "low") },
+      { thinking: "normal", runs_on: runsOn("sonnet", "Sonnet 5.6", "medium") },
+      { thinking: "thorough", runs_on: runsOn("opus", "Opus 5.6", "high") },
+    ],
+    now,
+    would: dear ? runsOn("opus", "Opus 5.6", "high") : now,
+    costs_more: dear,
+    warning: dear ? DEAR : "",
+    instead: "",
+    problem: null,
+  };
+}
+const DEAR =
+  "This job will cost clearly more than now. Opus 5.6 costs about 5 times as much as Haiku 5.5 for the same work.";
 /** What a press for a finger is looked at in, when a state is looked at as a whole. */
 const PARTS = /^(What Pip does by itself|What it may look at|Changes|Waiting for|Pip asks)/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
@@ -269,14 +313,29 @@ function workspace({
       now.role = said;
       return state();
     },
-    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, first, last, saw, ...job }) => {
+    "/api/heinzel/save-job": ({
+      session_id,
+      at = [],
+      days = [],
+      every_minutes = null,
+      first,
+      last,
+      saw,
+      model,
+      effort,
+      ...job
+    }) => {
       assert.equal(
         saw,
         now.jobs.find((one) => one.job.job_id === job.job_id)?.saved ?? 0,
         "it says what it writes over",
       );
+      const was = now.jobs.find((one) => one.job.job_id === job.job_id)?.job.runs_on ?? null;
       const kept = {
         ...job,
+        // Without a word of it, what somebody chose stays.
+        runs_on:
+          model === undefined ? was : model || effort ? { model, effort, access: null, title: "Opus 5.6" } : null,
         job_id: job.job_id || `job-${now.jobs.length + 1}`,
         title: job.title.trim() || job.task.slice(0, 60),
         when: { times: at, days, every_minutes, first: first || null, last: last || null },
@@ -402,6 +461,7 @@ function workspace({
       return state();
     },
     "/api/heinzel/job-runs": () => now.runs,
+    "/api/heinzel/job-model": (_, query) => jobModel(query),
     "/api/heinzel/job-run": (_, query) => now.runs.find((one) => one.run_id === query.get("run_id")),
   };
   /** The run that was tried is over: the next read finds its report. */
@@ -591,7 +651,7 @@ async function day(options) {
   const task = form.getByRole("textbox", { name: "What should Pip do?" });
   await task.fill("Look at my calendar. Tell me what today brings, and remind me of one thing I would forget.");
   await form.getByRole("combobox", { name: "When" }).selectOption("weekdays");
-  await press(form.getByText("Short name, and how hard it thinks"));
+  await press(form.getByText("Short name, and what it runs on"));
   await form.getByRole("textbox", { name: "Short name" }).fill("Prepare my day");
   await sound("new", form);
   await press(form.getByRole("button", { name: "Switch it on" }));
@@ -619,6 +679,29 @@ async function day(options) {
   await saved(page, hz, { today: true });
   assert.deepEqual(hz.now.saved.at(-1).when.times, ["06:30"]);
   await sound("job");
+
+  // What it runs on: the dear choice is said first, and nothing is saved before the press.
+  const before = hz.now.saved.length;
+  await press(card.getByText("Short name, and what it runs on"));
+  const model = card.getByRole("combobox", { name: "What it runs on" });
+  await model.getByRole("option", { name: "Thorough: Opus 5.6 · High" }).waitFor({ state: "attached" });
+  await model.selectOption("thorough");
+  await card.getByText(DEAR).waitFor();
+  await sound("model-dear");
+  await press(card.getByRole("button", { name: "Leave it as it is" }));
+  await card.getByText(DEAR).waitFor({ state: "detached" });
+  assert.equal(hz.now.saved.length, before, "a look at a choice saves nothing");
+  await model.selectOption("named");
+  await press(card.getByRole("radio", { name: /Opus 5\.6/ }));
+  await sound("model-named");
+  // The warning goes with the press, the save comes a moment later.
+  const kept = page.waitForResponse((answer) => answer.url().includes("/api/heinzel/save-job"));
+  await press(card.getByRole("button", { name: "Use it all the same" }));
+  await kept;
+  await card.getByText(DEAR).waitFor({ state: "detached" });
+  assert.equal(hz.now.saved.length, before + 1);
+  assert.equal(hz.now.saved.at(-1).runs_on.model, "opus");
+  await press(card.getByText("Short name, and what it runs on"));
 
   await press(page.getByRole("button", { name: "Pip asks before looking at anything" }));
   const may = page.getByRole("region", { name: "What it may look at" });

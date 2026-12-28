@@ -5181,6 +5181,7 @@
               "tell",
               "thinking",
               "skill",
+              "runs_on",
               "today",
               "state",
               "model",
@@ -16638,6 +16639,17 @@
             "title": "Job Id",
             "type": "string"
           },
+          "runs_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`."
+          },
           "skill": {
             "anyOf": [
               {
@@ -18702,6 +18714,148 @@
           "last_as_of"
         ],
         "title": "JobInfo",
+        "type": "object"
+      },
+      "JobModel": {
+        "additionalProperties": false,
+        "description": "What the runs of a job run on, because somebody chose it for this job.",
+        "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The way to the AI it was chosen for.",
+            "title": "Access"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks; null: as the Heinzel usually does.",
+            "title": "Effort"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model, as job-model names it; null: only the effort was chosen.",
+            "title": "Model"
+          },
+          "title": {
+            "default": "",
+            "description": "What the model was called for a person then.",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "JobModel",
+        "type": "object"
+      },
+      "JobModelView": {
+        "description": "What a job runs on, and what it would run on with the choice that was asked about.",
+        "properties": {
+          "costs_more": {
+            "description": "Whether it will clearly cost more than now, or hz can't tell.",
+            "title": "Costs More",
+            "type": "boolean"
+          },
+          "instead": {
+            "description": "Why it runs on something else than was chosen for it; empty when it does not.",
+            "title": "Instead",
+            "type": "string"
+          },
+          "models": {
+            "description": "The models to choose from, in the order to show them.",
+            "items": {
+              "$ref": "#/components/schemas/TalkOffer"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it runs on as it is saved; for a new job what hz chooses."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no job of this Heinzel can run now; none when one can.",
+            "title": "Problem"
+          },
+          "simple": {
+            "description": "What quick, normal, thorough and hz's own choice mean here.",
+            "items": {
+              "$ref": "#/components/schemas/SimpleRuns"
+            },
+            "title": "Simple",
+            "type": "array"
+          },
+          "warning": {
+            "description": "What more it costs, in a sentence or two; empty when it is not more.",
+            "title": "Warning",
+            "type": "string"
+          },
+          "would": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it would run on with this choice."
+          }
+        },
+        "required": [
+          "models",
+          "simple",
+          "now",
+          "would",
+          "costs_more",
+          "warning",
+          "instead",
+          "problem"
+        ],
+        "title": "JobModelView",
         "type": "object"
       },
       "JobPlace": {
@@ -33561,6 +33715,45 @@
         "title": "SignInStatus",
         "type": "object"
       },
+      "SimpleRuns": {
+        "description": "What one of the simple choices means for this job.",
+        "properties": {
+          "runs_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model and effort of a run then; none when none can start."
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quick",
+                  "normal",
+                  "thorough"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "quick, normal or thorough; null: hz chooses by the job.",
+            "title": "Thinking"
+          }
+        },
+        "required": [
+          "thinking",
+          "runs_on"
+        ],
+        "title": "SimpleRuns",
+        "type": "object"
+      },
       "SiteImport": {
         "description": "What came in for one site.",
         "properties": {
@@ -45952,6 +46145,25 @@
             "description": "With clock times, like mon; empty: every day.",
             "title": "Days"
           },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks in every run, low to max; goes with `model`, or alone.",
+            "title": "Effort"
+          },
           "every_minutes": {
             "anyOf": [
               {
@@ -45984,6 +46196,19 @@
             "description": "And not after this one, like 22:00.",
             "title": "Last",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
+            "title": "Model"
           },
           "saw": {
             "default": 0,
@@ -52999,6 +53224,127 @@
           }
         },
         "summary": "Show recent private exact-result comparisons from approved reads, without source contents.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/job-model": {
+      "get": {
+        "description": "Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.",
+        "operationId": "heinzel_job_model",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The job; empty: one it doesn't have yet.",
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "The job; empty: one it doesn't have yet.",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Look at this simple choice for it.",
+            "in": "query",
+            "name": "thinking",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "quick",
+                    "normal",
+                    "thorough"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Look at this simple choice for it.",
+              "title": "Thinking"
+            }
+          },
+          {
+            "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.",
+              "title": "Model"
+            }
+          },
+          {
+            "description": "How hard it thinks in every run, low to max; goes with `model`, or alone.",
+            "in": "query",
+            "name": "effort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How hard it thinks in every run, low to max; goes with `model`, or alone.",
+              "title": "Effort"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobModelView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.",
         "tags": [
           "heinzel"
         ]

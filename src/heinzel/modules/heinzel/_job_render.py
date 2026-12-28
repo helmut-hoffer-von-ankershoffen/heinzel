@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
 ]
@@ -28,6 +29,7 @@ from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_limit import dollars
+from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import (
     Access,
     HeinzelAsk,
@@ -89,6 +91,7 @@ def _job_lines(job: HeinzelJob) -> list[str]:
         f"  Runs: {when_in_words(job.when)}",
         f"  Tells you: {_TELLS[job.tell]}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
+        *([f"  Runs on: {in_words(chosen)}"] if (chosen := getattr(job, "runs_on", None)) is not None else []),
         *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
     ]
 

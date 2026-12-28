@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_day_tool",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_model_tool",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._new_look",
@@ -75,6 +76,7 @@ from heinzel.modules.heinzel._crew_words import (
 )
 from heinzel.modules.heinzel._job_day_tool import named_fields
 from heinzel.modules.heinzel._job_journal import MAX_JOBS
+from heinzel.modules.heinzel._job_model_tool import JobModelTool
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
 from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
 from heinzel.modules.heinzel._job_tool_words import OtherChange
@@ -160,6 +162,17 @@ class CrewTools(NoteTools):
         """What this answer changes is told from how each one stood before it."""
         super().__init__(*args, **kwargs)
         self._crew = Crew(self._journal, self._session, hears_all=self._hears_all, kernel=self._kernel)
+        self._job_model = JobModelTool(
+            self._journal,
+            self._session,
+            self._kernel,
+            self._crew,
+            turn=self._turn,
+            message=self._message,
+            heard=self._heard_a_stranger,
+            itself=self._is_itself,
+            done=lambda session, before: self._done(session, before, "changed"),
+        )
         self._did = dict[str, _Told]()
         self._tagged = dict[str, str]()
         """hz's line about the tags of each one that has other ones now."""
@@ -206,7 +219,8 @@ class CrewTools(NoteTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        return super().names - _GONE | NEW | ({TODO} if self._todo is not None else frozenset[str]())
+        own = super().names - _GONE | NEW | self._job_model.names
+        return own | ({TODO} if self._todo is not None else frozenset[str]())
 
     @override
     def knows(self, name: str) -> bool:
@@ -222,6 +236,7 @@ class CrewTools(NoteTools):
             change_schema(properties(before["heinzel_change"])),
             make_schema(properties(before["heinzel_propose"])),
             *(each for name, each in before.items() if name not in _GONE | NEW),
+            *self._job_model.schemas(),
             *([self._todo.schema()] if self._todo is not None else []),
         ]
 
@@ -244,7 +259,8 @@ class CrewTools(NoteTools):
             case _ if name == TODO and self._todo is not None:
                 return self._todo.do(arguments)
             case _:
-                return super()._do(name, arguments)
+                model = self._job_model
+                return model.dispatch(name, arguments) if model.knows(name) else super()._do(name, arguments)
 
     @override
     def with_changes(self, text: str) -> str:

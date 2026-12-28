@@ -5,16 +5,19 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_day",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._one_day",
 ]
 
+import os
 from typing import TYPE_CHECKING, Any, Final, cast, get_args
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_day import Thinking
-from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._job_model import as_chosen, one_of_both
+from heinzel.modules.heinzel._job_models import Access, JobWhen, MayFolder
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._one_day import apart
 from heinzel.spec._model import BaseModel
@@ -32,6 +35,7 @@ _LATER: Final = frozenset(
         "last",
         "but",
         "thinking",
+        "runs_on",
         "day",
         "until",
         "itself",
@@ -61,24 +65,37 @@ def as_stored(model: BaseModel, without: "Collection[str]" = ()) -> "JsonValue":
 
 
 def beside(job: "HeinzelJob") -> "dict[str, JsonValue]":
-    """What stands beside the words of a job in its record: its level (ADR 0203), skill (ADR 0237) and other days.
+    """What stands beside the words of a job in its record: its level, model and skill, and the days that are different.
 
-    An hz of before there were any reads the job without them, and chooses for itself.
+    An hz of before there were any reads the job without them, and chooses for itself (ADR 0203, 0227, 0237).
     """
     said: dict[str, JsonValue] = {name: getattr(job, name, None) for name in BESIDE}  # one in memory may be from before
+    if (runs_on := getattr(job, "runs_on", None)) is not None:
+        said["runs_on"] = runs_on.model_dump(mode="json")
     said["but"] = [{"day": f"{day}", "at": [*clocks]} for day, clocks in apart(job.when).items()] or None
     return {name: value for name, value in said.items() if value is not None}
 
 
 def words_alone(job: "HeinzelJob") -> "JsonValue":
     """The words of a job without what stands `beside` them."""
-    stored = cast("dict[str, Any]", as_stored(job, without=BESIDE))
+    stored = cast("dict[str, Any]", as_stored(job, without={*BESIDE, "runs_on"}))
     stored["when"].pop("but", None)
     return stored
 
 
+def placed(access: Access) -> Access:
+    """What it may use with every folder as the real path it leads to, for that is what the person approves."""
+    may = [
+        each.model_copy(update={"folder": os.path.realpath(os.path.expanduser(each.folder))})  # noqa: PTH111 - `~/` only
+        if isinstance(each, MayFolder)
+        else each
+        for each in access.may
+    ]
+    return Access.model_validate({"may": [each.model_dump() for each in may]})
+
+
 def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, JsonValue]") -> "JsonValue":
-    """The words of a job with the level, the skill and the days that stand beside them.
+    """The words of a job with the level, the model, the skill and the days that stand beside them.
 
     `job`: how this process knows one; one that began before an update has no such field, and there hz chooses.
     """
@@ -87,6 +104,8 @@ def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, Jso
     said: dict[str, JsonValue] = {}
     if (level := record.get("thinking")) in get_args(Thinking) and "thinking" in job.model_fields:
         said["thinking"] = level
+    if (runs_on := as_chosen(record.get("runs_on"))) is not None and "runs_on" in job.model_fields:
+        said["runs_on"] = runs_on.model_dump(mode="json")
     if isinstance(skill := record.get("skill"), str) and "skill" in job.model_fields:
         said["skill"] = skill
     when, days = stored.get("when"), record.get("but")
@@ -109,6 +128,11 @@ class ChangedMeanwhileError(HeinzelError):
 def different[M: BaseModel](was: M, new: M) -> dict[str, Any]:
     """The fields that are not the same, as they are in `new`."""
     return {name: getattr(new, name) for name in type(new).model_fields if getattr(was, name) != getattr(new, name)}
+
+
+def changed_in(was: "HeinzelJob", new: "HeinzelJob") -> dict[str, Any]:
+    """What a page changed in a job; a model chosen in the meantime gives way to a simple choice, and the other way."""
+    return one_of_both(different(was, new))
 
 
 def still_as_seen[M: BaseModel](now: M, saw: M, new: M) -> None:

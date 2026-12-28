@@ -3,11 +3,16 @@
 import { useId } from "react";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
+import { JobCosts } from "./JobCosts";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
 import { whenWords } from "./when";
 import { lines, seen } from "./words";
+
+/** A model or an effort by name, as somebody chose it: "Opus 5.6 · High". */
+export const chosenWords = (on: HeinzelJob["runs_on"] | undefined): string | null =>
+  on ? [on.title || on.model, on.effort && t(`jobs.effort.${on.effort}`)].filter(Boolean).join(" · ") : null;
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
@@ -18,7 +23,10 @@ const PARTS: readonly {
   { part: "when", words: ({ when }) => whenWords(when) },
   { part: "title", words: ({ title }) => seen(title) },
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
-  { part: "thinking", words: ({ thinking }) => t(`jobs.field.thinking.${thinking ?? "auto"}`) },
+  {
+    part: "thinking",
+    words: ({ thinking, runs_on }) => chosenWords(runs_on) ?? t(`jobs.field.thinking.${thinking ?? "auto"}`),
+  },
   { part: "skill", words: ({ skill }) => (skill ? seen(skill) : t("jobs.field.skill.none")) },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
 ];
@@ -97,6 +105,7 @@ export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }
       no={t("jobs.other.no")}
     >
       <JobParts job={job} was={was} />
+      <JobCosts sessionId={question.ask.session_id} job={job} was={was} />
     </QuestionCard>
   );
 }

@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._one_day",
@@ -21,6 +22,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
+from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._one_day import apart, left_today
@@ -264,20 +266,25 @@ def _today_is_over(before: "StandingJob", now: "StandingJob", moment: datetime) 
 
 
 def _how_lines(language: str, who: str, old: "HeinzelJob", new: "HeinzelJob") -> list[str]:
-    """How hard it thinks and which skill it goes by, where that is different."""
-    said = list[str]()
-    was, thinks = (getattr(each, "thinking", None) for each in (old, new))  # an older hz in memory has no such field
-    if was != thinks:
-        said.append(
-            say(language, "{who} thinks {hard} now.", who=who, hard=times(language, _HARD[thinks]))
-            if thinks in _HARD
-            else say(language, "How hard {who} thinks is up to this app again.", who=within(who))
-        )
+    """What it runs on, how hard it thinks and which skill it goes by, where that is different."""
+    said = _runs_on_line(language, who, old, new)
     had, has = (getattr(each, "skill", None) for each in (old, new))
     if had != has:
         line = "{who} goes by the skill {skill} now." if has else "{who} no longer goes by the skill {skill}."
         said.append(say(language, line, who=who, skill=quoted(has or had or "", language)))
     return said
+
+
+def _runs_on_line(language: str, who: str, old: "HeinzelJob", new: "HeinzelJob") -> list[str]:
+    """What is different about its model or how hard it thinks; an older hz in memory has no such fields."""
+    (was, had), (thinks, chosen) = ((getattr(e, "thinking", None), getattr(e, "runs_on", None)) for e in (old, new))
+    if chosen is not None and had != chosen:
+        return [say(language, "{who} runs on {model} now.", who=who, model=in_words(chosen, language))]
+    if thinks in _HARD and was != thinks:
+        return [say(language, "{who} thinks {hard} now.", who=who, hard=times(language, _HARD[thinks]))]
+    if had != chosen:
+        return [say(language, "What {who} runs on is up to this app again.", who=within(who))]
+    return [say(language, "How hard {who} thinks is up to this app again.", who=within(who))] if was != thinks else []
 
 
 def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool) -> str:

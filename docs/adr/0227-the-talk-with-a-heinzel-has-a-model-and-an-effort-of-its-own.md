@@ -56,6 +56,26 @@ watches.
    question on a card. So is all of it when the turn heard somebody else's words, or when an agent or a program wrote
    the message. A run of a job doesn't have the tool.
 8. **The limits in dollars stay above everything**: for an answer, a month and the jobs of a day (ADR 0203).
+9. **A job can have a model and an effort of its own.** `runs_on` stands beside the job's words in its record, as how
+   hard it thinks does, so an older hz still reads the job. Quick, normal and thorough stay the simple choice and mean
+   a model and an effort. A job has one of the two: the later one takes the place of the other.
+10. **The person's own words count at once.** "Do this one with Opus, high effort" is the tool `job_model`. hz looks for
+    the wish in the person's message itself. The names are ordinary words: Max is a neighbour, a fable is read to
+    children. So a model counts only behind a word that takes it, and an effort beside "effort" or behind the model.
+    What is quoted, stands behind a colon, is a question, says no or is about this one answer counts for nothing. In
+    doubt it is a card. There is an Undo, as for every change (ADR 0198).
+11. **By itself a Heinzel suggests.** What costs no more than now counts at once, more is a card. A model beyond the
+    levels and an effort above High it can't even suggest, unless the person spoke of it, and then it is always a card:
+    no reading of a message is sure enough for the dearest in every run. After words of somebody else each of them is a
+    card.
+12. **No run fails for its model.** Where it is not offered any more, the same family under a new number does it, else
+    the family beside it, else the middle level, but never the dearest in the place of another. An effort the model
+    doesn't take becomes the nearest below. A choice for one way to the AI carries nothing over to another. The report
+    says it once, and the job's page as long as it is so.
+13. **What costs clearly more is said before it is saved.** `job-model` compares the choice with what the job runs on
+    now, at list prices. Where hz has none, the order of the families decides, and else hz says that it doesn't know.
+    How much longer a model thinks at an effort is an estimate, so no number for it is shown.
+    Where hz can't say what the job runs on now, the page says so and waits for the press as well.
 
 What happens to the conversation: it goes along whole. Through Claude Code hz sends words and no thinking blocks. On the
 Claude API a model drops the thinking of another one that it can't read, without an error and without a price, and the
@@ -65,13 +85,15 @@ prompt that is kept belongs to one model, so the first answer after a change rea
 
 - Good: a hard question gets a strong model for as long as it lasts, and the hourly job stays on its own.
 - Good: "think harder" said in the chat does what it says.
+- Good: one job that needs it runs on Opus, and the others of the same Heinzel stay cheap.
+- Bad: how hard a job thinks can still be raised to thorough without a card, as before; only named models are weighed.
 - Bad: names of models are in the chat again. The button shows one, and the list has a plain line for each.
 - Bad: the first answer after a change costs more, for nothing of the talk is in the new model's cache.
 - Bad: Claude Code is now always told an effort, so a Claude Code whose help doesn't list `--effort` is refused.
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_talk_model_test.py` and `tests/integration/levels_claude_test.py`. In an hz of its own,
+`tests/unit/modules/heinzel_talk_model_test.py`, `tests/unit/modules/heinzel_job_model_test.py` and `tests/integration/levels_claude_test.py`. In an hz of its own,
 through Claude Code: Haiku, Sonnet at Low and Haiku again in one talk, each answer with the right `ran_on`; "think
 harder", taken back with Undo; and a card for Max.
 

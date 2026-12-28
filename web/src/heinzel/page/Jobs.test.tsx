@@ -94,7 +94,8 @@ it("saves what is typed, at once and without a question, and keeps times that ar
   await userEvent.type(box, " Only look.");
   fireEvent.blur(box);
   expect(await screen.findByText("Saved")).toBeVisible();
-  const { when, ...rest } = job();
+  // What it runs on is not said, for nobody chose it here: hz leaves that as it is.
+  const { when, runs_on: _, ...rest } = job();
   const times = { at: when.times, days: when.days, first: "", last: "" };
   expect(saved).toEqual([
     { session_id: pip, ...rest, task: `${job().task} Only look.`, ...times, skill: "", saw: view().saved },
@@ -122,12 +123,6 @@ it("changes the time, the notification and Today, each with nothing beside it (a
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ tell: "never", today: false }));
   await userEvent.click(screen.getByRole("switch", { name: "Also show it on my Today page" }));
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ tell: "never", today: true, at: ["06:30"] }));
-  const thinks = screen.getByRole("combobox", { name: "How hard it thinks" });
-  expect(thinks).toHaveDisplayValue("Auto");
-  await userEvent.selectOptions(thinks, "Thorough");
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: "thorough", today: true }));
-  await userEvent.selectOptions(thinks, "Auto");
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: null }));
 });
 
 it("gives it a job with one press, from a text and a time (leading a team)", async () => {

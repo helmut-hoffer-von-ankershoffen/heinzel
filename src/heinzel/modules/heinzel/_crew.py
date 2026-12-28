@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_beside",
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_first",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._message_told",
@@ -48,6 +49,7 @@ from heinzel.modules.heinzel._crew_beside import lives_at, mood_of, tags_of, wri
 from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words
 from heinzel.modules.heinzel._job_first import FIRST
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
+from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_records import CREW, STARTED, open_asks
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._message_told import heard_outside
@@ -281,6 +283,7 @@ class Crew:
                 **job.job.model_dump(mode="json", include={"title", "task", "tell", "today"}),
                 **({"thinking": level} if (level := getattr(job.job, "thinking", None)) else {}),
                 **({"skill": skill} if (skill := getattr(job.job, "skill", None)) else {}),
+                **({"runs_on": in_words(chosen)} if (chosen := getattr(job.job, "runs_on", None)) else {}),
                 "runs": when_in_words(job.job.when),
                 "state": paused_for_the_model(job.until) if job.paused else "on",
                 **({"next": due} if (due := _due(job)) else {}),

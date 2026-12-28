@@ -40,6 +40,9 @@ export const keys = {
         ["heinzel", "captured-write-activity", view, session, before] as const,
     },
     chatModel: (session: string) => ["heinzel", "chat-model", session] as const,
+    /** What the jobs of a Heinzel run on; `choice`: what somebody looks at before it is saved. */
+    jobModel: (session: string, job: string, choice: string) => ["heinzel", "job-model", session, job, choice] as const,
+    jobModels: (session: string) => ["heinzel", "job-model", session] as const,
     chatTurnSteps: (session: string, turn: Part, step?: Part) =>
       ["heinzel", "chat-turn-steps", session, turn, step] as const,
     changes: (session: string) => ["heinzel", "changes", session] as const,

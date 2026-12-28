@@ -1,14 +1,15 @@
 // One thing a Heinzel does by itself, as a person changes it: what, when, and how it tells them. What hardly anybody
-// changes (its short name, how long it thinks) is behind one more press.
+// changes (its short name, what it runs on) is behind one more press.
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { StableInput, StableSelect, StableTextarea } from "@/components/StableInput";
 import { Switch } from "@/components/ui/switch";
-import { type HeinzelJob, type JobWhen, type Tell, type Thinking, WEEKDAYS, type Weekday } from "@/heinzel/jobs/types";
+import { type HeinzelJob, type JobWhen, type Tell, WEEKDAYS, type Weekday } from "@/heinzel/jobs/types";
 import { everyDay, onWorkdays, usualWords, WORKDAYS } from "@/heinzel/jobs/when";
 import { useSkills } from "@/heinzel/skills/queries";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
+import { JobModelPick } from "./JobModelPick";
 
 /** As long as a job's text and its name may be: `MAX_TASK` and `title` in `_job_models.py`. */
 const MAX_TASK = 6000;
@@ -18,7 +19,6 @@ const FIELD = "min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-
 const RHYTHMS = ["day", "weekdays", "week", "hour"] as const;
 type Rhythm = (typeof RHYTHMS)[number] | "other";
 const TELLS: readonly Tell[] = ["every-time", "needs-you", "never"];
-const THINKING: readonly Thinking[] = ["quick", "normal", "thorough"];
 
 /** Once a week is a choice here; other times that somebody said in the chat stay as they are. */
 function rhythmIn({ times, days, every_minutes: every, first }: JobWhen): Rhythm {
@@ -82,12 +82,14 @@ function SkillChoice({
 }
 
 export function JobWords({
+  sessionId,
   job,
   name,
   missing = false,
   onChange,
   onLeave,
 }: {
+  sessionId: string;
   job: HeinzelJob;
   name: string;
   /** The text box is empty where it must not be. */
@@ -99,6 +101,8 @@ export function JobWords({
   const problem = useId();
   const today = useId();
   const rhythm = rhythmIn(job.when);
+  // hz is asked what there is to choose from only once somebody looks.
+  const [rare, setRare] = useState(false);
   const timed = rhythm !== "hour" && rhythm !== "other";
   return (
     <div className="flex flex-col gap-3">
@@ -202,7 +206,7 @@ export function JobWords({
         />
         <span id={today}>{t("page.self.today")}</span>
       </div>
-      <details className="group">
+      <details className="group" onToggle={(event) => setRare(event.currentTarget.open)}>
         <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-muted-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden className="size-4 group-open:rotate-90" />
           {t("page.self.rare")}
@@ -221,23 +225,7 @@ export function JobWords({
               />
             )}
           </Field>
-          <Field label={t("jobs.field.thinking")}>
-            {(id) => (
-              <StableSelect
-                id={id}
-                value={job.thinking ?? ""}
-                onValue={(value) => onChange({ thinking: (value || null) as Thinking | null }, false)}
-                className={FIELD}
-              >
-                <option value="">{t("intelligence.level.auto")}</option>
-                {THINKING.map((one) => (
-                  <option key={one} value={one}>
-                    {t(`jobs.field.thinking.${one}`)}
-                  </option>
-                ))}
-              </StableSelect>
-            )}
-          </Field>
+          {rare && <JobModelPick sessionId={sessionId} job={job} onChange={(change) => onChange(change, false)} />}
         </div>
       </details>
     </div>

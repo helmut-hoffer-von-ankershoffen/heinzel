@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_answers",
+    "heinzel.modules.heinzel._job_choice",
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_known",
@@ -55,6 +56,7 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Ker
 from heinzel.kernel import Progress
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_answers import answers_mail, how_the_mails_stand
+from heinzel.modules.heinzel._job_choice import keep_told, said_instead
 from heinzel.modules.heinzel._job_first import FIRST, name_of_person, sample_line
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_known import Reports, note_only_the_web, with_last_look
@@ -285,8 +287,11 @@ class JobRuns:
                 before = self._journal.runs(session, job.job_id, 2)[1:]
                 tools.unread.begins_with(before[0].left if before and answers_mail(access) else [])
                 tools.unread.next_run = next_in_words(job.when, run.started_at)
+                tools.instead = said_instead(self._chat, self._crud, session, job, access)
                 message = asyncio.run(self._turn(session, job, run, access, tools, ends, meters))
             note_only_the_web(self._crud, session, run.run_id, tools)
+            if tools.instead:
+                keep_told(self._crud, session, job, tools.instead)
             self._say_what_waits(job, notice, len(tools.unread.waits))
             report = "\n\n".join(filter(None, [tools.begins, tools.reported()]))
             unread, read = tools.missing(), tools.unread.read()
@@ -368,6 +373,7 @@ class JobRuns:
             places=places_of(access),
             may=now,
             answers=answers_mail(access),
+            runs_on=getattr(job, "runs_on", None),  # as above
         )
         if run.run_id.startswith(FIRST) and turn.is_sample(job):
             tools.begins = sample_line(job, run.started_at)

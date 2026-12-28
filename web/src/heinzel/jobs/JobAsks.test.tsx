@@ -144,11 +144,51 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
 
+const opus = { model: "opus", effort: "high" as const, access: "claude-code", title: "Opus 5.6" };
+const HAIKU = { model: "haiku", title: "Haiku 5.5", effort: null, effort_title: null };
+const DEAR = "This job will cost clearly more than now. Opus 5.6 costs clearly more than Haiku 5.5 for the same work.";
+
+it.each([
+  ["what it costs", { now: HAIKU, costs_more: true, warning: DEAR, problem: null }, DEAR],
+  ["which one does it now", { now: HAIKU, costs_more: false, warning: "", problem: null }, "Now it runs on Haiku 5.5."],
+  ["that hz can't say", { status: 503, body: { error: "hz is away" } }, /hz can't say now whether this costs more/],
+])("a card where only the model is another one names both, and says %s", async (_, answer, says) => {
+  mockApi({
+    "/api/heinzel/jobs": heinzelJobs({ asks: [change({ job: morning({ runs_on: opus }) })] }),
+    "/api/heinzel/job-model": answer,
+  });
+  show();
+  const card = await screen.findByRole("region", { name: CHANGE });
+  const part = within(card).getByRole("region", { name: "What it runs on" });
+  expect(part).toHaveTextContent("Opus 5.6 · HighUntil now: Auto");
+  expect(within(card).getByText("hz is looking at what this costs.")).toBeVisible();
+  expect(within(card).queryByRole("region", { name: "What it does" })).toBeNull();
+  expect(await within(card).findByText(says)).toBeVisible();
+  await expectAccessible(card);
+});
+
+it.each([
+  ["once when it was chosen by name", { ...opus, model: "haiku", title: "Haiku 5.5", effort: null }, "Haiku 5.5", 0],
+  ["when only the effort was chosen", { model: null, title: "", effort: "low" as const, access: null }, "Low", 1],
+])("a card names what does the job now %s", async (_, runs_on, before, more) => {
+  mockApi({
+    "/api/heinzel/jobs": heinzelJobs({
+      asks: [change({ was: morning({ runs_on }), job: morning({ runs_on: opus }) })],
+    }),
+    "/api/heinzel/job-model": { now: HAIKU, costs_more: true, warning: DEAR, problem: null },
+  });
+  show();
+  const card = await screen.findByRole("region", { name: CHANGE });
+  expect(await within(card).findByText(DEAR)).toBeVisible();
+  expect(within(card).getByText(`Until now: ${before}`)).toBeVisible();
+  expect(within(card).queryAllByText("Now it runs on Haiku 5.5.")).toHaveLength(more);
+});
+
 it("names another level of a job, for the yes covers it too", async () => {
   hz(heinzelJobs({ asks: [change({ job: morning({ thinking: "thorough" }) })] }), () => heinzelJobs());
   show();
   const card = await screen.findByRole("region", { name: CHANGE });
-  expect(within(card).getByRole("region", { name: "How hard it thinks" })).toHaveTextContent("ThoroughUntil now: Auto");
+  expect(within(card).getByRole("region", { name: "What it runs on" })).toHaveTextContent("ThoroughUntil now: Auto");
 });
 
 const wish = (day: Partial<NonNullable<HeinzelAsk["day"]>>) =>
@@ -250,7 +290,7 @@ it("shows the whole job when there is nothing to compare it with, with every cha
     within(card)
       .getAllByRole("heading", { level: 4 })
       .map((item) => item.textContent),
-  ).toEqual(["What it does", "When", "Name", "Notification", "How hard it thinks", "Report"]);
+  ).toEqual(["What it does", "When", "Name", "Notification", "What it runs on", "Report"]);
   expect(card).not.toHaveTextContent(/Until now|stays as it is/);
 });
 
