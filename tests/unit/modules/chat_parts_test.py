@@ -79,6 +79,7 @@ NOTHING: Final = {
     "modules/heinzel/_between_store.py": "the connections, who lives there, and of our own notes and Heinzels the ids",
     "modules/heinzel/_calendar_heinzel.py": "the id of the one that speaks for the calendar; passed over once deleted",
     "modules/heinzel/_claude_subscription_model.py": "a temporary folder that goes with the run",
+    "modules/heinzel/_code_send.py": "a temporary folder with commits of the other place, which goes with the press",
     "modules/heinzel/_dream_lock.py": "a lock with the id in its name, without content",
     "modules/heinzel/_input_cursor.py": "how far a team contract has read a tracker",
     "modules/heinzel/_input_receipts.py": "a key of the owner; the receipts are in the record",
