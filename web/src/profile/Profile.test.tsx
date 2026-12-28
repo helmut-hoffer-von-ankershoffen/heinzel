@@ -1,5 +1,5 @@
 // "My profile": what the person wants of every Heinzel, written, saved, taken back, and never lost without a question.
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { keys } from "@/api/keys";
@@ -46,6 +46,7 @@ function shown({ now = view(), lines = [], files = [], save }: Shown = {}) {
   };
   const api = mockApi({
     ...shell,
+    "/api/system/config/set": "config.toml",
     "/api/heinzel/person-profile": () => stands,
     "/api/heinzel/person-profile-lines": () => ({ lines }),
     "/api/heinzel/person-profile-found": { files },
@@ -209,9 +210,7 @@ describe("what single Heinzels noted about me", () => {
     const boxes = screen.getAllByRole("checkbox");
     expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([false, false]);
     expect(button("Move to my profile")).toBeDisabled();
-    expect(
-      within(screen.getAllByRole("listitem").at(-1) as HTMLElement).getByText(/somebody else's words/),
-    ).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /Likes tulips.*Bo.*somebody else's words/ })).toBeVisible();
     await expectAccessible(container);
     await user.click(boxes[0] as HTMLElement);
     await user.click(button("Move to my profile"));
