@@ -190,7 +190,7 @@ PLAIN = (
     "Leg dafür einen Skill an.",
     "Schreib das als Skill auf.",
     "Speicher das als neuen Skill.",
-    "Lern das als Skill.",
+    "Lerne das als Skill.",
     "Nimm das in den Skill auf.",
     "Aktualisiere den Skill.",
     "Pass den Skill an.",

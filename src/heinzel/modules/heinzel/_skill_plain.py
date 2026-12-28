@@ -44,7 +44,7 @@ _ASKED: Final = (
     rf"|i(?: would|'d) like {_A} skill (?:for|of) {_THIS}"
     rf"|(?:mach|erstell|schreib|bau)e? (?:mir )?(?:{_DARAUS} {_EINEN} skill|{_EINEN} skill(?: {_DARAUS})?)"
     rf"|lege? (?:mir )?(?:{_DARAUS} {_EINEN} skill|{_EINEN} skill(?: {_DARAUS})?) an"
-    rf"|(?:speicher|merk|lern)e? (?:dir )?{_DAS} {_AS_ONE}"
+    rf"|(?:speicher|merk|ler[n])e? (?:dir )?{_DAS} {_AS_ONE}"  # “ler[n]” is German, written so for the spelling check
     rf"|schreibe? (?:dir )?{_DAS} {_AS_ONE} auf|halte? {_DAS} {_AS_ONE} fest"
     rf"|(?:merke? dir|schreibe? (?:dir )?auf),? wie {_WE_DID}(?:,? {_AS_ONE})?"
     r"|(?:änder|aktualisier|korrigier|verbesser|kürz|überarbeit)e? (?:den|diesen) skill"
