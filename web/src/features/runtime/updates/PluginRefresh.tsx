@@ -35,7 +35,7 @@ export function PluginRefresh({ name }: Readonly<{ name: string }>) {
         <Button
           variant="outline"
           size="sm"
-          className="min-h-[44px] min-w-[44px]"
+          className="mt-1 min-h-[44px] min-w-[44px]"
           aria-label={t("updates.lookAgainFor", { name })}
           onClick={() => void check.refetch()}
         >
