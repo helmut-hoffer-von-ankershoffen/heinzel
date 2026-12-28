@@ -145,7 +145,7 @@ struct WorkspaceView: WebRepresentable {
                 """
             : ""
         let chrome = """
-            titlebar: Object.freeze({ height: \(Int(WindowButtons.rowHeight)), left: \(Int(WindowButtons.insetLeft)), right: 0 }), onFullscreen, browserPlayerCutout: true,
+            titlebar: Object.freeze({ height: \(Int(WindowButtons.rowHeight)), left: \(Int(WindowButtons.insetLeft)), right: 0 }), onFullscreen, browserPlayerCutout: true, alertWindow: true,
             \(localCommands)
             """
         #else
