@@ -9,7 +9,19 @@ import { focusInPane } from "@/lib/paneFocus";
 import { holdPlace } from "./holdPlace";
 import { Inside } from "./Inside";
 import { useKnown } from "./known";
-import { askFor, goesOn, type InsideTab, largeIn, OPEN, PARAM, type Part, partAsked, REVIEWS } from "./parts";
+import {
+  askFor,
+  goesOn,
+  type InsideTab,
+  isQuiet,
+  largeIn,
+  OPEN,
+  PARAM,
+  type Part,
+  partAsked,
+  QUIETLY,
+  REVIEWS,
+} from "./parts";
 import { focusOpener, setInside, setLarge, useInsideShown } from "./place";
 import { useSlot } from "./slots";
 
@@ -50,6 +62,20 @@ function useOneHeinzel(navigate: NavigateFunction): void {
   }, [pathname, search, state, navigate]);
 }
 
+/** The title takes the focus; while the splash still covers the app, as soon as it is gone and nothing else has it. */
+function land(title: HTMLElement): () => void {
+  title.focus({ preventScroll: true });
+  const app = title.closest("[inert]");
+  if (app?.id !== "root") return () => {};
+  const waits = new MutationObserver(() => {
+    if (app.hasAttribute("inert")) return;
+    waits.disconnect();
+    if (document.activeElement === document.body) title.focus({ preventScroll: true });
+  });
+  waits.observe(app, { attributeFilter: ["inert"] });
+  return () => waits.disconnect();
+}
+
 type Props = {
   /** The page and the chat stand beside each other, so the view can be small or large. */
   beside: boolean;
@@ -63,7 +89,7 @@ type Props = {
 
 export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readonly<Props>) {
   const navigate = useNavigate();
-  const { pathname, state, key } = useLocation();
+  const { pathname, state } = useLocation();
   const [params, setParams] = useSearchParams();
   useOneHeinzel(navigate);
   const known = useKnown();
@@ -88,11 +114,11 @@ export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readon
       host.remove();
     };
   }, [host]);
-  // The browser keeps what was said of a step also when the app is loaded anew at it: then one does land here.
-  const [loadedAt] = useState(key);
-  const quiet = key !== loadedAt && (state as { quiet?: boolean } | null)?.quiet === true;
+  const quiet = isQuiet(state);
   /** Whose view stood on the page last: a new one says to a screen reader where one has landed. */
   const landed = useRef<string | null>(null);
+  const landing = useRef(() => {});
+  useEffect(() => () => landing.current(), []);
   useLayoutEffect(() => {
     host.className = large ? "contents" : "flex min-h-0 flex-1 flex-col";
     if (target && host.parentElement !== target.at) {
@@ -102,8 +128,10 @@ export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readon
     const now = large ? sessionId : null;
     if (landed.current === now) return;
     landed.current = now;
+    landing.current();
     if (now === null || quiet || partAsked() || menuOpen() || focusInPane()) return;
-    host.querySelector<HTMLElement>("[data-inside-title]")?.focus({ preventScroll: true });
+    const title = host.querySelector<HTMLElement>("[data-inside-title]");
+    if (title) landing.current = land(title);
   }, [host, target, large, sessionId, quiet]);
 
   const go = useCallback(
@@ -115,7 +143,7 @@ export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readon
           next.set(PARAM, tab);
           return next;
         },
-        { replace: true, state: { quiet: true }, preventScrollReset: true },
+        { replace: true, state: QUIETLY, preventScrollReset: true },
       );
       askFor(part ?? null);
     },
@@ -150,7 +178,7 @@ export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readon
     const next = new URLSearchParams(params);
     for (const key of [OPEN, ...REVIEWS]) next.delete(key);
     next.set(PARAM, tab);
-    navigate({ pathname: `/heinzel/${sessionId}`, search: next.toString() }, { state: { quiet: true } });
+    navigate({ pathname: `/heinzel/${sessionId}`, search: next.toString() }, { state: QUIETLY });
   };
   return createPortal(
     <Inside

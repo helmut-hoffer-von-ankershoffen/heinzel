@@ -51,10 +51,18 @@ export const insidePath = (sessionId: string, tab: InsideTab): string => `/heinz
 export const openPath = (sessionId: string, what: string): string =>
   `/heinzel/${sessionId}?${OPEN}=${encodeURIComponent(what)}`;
 
+/**
+ * What a step says that goes on in what one looks at already: no landing, so the focus stays. The browser keeps it with
+ * the step also when the app is loaded anew there; then one does land, so it holds for the page that said it alone.
+ */
+const HERE = performance.timeOrigin;
+export const QUIETLY = { quiet: HERE };
+export const isQuiet = (state: unknown): boolean => (state as { quiet?: number } | null)?.quiet === HERE;
+
 /** On to the large view of the next Heinzel, without a word about where one lands: the chat stays in front. */
 export const goesOn = (state: unknown = null) => ({
   ...(typeof state === "object" ? state : null),
-  quiet: true,
+  ...QUIETLY,
   front: "chat",
 });
 

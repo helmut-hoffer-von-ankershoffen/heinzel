@@ -144,7 +144,11 @@ export function InsideTabs({
         id={panel}
         data-inside-scroll=""
         {...(!part.retired && { role: "tabpanel", "aria-labelledby": `${panel}-${tab}` })}
-        className={cn("overflow-x-clip", !large && "min-h-0 flex-1 overflow-y-auto overscroll-contain")}
+        // Large, the head stands over what scrolls: what the keyboard comes to stops below it.
+        className={cn(
+          "overflow-x-clip",
+          large ? "[&_*]:scroll-mt-28" : "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+        )}
       >
         <Suspense fallback={loading}>
           {customized && !part.retired && (

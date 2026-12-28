@@ -22,6 +22,7 @@ import {
   openBeside,
   type Part,
   type PartProps,
+  QUIETLY,
   syncBeside,
   tabIn,
   useBeside,
@@ -100,7 +101,7 @@ function Loaded({ snapshot, ...props }: Readonly<Props & { snapshot: SchemaSessi
   /** "Customize" with one thing of it open. */
   const openRow = (what: string) => {
     if (!large) return openBeside("customize", null, what);
-    setParams({ [OPEN]: what }, { replace: true, state: { quiet: true }, preventScrollReset: true });
+    setParams({ [OPEN]: what }, { replace: true, state: QUIETLY, preventScrollReset: true });
   };
   const part: PartProps = {
     ...{ sessionId, name: snapshot.name, size, retired },

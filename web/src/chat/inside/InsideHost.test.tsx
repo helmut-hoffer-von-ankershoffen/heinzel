@@ -132,7 +132,7 @@ it("leaves the large view with one Back, however many tabs were pressed, and the
 });
 
 it("takes the focus on its title where the app is loaded anew at it, however one came there first", async () => {
-  show({ pathname: `/heinzel/${helmi}`, state: { quiet: true } });
+  show({ pathname: `/heinzel/${helmi}`, state: { quiet: 1 } });
   await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Inside Helmi" })).toHaveFocus());
 });
 

@@ -278,7 +278,7 @@ async function crew(options) {
   assert.doesNotMatch(await page.locator("main").textContent(), /\d [AP]M/, "every time is on the 24-hour clock");
   // Beside the dot, as a finger lands.
   const dot = talks.locator('[data-net-dot][aria-label^="Nele,"]');
-  await dot.scrollIntoViewIfNeeded();
+  await dot.evaluate((node) => node.scrollIntoView({ block: "center" })); // the head stands over the top
   await page.waitForTimeout(300);
   const { x, y, width } = await dot.boundingBox();
   const beside = [x + width / 2 - 21, y + width / 2];
