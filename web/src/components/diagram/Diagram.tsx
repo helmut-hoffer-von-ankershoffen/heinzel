@@ -149,7 +149,7 @@ export function Diagram({ text, open = false, children }: { text: string; open?:
   return (
     <figure ref={box} aria-label={title} className="my-2 min-w-0 overflow-hidden" data-diagram={drawn ? "drawn" : ""}>
       {drawn && !asText ? (
-        <div className="relative rounded-lg border border-border bg-card p-3 pt-11 [print-color-adjust:exact]">
+        <div className="relative rounded-lg border border-border bg-card p-3 pt-11 [print-color-adjust:exact] print:pt-3 print:[&_[data-pane-chrome]]:hidden">
           <Button
             ref={opener}
             type="button"

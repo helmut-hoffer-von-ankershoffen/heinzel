@@ -66,7 +66,7 @@ function undrawn(error: unknown): Undrawn {
   const { code, shortMessage, line } = (error ?? {}) as { code?: string; shortMessage?: string; line?: number };
   if (code === "LIMIT") return { why: "much" };
   if (code === "UNSUPPORTED_DIAGRAM") return { why: "kind" };
-  return { why: "wrong", line, said: shortMessage?.replace(/\s+/g, " ").slice(0, 200) };
+  return { why: "wrong", line, said: shortMessage?.replaceAll("`", "").replace(/\s+/g, " ").slice(0, 200) };
 }
 
 /** What has to be fetched for it, so that only the drawing itself is timed. */

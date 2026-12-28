@@ -29,7 +29,7 @@ export function paint(look: Look, type: string, colour: (said: string) => Rgb): 
     ...{ background: hex(ground), edgeLabelBackground: hex(ground), lineColor: quiet },
     ...{ primaryColor: hex(soft), mainBkg: hex(soft), primaryBorderColor: quiet, nodeBorder: quiet },
     ...{ primaryTextColor: ink, textColor: ink, nodeTextColor: ink, titleColor: ink },
-    ...{ clusterBkg: group, clusterBorder: line, compositeTitleBackground: hex(soft) },
+    ...{ clusterBkg: group, clusterBorder: line, compositeTitleBackground: hex(soft), altBackground: group },
     ...{ noteBkgColor: pale[2], noteBorderColor: strong[2], noteTextColor: ink },
     ...{ borderColorArray: framed ? twelve([line]) : strong, bkgColorArray: framed ? twelve([group]) : pale },
     ...{ cScale: pale, cScaleInv: strong, cScaleLabel: twelve([ink]) },

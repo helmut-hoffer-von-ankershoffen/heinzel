@@ -99,6 +99,12 @@ async function walk(page, { engine, size, mode, outside, broken }) {
   await page.getByRole("figure", { name: "How an invoice is paid" }).waitFor();
   await clean("a diagram");
 
+  // On paper the drawing stands there, without its buttons.
+  await page.emulateMedia({ media: "print" });
+  assert.ok(await page.locator(`${DRAWN} img`).isVisible());
+  assert.equal(await page.getByRole("button", { name: "Show the text" }).isVisible(), false);
+  await page.emulateMedia({ media: null });
+
   // While it is written its text stands there; with its last line it is drawn, and nothing above it moves.
   const written = `This is how it goes:\n\n${block(GERMAN.sequence.replace("zwölf", "neun"))}`;
   const lines = written.split("\n");

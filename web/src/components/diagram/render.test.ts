@@ -57,7 +57,8 @@ it("refuses a picture in which anything could run or load, whoever made it", () 
 });
 
 it("says why there is no drawing, with the line", async () => {
-  expect(await draw("flowchart TD\n  A[Offen --> B")).toMatchObject({ why: "wrong", line: 2 });
+  const wrong = await draw("flowchart TD\n  A[Offen --> B");
+  expect(wrong).toMatchObject({ why: "wrong", line: 2, said: expect.stringMatching(/^[^`]+$/) });
   expect(await draw("Dear Ada,\nthank you")).toEqual({ why: "kind" });
   expect(await draw(`flowchart TD\n${"A --> B\n".repeat(LIMITS.maxSourceLength)}`)).toEqual({ why: "much" });
   const many = Array.from({ length: 60 }, (_, at) => `a${at}`).join(" & ");
@@ -80,4 +81,6 @@ it("wears the theme's colours", async () => {
   const dark = await good(ENGLISH.state, 720, { ...LOOK, soft: "#34463b", dark: true });
   expect(dark.svg).toContain("#34463b");
   expect((await good(ENGLISH.state)).svg).toContain("#eee8db");
+  const grouped = await good(GERMAN.state, 720, { ...LOOK, dark: true });
+  expect(grouped.svg).not.toContain("#16141f"); // Mermaid's own ground of a group in the dark
 });
