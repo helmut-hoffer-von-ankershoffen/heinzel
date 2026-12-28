@@ -11,6 +11,7 @@ from heinzel.kernel._sign_in import (
     SignInOutcome,
     SignInProgress,
     SignInProvider,
+    SignInSecret,
     SignInStatus,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "SignInOutcome",
     "SignInProgress",
     "SignInProvider",
+    "SignInSecret",
     "SignInStatus",
 ]

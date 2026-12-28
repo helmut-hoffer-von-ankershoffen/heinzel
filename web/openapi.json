@@ -2454,7 +2454,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -6753,7 +6754,8 @@
                   "work-items",
                   "mail",
                   "calendar",
-                  "documents"
+                  "documents",
+                  "messages"
                 ],
                 "type": "string"
               },
@@ -10518,7 +10520,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -10546,7 +10549,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -10580,7 +10584,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -10607,7 +10612,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -10629,7 +10635,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -15811,7 +15818,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -16131,6 +16139,7 @@
                     "mail",
                     "calendar",
                     "documents",
+                    "messages",
                     "files",
                     "web",
                     "heinzel",
@@ -16756,7 +16765,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -18940,7 +18950,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -19010,7 +19021,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Data",
             "type": "string"
@@ -20607,7 +20619,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -20866,7 +20879,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -20919,7 +20933,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Data",
             "type": "string"
@@ -25215,7 +25230,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -33421,6 +33437,45 @@
         "title": "SignInProgress",
         "type": "object"
       },
+      "SignInSecret": {
+        "description": "A secret the person copies from the vendor into Heinzel, because no sign-in can fetch it (ADR 0136).\n\nIt names one of the connector's own declared credentials. The value goes from the app's password field to the\ncredential store and is never read back.",
+        "properties": {
+          "begins": {
+            "default": "",
+            "description": "How each such value begins, e.g. `xoxp-`, so a wrong one is refused; empty if unknown.",
+            "title": "Begins",
+            "type": "string"
+          },
+          "hint": {
+            "default": "",
+            "description": "Where to find it at the vendor, in a sentence; empty if obvious.",
+            "title": "Hint",
+            "type": "string"
+          },
+          "name": {
+            "description": "The declared credential it is stored as, e.g. `app-token`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "stored": {
+            "description": "Whether a value is already kept.",
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "A short label for people, e.g. `Token for button clicks`.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "stored"
+        ],
+        "title": "SignInSecret",
+        "type": "object"
+      },
       "SignInStatus": {
         "description": "Who a connector's tool is signed in as and what it was granted, from the evidence its provider has.",
         "properties": {
@@ -33467,6 +33522,14 @@
             "description": "What needs a new sign-in, such as an expired or revoked one; empty if nothing.",
             "title": "Problem",
             "type": "string"
+          },
+          "secrets": {
+            "description": "Secrets the person can paste in; empty if there is none.",
+            "items": {
+              "$ref": "#/components/schemas/SignInSecret"
+            },
+            "title": "Secrets",
+            "type": "array"
           },
           "signed_in": {
             "anyOf": [
@@ -47069,7 +47132,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -47930,6 +47994,37 @@
           "flow"
         ],
         "title": "system_connector_open_Input",
+        "type": "object"
+      },
+      "system_connector_store_secret_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "secret": {
+            "description": "The secret, by the name `access` lists it under.",
+            "title": "Secret",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value, as the vendor shows it.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "name",
+          "secret",
+          "value"
+        ],
+        "title": "system_connector_store_secret_Input",
         "type": "object"
       },
       "system_notify_push_register_Input": {
@@ -62236,6 +62331,48 @@
           }
         },
         "summary": "Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/connector/store-secret": {
+      "post": {
+        "description": "Keep a secret you copied from the vendor in your keychain; it is never shown again.",
+        "operationId": "system_connector_store_secret",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_connector_store_secret_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep a secret you copied from the vendor in your keychain; it is never shown again.",
         "tags": [
           "system"
         ]

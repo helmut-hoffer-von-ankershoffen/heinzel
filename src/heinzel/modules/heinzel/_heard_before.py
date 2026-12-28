@@ -26,6 +26,7 @@ _READ: Final[dict[str, Heard]] = {
     "mail": "mail",
     "calendar": "calendar",
     "documents": "documents",
+    "messages": "messages",
 }
 _OUTSIDE: Final[dict[str, Heard]] = {
     FROM_FILES: "files",

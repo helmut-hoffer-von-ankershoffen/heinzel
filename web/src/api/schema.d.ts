@@ -6192,6 +6192,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/connector/store-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a secret you copied from the vendor in your keychain; it is never shown again.
+         * @description Keep a secret you copied from the vendor in your keychain; it is never shown again.
+         */
+        post: operations["system_connector_store_secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/connector/test": {
         parameters: {
             query?: never;
@@ -10112,7 +10132,7 @@ export interface components {
              * Readable
              * @description The kinds of data a Heinzel can read here now; asking for another one is refused.
              */
-            readable: ("work-items" | "mail" | "calendar" | "documents")[];
+            readable: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * Role
              * @description What it is there for, in plain words.
@@ -12530,7 +12550,7 @@ export interface components {
              * Data
              * @description The kind of your data there, which it asks for before the first look.
              */
-            data: ("work-items" | "mail" | "calendar" | "documents") | null;
+            data: ("work-items" | "mail" | "calendar" | "documents" | "messages") | null;
             /**
              * Does
              * @description The most it does there; none for a connected server that wasn't asked yet.
@@ -14772,7 +14792,7 @@ export interface components {
              * @description The kind of data it asked to read.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Turn Id
              * @description The answer it asked in.
@@ -14789,7 +14809,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Until
              * Format: date-time
@@ -14813,7 +14833,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
         };
         /**
          * DataQuestion
@@ -14830,7 +14850,7 @@ export interface components {
              * @description The kind of data it wants to read.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
         };
         /**
          * DataRight
@@ -14842,7 +14862,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Since
              * Format: date-time
@@ -17892,7 +17912,7 @@ export interface components {
              * Kinds
              * @description What the answers use.
              */
-            kinds: ("work-items" | "mail" | "calendar" | "documents")[];
+            kinds: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * More
              * @description How many more answers for this agent a yes lets out at once.
@@ -18023,7 +18043,7 @@ export interface components {
              * Heard
              * @description With `after_reading`: where the words came from that were read before this was written. Null when hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.
              */
-            heard?: ("work-items" | "mail" | "calendar" | "documents" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
+            heard?: ("work-items" | "mail" | "calendar" | "documents" | "messages" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
             /** @description Whether an outside agent may hear what the Heinzel read of your data (ADR 0247). */
             hears?: components["schemas"]["HearsAsk"] | null;
             /** @description Another Heinzel. */
@@ -18347,7 +18367,7 @@ export interface components {
              * Readable
              * @description The kinds of data a Heinzel can read here now; asking for another one is refused.
              */
-            readable: ("work-items" | "mail" | "calendar" | "documents")[];
+            readable: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * Role
              * @description What it is there for, in plain words.
@@ -19596,7 +19616,7 @@ export interface components {
              * Read
              * @description The kinds of your data it read.
              */
-            read?: ("work-items" | "mail" | "calendar" | "documents")[];
+            read?: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * Reason
              * @description Why it failed, was skipped or is done only partly, in plain words.
@@ -19641,7 +19661,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            data: "work-items" | "mail" | "calendar" | "documents";
+            data: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Others
              * @description Other connectors installed here for it, which are not read.
@@ -20554,7 +20574,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Place
              * @description The calendar, project or connector it stands in; empty for the one.
@@ -20735,7 +20755,7 @@ export interface components {
              * Kinds
              * @description What had been read; empty when hz can't tell the kinds.
              */
-            kinds?: ("work-items" | "mail" | "calendar" | "documents")[];
+            kinds?: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
         };
         /**
          * MayFolder
@@ -20769,7 +20789,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            data: "work-items" | "mail" | "calendar" | "documents";
+            data: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * @description This entry reads a kind of data. (enum property replaced by openapi-typescript)
              * @enum {string}
@@ -23223,7 +23243,7 @@ export interface components {
              * Hears
              * @description What of your data it may hear of in an answer.
              */
-            hears: ("work-items" | "mail" | "calendar" | "documents")[];
+            hears: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * Last Used
              * @description Its last call.
@@ -28144,6 +28164,42 @@ export interface components {
             url: string;
         };
         /**
+         * SignInSecret
+         * @description A secret the person copies from the vendor into Heinzel, because no sign-in can fetch it (ADR 0136).
+         *
+         *     It names one of the connector's own declared credentials. The value goes from the app's password field to the
+         *     credential store and is never read back.
+         */
+        SignInSecret: {
+            /**
+             * Begins
+             * @description How each such value begins, e.g. `xoxp-`, so a wrong one is refused; empty if unknown.
+             * @default
+             */
+            begins: string;
+            /**
+             * Hint
+             * @description Where to find it at the vendor, in a sentence; empty if obvious.
+             * @default
+             */
+            hint: string;
+            /**
+             * Name
+             * @description The declared credential it is stored as, e.g. `app-token`.
+             */
+            name: string;
+            /**
+             * Stored
+             * @description Whether a value is already kept.
+             */
+            stored: boolean;
+            /**
+             * Title
+             * @description A short label for people, e.g. `Token for button clicks`.
+             */
+            title: string;
+        };
+        /**
          * SignInStatus
          * @description Who a connector's tool is signed in as and what it was granted, from the evidence its provider has.
          */
@@ -28189,6 +28245,11 @@ export interface components {
              * @default
              */
             problem: string;
+            /**
+             * Secrets
+             * @description Secrets the person can paste in; empty if there is none.
+             */
+            secrets?: components["schemas"]["SignInSecret"][];
             /**
              * Signed In
              * @description Whether there is a sign-in; none when only the vendor could say.
@@ -35931,7 +35992,7 @@ export interface components {
              * @description The kind of your data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
@@ -36366,6 +36427,25 @@ export interface components {
              * @description The sign-in, by the id `connect` returned.
              */
             flow: string;
+        };
+        /** system_connector_store_secret_Input */
+        system_connector_store_secret_Input: {
+            /**
+             * Name
+             * @description The connector, as `hz system connector list` names it, e.g. `github`.
+             */
+            name: string;
+            /**
+             * Secret
+             * @description The secret, by the name `access` lists it under.
+             */
+            secret: string;
+            /**
+             * Value
+             * Format: password
+             * @description The value, as the vendor shows it.
+             */
+            value: string;
         };
         /** system_notify_push_register_Input */
         system_notify_push_register_Input: {
@@ -37091,6 +37171,7 @@ export type SchemaShareSegment = components['schemas']['ShareSegment'];
 export type SchemaShares = components['schemas']['Shares'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
+export type SchemaSignInSecret = components['schemas']['SignInSecret'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
 export type SchemaSiteImport = components['schemas']['SiteImport'];
 export type SchemaSkill = components['schemas']['Skill'];
@@ -37383,6 +37464,7 @@ export type SchemaSystemConnectorCancelInput = components['schemas']['system_con
 export type SchemaSystemConnectorConnectInput = components['schemas']['system_connector_connect_Input'];
 export type SchemaSystemConnectorDisconnectInput = components['schemas']['system_connector_disconnect_Input'];
 export type SchemaSystemConnectorOpenInput = components['schemas']['system_connector_open_Input'];
+export type SchemaSystemConnectorStoreSecretInput = components['schemas']['system_connector_store_secret_Input'];
 export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
@@ -46827,6 +46909,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignInFlow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_connector_store_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_connector_store_secret_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
                 };
             };
             /** @description Validation Error */

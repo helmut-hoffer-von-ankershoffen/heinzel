@@ -6,10 +6,10 @@ __lazy_modules__ = [
 
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from rich.console import RenderableType
 
-from heinzel import Module, Prompter
+from heinzel import Credentials, Module, Prompter
 from heinzel.modules.system.connector._models import (
     Access,
     AdapterCandidate,
@@ -105,6 +105,20 @@ Flow = Annotated[str, Field(description="The sign-in, by the id `connect` return
 def access(service: ConnectorService, name: Name, live: Live = False) -> Access:
     """Show who a connector is signed in as, which of its grants hold, and its latest sign-in here."""
     return service.access(name, live=live)
+
+
+# Web only, like `ai access set-key`: the secret arrives in a strict JSON body of the paired web app (private), never a
+# query, a command line or an MCP payload an agent sees. The CLI's way is `hz system credential set`.
+@module.operation(private=True, read_only=False, heads={"web"}, audience="everyday")
+def store_secret(
+    service: ConnectorService,
+    credentials: Credentials,
+    name: Name,
+    secret: Annotated[str, Field(description="The secret, by the name `access` lists it under.")],
+    value: Annotated[SecretStr, Field(min_length=1, max_length=4096, description="The value, as the vendor shows it.")],
+) -> Access:
+    """Keep a secret you copied from the vendor in your keychain; it is never shown again."""
+    return service.store_secret(name, secret, value.get_secret_value(), credentials)
 
 
 @module.operation(heads=SIGN_IN_HEADS, private=True, read_only=False)

@@ -549,6 +549,7 @@ Show whether each connector is signed in and serves something, and test one live
 | Stop a sign-in that is waiting for consent; nothing changes in your account. | `hz system connector cancel` | — | — | `POST /api/system/connector/cancel` | yes | expert |
 | Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to. | `hz system connector open` | — | — | `POST /api/system/connector/open` | yes | expert |
 | Sign a connector's tool out through its own command; reading and writing through it stop. | `hz system connector disconnect` | — | — | `POST /api/system/connector/disconnect` | yes | expert |
+| Keep a secret you copied from the vendor in your keychain; it is never shown again. | — | — | — | `POST /api/system/connector/store-secret` | yes |  |
 
 ## `system.credential`
 

@@ -12,8 +12,9 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Final, Literal, Protocol, cast, get_args
 
-DataKind = Literal["work-items", "mail", "calendar", "documents"]
-"""A kind of the person's data, as one question asks about it."""
+DataKind = Literal["work-items", "mail", "calendar", "documents", "messages"]
+"""A kind of the person's data, as one question asks about it. `messages` is what people write in chats such as Slack;
+no capability maps to it, so an operation says it by name."""
 DATA_KINDS: Final[tuple[DataKind, ...]] = get_args(DataKind)
 DataRead = DataKind | Literal["drafts", "heard"]
 """What lets a turn's answer repeat such data: it read a kind or a draft made from it, or it heard such an answer."""

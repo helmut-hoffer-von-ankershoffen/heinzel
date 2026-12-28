@@ -3885,7 +3885,7 @@ $ hz heinzel take-back-data [OPTIONS] {session_id} {kind}
 **Arguments**:
 
 * `session_id <str>`: [required]
-* `kind <work-items|mail|calendar|documents>`: The kind of your data.  [required]
+* `kind <work-items|mail|calendar|documents|messages>`: The kind of your data.  [required]
 
 **Options**:
 

@@ -19,11 +19,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import override
 
-from heinzel import HeinzelError, Kernel, Prompter
+from heinzel import Credentials, HeinzelError, Kernel, Prompter
 from heinzel.kernel import (
     CAPABILITIES,
     FLOW_ENDED,
     CapabilityView,
+    CredentialLet,
     GrantStatus,
     ProviderLet,
     SignInLet,
@@ -155,6 +156,34 @@ class SignIns(SignInsNow):
         missing = [GrantStatus(grant=g, state="unknown", needed=False) for g in let.grants if g.id not in known]
         declared = {g.id for g in let.grants}
         return status.model_copy(update={"grants": [s for s in status.grants if s.grant.id in declared] + missing})
+
+    def store(self, name: str, secret: str, value: str, credentials: Credentials) -> None:
+        """Keep a secret the person pasted for `name`'s sign-in in the credential store.
+
+        Only a secret the provider asks for can be written, and only a credential its own distribution declares.
+
+        Raises:
+            HeinzelError: If the sign-in asks for no such secret, the value is blank or begins as no such value does,
+                or the store refuses it. The message never holds the value.
+        """
+        let = self._let(name)
+        asked = {s.name: s for s in self._status(let, live=False).secrets}
+        owner = next(r.origin.distribution for r, found in self._kernel.lets(SignInLet) if found is let)
+        declared = [
+            credential
+            for record, credential in self._kernel.lets(CredentialLet)
+            if credential.name == secret and record.origin.distribution == owner
+        ]
+        if secret not in asked or not declared:
+            msg = f"{name}'s sign-in asks for no secret named {secret!r}."
+            raise HeinzelError(msg)
+        if not (value := value.strip()):
+            msg = "Nothing was entered."
+            raise HeinzelError(msg)
+        if not value.startswith(begins := asked[secret].begins):
+            msg = f"This is another value: the one asked for here begins with {begins}"
+            raise HeinzelError(msg)
+        credentials.set(declared[0], value)
 
     def access(self, name: str, title: str, *, live: bool = False) -> Access:
         """`name`'s sign-in status, what one press would ask for, and its latest sign-in run here.
