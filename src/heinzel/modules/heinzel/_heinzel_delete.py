@@ -371,7 +371,8 @@ class HeinzelDeletion:
                 _RETRY[session_id] = (moment + delay, delay)
 
 
-def _deletion(service: SessionCrud, kernel: Kernel) -> HeinzelDeletion:
+def deletion(service: SessionCrud, kernel: Kernel) -> HeinzelDeletion:
+    """Build the deletion with what this hz has: a runner or notices that are off stay out of it."""
     chats = kernel.resolve(PersonalChatRemoval) if kernel.provides(PersonalChatRemoval) else None
     notices = kernel.resolve(HeinzelNoticeRemoval) if kernel.provides(HeinzelNoticeRemoval) else None
     return HeinzelDeletion(service, chats, notices, kernel)
@@ -391,8 +392,10 @@ def _person_only(current: CurrentUser) -> None:
 
 
 def register_deletion(module: Module) -> None:
-    """Declare the deletion for good: in the app alone, so no job, no Heinzel and no other head can begin one."""
-    module.service(HeinzelDeletion, _deletion)
+    """Declare the deletion for good: in the app alone, so no job, no Heinzel and no other head can begin one.
+
+    The list of Heinzels ends a deletion that was cut off, so it provides the service (`_session_list`).
+    """
 
     @module.operation(private=True, heads=frozenset({"web"}), audience="everyday")
     def deletion_preview(current: CurrentUser, service: HeinzelDeletion, session_id: Identity) -> DeletionPreview:
@@ -448,4 +451,4 @@ def register_deletion(module: Module) -> None:
         return {"waiting": waiting} if waiting else NothingDue(result={"waiting": 0})
 
 
-__all__ = ["DeletionPreview", "HeinzelDeleted", "HeinzelDeletion", "UnclearChat", "register_deletion"]
+__all__ = ["DeletionPreview", "HeinzelDeleted", "HeinzelDeletion", "UnclearChat", "deletion", "register_deletion"]

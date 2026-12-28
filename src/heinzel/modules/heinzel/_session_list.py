@@ -12,14 +12,15 @@ __lazy_modules__ = [
 ]
 
 from heinzel import Kernel, Module
-from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion, deletion
 from heinzel.modules.heinzel._senses import look_around
 from heinzel.modules.heinzel._session_models import SessionList
 from heinzel.modules.heinzel._waiting_cards import with_cards
 
 
 def register_session_list(module: Module) -> None:
-    """Declare the list of a person's Heinzels."""
+    """Declare the list of a person's Heinzels, and the deletion it needs to end one that was cut off."""
+    module.service(HeinzelDeletion, deletion)
 
     @module.operation(private=True, audience="everyday")
     def sessions(service: HeinzelDeletion, kernel: Kernel) -> SessionList:
