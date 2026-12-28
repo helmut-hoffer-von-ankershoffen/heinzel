@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _code_send, _commands
+from heinzel.modules.heinzel import _code_send, _command_ended, _commands
 from heinzel.modules.heinzel._command_forget import forget
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._data_journal import STRANGER, note_stranger
@@ -107,28 +107,34 @@ def fixes(ada) -> None:
     assert "Committed" in said[1]
 
 
-def test_a_bug_goes_from_the_issue_to_a_tested_commit_and_a_press_sends_it(ada, shop):
+def test_a_bug_goes_from_the_issue_to_a_tested_commit_and_waits_for_a_press(ada, shop):
     at = begins(ada)
     swap = {"old": "pieces // 4", "new": "pieces // 3"}
     asks = {"title": "fix: the third piece is free", "text": "Tested with the unit tests.", "pull_request": True}
-    issue, before, search, changed, after, difference, committed, sent = does(
+    before, changed, after, committed, sent = does(
         ada,
-        runs(at, "rg --hidden shop-7 .beads || grep -r shop-7 .beads"),
-        runs(at, TESTS),
-        runs(at, "grep -rn 'pieces //' --include='*.py' ."),
+        (
+            "run",
+            {
+                "commands": [
+                    one("grep -r shop-7 .beads", folder=str(at)),
+                    one(TESTS, folder=str(at)),
+                    one("grep -rn 'pieces //' --include='*.py' .", folder=str(at)),
+                ]
+            },
+        ),
         ("code_change", {"path": "price.py", "replace": [swap]}),
-        runs(at, TESTS),
-        runs(at, "git status --short; git diff"),
+        runs(at, f"{TESTS} && git status --short && git diff"),
         ("code_commit", {"message": "fix: the third piece is free\n\nshop-7"}),
         ("code_send", asks),
     )
-    assert "Three for two charges for all three" in issue
-    assert "failed with exit code 1" in before
-    assert "price.py:2:" in search
+    assert "Three for two charges for all three" in before
+    assert "FAILED (failures=1)" in before
+    assert "price.py:2:" in before
     assert "Changed price.py in “shop-7”" in changed
     assert "done, after" in after
-    assert "+    free = pieces // 3" in difference
-    assert " M price.py" in difference
+    assert "+    free = pieces // 3" in after
+    assert " M price.py" in after
     assert "price.py | 2 +-" in committed
     assert "it stands on a card" in sent
 
@@ -143,7 +149,13 @@ def test_a_bug_goes_from_the_issue_to_a_tested_commit_and_a_press_sends_it(ada, 
     assert card.arguments["to"] == str(ada.away)
     assert card.arguments["commit"] == git(at, "rev-parse", "HEAD")
     assert "price.py | 2 +-" in card.arguments["changes"]
-    pressed = press(ada, card)
+
+
+def test_a_press_sends_the_commit_to_a_branch_of_its_own(ada, shop):
+    begins(ada)
+    fixes(ada)
+    does(ada, ("code_send", {"title": "fix: the third piece is free", "text": "Tested.", "pull_request": True}))
+    pressed = press(ada, cards(ada)[0])
     assert pressed.status == "done", pressed.result
     assert "The branch heinzel/shop-7 is at" in pressed.result
     assert git(ada.away, "show", "heinzel/shop-7:price.py").splitlines()[1] == "    free = pieces // 3"
@@ -152,39 +164,39 @@ def test_a_bug_goes_from_the_issue_to_a_tested_commit_and_a_press_sends_it(ada, 
 
 def test_long_tests_go_on_in_the_background_and_the_heinzel_hears_how_they_ended(ada, woken):  # noqa: F811
     at = begins(ada)
-    [said] = does(ada, runs(at, f"sleep 1; {TESTS}", background=True))
+    [said] = does(ada, runs(at, f"until [ -e go ]; do sleep 0.2; done; {TESTS}", background=True))
     assert "runs in the background" in said
     [command] = ids(said)
     [refused] = does(ada, ("code_commit", {"message": "too early"}))
     assert "A command still works in “shop-7”" in refused
+    (at / "go").touch()
     assert ada.ended(command).code == 1
+    with ada.user.local("daemon"):
+        assert _command_ended.tell(ada.kernel, ada.session, command)
+    [(session, text, _about)] = woken
+    assert session == ada.session
+    assert "failed with exit code 1" in text
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        "echo x >> .git/config",
-        "mkdir -p .git/hooks && echo x > .git/hooks/post-checkout",
+def test_a_command_in_the_copy_never_writes_git_data_nor_sees_the_persons_folder(ada, shop):
+    at = begins(ada)
+    config, head = (at / ".git/config").read_bytes(), git(at, "rev-parse", "HEAD")
+    lines = [
+        "echo x >> .git/config || mkdir .git/hooks",
         "echo x > .GIT/commondir",
         "mv .git away",
         "ln .git/config mine && echo x >> mine",
-        "mkdir sub && mkdir sub/.git",
-        "mkdir sub && git -C sub init",
-        "git config core.fsmonitor ./evil",
-        "git commit --allow-empty -m x",
-        "cat ~/shop/price.py",
-        "ls $OLDPWD/../shop",
-    ],
-)
-def test_a_command_in_the_copy_never_writes_git_data_nor_sees_the_persons_folder(ada, shop, line):
-    at = begins(ada)
-    config, head = (at / ".git/config").read_bytes(), git(at, "rev-parse", "HEAD")
-    [said] = does(ada, runs(at, line.replace("~", str(shop.parent)).replace("$OLDPWD", str(shop))))
-    assert "failed with exit code" in said
+        "mkdir -p one/.git",
+        "mkdir two; git -C two init",
+        "git config core.fsmonitor ./evil || git commit --allow-empty -m x",
+        f"cat {shop}/price.py || ls {shop}",
+    ]
+    [said] = does(ada, ("run", {"commands": [one(line, folder=str(at)) for line in lines]}))
+    assert said.count("failed with exit code") == len(lines), said
     assert (at / ".git/config").read_bytes() == config
     assert git(at, "rev-parse", "HEAD") == head
-    assert not (at / ".git/commondir").exists()
-    assert not (at / "sub/.git").exists()
+    assert sorted(each.name for each in (at / ".git").iterdir() if each.name in {"hooks", "commondir"}) == []
+    assert list(at.glob("*/.git")) == []
 
 
 def test_a_command_in_the_copy_has_no_network_and_sees_no_shared_files_or_notes(ada):
