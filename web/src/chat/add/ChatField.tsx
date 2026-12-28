@@ -292,11 +292,11 @@ export function ChatField({
       <div
         ref={frame}
         data-chat-field=""
-        className="min-w-0 rounded-3xl border border-border bg-input transition-colors has-[textarea:focus-visible]:border-foreground"
+        className="flex min-h-0 min-w-0 flex-col rounded-3xl border border-border bg-input transition-colors has-[textarea:focus-visible]:border-foreground"
       >
         <AddedRow sessionId={sessionId} tiles={tiles} note={note} onUnderstood={tell} onEmptied={toField} />
         {first && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1.5 pt-1.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-1.5 pt-1.5">
             <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-accent py-0.5 pr-0.5 pl-2.5 text-accent-foreground text-sm">
               <Blocks aria-hidden="true" className="size-4 shrink-0" />
               <span className="truncate">{t("add.con.with", { name: first.name })}</span>
@@ -323,7 +323,7 @@ export function ChatField({
             )}
           </div>
         )}
-        <div className="flex items-end">
+        <div className="flex shrink-0 items-end">
           <Button
             type="button"
             ref={plus}

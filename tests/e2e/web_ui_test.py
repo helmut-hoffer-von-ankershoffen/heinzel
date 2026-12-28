@@ -1413,13 +1413,23 @@ def test_mute_in_the_calendar_is_in_reach_with_the_keyboard_open_at_320_px(envir
 @pytest.mark.timeout(600)
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_writing_in_the_chat_in_landscape_shows_the_field_and_the_last_lines(environment, tmp_path, engine):
-    """With the keyboard open on a phone in landscape the bars go; in Safari and in the iPhone app, at two sizes."""
+    """With the keyboard open on a phone in landscape the bars go; in Safari and in the iPhone app, at two sizes.
+
+    What comes above the field only then, as a sentence about the AI, a picture, a running command or the checklist,
+    never pushes it under the keyboard.
+    """
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "low-writing.mjs", engine=engine, args=(engine,))
     assert result == {
         "engine": engine,
         "cases": [
             {"width": width, "height": height, "kind": kind}
+            for width, height in ((844, 390), (667, 375))
+            for kind in ("safari", "app")
+        ]
+        + [
+            {"width": width, "height": height, "kind": f"{kind} {what}"}
+            for what in ("late", "full")
             for width, height in ((844, 390), (667, 375))
             for kind in ("safari", "app")
         ],
