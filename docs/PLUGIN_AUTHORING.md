@@ -159,7 +159,9 @@ def mine(service: Tickets) -> list[Ticket]:
   when that is so: a search term or an address goes out. Without it hz refuses the call in a turn that nobody watches
   once the Heinzel has read the person's data there or hears an answer that may repeat it.
 - What a read raises reaches the Heinzel as foreign words, like its result.
-- For the command line, MCP and other agents a kind changes nothing.
+- For the command line, MCP and other agents a kind changes nothing. hz's MCP server asks nobody, so keep what
+  people wrote (mails, chats) off it with `heads={"cli", "web", "heinzel-turn"}` on the read, and give a write that
+  sends `agents="approve"`: a connected program is then refused and told the command.
 
 ## Ask the person in words before a write
 
