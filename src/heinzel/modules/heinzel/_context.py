@@ -462,6 +462,7 @@ def context_of(  # noqa: PLR0913 - the chat, and what answers it next
         talk=in_talk,
         talk_room=room_tokens,
         questions_left=max(0, int((room_tokens - in_talk) / each)) if each else None,
+        next_billing=choice.source.billing if choice is not None else "plan" if known else None,
         next_usd=_price(choice, max(0, used - fresh), fresh) if warm else cold,
         next_usd_cold=cold,
         cached_until=until,

@@ -28,6 +28,8 @@ export function toTop(element: HTMLElement): void {
 export type HeldPlace = {
   /** After the move: once now, and once more after the page has gone to its own top. */
   restore: () => void;
+  /** It was closed: what had the focus gave it back, and does not get it when the view opens again. */
+  closed: () => void;
   stop: () => void;
 };
 
@@ -89,6 +91,9 @@ export function holdPlace(host: HTMLElement): HeldPlace {
         read = was;
         back();
       });
+    },
+    closed: () => {
+      focused = null;
     },
     stop: () => {
       cancelAnimationFrame(frame);

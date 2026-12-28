@@ -51,12 +51,14 @@ export function useWhyStopped(snapshot: SchemaSessionSnapshot): {
   return { why, jobs, wakes };
 }
 
-/** Why nothing is done at its time now, in words for the rows of what it does by itself. */
+/**
+ * Why nothing is done at its time now, in words for the rows of what it does by itself. A paused check-in is no such
+ * reason: jobs and reminders have switches of their own and go on.
+ */
 export function waitsWords(why: Why | null, name: string): string | null {
-  if (!why) return null;
+  if (!why || why.kind === "paused") return null;
   if (why.kind === "ai") return t(why.signIn ? "page.self.waits.signIn" : "page.self.waits.ai", { name });
-  if (why.kind === "service") return t("page.self.waits.service");
-  return why.kind === "limit" ? t("page.self.waits.tomorrow") : t("page.self.waits.paused", { name });
+  return t(why.kind === "service" ? "page.self.waits.service" : "page.self.waits.tomorrow");
 }
 
 type Props = {

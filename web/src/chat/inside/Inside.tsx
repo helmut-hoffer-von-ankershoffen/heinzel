@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { Block } from "./Block";
 import type { Known } from "./known";
 import {
+  askFor,
+  atPart,
   type InsideTab,
   largeIn,
   OPEN,
@@ -25,6 +27,7 @@ import {
   QUIETLY,
   syncBeside,
   tabIn,
+  useAsked,
   useBeside,
   useBesideRow,
 } from "./parts";
@@ -92,6 +95,11 @@ function Loaded({ snapshot, ...props }: Readonly<Props & { snapshot: SchemaSessi
   useEffect(() => {
     if (named && !retired) syncBeside(tab, row);
   }, [named, retired, tab, row]);
+  // Of a retired one there is no part to go to, and nobody else must take the wish for one later.
+  const asked = useAsked() !== null;
+  useEffect(() => {
+    if (retired && asked) askFor(null);
+  }, [retired, asked]);
   const summary = useHeinzelSessions(true).data?.sessions?.find((one) => one.session_id === sessionId);
   useReadAfterTurns(summary && turnMark(summary), [
     { queryKey: keys.heinzel.ownSchedule(sessionId) },
@@ -101,7 +109,7 @@ function Loaded({ snapshot, ...props }: Readonly<Props & { snapshot: SchemaSessi
   /** "Customize" with one thing of it open. */
   const openRow = (what: string) => {
     if (!large) return openBeside("customize", null, what);
-    setParams({ [OPEN]: what }, { replace: true, state: QUIETLY, preventScrollReset: true });
+    setParams((now) => atPart(now, [[OPEN, what]]), { replace: true, state: QUIETLY, preventScrollReset: true });
   };
   const part: PartProps = {
     ...{ sessionId, name: snapshot.name, size, retired },

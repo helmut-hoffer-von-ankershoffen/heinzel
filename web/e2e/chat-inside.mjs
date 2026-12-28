@@ -279,6 +279,7 @@ function room(percent) {
     talk: talked,
     talk_room: TALK_ROOM,
     questions_left: Math.round((100 - percent) * 0.64),
+    next_billing: "api",
     next_usd: 0.004 + percent * 0.0002,
     next_usd_cold: 0.02 + percent * 0.004,
     cached_until: at(-5),
@@ -1209,12 +1210,12 @@ async function large(browser, options) {
   await face.click();
   await page.waitForFunction(() => document.activeElement?.textContent === "Helmi");
   assert.equal(await tab(page, "Customize").getAttribute("aria-selected"), "true");
+  await page.getByRole("button", { name: "Add one" }).click();
+  const words = page.getByRole("textbox", { name: "What should Helmi do?" });
+  await words.fill("Water the plants");
   if (touch) {
     assert.equal(await page.getByRole("button", { name: "Make it large" }).count(), 0, "no size where only one fits");
   } else {
-    await page.getByRole("button", { name: "Add one" }).click();
-    const words = page.getByRole("textbox", { name: "What should Helmi do?" });
-    await words.fill("Water the plants");
     const at = await words.evaluate((node) => node.getBoundingClientRect().top);
     await page.getByRole("button", { name: "Make it large" }).click();
     await page.locator('[data-inside-view][data-size="page"]').waitFor();
@@ -1252,6 +1253,16 @@ async function large(browser, options) {
   }
   await page.locator("[data-face-press][aria-hidden]").last().click();
   await tab(page, "Customize").waitFor();
+  // Closed and opened again, by whatever closes it, a half-written job is there as it was left.
+  assert.equal(await words.inputValue(), "Water the plants");
+  await words.press("End");
+  await words.pressSequentially(" today");
+  await words.press("Escape");
+  await views.waitFor({ state: "detached" });
+  await button(page).click();
+  await tab(page, "Customize").waitFor();
+  assert.equal(await words.inputValue(), "Water the plants today");
+  await picture("large-4-words-kept");
   if (touch) {
     // A link to it has the whole screen, and so has the chat one goes on to: nothing of the view shows through it.
     await page.goto(`${base}/e2e/chat-inside.html?mode=${mode}&heinzel=${helmi}&large`);

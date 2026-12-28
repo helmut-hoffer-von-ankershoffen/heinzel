@@ -3,6 +3,7 @@
 import { Check, ChevronDown, NotebookPen, PencilLine, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { useUnsaved } from "@/chat/inside/unsaved";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
@@ -60,6 +61,7 @@ type PartProps = {
 function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onClose: () => void }) {
   const { sessionId, name, part, title, kept, opener, onClose, onEmptied } = props;
   const [words, setWords] = useState(part.text);
+  useUnsaved(words !== part.text);
   /** What the person saw when they began; after a refusal it is what is shown beside their words. */
   const before = useRef(part.text);
   const save = useSavePart(sessionId);

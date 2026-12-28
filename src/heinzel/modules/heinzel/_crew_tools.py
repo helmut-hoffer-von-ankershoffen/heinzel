@@ -656,7 +656,7 @@ class CrewTools(NoteTools):
         """
         crud, session, before = self._journal.crud, last.session, self._crew.stand(last.session)
         if self._heard_line(last) == LEFT_OUT:
-            msg = "That was written after private data was read, so it is taken back on the page in the app; say so"
+            msg = "Written after private data was read, so it is taken back inside that Heinzel, under Done: say so"
             raise HeinzelError(msg)
         if last.change is not None and last.change.undo is not None:
             here = (self._session, self._turn or "")

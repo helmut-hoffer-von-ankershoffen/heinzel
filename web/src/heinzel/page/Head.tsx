@@ -4,6 +4,7 @@ import { Check, PencilLine, Shuffle, Undo2, X } from "lucide-react";
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { components } from "@/api/schema";
+import { useUnsaved } from "@/chat/inside/unsaved";
 import { Button } from "@/components/ui/button";
 import { type Activity, activityPose } from "@/heinzel/activity";
 import type { HeinzelJobs } from "@/heinzel/jobs/types";
@@ -27,6 +28,7 @@ function Name({
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  useUnsaved(draft !== null && draft !== shown.name);
   const field = useRef<HTMLInputElement>(null);
   const pane = useRef<HTMLFormElement>(null);
   const done = () => {

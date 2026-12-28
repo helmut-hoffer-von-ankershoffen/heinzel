@@ -51,6 +51,21 @@ export const insidePath = (sessionId: string, tab: InsideTab): string => `/heinz
 export const openPath = (sessionId: string, what: string): string =>
   `/heinzel/${sessionId}?${OPEN}=${encodeURIComponent(what)}`;
 
+const OWN: readonly string[] = [PARAM, OPEN, ...REVIEWS];
+/** The same address at another part of the view: what else stands in it, such as the chat and its review, stays. */
+export function atPart(now: URLSearchParams, part: Iterable<[string, string]>): URLSearchParams {
+  const next = new URLSearchParams(now);
+  for (const key of OWN) next.delete(key);
+  for (const [key, value] of part) next.set(key, value);
+  return next;
+}
+/** Where a link leads that is about a part of this Heinzel's view and nothing else, such as its settings; else null. */
+export function partOf(href: string, sessionId: string): URLSearchParams | null {
+  const url = URL.canParse(href, window.location.href) ? new URL(href, window.location.href) : null;
+  if (url?.origin !== window.location.origin || url.hash || largeIn(url.pathname) !== sessionId) return null;
+  return [...url.searchParams.keys()].every((key) => OWN.includes(key)) ? url.searchParams : null;
+}
+
 /**
  * What a step says that goes on in what one looks at already: no landing, so the focus stays. The browser keeps it with
  * the step also when the app is loaded anew there; then one does land, so it holds for the page that said it alone.

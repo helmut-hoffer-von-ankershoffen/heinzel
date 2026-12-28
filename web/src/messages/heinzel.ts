@@ -52,7 +52,6 @@ export const heinzel = {
   "page.self.waits.ai": "Waits until {name}'s AI works again",
   "page.self.waits.service": "Waits for hz's background service",
   "page.self.waits.tomorrow": "Waits until tomorrow",
-  "page.self.waits.paused": "Waits until you resume {name}",
   "page.self.begun": "{name} does this from now on.",
   "page.self.begun.waits": "Set up a moment ago.",
   "page.self.failed": "{when}: {line}",
@@ -381,7 +380,7 @@ export const heinzel = {
   "data.itsAi": "{ai}, its AI",
   "data.someAi": "the AI it uses",
   "data.alwaysMeans":
-    "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back on the page of {name}.",
+    "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back inside {name}, under Customize.",
   "data.always": "Always",
   "data.hour": "For an hour",
   "data.hourMeans": "For an hour: only reading, only in this chat.",

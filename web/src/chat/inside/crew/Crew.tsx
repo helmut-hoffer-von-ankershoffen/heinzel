@@ -12,6 +12,7 @@ import { useFollow } from "@/topics/queries";
 import { topicAt } from "@/topics/Topics";
 import { Block, NotYet } from "../Block";
 import type { PartProps } from "../parts";
+import { useUnsaved } from "../unsaved";
 import { nameOn, type TopicsOf, useTopicsOf } from "./net";
 import { Talks } from "./Talks";
 
@@ -74,6 +75,7 @@ function Stop({ topic, sessionId }: Readonly<{ topic: string; sessionId: string 
 
 function FollowOne({ sessionId }: Readonly<{ sessionId: string }>) {
   const [words, setWords] = useState("");
+  useUnsaved(words.trim() !== "");
   const topic = words.trim().replace(/^#+/, "");
   const follow = useFollow(topic);
   const id = useId();
