@@ -67,14 +67,23 @@ Chosen option: **both places, each from its own device, the person's bound to th
 8. A message keeps the device's random name and the minutes of its clock from UTC, and no place. What the AI hears of
    both places goes out with one question and stays in no talk (`_two_places`).
 
+**The sun**
+
+9. The line of every question also tells, for each place, whether it is night, dawn, day or dusk there now, and today's
+   first light, sunrise, sunset and last light on that place's clock and date (`_sun`): “YOUR PERSON's sun” and “YOUR
+   sun”, once where both are one. hz works them out from the point, with the usual solar formulas; first and last light
+   are civil twilight. Where the sun doesn't set or rise, the line says so. There is no sun for a place that is only the
+   last one known or not known. Sunrise times give away where somebody is, so there is none wherever the line leaves
+   out towns, and none for an agent that is no Heinzel.
+
 **Ways in**
 
-9. `POST /api/_web/place/mine` takes the person's place in the body. `POST /api/_web/place` takes the workspace's, only
+10. `POST /api/_web/place/mine` takes the person's place in the body. `POST /api/_web/place` takes the workspace's, only
    with a proof made from the secret the Mac app gave its last `hz ui attach`, on a loopback address and through no
    proxy. A browser on that Mac and an SSH tunnel have no such proof. The app names itself there as its page does, so
    “Know where I am” off, “Forget” and the press in that app count for both places. It asks hz each time before it
    measures, for hz alone keeps the switch: a no there stops the measuring too.
-10. An outside agent hears the workspace's town through `system.place.town`, and only when it was set by hand or
+11. An outside agent hears the workspace's town through `system.place.town`, and only when it was set by hand or
     that Mac has no battery: a MacBook is where its person is. The person's place stands in the private `show` alone. No
     agent can set or switch anything. A Heinzel that answers a message of such an agent hears no more than the agent
     would, nor do its tools: the answer is for the agent (`Asker.outside`). The same holds for each further Heinzel that
@@ -88,11 +97,11 @@ Chosen option: **both places, each from its own device, the person's bound to th
 
 **Times**
 
-11. hz converts, never the AI. A time the person says for one moment is on their clock, and that moment never moves.
+12. hz converts, never the AI. A time the person says for one moment is on their clock, and that moment never moves.
     Where the clocks differ at that time a card names both: “07:00 your time, 08:00 at mine”. What a job writes into
     the chat and a notice has the clock of the person's own device used last (point 1). So have the mail a Heinzel
     reads, the dates of notes, and what it hears of its own day.
-12. Repeating times go by the workspace's clock. Where it differs, the Heinzel, its cards and its list of jobs say so and
+13. Repeating times go by the workspace's clock. Where it differs, the Heinzel, its cards and its list of jobs say so and
     by how much. That they follow the person is decided in an ADR of its own. On the workspace's clock are, too, and
     without saying so: a terminal, the days and dates on a widget, the times of a page's numbers, the dates in a
     Heinzel's list of files (these in UTC), the list of what a Heinzel has to do, its own page with its mood, the day it

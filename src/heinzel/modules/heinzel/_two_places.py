@@ -15,9 +15,11 @@ from datetime import UTC, datetime, tzinfo
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._sun import sun_words
+from heinzel.services.ai._callers import caller_or_none
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
-from heinzel.spec._place import BothPlaces, Place, Places, asker_of, asking, fixed, minutes_of, who_asks
+from heinzel.spec._place import BothPlaces, Place, Places, asker_of, asking, fixed, from_outside, minutes_of, who_asks
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -205,7 +207,11 @@ def places_line(kernel: "Kernel | None", *, towns: bool = True, job: bool = Fals
     try:
         now = datetime.now(UTC)
         yours, mine = now.astimezone(places.person_clock()), now.astimezone(places.workspace_clock())
-        return line_of(places.both(), yours, mine) if towns else _clocks_only(yours, mine)
+        if not towns:
+            return _clocks_only(yours, mine)
+        both = places.both()
+        # Sunrise times give away where somebody is: an agent that is no Heinzel hears none.
+        return line_of(both, yours, mine) + ("" if _for_outside() else _suns(both, yours, mine))
     except Exception as exc:  # noqa: BLE001 - as above
         log_event(logger, "heinzel.places.unsaid", level=logging.WARNING, error=broke(exc))
         return ""
@@ -216,6 +222,30 @@ def with_line(where: str, said: "Prompt") -> "Prompt":
     if not where:
         return said
     return f"{where}\n{said}" if isinstance(said, str) else [where, *said]
+
+
+def _for_outside() -> bool:
+    """Whether what is heard now may reach an agent that is no Heinzel."""
+    caller = caller_or_none()
+    return from_outside() or (caller is not None and caller.agent and caller.kind != "heinzel")
+
+
+def _suns(both: BothPlaces, yours: datetime, mine: datetime) -> str:
+    """The sun where the person is and where the workspace is, each on its own clock; once where both are one.
+
+    Only for a place that is so now or was so earlier today: not for the last one known, and not for none.
+    """
+    person, workspace = (
+        place if place is not None and place.age != "last" else None for place in (both.person, both.workspace)
+    )
+    if both.together and person is not None:
+        by = "" if yours.utcoffset() == mine.utcoffset() else ", by their clock"
+        return f" Sun there{by}: {sun_words(person.latitude, person.longitude, yours)}."
+    return "".join(
+        f" {whose} sun: {sun_words(place.latitude, place.longitude, now)}."
+        for whose, place, now in (("YOUR PERSON's", person, yours), ("YOUR", workspace, mine))
+        if place is not None
+    )
 
 
 def _time(at: datetime) -> str:
