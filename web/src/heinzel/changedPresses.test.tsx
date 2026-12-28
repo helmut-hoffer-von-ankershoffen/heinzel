@@ -22,6 +22,7 @@ import {
 } from "@/heinzel/jobs/queries";
 import { useUndoNight } from "@/heinzel/night/queries";
 import { useChangeOwn } from "@/heinzel/own/queries";
+import { useSaveNote } from "@/notes/queries";
 import { BLUE, changingHeinzel, RED } from "@/test/changingHeinzel";
 import { sessionId } from "@/test/heinzelPage";
 import { heinzelJobs, job, reads } from "@/test/jobs";
@@ -196,6 +197,41 @@ describe("every press on a Heinzel", () => {
     await shows(HELMI);
     await userEvent.click(screen.getByRole("button", { name: "Press" }));
     await shows(FRITZ);
+  });
+});
+
+describe("the other windows of this browser", () => {
+  /** What another window hears. */
+  function listening() {
+    const heard: unknown[] = [];
+    const window_ = new BroadcastChannel("hz.heinzel");
+    window_.onmessage = ({ data }) => void heard.push(data);
+    return { heard, close: () => window_.close() };
+  }
+
+  it("hear which Heinzel changed, and nothing about it", async () => {
+    mockApi(changingHeinzel().answers);
+    const { heard, close } = listening();
+    await heinzelChanged(queryClient(), [sessionId]);
+    await waitFor(() => expect(heard).toEqual([{ ids: [sessionId] }]));
+    close();
+  });
+
+  it("hear of a note that was changed, for the page of a Heinzel is one, with its tags", async () => {
+    mockApi({ ...changingHeinzel().answers, "/api/heinzel/note-save": {} });
+    const { heard, close } = listening();
+    show(
+      queryClient(),
+      <Pressed
+        use={() => {
+          const { mutate } = useSaveNote();
+          return () => mutate({ note: "n-1", text: "", tags: ["garden"] });
+        }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Press" }));
+    await waitFor(() => expect(heard).toEqual([{ ids: null }]));
+    close();
   });
 });
 

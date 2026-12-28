@@ -28,6 +28,8 @@ export function useProfile(snapshot: Snapshot) {
   const [wanted, setWanted] = useState<Profile | null>(null);
   const [earlier, setEarlier] = useState<Profile[]>([]);
   const [undone, setUndone] = useState(false);
+  /** What hz answered to our last save. */
+  const [ours, setOurs] = useState<Profile | null>(null);
   // The revision on the screen; after a save of ours the one hz answered with, before the page has drawn it.
   const seen = useRef(revision);
   const save = useMutation({
@@ -49,6 +51,7 @@ export function useProfile(snapshot: Snapshot) {
     },
     onSuccess: (data, sent) => {
       heinzelIs(client, data);
+      setOurs(profileOf(data));
       setWanted((now) => (now === sent ? null : now)); // a newer press is still on its way
       void heinzelChanged(client, [sessionId], [keys.heinzel.session(sessionId)]);
     },
@@ -60,6 +63,9 @@ export function useProfile(snapshot: Snapshot) {
   });
   if (!save.isPending) seen.current = revision;
   const shown = wanted ?? saved;
+  // Somebody changed it since then, in the chat or elsewhere: an Undo of ours would take that away with it.
+  const passed = ours !== null && wanted === null && !sameProfile(ours, saved);
+  const steps = passed ? [] : earlier;
   const put = (next: Profile) => {
     setWanted(next);
     save.mutate(next);
@@ -68,21 +74,21 @@ export function useProfile(snapshot: Snapshot) {
     shown,
     change: (next: Profile) => {
       if (sameProfile(next, shown)) return;
-      setEarlier((steps) => [...steps, shown]);
+      setEarlier([...steps, shown]);
       setUndone(false);
       put(next);
     },
     undo: () => {
-      const before = earlier.at(-1);
+      const before = steps.at(-1);
       if (!before) return;
-      setEarlier((steps) => steps.slice(0, -1));
+      setEarlier(steps.slice(0, -1));
       setUndone(true);
       put(before);
     },
-    canUndo: earlier.length > 0,
+    canUndo: steps.length > 0,
     state: save.isError
       ? ("failed" as const)
-      : !save.isSuccess || wanted
+      : !save.isSuccess || wanted || passed
         ? null
         : undone
           ? ("undone" as const)

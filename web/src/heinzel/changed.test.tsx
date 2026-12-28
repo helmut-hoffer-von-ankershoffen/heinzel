@@ -94,6 +94,24 @@ it("shows a look picked on its page in the chat and the footer, and takes it bac
   await waitFor(() => expect(seen()).toEqual(everywhere("red")));
 });
 
+it("offers no Undo on its page that would take away what was changed after it", async () => {
+  const hz = changingHeinzel();
+  await open(hz);
+  const main = within(screen.getByRole("main"));
+  await userEvent.click(main.getByRole("button", { name: "Change the look" }));
+  await userEvent.click(await main.findByRole("radio", { name: "Blue" }));
+  expect(await main.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+  hz.change({ name: "Fritz" });
+  act(() => void window.dispatchEvent(new Event("focus")));
+  expect(await main.findByRole("heading", { level: 1, name: "Fritz" })).toBeInTheDocument();
+  expect(main.queryByRole("button", { name: "Undo" })).toBeNull();
+  await userEvent.click(await main.findByRole("radio", { name: "Purple" }));
+  await waitFor(() => expect(seen()).toEqual(everywhere("purple")));
+  await userEvent.click(await main.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(seen()).toEqual(everywhere("blue")));
+  expect(main.getByRole("heading", { level: 1, name: "Fritz" })).toBeInTheDocument();
+});
+
 it("shows what was changed elsewhere with the next read of the list, once and not in circles", async () => {
   const hz = changingHeinzel();
   const { client, calls } = await open(hz);
