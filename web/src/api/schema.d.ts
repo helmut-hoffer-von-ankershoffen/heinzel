@@ -2418,6 +2418,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show every Heinzel that changed since a number, as it stands now.
+         * @description Show every Heinzel that changed since a number, as it stands now.
+         */
+        get: operations["heinzel_news"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/note": {
         parameters: {
             query?: never;
@@ -18289,6 +18309,29 @@ export interface components {
             town: string | null;
         };
         /**
+         * HeinzelIntelligence
+         * @description What a Heinzel's profile stores about its intelligence; the default is left out of the stored profile.
+         */
+        HeinzelIntelligence: {
+            /**
+             * Level
+             * @description How hard this Heinzel thinks: auto, low, medium or high.
+             * @default auto
+             * @enum {string}
+             */
+            level: "auto" | "low" | "medium" | "high";
+            /**
+             * Model
+             * @description An exact model id, an advanced choice that wins over the level; none for none.
+             */
+            model?: string | null;
+            /**
+             * Provider
+             * @description The AI access option it runs on; none for the configured AI access.
+             */
+            provider?: string | null;
+        };
+        /**
          * HeinzelJob
          * @description What a Heinzel does for its person: a prompt in plain words, and a time.
          */
@@ -18643,6 +18686,73 @@ export interface components {
              * @default
              */
             why: string;
+        };
+        /**
+         * HeinzelNews
+         * @description What changed since a number: every Heinzel once, as it stands now.
+         */
+        HeinzelNews: {
+            /**
+             * All
+             * @description hz can't say what was missed: everything that is on the screen is read anew.
+             * @default false
+             */
+            all: boolean;
+            /**
+             * Heinzels
+             * @description The Heinzels that changed, the one that changed last at the end.
+             */
+            heinzels?: components["schemas"]["HeinzelNow"][];
+            /**
+             * Number
+             * @description Everything up to here is in this; 0 in the answer of a press, which has only its own.
+             */
+            number: number;
+            /**
+             * Shared
+             * @description What changed that belongs to no one Heinzel, such as the notes.
+             */
+            shared?: string[];
+        };
+        /**
+         * HeinzelNow
+         * @description One Heinzel as it stands, and what about it was told.
+         */
+        HeinzelNow: {
+            /**
+             * Asks
+             * @description The questions that are open now, by their ids; null as for the role.
+             */
+            asks?: string[] | null;
+            /** @description Its level, provider and exact model: a new look has the same, and nothing about them is read then. */
+            intelligence: components["schemas"]["HeinzelIntelligence"];
+            /** @description Its row, the same as in the list of all. */
+            now: components["schemas"]["SessionSummary"];
+            /**
+             * Number
+             * @description The number of the last change of it that this has.
+             */
+            number: number;
+            /**
+             * Parts
+             * @description What changed about it: read these anew, and nothing else.
+             */
+            parts: string[];
+            /**
+             * Profile Revision
+             * @description The revision of its name and look.
+             */
+            profile_revision: number;
+            /**
+             * Role
+             * @description What it is there for; null for one who may not read it, or when it can't be read.
+             */
+            role?: string | null;
+            /**
+             * Tags
+             * @description The tags on its page; null as for the role.
+             */
+            tags?: string[] | null;
         };
         /**
          * HeinzelRole
@@ -36889,6 +36999,7 @@ export type SchemaHeinzelChange = components['schemas']['HeinzelChange'];
 export type SchemaHeinzelChanges = components['schemas']['HeinzelChanges'];
 export type SchemaHeinzelHeard = components['schemas']['HeinzelHeard'];
 export type SchemaHeinzelHome = components['schemas']['HeinzelHome'];
+export type SchemaHeinzelIntelligence = components['schemas']['HeinzelIntelligence'];
 export type SchemaHeinzelJob = components['schemas']['HeinzelJob'];
 export type SchemaHeinzelJobs = components['schemas']['HeinzelJobs'];
 export type SchemaHeinzelLife = components['schemas']['HeinzelLife'];
@@ -36897,6 +37008,8 @@ export type SchemaHeinzelLook = components['schemas']['HeinzelLook'];
 export type SchemaHeinzelMessage = components['schemas']['HeinzelMessage'];
 export type SchemaHeinzelMessages = components['schemas']['HeinzelMessages'];
 export type SchemaHeinzelMood = components['schemas']['HeinzelMood'];
+export type SchemaHeinzelNews = components['schemas']['HeinzelNews'];
+export type SchemaHeinzelNow = components['schemas']['HeinzelNow'];
 export type SchemaHeinzelRole = components['schemas']['HeinzelRole'];
 export type SchemaHeinzelSearches = components['schemas']['HeinzelSearches'];
 export type SchemaHeinzelSkills = components['schemas']['HeinzelSkills'];
@@ -41144,6 +41257,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionSnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_news: {
+        parameters: {
+            query?: {
+                /** @description The number of the last news this window has. */
+                since?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelNews"];
                 };
             };
             /** @description Validation Error */
