@@ -195,11 +195,11 @@ def news(
         Field(description="Show what the newer releases of your update channel bring instead; asks PyPI and GitHub."),
     ] = False,
 ) -> list[PlainNotes]:
-    """Show what is new in your version and the ones before it: at most eight plain sentences each, then its changes.
+    """Show what is new in your version and the ones before it, in at most eight plain sentences each.
 
-    They are the sentences and titles the pull requests were merged with, not a summary: nothing is asked and nothing
-    is made up. A test version has all of its own number before it. `hz system changelog` is the file itself, with
-    every commit.
+    The changes of each follow below them. Sentences and titles are those the pull requests were merged with, not a
+    summary: nothing is asked and nothing is made up. A test version has all of its own number before it.
+    `hz system changelog` is the file itself, with every commit.
     """
     if not newer:
         return plain_notes(_read_changelog(), __version__)
