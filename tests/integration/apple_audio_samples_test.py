@@ -2,6 +2,7 @@
 
 import platform
 import plistlib
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -59,3 +60,61 @@ def test_the_tap_hands_over_what_it_may(tmp_path, fixture, flags):
         timeout=scaled(60),
     )
     subprocess.run([str(probe)], check=True, timeout=process_hang())
+
+
+HELPER = "withdrawSystemAudio(from: "
+
+
+def _function(source: str, name: str) -> str:
+    """The function as it stands in the app, up to the brace that closes it."""
+    start = source.index(f"    private func {name}(")
+    return source[start : source.index("\n    }\n", start) + 7]
+
+
+def _app() -> str:
+    return (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Core Audio requires macOS")
+@pytest.mark.timeout(75)
+def test_a_refused_switch_leaves_no_yes(tmp_path):
+    source = _app()
+    cut = _function(source, "finishPendingSwitch") + _function(source, "withdrawSystemAudio")
+    fixture = (ROOT / "tests/fixtures/apple-system-audio-withdraw.swift").read_text(encoding="utf-8")
+    program = tmp_path / "withdraw.swift"
+    program.write_text(fixture.replace("    // THE APP'S OWN FUNCTIONS\n", cut), encoding="utf-8")
+    probe = tmp_path / "probe"
+    target = f"{platform.machine()}-apple-macosx15.0"
+    command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-target", target]
+    subprocess.run(
+        [*command, str(ROOT / "apple/App/SystemAudio.swift"), str(program), "-o", str(probe)],
+        check=True,
+        timeout=scaled(60),
+    )
+    done = subprocess.run(
+        [str(probe)],
+        env={"HOME": str(tmp_path), "CFFIXED_USER_HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=process_hang(),
+    )
+    assert done.returncode == 0, done.stderr
+    assert "PASS: a refused switch leaves no yes" in done.stdout
+
+
+def test_every_way_out_of_a_workspace_takes_the_yes_along():
+    source = _app()
+    assert f"{HELPER}endpoint.origin)" in _function(source, "disconnect")
+    assert f"{HELPER}removed.origin)" in _function(source, "forgetSingle")
+    # Each place that acts on a refused sign-in, and each that marks a workspace as needing one.
+    refusals = [found.start() for found in re.finditer(r"\.revokesAccess\b|\.refuses == true", source)]
+    assert len(refusals) == 4
+    for at in refusals:
+        assert HELPER in source[at : at + 160], source[at - 200 : at + 160]
+    connect = source.split("do { try await target.verify() }", 1)[1].split("private func installWorkspace", 1)[0]
+    for caught in connect.split("catch ConnectionError.authentication")[1:]:
+        assert f"{HELPER}target.origin)" in caught[:260], caught[:260]
+    # One helper does it, so a new place has one thing to call.
+    assert source.count(").withdraw()") == 1
+    assert "SystemAudioConsent(origin: origin).withdraw()" in _function(source, "withdrawSystemAudio")

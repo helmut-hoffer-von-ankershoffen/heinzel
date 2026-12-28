@@ -424,6 +424,15 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let browser = IntegratedBrowser()
     private var nativeAudio: AnyObject?
     private var audioWatch: Task<Void, Never>?
+    #if os(macOS)
+    /// The kept yes, the capture and the window as the bridge sees them; a test puts its own here and opens no tap.
+    var systemAudioDefaults = UserDefaults.standard
+    var makeSystemAudio: () -> any SystemAudioCapture = { SystemAudio() }
+    var systemAudioWindow: (NSWindow?) -> SystemAudioWindow = { .of($0) }
+    /// The app ended a capture whose page is reached over the network: only the person's press starts the next.
+    var audioNeedsPress = false
+    private var audioOffer: (revision: Int, answer: Task<Bool, Never>)?
+    #endif
     private var externalLinks = ExternalLinkHandoff()
     private var guestExternalLinks = ExternalLinkHandoff()
     private let guestDNS = BoundedGuestDNS()
@@ -692,16 +701,24 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         _ controller: WKUserContentController, didReceive message: WKScriptMessage,
         replyHandler: @escaping @MainActor (Any?, String?) -> Void
     ) {
-        #if os(macOS) || canImport(ScreenCaptureKit)
+        #if os(macOS)
         // Before the check below: a page asks while it loads, and one the app switches to is selected only afterwards.
-        if #available(iOS 27, *), message.name == "heinzelAudio", message.body as? String == "available" {
+        if message.name == "heinzelAudio", message.body as? String == "available" {
             guard message.frameInfo.isMainFrame, message.webView === workspace,
                   message.frameInfo.request.url.map(endpoint.owns) == true else {
                 replyHandler(false, nil)
                 return
             }
             let revision = documentRevision
-            Task { replyHandler(await offersSystemAudio(at: revision), nil) }
+            // One waiting answer for each page, however often it asks.
+            let answer = audioOffer.flatMap { $0.revision == revision ? $0.answer : nil }
+                ?? Task { await offersSystemAudio(at: revision) }
+            audioOffer = (revision, answer)
+            Task {
+                let offered = await answer.value
+                if audioOffer?.revision == revision { audioOffer = nil }
+                replyHandler(offered, nil)
+            }
             return
         }
         #endif
@@ -1074,6 +1091,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return (action == "read" ? NSNull() : false, nil)
             }
             switch action {
+            #if os(iOS)
+            case "available": return (SystemAudio.available, nil)
+            #endif
             case "start", "resume":
                 // "resume": the page restores system audio chosen before, at start, without a click (5325r).
                 let resume = action == "resume"
@@ -1087,12 +1107,14 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 guard window.windowScene?.activationState == .foregroundActive else { return (false, nil) }
                 #endif
                 #if os(macOS)
-                let consent = SystemAudioConsent(origin: endpoint.origin)
+                let consent = SystemAudioConsent(origin: endpoint.origin, defaults: systemAudioDefaults)
                 guard consent.onThisMac || !requiresVerification() else { return (false, nil) }
-                let step = consent.step(resume: resume, inFront: NSApp.isActive && (window.isKeyWindow || window.isMainWindow))
+                let step = consent.step(resume: resume, window: systemAudioWindow(window), needsPress: audioNeedsPress)
                 if step == .awaitClick { return ("click", nil) }
-                #endif
+                let capture = makeSystemAudio()
+                #else
                 let capture = SystemAudio()
+                #endif
                 nativeAudio = capture
                 #if os(macOS)
                 let question = consent.question(name: selectedWorkspaceName())
@@ -1115,12 +1137,17 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 }
                 #if os(macOS)
                 consent.record()
+                if !resume { audioNeedsPress = false }
                 watchAudio(capture, for: consent, in: workspace, at: revision)
                 if consent.handover == .levels { return (true, nil) }
                 #endif
                 return (capture.sampleRate, nil)
             case "read":
-                return ((nativeAudio as? SystemAudio)?.read() ?? NSNull(), nil)
+                #if os(macOS)
+                return ((nativeAudio as? any SystemAudioCapture)?.read() ?? NSNull(), nil)
+                #else
+                return ((nativeAudio as? SystemAudio)?.read() as Any? ?? NSNull(), nil)
+                #endif
             case "stop":
                 stopAudio()
                 return (true, nil)
@@ -1133,10 +1160,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return (await browser.handle(request, in: workspace, excluding: endpoint), nil)
     }
 
-    #if os(macOS) || canImport(ScreenCaptureKit)
-    /// Answered once this page is the workspace shown and, on another computer, the confirmed one. The page asks once
+    #if os(macOS)
+    /// Answered once this page is the workspace shown and, over the network, the confirmed one. The page asks once
     /// while it loads; an early no would leave system audio out for as long as the page is open.
-    @available(iOS 27, *)
     private func offersSystemAudio(at revision: Int) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(60)
         while workspace != nil, revision == documentRevision, ContinuousClock.now < deadline {
@@ -1145,20 +1171,24 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         return false
     }
-    #endif
 
-    #if os(macOS)
-    /// Ends a capture on its own: a page that is gone, or refused, can't send "stop" any more.
-    private func watchAudio(_ capture: SystemAudio, for consent: SystemAudioConsent, in view: WKWebView, at revision: Int) {
+    /// Ends a capture on its own: a page that is gone, or refused, can't send "stop" any more. A page without a window
+    /// gets one more look, half a second later: it may be on its way into or out of a full screen.
+    private func watchAudio(_ capture: any SystemAudioCapture, for consent: SystemAudioConsent, in view: WKWebView, at revision: Int) {
         audioWatch?.cancel()
         audioWatch = Task { [weak self, weak view, weak capture] in
+            var missed = false
             while true {
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 guard let self, let capture, nativeAudio === capture else { return }
-                let window = view?.window
-                let open = window.map { $0.isVisible || $0.isMiniaturized || NSApp.isHidden } ?? false
-                if consent.holds(selected: isSelected(), sameDocument: revision == documentRevision && workspace === view,
-                                 windowOpen: open, confirmed: !requiresVerification()) { continue }
+                let standing = consent.standing(
+                    selected: isSelected(), sameDocument: revision == documentRevision && workspace === view,
+                    window: systemAudioWindow(view?.window), confirmed: !requiresVerification())
+                if standing == .goesOn || (standing == .unsure && !missed) {
+                    missed = standing == .unsure
+                    continue
+                }
+                audioNeedsPress = true
                 stopAudio()
                 return
             }
@@ -1169,7 +1199,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private func stopAudio() {
         audioWatch?.cancel()
         audioWatch = nil
-        #if os(macOS) || canImport(ScreenCaptureKit)
+        #if os(macOS)
+        // A page out of sight that stops by itself, before the watch looks, does not start again by itself either.
+        if nativeAudio != nil, !systemAudioWindow(workspace?.window).attended { audioNeedsPress = true }
+        (nativeAudio as? any SystemAudioCapture)?.stop()
+        #elseif canImport(ScreenCaptureKit)
         if #available(iOS 27, *) { (nativeAudio as? SystemAudio)?.stop() }
         #endif
         nativeAudio = nil

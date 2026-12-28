@@ -18,6 +18,22 @@ final class AudioStopFence {
     }
 }
 
+/// The window of a page that hears system audio, as far as the person can notice it there.
+struct SystemAudioWindow: Equatable {
+    /// `isVisible`: also true for a window on another Space or in full screen, and for the window WebKit moves the page
+    /// to while a video fills the screen. Whether it is covered is never asked: then another Space would count as gone.
+    var onScreen = false
+    var minimised = false, appHidden = false, locked = false
+    /// The window the person works in, of the app they work in.
+    var inFront = false
+
+    static let gone = SystemAudioWindow()
+
+    /// Not closed. It may be out of sight.
+    var open: Bool { onScreen || minimised || appHidden }
+    var attended: Bool { onScreen && !minimised && !appHidden && !locked }
+}
+
 /// The person's yes to system audio, one for each workspace and kept across app starts (owner bug 5325r): a page that
 /// chose system audio before listens again on start without a click or the app's sheet. A yes to one workspace is none
 /// to another. macOS keeps its own permission and asks only when it requires that; when it refuses, the capture fails
@@ -25,7 +41,7 @@ final class AudioStopFence {
 struct SystemAudioConsent {
     /// The yes to the workspace on this Mac; its port changes with every start, so it has a key of its own.
     static let key = "systemAudioAllowed"
-    /// The addresses of the workspaces on other computers that have a yes.
+    /// The addresses of the workspaces reached over the network that have a yes.
     static let othersKey = "systemAudioAllowedWorkspaces"
     /// What a start needs before the capture: the app's sheet, nothing, or a click first (a start after launch never
     /// shows a sheet on its own).
@@ -62,20 +78,28 @@ struct SystemAudioConsent {
 
     /// Takes the yes back. A capture that runs for this workspace ends with it (``holds``).
     func withdraw() {
+        guard allowed else { return }
         if onThisMac { defaults.removeObject(forKey: Self.key) }
         else { defaults.set(Self.others(in: defaults).filter { $0 != origin.absoluteString }, forKey: Self.othersKey) }
     }
 
-    /// `inFront`: the workspace's window is the one in front. A page from another computer restores only there.
-    func step(resume: Bool, inFront: Bool) -> Step {
+    /// A page reached over the network restores only in the window in front, and not after the app ended its capture:
+    /// then the person presses again (`needsPress`).
+    func step(resume: Bool, window: SystemAudioWindow, needsPress: Bool = false) -> Step {
         guard resume else { return allowed ? .capture : .confirm }
-        return allowed && (onThisMac || inFront) ? .capture : .awaitClick
+        return allowed && (onThisMac || (window.inFront && window.attended && !needsPress)) ? .capture : .awaitClick
     }
 
+    /// `unsure`: no window at this moment. One that opens, or passes the page to a full screen, has such moments.
+    enum Standing: Equatable { case goesOn, unsure, ends }
+
     /// Whether a running capture may go on: the same document of the selected workspace, in an open window, with its
-    /// yes. Another computer must also still be the confirmed one: a refused sign-in or certificate ends it.
-    func holds(selected: Bool, sameDocument: Bool, windowOpen: Bool, confirmed: Bool) -> Bool {
-        selected && sameDocument && windowOpen && allowed && (onThisMac || confirmed)
+    /// yes. One reached over the network must also still be confirmed (a refused sign-in or certificate ends it), and
+    /// its window in sight: not minimised, hidden with the app or behind the lock.
+    func standing(selected: Bool, sameDocument: Bool, window: SystemAudioWindow, confirmed: Bool) -> Standing {
+        guard selected, sameDocument, allowed, onThisMac || confirmed else { return .ends }
+        if onThisMac ? window.open : window.attended { return .goesOn }
+        return window.open || window.locked ? .ends : .unsure
     }
 
     /// The app's own question. The name comes from the other computer, so its address always stands beside it.
@@ -91,7 +115,7 @@ struct SystemAudioConsent {
             .trimmingCharacters(in: .whitespaces)
         let shown = plain.isEmpty || plain == address ? address : "“\(plain)” (\(address))"
         return Question(title: "Show \(shown) the rhythm of this Mac’s sound?",
-                        text: "This workspace runs on another computer. For its visualizer it gets how loud this Mac plays, also from other apps, and a coarse picture of low and high tones. It gets no sound that could be played again. The app asks once for each workspace. You can take this back in Connection Help.",
+                        text: "This workspace is reached over the network. For its visualizer it gets how loud this Mac plays, also from other apps, and a coarse picture of low and high tones. It gets no sound that could be played again. It ends when you minimise or hide the window or lock the screen. The app asks once for each workspace. You can take this back in Connection Help.",
                         yes: "Share levels")
     }
 }
@@ -200,6 +224,28 @@ import AppKit
 import CoreAudio
 import Foundation
 
+extension SystemAudioWindow {
+    @MainActor static func of(_ window: NSWindow?) -> SystemAudioWindow {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        // Another person's session in front counts as locked: nobody sees this window either.
+        let locked = session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+            || !(session?[kCGSessionOnConsoleKey as String] as? Bool ?? true)
+        guard let window else { return SystemAudioWindow(appHidden: NSApp.isHidden, locked: locked) }
+        return SystemAudioWindow(onScreen: window.isVisible, minimised: window.isMiniaturized, appHidden: NSApp.isHidden,
+                                 locked: locked, inFront: NSApp.isActive && (window.isKeyWindow || window.isMainWindow))
+    }
+}
+
+/// A capture as the page's bridge drives it; a test puts one in its place that opens no tap.
+@MainActor
+protocol SystemAudioCapture: AnyObject {
+    var sampleRate: Double { get }
+    func confirm(_ question: SystemAudioConsent.Question, in window: NSWindow) async -> Bool
+    func start(_ handover: SystemAudioConsent.Handover) async -> Bool
+    func read() -> Any?
+    func stop()
+}
+
 /// Where the tap's callback puts the sound, and what the page then reads of it.
 protocol TapOutput: AnyObject, Sendable {
     var hasReceivedSamples: Bool { get }
@@ -302,7 +348,7 @@ enum TapHealth {
 }
 
 @MainActor
-final class SystemAudio {
+final class SystemAudio: SystemAudioCapture {
     static let available = true
     /// The output route used for ordinary playback. This query never opens an input or a process tap.
     static var defaultPlaybackOutput: AudioDeviceID? {
@@ -540,7 +586,7 @@ final class SystemAudio: NSObject, SCContentSharingPickerObserver, SCStreamDeleg
         }
     }
 
-    func read() -> Any? { output?.drain() }
+    func read() -> String? { output?.drain() }
     var hasReceivedSamples: Bool { output?.hasReceivedSamples == true }
 
     func stop() {

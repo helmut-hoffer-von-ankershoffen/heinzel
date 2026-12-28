@@ -122,16 +122,20 @@ const appBridge = () => (window as Window & { heinzelDesktop?: AppBridge }).hein
 /** The Swift app, on a Mac, an iPhone or an iPad. */
 const inNativeApp = () => appBridge()?.clientFlavor === "native" || appBridge()?.mobileWorkspace === true;
 
+const inMacApp = () => appBridge()?.clientFlavor === "native" && appBridge()?.clientOS === "macOS";
+
 /** Why system audio is not among the sources: `null` while it is offered or the app has not answered. */
 function systemMissing(system: boolean | null): string | null {
-  if (hasDesktopAudio()) {
-    if (system !== false) return null;
-    return systemFailed() ? NO_SYSTEM : "The app cannot offer system audio here at the moment.";
-  }
-  if (!inNativeApp()) return "System audio works only in the desktop app.";
-  return appBridge()?.clientOS === "macOS"
-    ? "This version of the Mac app offers system audio only for the hz on this Mac. Update the app to use it here."
-    : "System audio needs iOS 27 or iPadOS 27.";
+  if (!hasDesktopAudio())
+    return inMacApp()
+      ? "This version of the Mac app offers system audio only for the hz on this Mac. Update the app to use it here."
+      : "System audio works only in the desktop app.";
+  if (system !== false || appBridge()?.mobileWorkspace) return null;
+  if (systemFailed()) return NO_SYSTEM;
+  // Every Mac this app runs on can capture; a no there is about this moment. Elsewhere it stays a no.
+  return inMacApp()
+    ? "The app cannot offer system audio here at the moment."
+    : "The app cannot offer system audio on this computer.";
 }
 
 /** A system audio failure that asking again cannot fix: not a decline or a cancel. */
@@ -384,7 +388,7 @@ export function AudioVisualizer({
       });
     };
     ask();
-    window.addEventListener("focus", ask);
+    if (inMacApp()) window.addEventListener("focus", ask);
     return () => {
       live = false;
       window.removeEventListener("focus", ask);

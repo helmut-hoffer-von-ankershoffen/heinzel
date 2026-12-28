@@ -22,17 +22,20 @@ struct SystemAudioConsentTests {
         print("SystemAudioConsentTests passed")
     }
 
+    static let front = SystemAudioWindow(onScreen: true, inFront: true)
+    static let behind = SystemAudioWindow(onScreen: true)
+
     static func thisMac(_ consent: (String) -> SystemAudioConsent) {
         let first = consent("http://127.0.0.1:8737")
         precondition(!first.allowed, "nothing is allowed before the person says yes")
-        precondition(first.step(resume: false, inFront: true) == .confirm, "a first click shows the app's sheet")
-        precondition(first.step(resume: true, inFront: true) == .awaitClick, "a start never shows a sheet on its own")
+        precondition(first.step(resume: false, window: front) == .confirm, "a first click shows the app's sheet")
+        precondition(first.step(resume: true, window: front) == .awaitClick, "a start never shows a sheet on its own")
         first.record()
         // A new app start reads the same defaults, at another port: the yes survives the restart.
         let restarted = consent("http://127.0.0.1:50211")
         precondition(restarted.allowed, "the yes is kept across app starts")
-        precondition(restarted.step(resume: true, inFront: false) == .capture, "a start restores system audio without a click")
-        precondition(restarted.step(resume: false, inFront: true) == .capture, "a later click does not ask again")
+        precondition(restarted.step(resume: true, window: behind) == .capture, "a start restores system audio without a click")
+        precondition(restarted.step(resume: false, window: front) == .capture, "a later click does not ask again")
         precondition(restarted.handover == .samples)
     }
 
@@ -46,13 +49,13 @@ struct SystemAudioConsentTests {
         precondition(studio.allowed && !attic.allowed, "a yes for one is no yes for another")
         precondition(!consent("https://studio.example:8443").allowed, "another port is another workspace")
         precondition(SystemAudioConsent.others(in: defaults) == ["https://studio.example"])
-        precondition(studio.step(resume: true, inFront: true) == .capture)
-        precondition(studio.step(resume: true, inFront: false) == .awaitClick, "it starts only in the front window")
-        precondition(attic.step(resume: true, inFront: true) == .awaitClick)
+        precondition(studio.step(resume: true, window: front) == .capture)
+        precondition(studio.step(resume: true, window: behind) == .awaitClick, "it starts only in the front window")
+        precondition(attic.step(resume: true, window: front) == .awaitClick)
         attic.record()
         studio.withdraw()
         precondition(!studio.allowed && attic.allowed && consent("http://127.0.0.1:1").allowed, "one yes is taken back alone")
-        precondition(studio.step(resume: false, inFront: true) == .confirm, "after that the app asks again")
+        precondition(studio.step(resume: false, window: front) == .confirm, "after that the app asks again")
         consent("http://127.0.0.1:2").withdraw()
         precondition(!consent("http://127.0.0.1:1").allowed && attic.allowed)
         consent("http://127.0.0.1:1").record()
@@ -64,20 +67,42 @@ struct SystemAudioConsentTests {
         precondition(named.title.contains("“Studio” (studio.example:8443)"), named.title)
         precondition(studio.question(name: nil).title.contains("studio.example:8443"))
         precondition(studio.question(name: String(repeating: "x", count: 500)).title.count < 160)
+        // The address of the hz on this Mac itself may be asked about too: nothing may call it another computer.
+        let words = named.title + named.text
+        precondition(words.contains("over the network") && !words.contains("another computer"), words)
+        precondition(words.contains("minimise") && words.contains("lock the screen"), "the question says when it ends")
         precondition(consent("http://127.0.0.1:1").question(name: "Studio").title.contains("this Mac"))
     }
 
     static func ends(_ consent: (String) -> SystemAudioConsent) {
-        for (workspace, needsConfirmed) in [(consent("https://attic.example:8443"), true), (consent("http://127.0.0.1:1"), false)] {
-            precondition(workspace.holds(selected: true, sameDocument: true, windowOpen: true, confirmed: true))
-            precondition(!workspace.holds(selected: false, sameDocument: true, windowOpen: true, confirmed: true), "another workspace")
-            precondition(!workspace.holds(selected: true, sameDocument: false, windowOpen: true, confirmed: true), "another page")
-            precondition(!workspace.holds(selected: true, sameDocument: true, windowOpen: false, confirmed: true), "a closed window")
-            precondition(workspace.holds(selected: true, sameDocument: true, windowOpen: true, confirmed: false) != needsConfirmed)
+        typealias Window = SystemAudioWindow
+        let attic = consent("https://attic.example:8443"), mac = consent("http://127.0.0.1:1")
+        for workspace in [attic, mac] {
+            precondition(workspace.standing(selected: true, sameDocument: true, window: front, confirmed: true) == .goesOn)
+            precondition(workspace.standing(selected: false, sameDocument: true, window: front, confirmed: true) == .ends, "another workspace")
+            precondition(workspace.standing(selected: true, sameDocument: false, window: front, confirmed: true) == .ends, "another page")
+            // Another app in front, another Space, and full screen of the window or of a video: still on screen.
+            precondition(workspace.standing(selected: true, sameDocument: true, window: behind, confirmed: true) == .goesOn)
+            // Closed, or for a moment between two windows on the way into a full screen: a second look decides.
+            precondition(workspace.standing(selected: true, sameDocument: true, window: .gone, confirmed: true) == .unsure)
+            precondition(workspace.step(resume: false, window: front, needsPress: true) == .capture, "a press starts it again")
         }
-        let attic = consent("https://attic.example:8443")
+        precondition(attic.standing(selected: true, sameDocument: true, window: front, confirmed: false) == .ends)
+        precondition(mac.standing(selected: true, sameDocument: true, window: front, confirmed: false) == .goesOn)
+        for (name, window) in [("minimised", Window(minimised: true)), ("minimised, still drawn", Window(onScreen: true, minimised: true)),
+                               ("hidden", Window(appHidden: true)), ("locked", Window(onScreen: true, locked: true, inFront: true)),
+                               ("locked in a full screen", Window(locked: true))] {
+            precondition(attic.standing(selected: true, sameDocument: true, window: window, confirmed: true) == .ends, name)
+            precondition(attic.step(resume: true, window: window) == .awaitClick, name)
+        }
+        for window in [Window(minimised: true), Window(appHidden: true), Window(onScreen: true, locked: true)] {
+            precondition(mac.standing(selected: true, sameDocument: true, window: window, confirmed: true) == .goesOn)
+        }
+        precondition(attic.step(resume: true, window: front) == .capture)
+        precondition(attic.step(resume: true, window: front, needsPress: true) == .awaitClick, "after an end only a press starts it")
+        precondition(mac.step(resume: true, window: front, needsPress: true) == .capture)
         attic.withdraw()
-        precondition(!attic.holds(selected: true, sameDocument: true, windowOpen: true, confirmed: true), "a yes taken back")
+        precondition(attic.standing(selected: true, sameDocument: true, window: front, confirmed: true) == .ends, "a yes taken back")
     }
 
     // MARK: what another computer gets

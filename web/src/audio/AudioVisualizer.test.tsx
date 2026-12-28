@@ -959,7 +959,11 @@ describe("AudioVisualizer", () => {
 
   it.each([
     [{ clientFlavor: "native", clientOS: "macOS" }, /only for the hz on this Mac\. Update the app/],
-    [{ clientFlavor: "native", clientOS: "iPadOS", mobileWorkspace: true }, /needs iOS 27 or iPadOS 27/],
+    [
+      { clientFlavor: "native", clientOS: "iPadOS", mobileWorkspace: true },
+      "System audio works only in the desktop app.",
+    ],
+    [{ clientFlavor: "electron", systemAudio: vi.fn() }, "The app cannot offer system audio on this computer."],
     [
       { clientFlavor: "native", clientOS: "macOS", systemAudio: vi.fn() },
       /cannot offer system audio here at the moment/,
@@ -971,6 +975,26 @@ describe("AudioVisualizer", () => {
       open();
       expect(await pane().findByText(line)).toBeVisible();
       expect(screen.queryByRole("radio", { name: "System audio" })).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("adds no line and asks no second time on an iPhone or iPad", async () => {
+    vi.stubGlobal("heinzelDesktop", {
+      clientFlavor: "native",
+      clientOS: "iOS",
+      mobileWorkspace: true,
+      systemAudio: vi.fn(),
+    });
+    try {
+      render(<AudioVisualizer />);
+      open();
+      await waitFor(() => expect(systemAudioAvailable).toHaveBeenCalledOnce());
+      await act(async () => undefined);
+      fireEvent.focus(window);
+      expect(systemAudioAvailable).toHaveBeenCalledOnce();
+      expect(pane().queryByText(/cannot offer system audio|works only in the desktop app/)).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1001,7 +1025,10 @@ describe("AudioVisualizer", () => {
       open();
       fireEvent.click(await pane().findByRole("radio", { name: "System audio" }));
       await waitForSource("System audio");
-      expect(pane().getByText(/It gets only how loud your Mac plays .* no sound/)).toBeVisible();
+      expect(pane().queryByText(/another computer/)).not.toBeInTheDocument();
+      expect(
+        pane().getByText(/reached over the network\. It gets only how loud your Mac plays .* no sound/),
+      ).toBeVisible();
     } finally {
       vi.unstubAllGlobals();
     }
