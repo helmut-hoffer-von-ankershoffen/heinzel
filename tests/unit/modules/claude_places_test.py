@@ -81,7 +81,7 @@ def test_the_places_hz_knows_are_listed_and_none_is_asked(desk, asked):
         "Strava": "not-possible",
         "Slack": "not-possible",
     }
-    assert row(places, "Strava").why == "Strava lets in only apps it knows; hz isn't one yet."
+    assert row(places, "Strava").why == "Strava lets in only apps it knows; hz isn't one yet. Use it in the Claude app."
     assert row(places, "Slack").why == (
         "Slack lets in only apps it knows; hz isn't one yet. Add the Slack plugin in Settings with an app of your own."
     )

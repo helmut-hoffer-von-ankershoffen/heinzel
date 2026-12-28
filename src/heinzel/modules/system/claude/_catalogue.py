@@ -57,7 +57,7 @@ OFFERS = (
         "https://hcls.mcp.claude.com/clinical_trials/mcp",
         letter="CT",
     ),
-    Offer("Claude Docs", "Looks things up in the manual of Claude.", "https://platform.claude.com/docs/mcp"),
+    Offer("Claude Manual", "Looks things up in the manual of Claude.", "https://platform.claude.com/docs/mcp"),
     Offer("Cloudflare Docs", "Looks things up in the manual of Cloudflare.", "https://docs.mcp.cloudflare.com/mcp"),
     Offer(
         "alphaXiv",
@@ -151,10 +151,10 @@ OFFERS = (
 
 def closed(offer: Offer, *, account: bool) -> str:
     """Why hz itself can't sign in at a place that lets in Claude, and what to do; `account`: hz may use Claude's."""
-    first = THROUGH if account else f"{offer.name} lets in only apps it knows; hz isn't one yet."
-    if not offer.without:
-        return first
-    return f"{first} Without Claude: {offer.without}" if account else f"{first} {offer.without}"
+    if account:
+        return f"{THROUGH} Without Claude: {offer.without}" if offer.without else THROUGH
+    first = f"{offer.name} lets in only apps it knows; hz isn't one yet."
+    return f"{first} {offer.without or 'Use it in the Claude app.'}"
 
 
 def canonical(address: str) -> str:

@@ -16,7 +16,7 @@ from heinzel.modules.system.claude._catalogue import CONNECT, OFFERS
 from heinzel.modules.system.claude._places import PlacesHere
 from heinzel.spec._outcomes import nobody_knows
 from tests._fake_claude_code import connector, put, seen
-from tests.unit.modules.claude_places_test import here, row
+from tests.unit.modules.claude_places_test import asked, here, row  # noqa: F401 - a fixture
 from tests.unit.modules.claude_servers_stay_test import Desk, until
 
 pytestmark = pytest.mark.unit
@@ -78,6 +78,21 @@ def test_one_press_switches_all_on_and_each_can_be_switched_off_again(desk):
     places.switch(row(places, "Slack").place, on=False)
     assert row(places, "Slack").state == "off"
     assert {each.namespace for each in places._servers.tools()} == {"Gmail"}
+
+
+def test_the_same_press_switches_on_what_is_open_to_all_and_hz_asks_that_itself(desk, asked):  # noqa: F811
+    pubmed = connector("PubMed", "https://pubmed.mcp.claude.com/mcp", find=True)
+    put(desk.home, GMAIL, pubmed)
+    places = with_account(desk)
+    assert places.account().could == 2
+    places.use_account()
+    assert places.account().could == 0
+    assert row(places, "PubMed").source == "known"
+    assert row(places, "PubMed").state not in {"off", "sign-in"}
+    places.switch(row(places, "PubMed").place, on=False)
+    assert places.account().could == 1
+    places.remove(row(places, "PubMed").place)
+    assert places.account().could == 0
 
 
 def test_hz_remembers_names_and_marks_and_no_address(desk):
@@ -255,6 +270,7 @@ def test_without_the_flag_hz_never_starts_claude(desk):
 
 def test_every_place_hz_knows_has_a_way_or_says_what_to_do(desk):
     put(desk.home, BANK)
+    assert all(each.why.count(".") >= 2 for each in here(desk).places() if each.state == "not-possible")
     for each in with_account(desk).places():
         assert each.state in {"off", "sign-in"} or (each.state == "in-claude" and each.link and each.why), each.name
 

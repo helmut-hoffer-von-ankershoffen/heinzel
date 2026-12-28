@@ -231,16 +231,24 @@ class PlacesHere(McpPlaces):
             return None
         return AccountHere(
             asking=account.house.reads(),
-            could=len(self._could(self._servers.everything())),
+            could=sum(map(len, self._could(self._servers.everything()))),
             says=SAYS[account.account().standing],
         )
 
     @staticmethod
-    def _could(found: Everything) -> list[str]:
-        """The places that work in the account and are off here; one the person removed is not among them."""
+    def _could(found: Everything) -> tuple[list[str], list[str]]:
+        """What works in the account and is off here: through Claude, and those open to all, which hz asks itself.
+
+        One the person removed is not among them.
+        """
         rows = [(server, _connector(found, server)) for server in found.servers if not server.enabled]
         off = [found.places[server.id] for server, each in rows if each is not None and each.state == "connected"]
-        return [place for place in off if place not in found.own.hidden]
+        works = [each for each in found.account.connectors if each.state == "connected"]
+        offers = [(each.place, offer_of(each.place, each.host)) for each in works]
+        itself = [place for place, offer in offers if offer is not None and not offer.claude and not offer.signs_in]
+        there = {place: server.enabled for server in found.servers if (place := found.places[server.id])}
+        off = [place for place in off if place not in found.own.hidden]
+        return off, [place for place in itself if place not in found.own.hidden and not there.get(place, False)]
 
     # --- presses
 
@@ -329,9 +337,11 @@ class PlacesHere(McpPlaces):
         Raises:
             HeinzelError: If they can't be kept.
         """
-        could = self._could(self._servers.everything())
+        could, itself = self._could(self._servers.everything())
         with self._servers.own.change() as mine:
             mine.switched_on = [*(each for each in mine.switched_on if each not in could), *could]
+        for place in itself:
+            self.switch(place, on=True)
 
     @override
     def open_files(self) -> None:
