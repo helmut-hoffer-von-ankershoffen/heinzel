@@ -18,6 +18,7 @@ What = Literal[
     "role",
     "name",
     "look",
+    "tags",
     "title",
     "task",
     "when",
@@ -93,7 +94,7 @@ class UndoOffer(BaseModel):
 
 
 class HeinzelChange(BaseModel):
-    """One change of what a Heinzel is there for, its name, its look or one of its jobs."""
+    """One change of what a Heinzel is there for, its name, its look, its tags or one of its jobs."""
 
     change_id: str = Field(pattern=r"^change-[0-9]{1,12}$", description="This change.")
     at: AwareDatetime = Field(description="When it happened.")

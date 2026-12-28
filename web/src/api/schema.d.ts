@@ -6856,8 +6856,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open the system's notification settings to allow hz's pop-ups (macOS: System Settings).
-         * @description Open the system's notification settings to allow hz's pop-ups (macOS: System Settings).
+         * Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.
+         * @description Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.
+         *
+         *     It answers with what it opened, not with any setting. On macOS the window is System Settings.
          */
         post: operations["system_notify_settings"];
         delete?: never;
@@ -11770,7 +11772,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
+            what: "role" | "name" | "look" | "tags" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
         };
         /**
          * ChangeRef
@@ -18207,7 +18209,7 @@ export interface components {
         };
         /**
          * HeinzelChange
-         * @description One change of what a Heinzel is there for, its name, its look or one of its jobs.
+         * @description One change of what a Heinzel is there for, its name, its look, its tags or one of its jobs.
          */
         HeinzelChange: {
             /**

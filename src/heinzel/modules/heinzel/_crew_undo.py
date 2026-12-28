@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._tag_undo",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
@@ -33,10 +34,11 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._artifact_refresh import brought_back
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._crew_words import undone_line
+from heinzel.modules.heinzel._crew_words import tags_back_line, undone_line
 from heinzel.modules.heinzel._job_records import ANSWERED, CREW, RETIRED
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._session_crud import is_retired
+from heinzel.modules.heinzel._tag_undo import stood_after_reading
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
@@ -88,6 +90,8 @@ class Last:
     """The answer or the pressed card it came with: "undo" takes back all of that."""
     by_undo: bool = False
     """It is retired because an "undo" took back that it was made: a second one does not bring it back."""
+    back_from_a_read: bool = False
+    """What an Undo brings back may be words that came from a read, so no chat names them."""
 
     @property
     def key(self) -> str:
@@ -101,6 +105,9 @@ class Last:
 
     def undone(self, language: str, *, named: bool) -> str:
         """What the person reads once it is taken back. `named`: whether the chat may hear its name."""
+        for part in self.change.undo.result if self.change is not None and self.change.undo is not None else []:
+            if part.what == "tags":
+                return tags_back_line(self.name if named and not self.back_from_a_read else "", part.now, language)
         name = (self.change.title if self.change is not None else "") or self.line
         return undone_line(name if named else "", self.change.kind if self.change is not None else "changed", language)
 
@@ -305,13 +312,23 @@ class Lasts:
 
     def _read(self, session: str) -> list[Last]:
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
-            name = profile_of(self._crud, session, self._crud.repository.control_read(session).events).name
+            events = self._crud.repository.control_read(session).events
+            name = profile_of(self._crud, session, events).name
+            strange = {f"change-{each.seq}" for each in events if stood_after_reading(each)}
             changes = Changes(self._crud, session).seen(_LOOKED_AT).changes
             for change in changes:
                 if change.undoes and bool(change.through) is (session != self._session):
                     self._undone(change.at)
             return [
-                Last(change.at, session, name, "changed", change, change.turn_id or "")
+                Last(
+                    change.at,
+                    session,
+                    name,
+                    "changed",
+                    change,
+                    change.turn_id or "",
+                    back_from_a_read=change.change_id in strange,
+                )
                 for change in changes
                 if change.undo is not None and not change.undone and not change.undoes
             ]
@@ -354,7 +371,7 @@ def take_back(  # noqa: PLR0913, PLR0917 - whose change, which one, what goes wi
     kernel: "Kernel | None", crud: "SessionCrud", session: str, change_id: str, also: list[str], by: "Author"
 ) -> None:
     """Undo one change. What may alert again by it waits for the person's press: nobody pressed Undo here."""
-    Changes(crud, session).undo(change_id, also, by=by)
+    Changes(crud, session, kernel).undo(change_id, also, by=by)
     if kernel is not None:
         brought_back(kernel, crud, session, pressed=False)
 

@@ -105,7 +105,7 @@ def register_change_operations(module: Module) -> None:
         """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
         with changed_by_this(kernel, service) as news:
-            now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
+            now = Changes(service, session_id, kernel).undo(change_id, also or [], newest=newest)
             brought_back(kernel, service, session_id, pressed=True)
         _jobs_changed.tell(kernel.settings.state_dir)
         return _with_the_others(now, service, session_id, news(session_id))

@@ -46,7 +46,7 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld
 from heinzel.modules.heinzel._change_models import Author, ChangedElsewhere, HeinzelChange
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._crew_beside import lives_at, mood_of, tags_of, written
+from heinzel.modules.heinzel._crew_beside import NONE, UNREAD, lives_at, mood_of, note_did, tags_of, tags_said, written
 from heinzel.modules.heinzel._crew_words import Stand
 from heinzel.modules.heinzel._job_first import FIRST
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
@@ -67,9 +67,9 @@ from heinzel.modules.heinzel._turn_talk import moment_said
 
 if TYPE_CHECKING:
     from heinzel.kernel import Kernel
+    from heinzel.modules.heinzel._crew_beside import TagsNow
     from heinzel.modules.heinzel._job_models import JobRun
     from heinzel.modules.heinzel._look_words import Dress
-    from heinzel.modules.heinzel._own_models import OwnTime
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._session_models import HeinzelAppearance
     from heinzel.spec._private_data import DataKind
@@ -149,6 +149,8 @@ class Crew:
         """
         self._journal, self._crud, self._session, self._hears_all = journal, journal.crud, session, hears_all
         self.others, self._kernel = Others(journal, session, hears_all=hears_all), kernel
+        self._tags: TagsNow = {}
+        """The tags as they were when somebody last asked: this very answer may change them, and take that back."""
 
     @cached_property
     def dress(self) -> "Dress | None":
@@ -163,13 +165,9 @@ class Crew:
         """`today`'s look with what is new in the wished one."""
         return type(today).model_validate(today.model_dump() | self.new_in(today, look))
 
-    @cached_property
-    def _tags(self) -> dict[str, list[str]]:
-        return tags_of(self._kernel)
-
     def tagged(self, session: str, tags: list[str]) -> None:
         """Tell what a Heinzel goes by now."""
-        self._tags[session] = tags
+        self._tags = {**(self._tags or {}), session: tags}
 
     # Who is there -----------------------------------------------------------------------------------------------------
 
@@ -178,7 +176,7 @@ class Crew:
 
         `elsewhere`: those of the other workspaces it fits, as `Between.told` says them.
         """
-        itself = self.others.one(self._session)
+        itself, self._tags = self.others.one(self._session), tags_of(self._kernel)
         living = [*([itself] if itself is not None else []), *self.others.living()]
         found = [one for one in living if self._fits(one, about)] if about.strip() else living
         if about.strip() and not found and not elsewhere:
@@ -207,7 +205,7 @@ class Crew:
     def _fits(self, one: Living, about: str) -> bool:
         """Whether one of the words stands in its name, in what it is there for or in its jobs."""
         text = " ".join(
-            [self.others.heard_name(one), self._there_for(one), *self._tags.get(one.session, [])]
+            [self.others.heard_name(one), self._there_for(one), *((self._tags or {}).get(one.session) or [])]
             + [f"{job.job.title} {job.job.task}" for job in self._told(one)]
         ).casefold()
         return any(word in text for word in re.findall(r"\w{3,}", about.casefold()) or [about.strip().casefold()])
@@ -216,7 +214,7 @@ class Crew:
         you = one.session == self._session
         said: dict[str, Any] = {"name": self.others.heard_name(one), **({"you": True} if you else {})}
         said["workspace"] = HERE
-        beside = {"mood": mood_of(self._crud, one.session), "tags": self._tags.get(one.session)}
+        beside = {"mood": mood_of(self._crud, one.session), "tags": (self._tags or {}).get(one.session)}
         return said | {name: value for name, value in beside.items() if value}
 
     def _hidden(self, one: Living) -> frozenset[tuple[str, str]]:
@@ -258,9 +256,10 @@ class Crew:
 
     def _wakes(self, one: Living) -> list[str]:
         """When it wakes itself, a line for each entry it has set; what hz set for every Heinzel tells none apart."""
-        entries = list["OwnTime"]()
-        with contextlib.suppress(HeinzelError, OSError, ValidationError):
+        try:
             entries = own_times(self._crud, one.session, standing=False).entries
+        except (HeinzelError, OSError, ValidationError):
+            return [UNREAD]
         all_of_it = one.session == self._session and self._hears_all
         told = [entry.line for entry in entries if all_of_it or not entry.after_reading]
         hidden = len(entries) - len(told)
@@ -278,7 +277,7 @@ class Crew:
 
     def whole(self, one: Living) -> Heard:
         """Everything about one, word for word; only a chat that may hear no private data goes without some of it."""
-        role = self._journal.role(one.session, one.events)
+        role, self._tags = self._journal.role(one.session, one.events), tags_of(self._kernel)
         marked = self.others.hidden(one)
         told = one.jobs if self._hears_all else self._told(one)
         jobs = [
@@ -297,11 +296,12 @@ class Crew:
         heard = Heard(
             self._head(one)
             | {
+                "tags": tags_said(self._tags, one.session),
                 "there_for": (role if self._hears_all else self._there_for(one)) or "nothing yet",
                 "looks": whole_look(one.profile.appearance, self.dress),
                 "state": _state(one.jobs) if one.jobs or not wakes else "on",
-                "jobs": jobs or (_ITS_OWN if wakes else "none"),
-                **({"wakes_itself": wakes} if wakes else {}),
+                "jobs": jobs or (_ITS_OWN if wakes else NONE),
+                "wakes_itself": wakes or NONE,
                 "may_use": may or "nothing of your person's data",
             },
             foreign=self._hears_all and bool(marked) and one.session != self._session,
@@ -332,6 +332,7 @@ class Crew:
         Its runs, what changed about it, what it did with others, and what it wrote to them and into the notes.
         `since` is in it and `until` is not.
         """
+        self._tags = tags_of(self._kernel)
         heard = Heard(self._head(one) | {"say": _ITS_NAME, "since": moment_said(since), "until": moment_said(until)})
         rows = [
             (run.started_at, self._lately(one, run, heard)) for run in self._runs(one, _DONE, since=since, until=until)
@@ -465,10 +466,7 @@ class Crew:
 
     def note(self, turn: str | None, session: str, did: Did) -> None:
         """Write down in this chat what its answer did with another one: Undo stands below that answer."""
-        if turn is None:
-            return
-        with self._crud.repository.control_writer(self._session) as writer:
-            writer.append(CREW, key=f"{turn}-{did}-{session}", turn=turn, data={"other": session, "did": did})
+        note_did(self._crud, self._session, turn, session, did)
 
 
 def _alike(one: str, other: str) -> bool:

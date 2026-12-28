@@ -126,7 +126,7 @@ export default function Crew({ sessionId, name, size, newest, retired, leave, to
               <p className="text-sm text-muted-foreground">{t("insideCrew.followsNone", { name })}</p>
             ) : (
               <ul>
-                {few(topics.follows).map(({ topic, since, at_once: atOnce, last }) => {
+                {few(topics.follows).map(({ topic, since, at_once: atOnce, alert, last }) => {
                   const began = when(since);
                   return (
                     <TopicRow
@@ -135,7 +135,7 @@ export default function Crew({ sessionId, name, size, newest, retired, leave, to
                       onOpen={open(topic)}
                       note={[
                         began && t("insideCrew.since", { when: began }),
-                        t(atOnce ? "insideCrew.atOnce" : "insideCrew.collected"),
+                        t(alert ? "insideCrew.alerts" : atOnce ? "insideCrew.atOnce" : "insideCrew.collected"),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

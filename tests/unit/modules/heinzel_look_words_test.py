@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import Module, Theme
+from heinzel import HeinzelError, Module, Theme
 from heinzel.kernel import DEFAULT_THEME
 from heinzel.modules.heinzel import _look_now
 from heinzel.modules.heinzel._look_now import dress_of, last_dress
@@ -215,3 +215,39 @@ def test_the_theme_in_force_is_the_one_the_app_shows(make_kernel, monkeypatch):
     monkeypatch.setenv("HZ_SYSTEM_THEME__NAME", "winter")
     assert dress_of(kernel) == Dress({"hat": "#1a2f6b"}, frozenset(), snow=True) == last_dress()
     assert dress_of(None) is None
+
+
+# A theme that dresses them -------------------------------------------------------------------------------------------
+
+
+def test_the_scarf_of_a_theme_is_not_said_to_come_or_go():
+    snow, bare, scarf = Dress(snow=True), HeinzelAppearance(), HeinzelAppearance(accessories=["scarf"])
+    assert look_words(scarf, bare, dress=snow) == "a scarf (the app's theme puts one on anyway)"
+    assert look_words(bare, scarf, dress=snow) == "without a scarf of its own (the app's theme still puts one on)"
+    assert look_words(bare, scarf, "German", snow).startswith("ohne eigenen Schal (das Theme")
+    for off in ({"accessories": {"scarf": False}}, {"scarf": False}):
+        with pytest.raises(HeinzelError, match=r"theme puts it on every Heinzel.*Settings, under Appearance"):
+            new_in(bare, off, snow)
+        assert new_in(bare, off) == {}
+    assert new_in(bare, {"accessories": {"scarf": False}, "hat": "blue"}, snow) == {"hat": "blue"}
+
+
+def test_what_lies_under_a_picture_of_the_theme_is_said_so():
+    costume = Dress(layers=frozenset({"hat-grown", "outfit-grown"}))
+    under, was = "(under what the app's theme draws)", HeinzelAppearance()
+    new = HeinzelAppearance(trousers="black", hat="blue", shirt="blue", boots="red")
+    assert look_words(new, was, dress=costume) == (
+        f"a blue hat {under}, a blue shirt {under}, black trousers {under}, red boots"
+    )
+    assert "Hose in Schwarz (verdeckt vom Theme der App)" in look_words(new, was, "German", costume)
+    old = {"age": "old"}  # the theme has no picture for this age
+    assert under not in look_words(new.model_copy(update=old), was.model_copy(update=old), dress=costume)
+    straw = was.model_copy(update={"hat_kind": "straw"})
+    assert look_words(straw, was, dress=costume) == "a straw hat"  # the theme's hat is drawn on a pointed one
+
+
+@pytest.mark.parametrize("dress", [Dress(snow=True), Dress(layers=frozenset({"hat-grown", "outfit-grown"}))])
+def test_the_undo_button_knows_the_words_about_a_theme(dress):
+    new = HeinzelAppearance(hat="teal", shirt="rose", pattern="dots", trousers="black", accessories=["scarf"])
+    for one, other in ((new, HeinzelAppearance()), (HeinzelAppearance(), new)):
+        assert all(each in known_words() for each in look_words(one, other, dress=dress).split(", "))

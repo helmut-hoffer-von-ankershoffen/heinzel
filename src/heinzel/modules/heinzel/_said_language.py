@@ -43,6 +43,21 @@ SMALL: Final = {
     ),
 }
 """The small words of the languages hz's own words are tried in."""
+_WISHED: Final = {
+    "English": re.compile(
+        r"\b(?:i|you|your|yours|yourself|put|take|wear|get|give|make|dye|shave|remove|off|a|an|no|in|new|call|name|"
+        r"hats?|cap|shirt|trousers|boots?|beard|hair|scarf|glasses|sunglasses|umbrella|feather|braids|curls|"
+        r"red|green|blue|yellow|purple|pink|brown|black|white|grey|gray|dark|light|old|young|short|long)\b"
+    ),
+    "German": re.compile(
+        r"\b(?:dich|dir|dein|deine|deinen|zieh|setz|färb|rasier|rasiere|nimm|trag|trage|leg|weg|ab|ohne|kein|keine|"
+        r"keinen|neue|neuen|nenn|heiß|hut|mütze|zylinder|hemd|hose|stiefel|schuhe|bart|haar|haare|haaren|locken|"
+        r"zöpfe|schal|brille|sonnenbrille|regenschirm|feder|kleidung|farbe|muster|punkte|streifen|"
+        r"rot\w{0,2}|grün\w{0,2}|blau\w{0,2}|gelb\w{0,2}|braun\w{0,2}|schwarz\w{0,2}|weiß\w{0,2}|grau\w{0,2}|"
+        r"dunkel\w*|hell\w*|bunt\w{0,2}|kurz\w{0,2}|lang\w{1,2}|alt\w{1,2}|jung\w{0,2})\b|\b\w*[äöüß]\w*"
+    ),
+}
+"""More of them for a short wish such as “Rasier dich.” or “Hut ab!”, which has none of the small words."""
 NAMELESS: Final = "This Heinzel"
 """What hz calls one whose name can't be read, or may not be heard in its chat."""
 NAMELESS_IN_GERMAN: Final = "Dieser Heinzel"
@@ -175,9 +190,18 @@ class Called(str):
 
 def named(text: str) -> str:
     """The language of `text` by its English name; empty when its small words don't tell."""
-    small = {name: len(words.findall(text.lower())) for name, words in SMALL.items()}
-    first, second = sorted(small, key=lambda name: small[name], reverse=True)
-    return first if small[first] > small[second] else ""
+    return _most({name: len(words.findall(text.lower())) for name, words in SMALL.items()})
+
+
+def _most(found: dict[str, int]) -> str:
+    first, second = sorted(found, key=lambda name: found[name], reverse=True)
+    return first if found[first] > found[second] else ""
+
+
+def _wished_in(text: str) -> str:
+    """The language of what a person wrote to a Heinzel, also of a wish of two words."""
+    text = text.lower()
+    return named(text) or _most({name: len(words.findall(text)) for name, words in _WISHED.items()})
 
 
 def by_person(event: "SessionEvent") -> bool:
@@ -206,12 +230,12 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
 
     It never stops a change. `by_name`: the chat may hear the name.
     """
-    name, language = NAMELESS, named(message)
+    name, language = NAMELESS, _wished_in(message)
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         name = profile_of(crud, session).name if by_name else NAMELESS
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
         texts = chain(islice(_wrote(crud, session), _BACK), [JobJournal(crud).standing(session).role])
-        language = language or next((found for text in texts if (found := named(text))), "")
+        language = language or next((found for text in texts if (found := _wished_in(text))), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
 
 

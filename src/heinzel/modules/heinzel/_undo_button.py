@@ -143,7 +143,7 @@ class UndoButtons:
         Whoever asks for it here may be a stranger, and those could be a stranger's words. Then the person looks at them
         on the page first. What they had corrected still counts as such while a word of it was left.
         """
-        if not gives_no_more(last):
+        if not gives_no_more(last) or last.back_from_a_read:
             return False
         change = last.change
         if change is None or change.undo is None or change.kind != "changed":
@@ -240,7 +240,7 @@ class UndoButtons:
             raise HeinzelError(_LOOK_AGAIN)
         last = found[1]
         if last.change is not None:
-            Changes(self._crud, last.session).undo(last.change.change_id, [], newest=self._newest(last))
+            Changes(self._crud, last.session, kernel).undo(last.change.change_id, [], newest=self._newest(last))
             return
         self._crud.retire(last.session, f"{_BY_BUTTON}{digest[:40]}", origin=origin)
         Commands(kernel, self._crud, last.session).end_all("retired")

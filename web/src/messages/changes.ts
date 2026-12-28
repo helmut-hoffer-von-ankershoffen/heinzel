@@ -13,6 +13,7 @@ export const changes = {
   "changes.part.role": "What it is there for",
   "changes.part.name": "Name",
   "changes.part.look": "Look",
+  "changes.part.tags": "Tags",
   "changes.part.native": "Look on your devices",
   "changes.part.title": "Name",
   "changes.part.task": "What it does",

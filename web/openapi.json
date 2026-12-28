@@ -5325,6 +5325,7 @@
               "role",
               "name",
               "look",
+              "tags",
               "title",
               "task",
               "when",
@@ -16491,7 +16492,7 @@
         "type": "object"
       },
       "HeinzelChange": {
-        "description": "One change of what a Heinzel is there for, its name, its look or one of its jobs.",
+        "description": "One change of what a Heinzel is there for, its name, its look, its tags or one of its jobs.",
         "properties": {
           "after_reading": {
             "default": false,
@@ -63861,7 +63862,7 @@
     },
     "/system/notify/settings": {
       "post": {
-        "description": "Open the system's notification settings to allow hz's pop-ups (macOS: System Settings).",
+        "description": "Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.\n\nIt answers with what it opened, not with any setting. On macOS the window is System Settings.",
         "operationId": "system_notify_settings",
         "responses": {
           "200": {
@@ -63875,7 +63876,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Open the system's notification settings to allow hz's pop-ups (macOS: System Settings).",
+        "summary": "Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.",
         "tags": [
           "system"
         ]

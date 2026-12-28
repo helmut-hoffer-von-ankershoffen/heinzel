@@ -9,11 +9,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import TYPE_CHECKING, Final, get_args
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
 if TYPE_CHECKING:
@@ -330,6 +331,33 @@ _NOT_SEEN: Final[tuple[Words, ...]] = (
 )
 
 
+_UNDER: Final[Words] = ("(under what the app's theme draws)", "(verdeckt vom Theme der App)")
+"""The theme's own hat or clothes lie over it: little of it is seen, or nothing."""
+_OVER: Final = {"hat": ("hat", "hat_kind"), "outfit": ("shirt", "pattern", "trousers")}
+"""What each of a theme's own pictures lies over."""
+_SCARF: Final[tuple[Words, Words]] = (
+    ("a scarf (the app's theme puts one on anyway)", "Schal (das Theme der App zieht ohnehin einen an)"),
+    (
+        "without a scarf of its own (the app's theme still puts one on)",
+        "ohne eigenen Schal (das Theme der App zieht weiter einen an)",
+    ),
+)
+"""Put on and taken off where the theme dresses everybody in one: the picture stays the same."""
+
+
+def _with(words: Words, more: Words) -> Words:
+    return f"{words[0]} {more[0]}", f"{words[1]} {more[1]}"
+
+
+def _covered(look: HeinzelAppearance, dress: Dress | None) -> frozenset[str]:
+    """The parts that a picture of the theme lies over; a hat of its own is drawn only on a pointed one."""
+    if dress is None:
+        return frozenset()
+    pointed = _seen(look, dress)["hat_kind"] == "pointed"
+    over = [each for each in _OVER if f"{each}-{look.age}" in dress.layers and (each != "hat" or pointed)]
+    return frozenset(part for each in over for part in _OVER[each])
+
+
 def _hidden(was: HeinzelAppearance, look: HeinzelAppearance, dress: Dress | None) -> Iterator[Words]:
     """What was chosen anew and can't be seen on this one.
 
@@ -363,6 +391,11 @@ def differs(was: HeinzelAppearance, look: HeinzelAppearance, dress: Dress | None
     """What somebody who sees both finds different about `look`, and what is chosen anew but not seen on it."""
     before, now = _seen(was, dress), _seen(look, dress)
     new = {part for part, value in now.items() if value != before[part]}
+    covered = _covered(look, dress)
+
+    def drawn(part: str, words: Iterable[Words]) -> list[Words]:
+        return [_with(each, _UNDER) if part in covered else each for each in words]
+
     said = [_word(part, now[part]) for part in ("age", "build") if part in new]
     kind, colour = now["hat_kind"], now["hat"]
     if kind == "none":
@@ -370,17 +403,25 @@ def differs(was: HeinzelAppearance, look: HeinzelAppearance, dress: Dress | None
     elif "hat" in new and kind != "pointed":  # a straw hat has it as its band, and a cylinder is no cap
         said.append(_hat(kind, colour))
     else:
-        said += _pair(new, "hat", "hat_kind", _hat(kind, colour), now)
+        said += drawn("hat", _pair(new, "hat", "hat_kind", _hat(kind, colour), now))
     said += _pair(new, "hair", "hair_style", _hair(now["hair_style"], now["hair"]), now)
     said += [_word("beard", now["beard"])] if "beard" in new else []
-    said += _pair(new, "shirt", "pattern", _shirt(now["pattern"], now["shirt"]), now)
-    said += [_word(part, now[part]) for part in ("trousers", "boots") if part in new]
-    said += [ACCESSORIES[each] for each in look.accessories if each not in was.accessories]
-    said += [_without(each) for each in was.accessories if each not in look.accessories]
+    said += drawn("shirt", _pair(new, "shirt", "pattern", _shirt(now["pattern"], now["shirt"]), now))
+    for part in ("trousers", "boots"):
+        said += drawn(part, [_word(part, now[part])] if part in new else [])
+    themed = dress is not None and dress.snow
+    said += [_put_on(each, themed=themed) for each in look.accessories if each not in was.accessories]
+    said += [_without(each, themed=themed) for each in was.accessories if each not in look.accessories]
     return [*said, *_hidden(was, look, dress)]
 
 
-def _without(accessory: str) -> Words:
+def _put_on(accessory: str, *, themed: bool = False) -> Words:
+    return _SCARF[0] if themed and accessory == "scarf" else ACCESSORIES[accessory]
+
+
+def _without(accessory: str, *, themed: bool = False) -> Words:
+    if themed and accessory == "scarf":
+        return _SCARF[1]
     english, german = ACCESSORIES[accessory]
     return f"without {english}", f"ohne {german}"
 
@@ -411,9 +452,11 @@ def known_words() -> dict[str, tuple[str, Words]]:
     said += [("accessories", words) for each in ACCESSORIES for words in (ACCESSORIES[each], _without(each))]
     said += [(part, _word(part, value)) for part, values in _OTHERS.items() for value in values]
     said += [(part, _coloured(part, colour)) for part in ("hat", "shirt", "trousers", "boots") for colour in _COLOURS]
+    said += [("accessories", words) for words in _SCARF]
+    said += [(part, _with(words, _UNDER)) for part, words in said if part in {"hat", "hat_kind", *_OVER["outfit"]}]
     for part, words in said:
         known[words[0]] = part, words
-        if part in {"hat", "hat_kind", "beard"}:
+        if part in {"hat", "hat_kind", "beard"} and not words[0].endswith(_UNDER[0]):
             known |= {f"{words[0]} {en}": (part, (f"{words[0]} {en}", f"{words[1]} {de}")) for en, de in _NOT_SEEN}
     return known
 
@@ -426,11 +469,16 @@ _AS_BORN: Final = frozenset({AS_BORN, "default", "normal", "standard", "original
 _AS_LONG: Final = 3
 """So many letters a word has to have to name a value: “in” and “a” name nothing."""
 _SPELLED: Final = {"gray": "grey", "orange": "rust", "gold": "ochre", "yellow": "ochre"}
+NOT_ITS_SCARF: Final = (
+    "Nothing was changed: that scarf is no choice of anybody, the app's theme puts it on every Heinzel. Say so, and "
+    "that your person can choose another theme in Settings, under Appearance"
+)
 NOT_DRAWN: Final = (
     "That is all there is to choose. `hat` is the hat's colour, on a straw hat its band; a baby has no hat. "
     "There is no skirt or dress, no jewellery, no flower or bell or other thing on the hat but a feather, no picture "
     "or writing on a shirt, no pet. If they wish for something that isn't here, take the nearest there is and say in "
-    "one short sentence what you left out."
+    "one short sentence what you left out. Only another theme of the app takes away what its theme puts on or draws "
+    "over: your person chooses it in Settings, under Appearance."
 )
 """What nobody can wear yet; the renderer (`web/src/components/heinzel.ts`) has no part for it."""
 
@@ -503,6 +551,7 @@ def new_in(
     """What of a wish can't be seen today: the usual hat is a red one, so “a red hat” is there already.
 
     Raises:
+        HeinzelError: If all of it is to take off the scarf of the theme; the text is for the model.
         ValidationError: If a part or a value of it can't be drawn.
     """
     look = wished(said, today)
@@ -516,7 +565,15 @@ def new_in(
             return True  # the theme's own blue is hardly the blue that can be chosen
         return bool(differs(aged, aged.model_copy(update={part: getattr(all_of_it, part)}), dress))
 
-    return {part: value for part, value in look.items() if is_new(part)}
+    new = {part: value for part, value in look.items() if is_new(part)}
+    if not new and dress is not None and dress.snow and _scarf_off(said) and "scarf" not in today.accessories:
+        raise HeinzelError(NOT_ITS_SCARF)
+    return new
+
+
+def _scarf_off(said: "Mapping[str, JsonValue]") -> bool:
+    worn = said.get("accessories")
+    return False in {said.get("scarf"), worn.get("scarf") if isinstance(worn, dict) else None}
 
 
 __all__ = [

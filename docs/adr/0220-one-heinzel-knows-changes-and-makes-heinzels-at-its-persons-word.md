@@ -91,11 +91,13 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
 7. **One line for each Heinzel, and it is hz's own**, as in ADR 0198 point 12: who is new and when it works next, who is
    called or looks different, who is retired. A changed look is named by what somebody sees: "a blue hat", never "another
    look", in the line, on the card, in the list of changes and on the Undo. It says how it stands when the answer is
-   done, not each step on the way.
+   done, not each step on the way. Where the app's theme puts on a scarf or draws over hat and clothes, the line says
+   that too, so it names nothing that nobody sees.
 8. **Undo stands below the answer, where it was said.** The chat keeps a record of what each answer did with others, by
    their ids. Undo of a new one retires it; Undo of retiring brings it back, its jobs paused; every other change is taken
    back from the list of the other Heinzel, where it says through whom it was said. Two wishes about the same thing in
-   one answer are one change there.
+   one answer are one change there. A change of tags is recorded in the same way; its Undo refuses once the page has
+   other tags than it left there, and names them.
 9. **A Heinzel does not retire itself.** The person does that on its page, where they see what ends.
 10. **Everything of one wish is looked at before the first thing is saved.** Of several new ones, one that can't be made
     doesn't hold the others back, and the model hears which one and why.
