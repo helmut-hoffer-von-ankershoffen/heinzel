@@ -57,6 +57,8 @@ struct SharedKeyCopy: Codable, Equatable, Sendable {
     var at: Date
     /// When this Mac's keychain entry was last written: a later time means that another key is there now.
     var written: Date?
+    /// When hz was done with a take whose entry the login keychain didn't show: one written later is another key.
+    var done: Date?
 }
 
 /// The two shelves in iCloud Keychain: facts are read all the time, a key only at a press.
@@ -148,8 +150,13 @@ final class SharedKeys {
     private var places: [String: (place: SharedKeyPlace, at: Date)] = [:]
     private var press = SharedKeyPress()
     private var settling = false
-    /// This Mac's lines that iCloud Keychain didn't take yet, by AI: they count here, and each look tries them again.
-    private var unlisted: [String: SharedKeyCopy] = [:]
+    // What iCloud Keychain refused is never only skipped: it is remembered here, counts at once, and each look tries again.
+    /// This Mac's lines that it didn't take yet, by AI; nil for a line that it didn't remove.
+    private var unlisted: [String: SharedKeyCopy?] = [:]
+    /// The keys that it didn't remove yet, by AI: their accounts.
+    private var undropped: [String: Set<String>] = [:]
+    /// The offers that it refused, by key, with the offer before each: it may have such a one all the same.
+    private var refused: [UUID: SharedKeyOffer?] = [:]
     /// This Mac's lines from before a taking back that iCloud Keychain stopped, by AI: whether its key is still shared is
     /// known only when iCloud Keychain can be read again.
     private var stopped: [String: SharedKeyCopy] = [:]
@@ -258,13 +265,16 @@ final class SharedKeys {
             try store.write(Shelf.offerAccount(option), encoded(offer), .facts)
         } catch {
             // Nothing half done: without the offer no other Mac sees the key, and it doesn't stay behind either.
-            try? store.remove(account, .keys)
-            if let mine = before.copies[machine.id] { keep(mine) } else {
-                try? store.remove(Shelf.copyAccount(option, machine.id), .facts)
-            }
+            refused[offer.key] = .some(before.offer)
+            keep(before.copies[machine.id], option)
+            try? drop([account], option)
+            _ = try? self.shelf(option)
             throw SharedKeyProblem.cloud
         }
-        try? dropKeys(option) { $0 != Shelf.keyAccount(option, offer.key) }
+        // The keys before this one, also where iCloud Keychain can't list them now.
+        let older = Set(before.copies.values.map(\.key) + [before.offer?.key].compactMap(\.self))
+        try? drop(older.map { Shelf.keyAccount(option, $0) }, option)
+        try? drop(keyAccounts(option).filter { $0 != account }, option)
     }
 
     /// Takes the offered key for this Mac's hz.
@@ -278,19 +288,26 @@ final class SharedKeys {
         defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
         // The other Macs learn of the copy before it is there, so that none is ever missing on their list.
         let before = try login.written(place)
-        try write(copy(of: offer.key, option: option, written: nil))
+        var line = copy(of: offer.key, option: option, written: nil)
+        do { try write(line) } catch {
+            keep(shelf.copies[machine.id], option)
+            throw error
+        }
         let set = await run(["system", "credential", "set", place.name, "--service", place.service], key)
         // The keychain itself says whether the key is there: hz may keep it and then end badly, or too late. Where it
-        // doesn't say, the line above stays, and the next look finds out.
-        let written = try login.written(place)
+        // doesn't say, the line above stays with the time hz was done, and the next look finds out.
+        let written: Date?
+        do { written = try login.written(place) } catch {
+            line.done = now()
+            keep(line, option)
+            throw error
+        }
         guard set?.status == 0 || (written != nil && written != before) else {
-            if let mine = shelf.copies[machine.id] { keep(mine) } else {
-                try? store.remove(Shelf.copyAccount(option, machine.id), .facts)
-            }
+            keep(shelf.copies[machine.id], option)
             throw SharedKeyProblem.hz
         }
         // The key is there and in the list: only when it was written may still be missing in iCloud Keychain.
-        keep(copy(of: offer.key, option: option, written: written))
+        keep(copy(of: offer.key, option: option, written: written), option)
         await settle(option: option) // taken back while it was being taken
     }
 
@@ -307,7 +324,10 @@ final class SharedKeys {
         if !everywhere, var own = mine, own.state == .uses {
             own.state = .own
             own.at = now()
-            try write(own)
+            do { try write(own) } catch {
+                stopped[option] = mine // it may be there all the same
+                throw error
+            }
         }
         do {
             // This Mac's own key last: until that one is ended, the page has the switch to take the rest back.
@@ -322,7 +342,7 @@ final class SharedKeys {
             _ = try? self.shelf(option)
             throw error
         }
-        try dropKeys(option) { _ in true }
+        try drop(keyAccounts(option), option)
         try store.remove(Shelf.offerAccount(option), .facts)
         guard everywhere else { return }
         try await removeHere(option: option)
@@ -330,8 +350,9 @@ final class SharedKeys {
         guard try await place(option).keychain else { return }
         mine?.state = .gone
         mine?.written = nil
+        mine?.done = nil
         mine?.at = now()
-        if let mine { try write(mine) }
+        if let mine { keep(mine, option) }
     }
 
     // MARK: what happened meanwhile
@@ -342,26 +363,31 @@ final class SharedKeys {
         guard !settling, let facts = try? store.all(.facts) else { return }
         settling = true
         defer { settling = false }
-        for option in Shelf.options(in: facts) { await settle(option: option) }
+        let owed = Set(unlisted.keys).union(undropped.keys).union(stopped.keys)
+        for option in Shelf.options(in: facts).union(owed) { await settle(option: option) }
     }
 
     /// Also says what became of this Mac's copy meanwhile, as when another key was typed or it was removed in a terminal.
     private func settle(option: String) async {
-        if let line = unlisted[option] { keep(line) }
+        if let line = unlisted[option] { keep(line, option) }
+        try? drop([], option)
         guard let shelf = try? shelf(option) else { return }
         if !shelf.ends.isEmpty {
             // Taking it back may have failed before the key itself was gone from iCloud Keychain.
             let ended = Set(shelf.ends.keys.map { Shelf.keyAccount(option, $0) })
-            try? dropKeys(option) { ended.contains($0) }
+            try? drop(keyAccounts(option).filter(ended.contains), option)
         }
         guard var mine = shelf.copies[machine.id],
-              mine.state == .uses, let place = try? await place(option) else { return }
+              mine.state != .gone, let place = try? await place(option) else { return }
         let written: Date?
         do { written = try login.written(place) } catch { return } // macOS doesn't say: looked at again next time
-        if mine.written == nil, let written, (-2..<Self.takeLasts).contains(written.timeIntervalSince(mine.at)) {
+        // A key of its own is never removed by a look: the line only says so once it is gone.
+        if mine.state == .own, written != nil || !place.keychain { return }
+        if mine.written == nil, let written, (-2..<Self.takeLasts).contains(written.timeIntervalSince(mine.at)),
+           mine.done.map({ written <= $0 }) ?? true {
             // The take was cut short after hz kept the key. From now on a key typed here is told from the shared one.
             mine.written = written
-            keep(mine)
+            keep(mine, option)
         }
         if written == nil {
             mine.state = .gone
@@ -376,7 +402,8 @@ final class SharedKeys {
         } else { return }
         mine.at = now()
         mine.written = nil
-        keep(mine)
+        mine.done = nil
+        keep(mine, option)
     }
 
     private func removeHere(option: String) async throws {
@@ -416,29 +443,54 @@ final class SharedKeys {
         unlisted[copy.option] = nil
     }
 
-    /// Writes this Mac's line now, or at the next look that iCloud Keychain takes it.
-    private func keep(_ copy: SharedKeyCopy) {
-        do { try write(copy) } catch { unlisted[copy.option] = copy }
+    /// Writes this Mac's line, or removes it for nil: now, or at the next look that iCloud Keychain takes it.
+    private func keep(_ copy: SharedKeyCopy?, _ option: String) {
+        do {
+            if let copy { try write(copy) } else { try store.remove(Shelf.copyAccount(option, machine.id), .facts) }
+            unlisted[option] = nil
+        } catch { unlisted[option] = .some(copy) }
     }
 
-    /// The facts of one AI, with what this Mac knows of its own copy.
+    /// The facts of one AI, with what this Mac knows of its own copy and its own offers.
     private func shelf(_ option: String) throws -> Shelf {
         var shelf = try Shelf(store.all(.facts), option: option)
         if let mine = stopped.removeValue(forKey: option), shelf.ends[mine.key] == nil {
-            keep(mine)
+            keep(mine, option)
             shelf.copies[machine.id] = mine
         }
         if let line = unlisted[option] { shelf.copies[machine.id] = line }
+        if let offer = shelf.offer, let before = refused[offer.key] {
+            // The person was told that it isn't shared. This Mac's line first, or the end would cost it its own key.
+            if unlisted[option] == nil { try? withdraw(offer, before) }
+            shelf.offer = before
+        }
         return shelf
+    }
+
+    /// Takes back an offer that iCloud Keychain refused and has all the same: a Mac may have taken its key meanwhile.
+    private func withdraw(_ offer: SharedKeyOffer, _ before: SharedKeyOffer?) throws {
+        let end = SharedKeyEnd(key: offer.key, option: offer.option, from: machine.name, at: now())
+        try store.write(Shelf.endAccount(offer.option, offer.key), encoded(end), .facts)
+        let account = Shelf.offerAccount(offer.option)
+        if let before { try store.write(account, encoded(before), .facts) } else { try store.remove(account, .facts) }
     }
 
     private func encoded(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
 
-    /// Removes the option's keys from iCloud Keychain that `dropped` names by their account.
-    private func dropKeys(_ option: String, where dropped: (String) -> Bool) throws {
-        for account in try store.all(.keys).keys where account.hasPrefix(Shelf.keyPrefix(option)) && dropped(account) {
-            try store.remove(account, .keys)
+    /// The accounts of the option's keys in iCloud Keychain.
+    private func keyAccounts(_ option: String) throws -> [String] {
+        try store.all(.keys).keys.filter { $0.hasPrefix(Shelf.keyPrefix(option)) }
+    }
+
+    /// Removes these keys from iCloud Keychain, and those it didn't remove before; what it refuses now stays remembered.
+    private func drop(_ accounts: [String], _ option: String) throws {
+        let all = undropped[option, default: []].union(accounts)
+        var left: Set<String> = [], problem: (any Error)?
+        for account in all {
+            do { try store.remove(account, .keys) } catch { left.insert(account); problem = error }
         }
+        undropped[option] = left.isEmpty ? nil : left
+        if let problem { throw problem }
     }
 
     /// The facts of one AI, sorted. What can't be read is skipped: another version of the app may write more.
@@ -466,7 +518,7 @@ final class SharedKeys {
         static func options(in facts: [String: Data]) -> Set<String> {
             Set(facts.keys.compactMap { account in
                 let parts = account.split(separator: ":")
-                return parts.count == 3 && parts[0] == "mac" ? String(parts[1]) : nil
+                return parts.count >= 2 ? String(parts[1]) : nil
             })
         }
 
