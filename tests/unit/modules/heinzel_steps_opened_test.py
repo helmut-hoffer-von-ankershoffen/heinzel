@@ -136,6 +136,19 @@ def test_of_searches_at_the_same_time_none_is_taken_for_another(desk):  # noqa: 
     assert [calls_of(desk).opened(each.id).searched for each in shown] == [None, None]
 
 
+def test_of_pages_read_side_by_side_none_is_called_by_the_address_of_another(desk):  # noqa: F811
+    journal = Journal(desk)
+    first, second = (journal.step("web:fetch", "requested") for _ in range(2))
+    note_page(desk.crud, desk.session, journal.turn, "1", PageRead(address="https://hotel.example/rooms"))
+    journal.ends(first, "web:fetch")
+    shown = calls_of(desk).of_answer(TURN).answers[0].calls
+    assert calls_of(desk).opened(shown[1].id).went_in == [], "it has not written down yet what it reads"
+    note_page(desk.crud, desk.session, journal.turn, "2", PageRead(address="https://hotel.example/prices"))
+    journal.ends(second, "web:fetch")
+    opened = [calls_of(desk).opened(each.id).went_in for each in shown]
+    assert [[each.value for each in fields] for fields in opened] == [[], ["https://hotel.example/prices"]]
+
+
 # Through the app ------------------------------------------------------------------------------------------------------
 
 

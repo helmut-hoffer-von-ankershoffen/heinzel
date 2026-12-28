@@ -110,17 +110,12 @@ def said_short(address: str) -> str:
     return host_of(address)
 
 
-def site_of(wanted: object) -> str:
-    """The site of the address `wanted`; empty for one hz does not open."""
-    try:
-        return said_short(fetch_address(str(wanted)))
-    except ValueError:
-        return ""
-
-
 def reading_line(wanted: object) -> str:
     """What the chat says while the address `wanted` is opened."""
-    return f"Reading {site_of(wanted) or 'a page'}"
+    try:
+        return f"Reading {said_short(fetch_address(str(wanted)))}"
+    except ValueError:
+        return "Reading a page"
 
 
 class FetchNotes(Protocol):
@@ -223,6 +218,13 @@ class TurnFetch:
         where = getattr(self._of_this_call, "where", "")
         self._of_this_call.where = ""
         return where
+
+    def ahead(self, wanted: object) -> str:
+        """The site of what is about to be opened, by its address or a result's number; empty when hz opens no such."""
+        try:
+            return said_short(self._address(str(wanted)))
+        except HeinzelError:
+            return ""
 
     # What may go out --------------------------------------------------------------------------------------------------
 
@@ -503,5 +505,4 @@ __all__ = [
     "fetch_address",
     "reading_line",
     "said_short",
-    "site_of",
 ]

@@ -156,7 +156,7 @@ async function journey(page, width) {
   assert.equal(seen.offered, false, "no check-in is offered while it works");
   assert.equal(seen.cut, true, "a long title gives way, not the time");
   assert.ok(
-    seen.texts.some((text) => /^\d+:\d\d · Read a letter$/.test(text)),
+    seen.texts.some((text) => /^\d+:\d\d · thinks …$/.test(text)),
     seen.texts.join("\n"),
   );
   // One quiet line stands below the answer. The rest is in the chat's side panel.

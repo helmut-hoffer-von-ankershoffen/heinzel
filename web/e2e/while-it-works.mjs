@@ -147,16 +147,16 @@ async function journey(page, width) {
   const read = group(page, "2 pages read, 1 tool used, 1 step did not work");
   await read.waitFor(waits);
   await group(page, "1 question to you").waitFor(waits);
-  await lineOf(page).getByText("writes the answer").waitFor(waits);
+  await lineOf(page).getByText("thinks …").waitFor(waits); // only the window that asked hears that it is written
   const [before, theirs] = [await told(page), await told(other)];
   await picture("written");
   looked("answer");
   await answer(page, TRAVEL).locator("[data-answer-foot]").waitFor(waits);
-  await lineOf(page).waitFor({ state: "detached" });
+  await lineOf(page).waitFor({ state: "detached", ...waits });
   assert.deepEqual(await told(page), before, "nothing of it changes when the answer comes");
   assert.equal(await read.getAttribute("aria-expanded"), "true");
   assert.ok(await read.evaluate((node) => node === document.activeElement), "the keyboard stays on the line");
-  assert.match(before.join("|"), /\|Thought for \d+ seconds\|.*Read a page.*Open the garden gate.*Did not work/);
+  assert.match(before.join("|"), /\|Thought for \d+ seconds\|.*Read a page.*Open the garden gate.*Not done/);
   await picture("done-opened");
   await read.press("Enter");
   await picture("done");
@@ -187,6 +187,7 @@ async function journey(page, width) {
   await (files ? commands(page, picture) : look(page));
   await lineOf(page).getByText("writes the answer").waitFor(waits);
   looked("answer");
+  await lineOf(page).waitFor({ state: "detached", ...waits });
   await answer(page, COUNTED).locator("[data-answer-foot]").waitFor(waits);
   await harmless(page);
   await accessible(page);
@@ -213,7 +214,7 @@ async function commands(page, picture) {
   await running.waitFor(waits);
   await lineOf(page).getByText("runs “Count the pages”").waitFor(waits);
   await running.click();
-  await row(page, /^Run commands on this Mac: Count the pages/).click();
+  await row(page, /^Run commands on this Mac/).click();
   const printed = didOf(page).getByRole("region", { name: "What it printed" });
   await printed.getByText(/line 1 of the count/).waitFor(waits);
   const lines = (await printed.textContent()).split("\n").length;

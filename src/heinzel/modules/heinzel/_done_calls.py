@@ -393,8 +393,9 @@ class Calls:
 
     def _without_copy(self, call: _Call, *, runs: bool) -> DoneCallOpened:
         """What the journal alone has: the words of a search and who got them, or the address of a page."""
-        looked = self._crud, self._session, self._events, Within(call.turn, call.seq, call.over)
         web = call.name.startswith(_SEARCHED)
+        beside = [(e.seq, e.over) for e in self._each() if e is not call and (e.turn, e.name) == (call.turn, call.name)]
+        looked = self._crud, self._session, self._events, Within(call.turn, (call.seq, call.over), beside)
         search, address = (searched_in(*looked), address_in(*looked)) if web else (None, "")
         return DoneCallOpened(
             id=call.seq,

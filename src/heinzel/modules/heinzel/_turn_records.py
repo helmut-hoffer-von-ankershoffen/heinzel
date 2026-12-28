@@ -51,7 +51,7 @@ class TurnRecords:
         self, session: str, turn: str, call: int, tools: JobTools, name: str, arguments: dict[str, JsonValue]
     ) -> str:
         """One call of a job's tool; what is wrong with it is about the model's own words, so it hears that."""
-        site, begun = _begins(name, arguments)
+        site, begun = _begins(tools, name, arguments)
         self._event(session, turn, call, name, "requested", site, more=call_id() | begun)
         found = _FOUND.get(name.replace("_", ":", 1), "")
         if found:  # what the call before did is not what this one does, which may do nothing
@@ -130,11 +130,10 @@ def _runs(name: str) -> bool:
     return name == "run"
 
 
-def _begins(name: str, arguments: dict[str, JsonValue]) -> "tuple[str, dict[str, JsonValue]]":
+def _begins(tools: "JobTools", name: str, arguments: dict[str, JsonValue]) -> "tuple[str, dict[str, JsonValue]]":
     """What the line of now can say while the call runs: the site of a page, and how many commands there are."""
     if name.replace("_", ":", 1) == _PAGE:
-        from heinzel.modules.heinzel._web_fetch import site_of  # noqa: PLC0415 - only a turn that opens one
-
-        return site_of(arguments.get("address")), {}
+        ahead = getattr(tools, "reads_next", None)
+        return ahead(arguments.get("address")) if ahead is not None else "", {}
     commands = arguments.get("commands") if _runs(name) else None
     return "", {"commands": len(commands)} if isinstance(commands, list) and len(commands) > 1 else {}
