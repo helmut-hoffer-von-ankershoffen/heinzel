@@ -92,18 +92,13 @@ const REVIEW_LINKS = [
   "connected-chat",
 ];
 
-function conversationJump(state: unknown, sessionId: string): number | null {
+/** The message an address leads to: by its number, or by the cursor of the page that begins with it (`useOpenChatAt`). */
+function conversationJump(state: unknown, sessionId: string): number | string | null {
   if (!state || typeof state !== "object" || !("conversationJump" in state)) return null;
   const jump = state.conversationJump;
-  return jump &&
-    typeof jump === "object" &&
-    "sessionId" in jump &&
-    jump.sessionId === sessionId &&
-    "place" in jump &&
-    Number.isSafeInteger(jump.place) &&
-    Number(jump.place) > 0
-    ? Number(jump.place)
-    : null;
+  if (!jump || typeof jump !== "object" || !("sessionId" in jump) || jump.sessionId !== sessionId) return null;
+  if ("place" in jump && Number.isSafeInteger(jump.place) && Number(jump.place) > 0) return Number(jump.place);
+  return "cursor" in jump && typeof jump.cursor === "string" && jump.cursor ? jump.cursor : null;
 }
 
 function requirePersonalChat(chat: SchemaChatSession, sessionId: string, chatId?: string): SchemaChatSession {
@@ -371,13 +366,14 @@ function useDurableChat({
   const reading = standing(query);
   useChatFollowsRuns(sessionId);
   const pages = useConversationPages(sessionId, query.data, list);
-  const { open: openPage } = pages;
+  const { jump: jumpTo, open: openPage } = pages;
   const showFound = useCallback((place: number) => openPage({ place }, true), [openPage]);
   useEffect(() => {
     if (!pendingSearchJump) return;
-    showFound(pendingSearchJump);
+    if (typeof pendingSearchJump === "string") jumpTo(pendingSearchJump);
+    else showFound(pendingSearchJump);
     setParams((current) => current, { replace: true, state: null });
-  }, [pendingSearchJump, setParams, showFound]);
+  }, [pendingSearchJump, setParams, showFound, jumpTo]);
   // Each jump scrolls and focuses its message once; a refetch or poll never takes focus back from the composer.
   const { jumped } = pages;
   useEffect(() => {

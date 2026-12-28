@@ -190,6 +190,8 @@ export const chat = {
   "chatFind.none": "Nothing",
   "chatFind.goneNone": "Nothing. Some messages are no longer kept",
   "chatFind.failed": "Could not search",
+  "chatFind.damaged.one": "One chat is damaged and could not be searched",
+  "chatFind.damaged.many": "{count} chats are damaged and could not be searched",
   "chatFind.narrow": "Who, when and where",
   "chatFind.person": "From you",
   "chatFind.heinzel": "From the Heinzel",

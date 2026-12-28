@@ -13,6 +13,8 @@ from heinzel.modules.heinzel import _chat_headings
 from heinzel.modules.heinzel._chat_find import CUT, ChatQuestion, find
 from heinzel.modules.heinzel._chat_headings import headings_of, keep_headings
 from heinzel.modules.heinzel._chat_times import LONG, PAUSE, SOONEST, cut, times_of
+from heinzel.modules.heinzel._job_records import STARTED
+from heinzel.modules.heinzel._message_wakes import JOB
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._transcript import Line, Term
 from tests.e2e._long_talk import MARKER, questions
@@ -209,6 +211,27 @@ def test_the_headings_stand_with_the_chat_and_not_in_its_journal(talk):  # noqa:
     assert len(talk.crud.repository.control_read(talk.session).events) == before
 
 
+@pytest.mark.usefixtures("asks")
+def test_a_guess_leaves_the_disk_once_its_messages_are_gone_and_the_persons_own_heading_stays(talk):  # noqa: F811
+    talk.said("Which songs does the choir sing?", "Three.", days=-3)
+    talk.said("Where is my umbrella?", "In the hall.", days=-2)
+    talk.said("And the birch?", "In March.", days=-1)
+    one, two, three = (each.place for each in times_of(talk.crud, talk.session, "UTC").sections)
+    keep_headings(talk.crud, talk.session, {one: "Choir", three: "Birch"}, "model")
+    keep_headings(talk.crud, talk.session, {two: "Umbrella"}, "person")
+    folder = talk.crud.repository.owner_store("control", lambda _a, _b: {}, "t").root / talk.session
+    kept = {event.data["body_id"] for event in talk.events("message.accepted") + talk.events("message.replied")[-1:]}
+    kept -= {event.data["body_id"] for event in talk.events("message.accepted")[:2]}
+    for body in (folder / "turns").iterdir():
+        if body.stem not in kept:
+            body.unlink()
+    assert [each.title for each in times_of(talk.crud, talk.session, "UTC").sections] == ["", "Umbrella", "Birch"]
+    sheet = (folder / "checkpoint-headings-0.json").read_text()
+    assert "Choir" not in sheet
+    assert "Umbrella" in sheet
+    assert "Birch" in sheet
+
+
 # The search ----------------------------------------------------------------------------------------------------------
 
 
@@ -261,7 +284,38 @@ def test_all_chats_are_looked_through_without_a_name(talk):  # noqa: F811
         talk.crud.accept(other, MessageRequest(request_id="o-1", text="Larch there"))
         found = find(talk.crud, ChatQuestion(words="larch"))
     assert {(hit.session_id, hit.text) for hit in found.hits} == {(talk.session, "Larch here"), (other, "Larch there")}
-    assert found.places == []
+    assert (found.places, found.damaged) == ([], 0)
+
+
+@pytest.mark.parametrize("journal", ["main", "control"])
+def test_one_damaged_chat_is_counted_and_the_others_are_looked_through(talk, journal):  # noqa: F811
+    talk.said("Larch here", "Yes.")
+    with talk.person.user.local("web-session"):
+        other = talk.crud.new_chat("other", "Anton", None).session_id
+        talk.crud.accept(other, MessageRequest(request_id="o-1", text="Larch there"))
+        root = talk.crud.repository.owner_store(journal, lambda _a, _b: {}, "t").root
+        with (root / other / "session.jsonl").open("a") as spine:
+            spine.write("{}\n")
+        found = find(talk.crud, ChatQuestion(words="larch"))
+        assert [(hit.session_id, hit.text) for hit in found.hits] == [(talk.session, "Larch here")]
+        assert (found.total, found.damaged) == (1, 1)
+        if journal == "control":
+            with pytest.raises(HeinzelError):  # asked for by itself, it says what is wrong
+                find(talk.crud, ChatQuestion(session_id=other, words="larch"))
+
+
+def test_the_line_that_woke_a_heinzel_for_a_message_is_never_found_for_the_chat_hides_it(talk):  # noqa: F811
+    talk.said("Did Nele write?", "Not yet.", days=-1)
+    now = datetime.now(UTC).isoformat()
+    began = {"job_id": JOB, "title": "Message from Nele", "meant_for": now, "started_at": now, "until": now}
+    with talk.person.user.local("cli"), talk.crud.repository.control_writer(talk.session) as writer:
+        writer.append(STARTED, key="run-1", data=began)
+    talk.ask("Message from Nele, 10:32", key="run-1")
+    talk.answer("run-1", "Nele says the choir sings.")
+    with talk.person.user.local("web-session"):
+        whole = talk.crud.snapshot(talk.session).messages
+    assert [each.text for each in whole if each.job_run and each.role == "user"] == ["Message from Nele, 10:32"]
+    assert [hit.text for hit in looked(talk, "nele").hits] == ["Nele says the choir sings.", "Did Nele write?"]
 
 
 @pytest.mark.parametrize(

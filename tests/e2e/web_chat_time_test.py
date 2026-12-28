@@ -35,6 +35,11 @@ def test_any_day_of_a_talk_of_months_is_two_presses_away(make_kernel, tmp_path, 
     with kernel.resolve(CurrentUser).local("cli"):
         session = crud.new_chat("chat-long", "Helmi").session_id
         long_talk(crud, session)
+        # Another Heinzel's record is damaged: the search of all of them says so and goes on.
+        damaged = crud.new_chat("chat-damaged", "Anton").session_id
+        control = crud.repository.owner_store("control", lambda _state, _event: {}, "damage").root
+        with (control / damaged / "session.jsonl").open("a", encoding="utf-8") as record:
+            record.write("{}\n")
     with MountedServer(kernel, monkeypatch) as served:
         command = [sys.executable, str(ROOT / "scripts/web_build.py"), "exec", "node", "e2e/chat-time.mjs"]
         guarded = GuardedCommand([*command, served.url, engine, session, MARKER], cwd=ROOT, env=os.environ.copy())

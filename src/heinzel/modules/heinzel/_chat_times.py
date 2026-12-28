@@ -13,6 +13,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = ["heinzel.modules.heinzel._chat_headings", "heinzel.modules.heinzel._transcript"]
 
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Final, Literal
@@ -21,7 +22,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._chat_headings import Heading, headings_of
+from heinzel.modules.heinzel._chat_headings import Heading, headings_of, keep_headings
 from heinzel.modules.heinzel._transcript import Transcript
 from heinzel.spec._model import BaseModel
 
@@ -186,10 +187,16 @@ def times_of(crud: "SessionCrud", session: str, zone: str) -> ChatTimes:
     parts = cut(said.lines, where)
     headings = headings_of(crud, session, [part[0].event.seq for part in parts])
     begins = said.begins()
+    sections = [_section(part, begins, headings) for part in parts]
+    # A guess was made from words that are gone now: it goes from the disk too. A look that can't write leaves it out.
+    stale = {each.place: "" for each in sections if each.place in headings and not each.by}
+    if stale:
+        with suppress(HeinzelError, OSError):
+            keep_headings(crud, session, stale, "model")
     return ChatTimes(
         session_id=session,
         last=said.lines[-1].event.seq if said.lines else 0,
         zone=zone,
-        sections=[_section(part, begins, headings) for part in parts],
+        sections=sections,
         days=_days(said.lines, where),
     )

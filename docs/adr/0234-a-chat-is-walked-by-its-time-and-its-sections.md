@@ -42,13 +42,15 @@ a few kilobytes.
    the person. A model never writes over the person. Headings stand in files of their own beside the chat's journal: they
    are no record of what was said, and they go when the chat goes. The small model of ADR 0235 is asked when the person
    looks at the chat, for one section after another that is over, never in the thread that answers, and without what
-   somebody outside wrote. Its heading is a guess: plain text that starts nothing, and gone once its messages are.
+   somebody outside wrote. Its heading is a guess: plain text that starts nothing. Once its messages are
+   gone it is shown no more, and the next look at the chat takes it from the disk.
 3. **A page opens around a message or a moment** (`session` with `place` or `at`): some messages above it, the others
    from it on, and both ways lead on. A place is the message's number in the journal, which never changes.
 4. **The page keeps about 300 messages** and lets the far ones go. Marked text, the focus and what is near stay. As the
    browser's search finds only what is in the page, Cmd+F in a chat is hz's search.
 5. **The search is the person's**: one chat or all, every word, by day, by who said it, by files. The newest comes first.
-   It finds words, no meaning, and tells how many messages are no longer kept.
+   It finds words, no meaning, and tells how many messages are no longer kept, and how many chats it could not look
+   through because their record is damaged.
 6. **No agent is offered the search or the headings.** A Heinzel looks up what was said with its own tools, which carry
    the marks of private data. Whoever asks and is not the person is not told what the reports of jobs say.
 7. **What a Heinzel does while one waits is told by its real step**: hz sorts the names of its tools into seven pictures.

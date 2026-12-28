@@ -12793,6 +12793,12 @@ export interface components {
          */
         ChatFound: {
             /**
+             * Damaged
+             * @description How many chats could not be looked through, for their record is damaged.
+             * @default 0
+             */
+            damaged: number;
+            /**
              * Gone
              * @description How many are no longer kept, so nobody finds anything in them.
              */

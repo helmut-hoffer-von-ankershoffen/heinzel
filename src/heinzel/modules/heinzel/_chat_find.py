@@ -61,6 +61,9 @@ class ChatFound(BaseModel):
     places: list[int] = Field(description="All places in the one chat, the newest first, at most 2,000.")
     looked: int = Field(ge=0, description="How many messages hz looked through.")
     gone: int = Field(ge=0, description="How many are no longer kept, so nobody finds anything in them.")
+    damaged: int = Field(
+        default=0, ge=0, description="How many chats could not be looked through, for their record is damaged."
+    )
 
 
 class ChatQuestion(BaseModel):
@@ -120,8 +123,24 @@ def _hits(said: Transcript, session: str, lines: Sequence[Line], term: Term | No
     return found
 
 
+def _look(crud: "SessionCrud", session: str, question: ChatQuestion, term: Term | None, zone: tzinfo) -> ChatFound:
+    """Look through one chat."""
+    said, reports = Transcript(crud, session), is_the_person(crud.repository.authentication)
+    lines = [line for line in reversed(said.lines) if _wanted(line, question, zone, reports=reports)]
+    if question.files:
+        lines = said.with_files(lines)
+    found = said.with_words(lines, [term]) if term is not None else lines
+    return ChatFound(
+        total=len(found),
+        hits=_hits(said, session, found[:SHOWN], term),
+        places=[line.event.seq for line in found[:MARKED]],
+        looked=len(lines),
+        gone=said.gone(),
+    )
+
+
 def find(crud: "SessionCrud", question: ChatQuestion) -> ChatFound:
-    """Look through one chat of the person, or through all.
+    """Look through one chat of the person, or through all; there a damaged one is only counted.
 
     Raises:
         HeinzelError: If nothing was asked for, or the chat is somebody else's or damaged.
@@ -132,23 +151,24 @@ def find(crud: "SessionCrud", question: ChatQuestion) -> ChatFound:
     if term is None and not (question.since or question.until or question.files or question.who):
         msg = "Say what to look for, or choose a day"
         raise HeinzelError(msg)
-    one = question.session_id
-    sessions = [one] if one is not None else [head.session for head in crud.repository.heads() if not head.problem]
     zone = zone_of(question.zone)
-    reports = is_the_person(crud.repository.authentication)
-    hits, places = list[ChatHit](), list[int]()
-    total = looked = gone = 0
-    for session in sessions:
-        said = Transcript(crud, session)
-        lines = [line for line in reversed(said.lines) if _wanted(line, question, zone, reports=reports)]
-        if question.files:
-            lines = said.with_files(lines)
-        looked += len(lines)
-        gone += said.gone()
-        found = said.with_words(lines, [term]) if term is not None else lines
-        total += len(found)
-        hits += _hits(said, session, found[:SHOWN], term)
-        if one is not None:
-            places = [line.event.seq for line in found[:MARKED]]
-    hits.sort(key=lambda hit: hit.at, reverse=True)
-    return ChatFound(total=total, hits=hits[:SHOWN], places=places, looked=looked, gone=gone)
+    if question.session_id is not None:
+        return _look(crud, question.session_id, question, term, zone)
+    every, damaged = list[ChatFound](), 0
+    for head in crud.repository.heads():
+        try:
+            if head.problem:
+                damaged += 1
+            else:
+                every.append(_look(crud, head.session, question, term, zone))
+        except (HeinzelError, OSError):
+            damaged += 1  # it says what is wrong when it is opened; the others are looked through all the same
+    hits = sorted((hit for each in every for hit in each.hits), key=lambda hit: hit.at, reverse=True)
+    return ChatFound(
+        total=sum(each.total for each in every),
+        hits=hits[:SHOWN],
+        places=[],
+        looked=sum(each.looked for each in every),
+        gone=sum(each.gone for each in every),
+        damaged=damaged,
+    )
