@@ -6,9 +6,9 @@ import WebKit
 ///
 /// The scripts are the fixed texts of this file; what an agent sends goes in as arguments, never into the text. They run in
 /// a world of their own (`WKContentWorld`), so a script of the page can neither see them nor replace what they use.
-/// What a password, one-time-code or card field holds never leaves the page: the reader leaves the value out, and a
+/// What a password, one-time-code, card or key field holds never leaves the page: the reader leaves the value out, and a
 /// picture has a grey box in its place. Frames of other documents are not read, and a picture has a grey box over them.
-/// No script finds a field or a frame in a closed shadow root: a picture shows it (ADR 0162).
+/// ADR 0162 names the limits: a closed shadow root, what a stylesheet draws, and names in other languages.
 /// New after 0.9.98 (see `BrowserAgentCommands`).
 @MainActor
 struct BrowserAgentPage {
@@ -134,19 +134,25 @@ struct BrowserAgentPage {
 
     // MARK: the scripts
 
-    /// Fields, their secrets and their names; the rules for secrets are those of `browser-agent.js` (`DESCRIBE`,
-    /// `neverField`).
+    /// Fields, what they are called, what they hold, and which of them only the person may see.
+    ///
+    /// One function says what a field is called, `naming`: the reader shows no name that did not come from it, and `secret`
+    /// judges all of it. So a new way to name a field goes in there and is checked by that. In doubt a field is secret: one
+    /// that nothing names is, and so is one with a card number in it, whatever its name.
     private static let library = #"""
     const cut = (value, limit = 200) => String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, limit);
     const inputType = (el) => el.localName === "input" ? cut(el.type).toLowerCase() : "";
+    const roleGiven = (el) => cut(el.getAttribute("role"), 40).split(" ")[0].toLowerCase();
     const PRESSED = ["button", "submit", "reset", "image", "checkbox", "radio", "file", "range", "color", "hidden"];
-    const editable = (el) => (el.localName === "input" && !PRESSED.includes(inputType(el))) || el.localName === "textarea" ||
-        el.localName === "select" || el.isContentEditable === true || cut(el.getAttribute("role")) === "textbox";
-    const PASSWORD = /passw|kennwort|passcode|(?:^|[^a-z])pin(?:[^a-z]|$)/i;
-    const CODE = /(?:^|[^a-z])(?:otp|totp|mfa|2fa|tan)(?:[^a-z]|$)|one[-_ ]?time|verification[-_ ]?code|security[-_ ]?code|auth(?:entication)?[-_ ]?code|sms[-_ ]?code/i;
-    const CARD = /card[-_ ]?(?:number|num|no)|cardnumber|kartennummer|(?:^|[^a-z])(?:cvc|cvv|csc|ccnum|cc-?number)(?:[^a-z]|$)/i;
-    const CARD_FRAMES = "iframe[name*='card' i], iframe[title*='card' i], iframe[title*='payment' i], iframe[src*='js.stripe.com' i]";
-    const CARD_FIELDS = "input[autocomplete^='cc-' i], input[name*='cardnumber' i], input[name*='card-number' i], input[name*='card_number' i], input[name*='cvc' i], input[name*='cvv' i], input[id*='cardnumber' i], input[id*='card-number' i]";
+    // A field by itself, and not only a part of what is written in one.
+    const control = (el) => (el.localName === "input" && !PRESSED.includes(inputType(el))) || el.localName === "textarea" ||
+        el.localName === "select" || ["textbox", "searchbox"].includes(roleGiven(el));
+    const editable = (el) => control(el) || el.isContentEditable === true;
+    const whole = (el) => control(el) || !(el.parentElement && el.parentElement.isContentEditable);
+    // What is drawn in a node: a shadow tree in place of its children, and in a slot what was given to it.
+    const flat = (node) => Array.from(node.localName === "slot" && node.assignedNodes().length ? node.assignedNodes() :
+        (node.shadowRoot || node).childNodes);
+    const over = (node) => node.assignedSlot || node.parentNode || node.host || null;
     // Every element below a root, open shadow trees included.
     const every = function* (root) {
         for (const el of root.querySelectorAll("*")) {
@@ -154,32 +160,122 @@ struct BrowserAgentPage {
             if (el.shadowRoot) yield* every(el.shadowRoot);
         }
     };
-    const takesCard = () => {
-        for (const el of every(document)) if (el.matches(CARD_FIELDS) || el.matches(CARD_FRAMES)) return true;
-        return false;
+    // Never what a field holds: an element's own words, without the fields in it.
+    const words = (el) => {
+        let said = "";
+        const add = (node) => {
+            if (said.length > 1000) return;
+            if (node.nodeType === 3) said += node.data;
+            else if (node.nodeType === 1 && !["script", "style", "template", "noscript"].includes(node.localName) &&
+                (node === el || !editable(node)) && getComputedStyle(node).display !== "none") {
+                if (node.localName === "img") said += ` ${node.getAttribute("alt") || ""} `;
+                for (const child of flat(node)) add(child);
+                if (getComputedStyle(node).display !== "inline") said += " ";
+            }
+        };
+        add(el);
+        return said;
     };
+    const component = (el) => Boolean(el.shadowRoot) || el.localName.includes("-");
+    // What an element is called. `shown`: the names a reader may show, the first one first; `own` are the words in it, for
+    // one that is no field. `behind`: the same labels with what is hidden in them. `described`: what is said about it.
+    const naming = (el, own = "") => {
+        const root = el.getRootNode();
+        const pointed = (attribute, property) => {
+            const ids = String(el.getAttribute(attribute) || "").split(/\s+/).filter(Boolean);
+            return Array.from(new Set(ids.map((id) => root.getElementById ? root.getElementById(id) : null).concat(Array.from(el[property] || [])))).filter(Boolean);
+        };
+        let labels = Array.from(el.labels || []);
+        // A label names no element but a form's own; the page means it all the same.
+        if (!el.labels && root.querySelectorAll && ((editable(el) && whole(el)) || component(el)))
+            labels = Array.from(root.querySelectorAll("label")).filter((label) => label.contains(el) || (el.id && label.htmlFor === el.id));
+        const labelled = pointed("aria-labelledby", "ariaLabelledByElements");
+        const said = (list) => cut(list.filter((label) => !editable(label)).map(words).join(" "), 2000);
+        const given = (name) => cut(el.getAttribute(name), 2000);
+        const text = (label) => cut(`${label.textContent} ${label.getAttribute("aria-label") || ""} ${label.getAttribute("title") || ""}`, 2000);
+        return {
+            shown: [said(labelled), given("aria-label"), said(labels), cut(own, 2000), given("alt"), given("title"), given("placeholder")],
+            behind: labelled.concat(labels).map(text),
+            described: pointed("aria-describedby", "ariaDescribedByElements").map(text),
+        };
+    };
+    // What the things around a field say about it: a label, a group, and the component whose part it is.
+    const around = (el) => {
+        const found = [];
+        for (let node = over(el); node; node = over(node)) {
+            if (node.nodeType !== 1) continue;
+            if (node.localName === "label") found.push(cut(words(node), 2000), cut(node.textContent, 2000));
+            if (!component(node) && node.localName !== "fieldset" && !["group", "radiogroup"].includes(roleGiven(node))) continue;
+            const { shown, behind } = naming(node);
+            found.push(node.localName, ...shown, ...behind, ...["id", "name", "label", "autocomplete"].map((name) => cut(node.getAttribute(name))));
+            for (const child of node.children) if (child.localName === "legend") found.push(cut(words(child), 2000), cut(child.textContent, 2000));
+        }
+        return found;
+    };
+    // Names as plain lower-case words: no accents, no invisible characters, and `cardNumber` and `card[number]` as two.
+    const plain = (names) => {
+        const text = names.filter(Boolean).join(" ").normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "");
+        const apart = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+        return `${text} ${apart}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+    };
+    const PASSWORD = /passw|pass ?(?:word|wort|code|phrase|key)|kennwort|geheim|(?:^|[^a-z])(?:pwd|pin|pin ?code)(?:[^a-z]|$)/;
+    const CODE = /(?:^|[^a-z])(?:otp|totp|mfa|2 ?fa|m?tan)(?:[^a-z]|$)|one ?time|(?:verification|security|auth(?:entication|enticator|orization)?|sms|login|access|confirmation|recovery|backup) ?code/;
+    const CARD = /card ?(?:num|no|nr|code|verif|security)|(?:credit|debit|kredit|giro|bank) ?(?:card|karte)|karten? ?(?:nummer|nr)|pru?e?f(?:nummer|ziffer)|(?:^|[^a-z])(?:cvc|cvv|csc|cvn|ccnum|cc ?(?:number|num|no|csc|cvc))(?:[^a-z]|$)/;
+    const KEY = /(?:api|app|access|secret|private|license|licence|encryption|signing|ssh|gpg|pgp|product|recovery|master|service) ?keys?(?:[^a-z]|$)|secret(?!ar)|tokens?(?:[^a-z]|$)|mnemonic|(?:seed|recovery|backup) ?(?:phrase|words)|schlu?e?ssel/;
+    // A name that says only "code" or "key" leaves it open; these codes are none.
+    const OPEN = /(?:codes?|(?:^|[^a-z])keys?)(?:[^a-z]|$)/;
+    const KNOWN = /(?:^|[^a-z])(?:post|postal|zip|country|area|dial(?:l?ing)?|source|language|currency|bar|qr) ?codes?/g;
+    // 13 to 19 digits whose last one checks the others, as on every payment card; more digits may stand beside them.
+    const checks = (digits) => Array.from(digits).reverse().reduce((sum, digit, at) =>
+        sum + (at % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][digit] : Number(digit)), 0) % 10 === 0;
+    const cardNumber = (text) => (text.slice(0, 200000).match(/\d+(?:[ .\u00a0-]\d+)*/g) || []).some((run) => {
+        const parts = run.split(/\D/);
+        return parts.some((_, from) => {
+            let digits = "";
+            for (let at = from; at < parts.length && digits.length < 19; at++) {
+                digits += parts[at];
+                if (digits.length >= 13 && digits.length <= 19 && checks(digits)) return true;
+            }
+            return false;
+        });
+    });
+    const held = (el) => "value" in el ? String(el.value == null ? "" : el.value) : String(el.innerText || "");
+    const judged = new Map();
     // Why nobody but the person may see what this field holds, or null.
     const secret = (el) => {
-        if (!editable(el)) return null;
+        if (!judged.has(el)) judged.set(el, editable(el) ? judge(el) : null);
+        return judged.get(el);
+    };
+    const judge = (el) => {
         const type = inputType(el);
+        const drawn = getComputedStyle(el).webkitTextSecurity;
+        if (type === "password" || (drawn && drawn !== "none")) return "password";
         if (el.localName === "input") {
-            const drawn = getComputedStyle(el).webkitTextSecurity;
-            if (drawn && drawn !== "none") return "password";
             const short = (box) => box.maxLength > 0 && box.maxLength <= 2;
             const scope = el.form || (el.parentElement && el.parentElement.parentElement) || el.parentElement || el;
             const boxes = Array.from(scope.querySelectorAll("input")).filter(short).length;
             const numeric = /^(numeric|decimal|tel)$/i.test(el.getAttribute("inputmode") || "") || type === "tel" || type === "number";
             if (scope.querySelector("input[autocomplete~='one-time-code' i]") || (short(el) && (boxes >= 4 || (numeric && boxes >= 3)))) return "one-time-code";
         }
+        const { shown, behind, described } = naming(el);
+        const attributes = Array.from(el.attributes).filter(({ name }) => name !== "value" && name !== "style").map(({ value }) => cut(value, 2000));
+        const all = plain([...attributes, ...shown, ...behind, ...described, ...(whole(el) ? around(el) : [])]);
         const tokens = cut(el.getAttribute("autocomplete")).toLowerCase().split(/\s+/);
-        const labels = Array.from(el.labels || []).map((label) => label.textContent);
-        const hints = cut(["name", "id", "placeholder", "aria-label", "inputmode"].map((name) => el.getAttribute(name)).concat(labels).filter(Boolean).join(" "), 1000);
-        if (type === "password" || tokens.includes("current-password") || tokens.includes("new-password") || PASSWORD.test(hints)) return "password";
-        if (tokens.includes("one-time-code") || CODE.test(hints)) return "one-time-code";
-        if (tokens.some((token) => token.startsWith("cc-")) || CARD.test(hints)) return "payment-card";
-        return null;
+        if (PASSWORD.test(all)) return "password";
+        if (tokens.includes("one-time-code") || CODE.test(all)) return "one-time-code";
+        if (tokens.some((token) => token.startsWith("cc-")) || CARD.test(all)) return "payment-card";
+        if (KEY.test(all) || OPEN.test(plain([...shown, ...behind]).replace(KNOWN, " "))) return "key";
+        if (!whole(el)) return null;
+        if (cardNumber(el.localName === "select" ? Array.from(el.options).map((option) => `${option.label}\n${option.value}`).join("\n") : held(el))) return "payment-card";
+        return /\p{L}/u.test(shown.find(Boolean) || "") ? null : "unnamed";
     };
-    const held = (el) => "value" in el ? String(el.value == null ? "" : el.value) : String(el.innerText || "");
+    const CARD_FRAMES = "iframe[name*='card' i], iframe[title*='card' i], iframe[title*='payment' i], iframe[src*='js.stripe.com' i]";
+    const CARD_FIELDS = "input[autocomplete^='cc-' i], input[name*='cardnumber' i], input[name*='card-number' i], input[name*='card_number' i], input[name*='cvc' i], input[name*='cvv' i], input[id*='cardnumber' i], input[id*='card-number' i]";
+    const takesCard = () => {
+        for (const el of every(document))
+            if (el.matches(CARD_FIELDS) || el.matches(CARD_FRAMES) || (el.localName === "input" && secret(el) === "payment-card")) return true;
+        return false;
+    };
     // What one document's refs name. It is of this world alone, and gone with the document.
     const refs = (number) => {
         const known = globalThis.heinzelRefs;
@@ -194,38 +290,60 @@ struct BrowserAgentPage {
     """#
 
     /// The visible text of the page, as the person sees it. What an input or a text area holds is not part of it; what any
-    /// other field holds is, so the secret ones are taken out, the longest first: one may hold another's text. Of a select
-    /// all options are part of it, not which one is chosen; those of a secret one are taken out too, and the only option
-    /// of one on a page that takes a card.
+    /// other field holds is, except a secret one: the text is then put together from the parts around it, so what the field
+    /// holds is never in it. Of a select all options are part of it, not which one is chosen; those of a secret one are
+    /// not, nor the only option of one on a page that takes a card or of one that nothing names.
     private static let textBody = #"""
-    let all = String((document.body && document.body.innerText) || "");
     const card = takesCard();
-    const shown = [];
+    const gone = new Set(), above = new Set();
     for (const el of every(document)) {
         if (["input", "textarea"].includes(el.localName) || !editable(el)) continue;
-        if (!(secret(el) || (card && !(el.localName === "select" && el.options.length > 1)))) continue;
-        shown.push(String(el.innerText || "").trim());
+        const why = secret(el);
+        if (!why && !card) continue;
+        if ((!why || why === "unnamed") && el.localName === "select" && el.options.length > 1) continue;
+        gone.add(el);
+        for (let node = el; node && !above.has(node); node = over(node)) above.add(node);
     }
-    shown.sort((a, b) => b.length - a.length);
-    for (const value of shown) if (value) all = all.split(value).join("");
+    // "\u0001" stands where a block begins or ends.
+    const said = (node, level) => {
+        if (gone.has(node) || level > 600) return "";
+        if (node.nodeType === 3) {
+            const around = node.parentElement || node.parentNode.host;
+            return around && getComputedStyle(around).visibility === "visible" ? node.data.replace(/\s+/g, " ") : "";
+        }
+        if (node.nodeType !== 1 || ["script", "style", "template", "noscript", "input", "textarea"].includes(node.localName)) return "";
+        if (node.localName === "br") return "\u0001";
+        const display = getComputedStyle(node).display;
+        if (display === "none" || (display !== "contents" && !node.checkVisibility())) return "";
+        const text = above.has(node) || typeof node.innerText !== "string" ? flat(node).map((child) => said(child, level + 1)).join("") :
+            `${/^\s/.test(node.textContent) ? " " : ""}${node.innerText}${/\s$/.test(node.textContent) ? " " : ""}`;
+        if (display === "table-cell") return `${text}\t`;
+        return /^(?:inline|contents|ruby)/.test(display) ? text : `\u0001${text}\u0001`;
+    };
+    const body = document.body;
+    let all = !body ? "" : gone.size ? said(body, 0).replace(/[^\S\n]*\u0001[\s\u0001]*/g, "\n").trim() : String(body.innerText || "");
     all = all.slice(0, 200000);
     return { content: all.slice(0, limit), truncated: all.length > limit };
     """#
 
     /// The boxes a picture must not show: secret fields that hold something, every filled field of a page that takes a
     /// card, and every frame that shows: what stands in one is another document, which is not asked. What stands in a field
-    /// that is no input may show outside the field's own box, or the field has none: its text and elements count too.
+    /// that is no input may show outside the field's own box, or the field has none: its text and elements count too, also
+    /// those a slot in it shows.
     private static let secretsBody = #"""
     const card = takesCard();
     const boxes = [];
     const add = (box) => { if (box.width > 0 && box.height > 0) boxes.push([box.left, box.top, box.width, box.height]); };
-    const inside = (root) => {
-        const range = document.createRange();
-        range.selectNodeContents(root);
-        const found = Array.from(range.getClientRects());
-        for (const el of root.querySelectorAll("*")) {
-            for (const box of el.getClientRects()) found.push(box);
-            if (el.shadowRoot) for (const box of inside(el.shadowRoot)) found.push(box);
+    const inside = (node, found) => {
+        for (const child of flat(node)) {
+            if (child.nodeType === 3) {
+                const range = document.createRange();
+                range.selectNodeContents(child);
+                found.push(...range.getClientRects());
+            } else if (child.nodeType === 1) {
+                found.push(...child.getClientRects());
+                inside(child, found);
+            }
         }
         return found;
     };
@@ -233,8 +351,7 @@ struct BrowserAgentPage {
         const frame = el.matches("iframe, frame, object, embed") &&
             el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
         if (!frame && !(editable(el) && (card || secret(el)))) continue;
-        const parts = frame || ["input", "textarea", "select"].includes(el.localName) ? [] :
-            inside(el).concat(el.shadowRoot ? inside(el.shadowRoot) : []);
+        const parts = frame || ["input", "textarea", "select"].includes(el.localName) ? [] : inside(el, []);
         if (!frame && !parts.length && held(el).trim() === "") continue;
         add(el.getBoundingClientRect());
         parts.forEach(add);
@@ -277,8 +394,10 @@ struct BrowserAgentPage {
     /// The page as indented lines, `- role "name" value="..." [ref_N]`, as `outline` in `browser-agent.js` writes them.
     private static let readBody = #"""
     const state = refs(number);
-    const first = root === null ? document.body || document.documentElement : named(number, root);
+    let first = root === null ? document.body || document.documentElement : named(number, root);
     if (!first) return root === null ? { content: "", truncated: false, last } : { stale: true };
+    // A part that stands in a field by now is read as that field.
+    for (let node = over(first); node; node = over(node)) if (node.nodeType === 1 && editable(node)) first = node;
     const INTERACTIVE = new Set(["button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider",
         "spinbutton", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "listbox", "treeitem"]);
     const VALUED = new Set(["textbox", "searchbox", "combobox", "slider", "spinbutton"]);
@@ -292,7 +411,7 @@ struct BrowserAgentPage {
     const TYPED = { button: "button", submit: "button", reset: "button", image: "button", file: "button", checkbox: "checkbox",
         radio: "radio", range: "slider", number: "spinbutton", search: "searchbox" };
     const roleOf = (el) => {
-        const given = cut(el.getAttribute("role"), 40).split(" ")[0].toLowerCase();
+        const given = roleGiven(el);
         if (given) return ["none", "presentation", "generic"].includes(given) ? null : given;
         if (el.localName === "a" || el.localName === "area") return el.hasAttribute("href") ? "link" : null;
         if (el.localName === "input") return el.type === "hidden" ? null : TYPED[el.type] || (el.list ? "combobox" : "textbox");
@@ -301,30 +420,16 @@ struct BrowserAgentPage {
         if (el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable)) return "textbox";
         return Object.hasOwn(FIXED, el.localName) ? FIXED[el.localName] : null;
     };
-    // Never what a field holds: a label's own words, without the fields in it.
-    const words = (el) => {
-        let said = "";
-        const add = (node) => {
-            if (said.length > 1000) return;
-            if (node.nodeType === 3) said += node.data;
-            else if (node.nodeType === 1 && !["script", "style", "template", "noscript"].includes(node.localName) &&
-                (node === el || !editable(node)) && getComputedStyle(node).display !== "none") {
-                if (node.localName === "img") said += ` ${node.getAttribute("alt") || ""} `;
-                for (const child of (node.shadowRoot || node).childNodes) add(child);
-                if (getComputedStyle(node).display !== "inline") said += " ";
-            }
-        };
-        add(el);
-        return said;
-    };
+    // What a page repeats of a secret value in the field's own name is no name.
+    const bare = (value) => String(value).replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
     const nameOf = (el, role) => {
-        const by = cut(el.getAttribute("aria-labelledby"), 400);
-        const scope = el.getRootNode();
-        const labelled = by && scope.getElementById ? by.split(" ").map((id) => scope.getElementById(id)).filter((label) => label && !(editable(label) && secret(label))).map(words).join(" ") : "";
         const pressed = el.localName === "input" && ["button", "submit", "reset"].includes(el.type) ? el.value : "";
-        return cut(cut(labelled) || el.getAttribute("aria-label") || cut(Array.from(el.labels || []).map(words).join(" ")) || pressed ||
-            (SAID.has(role) && !editable(el) ? words(el) : "") || el.getAttribute("alt") || el.getAttribute("title") || el.getAttribute("placeholder") || "");
+        const { shown } = naming(el, editable(el) ? "" : pressed || (SAID.has(role) ? words(el) : ""));
+        const value = secret(el) ? bare(held(el)) : "";
+        return cut(shown.find((name) => name && !(value.length > 2 && bare(name).includes(value))));
     };
+    // A field may hold another one, and shows its words as its own.
+    const hides = (el) => secret(el) || [el, el.shadowRoot].some((root) => root && Array.from(every(root)).some(secret));
     const card = takesCard();
     const lines = [];
     let size = 0, values = 0, seen = 0;
@@ -360,7 +465,7 @@ struct BrowserAgentPage {
                 state.elements.set(ref, new WeakRef(node));
             }
             let value = "";
-            if (VALUED.has(role) && field && ++values <= 40 && !card && !secret(node)) {
+            if (VALUED.has(role) && field && ++values <= 40 && !card && !hides(node)) {
                 const holds = node.localName === "select" ? Array.from(node.selectedOptions).map((option) => option.label).join(", ") : held(node);
                 if (cut(holds)) value = ` value=${JSON.stringify(cut(holds, 100))}`;
             }
@@ -368,8 +473,7 @@ struct BrowserAgentPage {
         }
         // What stands in a field is its value, and was said or left out above.
         if (field) return;
-        const children = node.localName === "slot" && node.assignedNodes().length ? node.assignedNodes() : (node.shadowRoot || node).childNodes;
-        for (const child of children) walk(child, shown ? depth + 1 : depth, shown ? name : above, level + 1);
+        for (const child of flat(node)) walk(child, shown ? depth + 1 : depth, shown ? name : above, level + 1);
     };
     walk(first, 0, "", 0);
     const all = lines.join("\n");
