@@ -179,6 +179,8 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
     );
   };
   const examples = now.text.trim() || now.beside ? [] : EXAMPLES.filter((one) => !draft.text.includes(t(one)));
+  // Only the text of that note, put into the field, may take its place; until then the way to it stays in sight.
+  const beside = dirty && draft.over === now.beside?.version ? null : now.beside;
   const failed = save.error ?? undo.error ?? take.error;
   return (
     <section aria-labelledby={`${id}h`} className="flex flex-col gap-4">
@@ -211,13 +213,17 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
           <span role="alert">{t("mine.elsewhere", { who: writer(now.by) })}</span>
         </Line>
       )}
-      {now.beside && !dirty && (
+      {beside && (
         <Line
           press={
             <Button
               data-pane-action
               type="button"
-              onClick={() => now.beside && put(now.beside.text, now.beside.version)}
+              onClick={() => {
+                save.reset();
+                const typed = dirty ? draft.text.trim() : "";
+                put(typed ? `${beside.text}\n\n${typed}` : beside.text, beside.version);
+              }}
             >
               {t("mine.beside.take")}
             </Button>

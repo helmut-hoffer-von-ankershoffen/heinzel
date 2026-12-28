@@ -338,13 +338,21 @@ class NoteBook:
         linking = [each.note for each in look.linked_from(before.note) if each.note] if title != old else []
         if path != before.note.path and self.folder.same_file(path, before.note.path):
             self.folder.rename(before.note.path, path)
-        self._put(path, title, head, text, whose, before=before, undoes=undoes)
+        over = self._over(look) if before.note.about == PERSON else None
+        self._put(path, title, head, text, whose, before=before, over=over, undoes=undoes)
         if path != before.note.path and not self.folder.same_file(path, before.note.path):
             self.folder.take_away(before.note.path)
         for other in linking:
             mended += self._mend(other, before.note.path, path)
         did: Did = "undone" if undoes is not None else "renamed" if title != old else "changed"
         return replace(self._written(look, head.note, title, path, did, text), mended=mended)
+
+    def _over(self, look: Look) -> Open | None:
+        """The profile of the person as another of their Macs wrote it, while that is the one that counts."""
+        from heinzel.modules.heinzel._person_profile import standing  # noqa: PLC0415 - it needs the notes itself
+
+        found = standing(self, look)
+        return found[0] if found and found[0].note.workspace != self.folder.own else None
 
     def _put(  # noqa: PLR0913 - the file, and what was there before it
         self,
@@ -355,9 +363,13 @@ class NoteBook:
         whose: Whose,
         *,
         before: Open | None,
+        over: Open | None = None,
         undoes: int | None = None,
     ) -> None:
-        """Keep what stood there and what stands there now as versions, then write the file."""
+        """Keep what stood there and what stands there now as versions, then write the file.
+
+        `over`: the text of another Mac that stops counting with this; it is kept as well, for Undo has to find it.
+        """
         kept, now = self.versions.all(head.note), whose.at or datetime.now(UTC)
         number = max([head.version, *(each.number for each in kept)], default=0)
         if before is not None and (not kept or by_hand(before.head, before.text) or kept[-1].text != before.text):
@@ -373,8 +385,22 @@ class NoteBook:
                     by=NoteBy() if hand else before.head.by,
                     at=before.note.at,
                     mark=before.head.mark,
+                    found=hand and before.note.about == PERSON,
                 ),
             )
+        if over is not None:
+            number += 1
+            theirs = Kept(
+                number=number,
+                title=title,
+                tags=over.head.tags,
+                text=over.text,
+                by=over.note.by,
+                at=over.note.at,
+                mark=over.head.mark,
+                found=True,
+            )
+            self.versions.add(head.note, theirs)
         mark = head.mark.with_(whose.mark)
         version = Kept(
             number=number + 1, title=title, tags=head.tags, text=text, by=whose.by, at=now, undoes=undoes, mark=mark
@@ -383,7 +409,8 @@ class NoteBook:
         more = {key: value for key, value in head.more.items() if key != "verified"}  # nobody has seen this text yet
         if head.facts.get(PERSON) is True:  # whichever Mac wrote it last has the highest count
             said = head.facts.get("count")
-            known = max(before.count if before is not None else 0, said if isinstance(said, int) else 0)
+            counts = [each.count for each in (before, over) if each is not None]
+            known = max([*counts, said if isinstance(said, int) else 0])
             head = replace(head, facts={**head.facts, "count": known + 1})
         head = replace(head, version=version.number, by=whose.by, at=now, mark=mark, away=None, more=more)
         self.folder.write(path, as_file(title, head, text))
@@ -490,7 +517,7 @@ class NoteBook:
             title = before.note.title if before is not None else title
             path = before.note.path if before is not None else f"{self.folder.own}/{title}{ENDING}"
             head = replace(head, note=head.note or (before.note.note if before is not None else _new_id()))
-            self._put(path, title, head, text, whose, before=before, undoes=undoes)
+            self._put(path, title, head, text, whose, before=before, over=self._over(look), undoes=undoes)
             did: Did = "undone" if undoes is not None else "changed" if before is not None else "made"
             return self._written(look, head.note, title, path, did, text)
 
@@ -541,6 +568,13 @@ class NoteBook:
         Raises:
             HeinzelError: If there is nothing to take back.
         """
+        with self.looking() as look:
+            found = self.open(look, note)
+        # What stood before the last change of the profile may be the text of another Mac.
+        if found.note.about == PERSON and found.note.workspace == self.folder.own:
+            from heinzel.modules.heinzel._person_profile import undo_profile  # noqa: PLC0415 - as in `_over`
+
+            return undo_profile(self, whose.by, found.version)
         with self.writing(), self.looking() as look:
             now = self._mine(look, note)
             kept = self.versions.all(now.head.note)

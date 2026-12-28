@@ -35,7 +35,7 @@ type Shown = {
   now?: object;
   lines?: object[];
   files?: object[];
-  save?: (body: { text: string }) => object | Promise<object>;
+  save?: (body: { text: string; version: string }) => object | Promise<object>;
 };
 
 function shown({ now = view(), lines = [], files = [], save }: Shown = {}) {
@@ -175,6 +175,26 @@ describe("what I want of every Heinzel", () => {
     expect(await field()).toHaveValue("Be kind.");
     await user.click(button("Save"));
     await waitFor(async () => expect(await sent("save")).toEqual({ text: "Be kind.", version: "v-note" }));
+  });
+
+  it("shows the way to that note also to who has typed already, and keeps what they typed", async () => {
+    const user = userEvent.setup();
+    const { sent } = shown({
+      now: view("", { beside: { note: "n-1", text: "Be kind.", version: "v-note" } }),
+      save: ({ text, version }) =>
+        version === "v-note" ? view(text) : { status: 400, body: { detail: "Look at it" } },
+    });
+    await user.type(await field(), "Short answers.");
+    await user.click(button("Save"));
+    expect(await screen.findByText(/That did not work/)).toBeVisible();
+    await user.click(button("Put it into the field"));
+    expect(await field()).toHaveValue("Be kind.\n\nShort answers.");
+    expect(screen.queryByText(/That did not work/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Put it into the field" })).toBeNull();
+    await user.click(button("Save"));
+    await waitFor(async () =>
+      expect(await sent("save")).toEqual({ text: "Be kind.\n\nShort answers.", version: "v-note" }),
+    );
   });
 
   it("puts the file of another program into the field, and saves nothing by itself", async () => {

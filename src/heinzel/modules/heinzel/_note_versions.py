@@ -34,6 +34,9 @@ class Kept(BaseModel):
     at: AwareDatetime
     undoes: int | None = None
     mark: NoteMark = NoteMark()
+    found: bool = False
+    """Of the profile of the person: whether hz only found it when another text took its place, as an editor or another
+    of their Macs had written it. What was there before it is not known here."""
 
     def seen(self) -> NoteVersion:
         """The same without its text."""

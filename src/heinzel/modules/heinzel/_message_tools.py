@@ -207,6 +207,7 @@ class TalkTools(JobTools):
         self.about = ""
         """In a run: its job in the person's words. One that is about nobody else goes without these tools: they would
         cost more than the whole of a small job."""
+        self._repeats = goes_out(self._kernel, self._crud, self._session)
         self._patience = WAIT.total_seconds()
         """What is left of the time this turn waits, all its messages together."""
 
@@ -358,7 +359,7 @@ class TalkTools(JobTools):
         crew = kernel.resolve(MessageRoad).crew() if kernel is not None and kernel.provides(MessageRoad) else ()
         if far <= {each.workspace for each in crew}:
             return
-        if goes_out(self._kernel, self._crud, self._session)(text):
+        if self._repeats(text):
             raise HeinzelError(NOT_SENT)
 
     def _answer_in(self, asked: _Send, to: Sequence[Address], topics: Sequence[str]) -> str:
