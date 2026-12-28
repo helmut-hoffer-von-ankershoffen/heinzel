@@ -327,6 +327,8 @@ async function notes(browser, options) {
     await search.waitFor({ timeout: scaled(60_000) });
     if (state === "nothing") await page.getByText("Nothing is written down yet.").waitFor();
     else await page.getByText(state === "many" ? "300 notes" : "5 notes", { exact: true }).waitFor();
+    const noNotes = page.getByText(/called like the lists hz keeps.*: larch\/Trips\/index\.md$/);
+    assert.equal(await noNotes.count(), state === "nothing" ? 0 : 1, "a file by hand that is no note is named");
     await picture(`notes-${state}`);
     await sound(`the notes with ${state}`, MAIN);
     if (state === "one") {

@@ -209,7 +209,7 @@ export function notesAnswers(state) {
       tags: [...tags].map(([each, notes]) => ({ tag: each, notes, by: [] })).sort((a, b) => b.notes - a.notes),
       workspaces: [],
       unread: [],
-      called_as_lists: [],
+      called_as_lists: standing.length ? ["larch/Trips/index.md"] : [],
       joins: now.joins,
     };
   };
