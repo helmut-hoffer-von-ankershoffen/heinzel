@@ -35,7 +35,12 @@ export function SkillsLine({
   return (
     <Line sign={<ScrollText aria-hidden />} says={says} opened={opened}>
       {read.data ? (
-        <HeinzelSkills key={sessionId} {...{ sessionId, name, asks, leave }} known={read.data} />
+        <HeinzelSkills
+          key={sessionId}
+          {...{ sessionId, name, asks, leave }}
+          known={read.data}
+          readAt={read.dataUpdatedAt}
+        />
       ) : (
         <NotYet read={read} failed={t("inside.failed")} />
       )}
