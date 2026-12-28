@@ -92,9 +92,9 @@ def test_the_limits_have_the_names_that_settings_give_them(crew):  # noqa: F811
 def test_what_it_may_read_is_there_as_long_as_it_holds(crew):  # noqa: F811
     helga = crew.helga  # noqa: F811
 
-    def pressed(kind: str, **data) -> None:
+    def pressed(what: str, **data) -> None:
         with helga.user.local("cli"), helga.crud.repository.control_writer(helga.session) as writer:
-            writer.append(kind, data=data)
+            writer.append(what, data=data)
 
     def may() -> Any:
         return told(crew)["data_you_may_read_here"]["without_asking"]
