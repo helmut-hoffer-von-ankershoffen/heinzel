@@ -1065,7 +1065,8 @@ extension IntegratedBrowser {
     private static func letAgents(_ on: Bool) {
         agentsOff = !on
         keepAgentsOff(!on)
-        guard !on else { return }
+        // On again lets everyone in again, also an agent the person had stopped by itself.
+        guard !on else { return stoppedAgents.removeAll() }
         for pane in panes.allObjects {
             for tab in pane.tabs where tab.agent != nil { pane.remove(tab) }
         }

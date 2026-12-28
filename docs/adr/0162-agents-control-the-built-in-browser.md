@@ -345,7 +345,8 @@ window size, and any tool that drives the YouTube player.
      no windows. It has 1280 by 800 until the panel shows it. It closes after 30 minutes without a call. A click, a key
      or a button of the panel on the tab takes it over, and a call that was running then ends as refused.
    - *The switch.* Settings > Browser has "Let Heinzels and other agents use this browser", on by default. The app keeps
-     it. Off closes the agents' tabs and refuses every call as stopped.
+     it. Off closes the agents' tabs and refuses every call as stopped. On again also allows the agents the person had
+     stopped one by one.
 
 #### 6. Tests
 

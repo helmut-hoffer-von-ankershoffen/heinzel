@@ -355,7 +355,7 @@ export const settings = {
     "On: links in Heinzel, in embeds and in pages open in a new tab of the built-in browser. Off: they open in your default browser.",
   "settings.browserAgents": "Let Heinzels and other agents use this browser",
   "settings.browserAgentsHelp":
-    "On: they open tabs of their own and read pages with your sign-ins. You see each tab in the browser panel with its agent's name. Off: their tabs close and they open no more.",
+    "On: they open tabs of their own and read pages with your sign-ins. You see each tab in the browser panel with its agent's name. Off: their tabs close and they open no more. Switch it off and on to let in an agent you stopped.",
   "onThisMac.again": "Try again",
   "onThisMac.asksMetered": "This Mac is on a phone's connection. Downloading {size} may cost you.",
   "onThisMac.asksRemove": "Remove the model and get {size} back? You can download it again any time.",

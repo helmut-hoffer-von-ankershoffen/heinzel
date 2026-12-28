@@ -267,6 +267,12 @@ def test_the_switch_in_settings_keeps_every_agent_out_until_it_is_on_again(app: 
     assert app.person(action="agents", on=True)["agents"] is True
     assert app.agent("tabs") == {"tabs": []}
 
+    app.person(action="stop-agent", tab=app.agent("open")["id"])
+    assert app.refused("tabs")[0] == "stopped"
+    app.person(action="agents", on=False)
+    app.person(action="agents", on=True)
+    assert app.agent("tabs") == {"tabs": []}, "on again also allows an agent the person had stopped"
+
 
 def test_an_agent_reaches_no_tab_but_its_own(app: App) -> None:
     own = app.person(action="tabs")["tabs"][0]["id"]
