@@ -190,7 +190,6 @@ it("does not claim to be up to date or invent an installation date when those fa
   renderAt("/");
   const icon = await screen.findByRole("button", { name: "Checking for updates…, off" });
   await userEvent.setup().hover(icon);
-  // The pane says it; the word beside the icon only repeats its name.
   expect(await screen.findByRole("region", { name: "Checking for updates…" })).toBeInTheDocument();
   // An unknown date is left out, not announced as "unavailable".
   expect(screen.queryByText(/Installation date|Last installed|unavailable/)).not.toBeInTheDocument();
