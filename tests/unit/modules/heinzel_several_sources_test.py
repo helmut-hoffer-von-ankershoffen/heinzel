@@ -19,6 +19,7 @@ from heinzel import (
     SourceFailure,
 )
 from heinzel.modules.heinzel import HeinzelService, HeinzelSettings
+from heinzel.modules.heinzel._job_day import DayLimit
 from heinzel.modules.heinzel._job_models import Access, HeinzelJobs, MayRead
 from heinzel.modules.heinzel._job_render import render_jobs
 from heinzel.modules.heinzel._job_source import JobSource
@@ -182,6 +183,7 @@ def test_the_terminal_says_what_cannot_be_read_be_it_all_or_a_part(where):
         service=True,
         readable=[],
         sources=[source],
+        limit=DayLimit(usd=None, used_usd=0),
     )
     text = StringIO()
     Console(file=text, width=200).print(render_jobs(jobs))
