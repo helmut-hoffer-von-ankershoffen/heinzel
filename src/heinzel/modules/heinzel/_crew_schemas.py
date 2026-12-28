@@ -22,7 +22,7 @@ from heinzel.modules.heinzel._other_models import MAX_ROLE
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day"})
+WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "of_month", "not_after"})
 """What a wish says about the times of a job."""
 JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"})
 """What a wish says about a job."""

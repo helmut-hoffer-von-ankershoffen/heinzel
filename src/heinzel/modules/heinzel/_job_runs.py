@@ -64,7 +64,7 @@ from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_sources import not_asked
-from heinzel.modules.heinzel._job_times import crons, interval, next_in_words, usual_on
+from heinzel.modules.heinzel._job_times import crons, interval, last_time, next_in_words, too_late, usual_on
 from heinzel.modules.heinzel._job_turn import (
     PACE,
     REQUESTS,
@@ -114,7 +114,14 @@ LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 """How long a run may take in all; the five minutes are `PACE`'s."""
 
 
-class _DayUsedUpError(HeinzelError):
+_USED_UP: Final = "The runs before it had used up what this Heinzel's jobs may use in a day."
+
+
+class _LeftOutError(HeinzelError):
+    """The run does not begin after all, and costs nothing; the text says why."""
+
+
+class _DayUsedUpError(_LeftOutError):
     """The run's turn came after the runs before it had used up the day."""
 
 
@@ -122,6 +129,16 @@ def _worth(meters: "list[TurnMeter]") -> float | None:
     """What a run was worth, all its turns together: one that met its person's message began anew."""
     known = [usd for meter in meters if (usd := meter.known_usd) is not None]
     return round(sum(known), 6) if known else None
+
+
+def in_time(job: HeinzelJob, run: JobRun) -> None:
+    """Begin nothing after the latest start its person named.
+
+    Raises:
+        _LeftOutError: If it is too late now; the text says so to its person.
+    """
+    if why := too_late(job.when, run.meant_for, datetime.now(UTC)):
+        raise _LeftOutError(why)
 
 
 def _not_done(message: SessionMessage, tools: "JobTools") -> str:
@@ -158,6 +175,7 @@ class JobRuns:
         since = facts.since.get(job_id)
         if once and job_id in facts.jobs:
             since = facts.jobs[job_id].ts  # a time that had passed when the day was named is not made up for
+        slot = slot if once else self._its_day(session, events, job_id, slot)
         gone = since is None or slot <= since or job_id in facts.until
         if gone or not self._counts(session, events, job_id, slot, once=once):
             return JobInactive(reason="the job was not there, or paused, at this time, or this day has other ones")
@@ -183,6 +201,16 @@ class JobRuns:
             when = next(each.job.when for each in self._journal.jobs(session, events) if each.job.job_id == job_id)
             return slot in own_moments(when) if once else comes_at(when, slot)
         return True
+
+    def _its_day(self, session: str, events: "list[SessionEvent]", job_id: str, slot: datetime) -> datetime:
+        """The time this wake is for: a job on days of the month is woken daily, so one it missed is found here."""
+        with contextlib.suppress(HeinzelError):
+            when = next(
+                (each.job.when for each in self._journal.jobs(session, events) if each.job.job_id == job_id), None
+            )
+            if when is not None and not comes_at(when, slot):
+                return last_time(when, slot) or slot
+        return slot
 
     def _only_the_service(self, slot: datetime) -> None:
         """Let nobody but the background service begin something at its time.
@@ -293,7 +321,7 @@ class JobRuns:
                 outcome, why = "partly", tools.cut
             if not why and (whole := tools.unread.left_out(tools.expected)):
                 outcome, why = "partly", whole
-        except _DayUsedUpError as exc:
+        except _LeftOutError as exc:
             outcome, why = "skipped", str(exc)
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
@@ -345,7 +373,9 @@ class JobRuns:
 
         Raises:
             HeinzelError: If the turn can't run.
+            _LeftOutError: If it shall not begin any more.
         """
+        in_time(job, run)
         if problem := self._chat.access_problem(session):
             raise HeinzelError(problem)
         standing, before = self._journal.standing(session), Reports(self._crud, session, job.job_id)
@@ -394,9 +424,9 @@ class JobRuns:
         def prepare() -> None:
             # Only now: a line in the chat that waits for its report would keep the person's own messages waiting.
             verify()
+            in_time(job, run)
             if run.meant_for is not None and limit_of(self._crud, session, at_most=True).until is not None:
-                msg = "The runs before it had used up what this Heinzel's jobs may use in a day."
-                raise _DayUsedUpError(msg)
+                raise _DayUsedUpError(_USED_UP)
             self._crud.accept(session, MessageRequest(request_id=run.run_id, text=line_of(job, run)))
             begun.append(True)
 
@@ -429,7 +459,7 @@ class JobRuns:
 
         Raises:
             HeinzelError: If it stays busy, hz is about to stop, or the turn itself failed.
-            _DayUsedUpError: If its turn came too late for the day's limit.
+            _LeftOutError: If its turn came too late, for its times or for the day's limit.
         """
         until, first = time.monotonic() + BUSY.total_seconds(), 0.0
         while time.monotonic() < until:
@@ -443,7 +473,7 @@ class JobRuns:
             if free:
                 try:
                     return await answer()
-                except _DayUsedUpError:
+                except _LeftOutError:
                     raise
                 except HeinzelError as exc:
                     # Somebody was a moment faster: the person, another job, or one that only looked whether it is free.
@@ -481,7 +511,8 @@ class JobRuns:
 
     def _report(self, session: str, job: HeinzelJob, ended: JobRun, notice: RunNotice) -> None:
         """Say how the run ended, in the chat and as the job wants it."""
-        if ended.outcome == "failed" and not ended.report:
+        left_out = ended.outcome == "skipped" and self._is_news(session, ended)
+        if (ended.outcome == "failed" and not ended.report) or left_out:
             self._say_failure(session, job, ended)
         if job.tell == "never" or notice.used:
             return
@@ -489,11 +520,22 @@ class JobRuns:
         if ended.outcome == "failed":
             text = f"This run did not get done: {ended.reason}"
             outside = f"The run of {at} did not get done. The chat says why."
+        elif left_out:
+            if job.tell == "every-time":
+                text, outside = ended.reason, f"The run of {at} was left out. The chat says why."
         elif job.tell == "every-time":
             text, outside = ended.report, f"The report of {at} is in the chat."
         if text:
             with contextlib.suppress(HeinzelError):  # the report in the chat is there all the same
-                notice.send(text, ordered=ended.outcome != "failed", outside=outside)
+                notice.send(text, ordered=ended.outcome in {"done", "partly"}, outside=outside)
+
+    def _is_news(self, session: str, ended: JobRun) -> bool:
+        """Whether its person hears that a run was left out.
+
+        Not of the day's limit, which hz says once by itself, nor of the same words as for the run before.
+        """
+        before = next(iter(self._journal.runs(session, ended.job_id, 2)[1:]), None)
+        return ended.reason != _USED_UP and (before is None or before.reason != ended.reason)
 
     def _say_failure(self, session: str, job: HeinzelJob | None, ended: JobRun) -> None:
         """Answer the run's line in the chat with what went wrong, in hz's own words, unless it has an answer.
@@ -517,7 +559,9 @@ class JobRuns:
                     seq=1,
                     turn_id=turn,
                     role="assistant",
-                    text=f"This run did not get done: {ended.reason.rstrip('.')}.",
+                    text=ended.reason
+                    if ended.outcome == "skipped"
+                    else f"This run did not get done: {ended.reason.rstrip('.')}.",
                     at=datetime.now(UTC),
                     status="failed",
                 )

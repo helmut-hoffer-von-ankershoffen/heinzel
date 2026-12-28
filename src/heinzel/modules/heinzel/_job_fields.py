@@ -38,6 +38,8 @@ _LATER: Final = frozenset(
         "job_is",
         "heard",
         "skill",
+        "of_month",
+        "not_after",
     }
 )
 """Fields that came after a release: they are stored when they say something, and only then."""

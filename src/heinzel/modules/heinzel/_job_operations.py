@@ -152,6 +152,13 @@ def _skill_of(kernel: Kernel, crud: SessionCrud, session: str, job_id: str, skil
     return real_name(kernel, session, skill) if skill.strip() else None
 
 
+def _of_month(before: JobWhen, said: list[str] | None, *, named: bool, timed: bool) -> list[str] | None:
+    """The days of the month of a saved job; left out, they stay where it still has times and no weekdays."""
+    if said is not None:
+        return None if said in ([], ["none"]) else said
+    return before.of_month if timed and not named else None
+
+
 def _changed(service: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     """Tell the background service that the jobs are others now, and answer how they stand."""
     _jobs_changed.tell(kernel.settings.state_dir)
@@ -277,6 +284,20 @@ def _register_jobs(module: Module) -> None:
             str | None,
             Field(max_length=64, description="The skill whose steps it goes by; empty: none. Left out: as before."),
         ] = None,
+        of_month: Annotated[
+            list[str] | None,
+            Field(
+                description="Instead of days: days of each month, like 1, 15, last, last fri or first workday; `none`: "
+                "every day. Left out: as before, unless you name days."
+            ),
+        ] = None,
+        not_after: Annotated[
+            str | None,
+            Field(
+                description="The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up "
+                "for whenever it can be. Left out: as before."
+            ),
+        ] = None,
         saw: Annotated[
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
@@ -289,6 +310,9 @@ def _register_jobs(module: Module) -> None:
         _owner(current)
         named = title.strip() or " ".join(task.split())[:60].strip()
         try:
+            now = {each.job.job_id: each.job.when for each in JobJournal(service).jobs(session_id)} if job_id else {}
+            before = now.get(job_id, JobWhen())
+            timed = bool(at) or bool(first)
             when = JobWhen.model_validate(
                 {
                     "every_minutes": every_minutes,
@@ -296,11 +320,11 @@ def _register_jobs(module: Module) -> None:
                     "last": last or None,
                     "times": at or [],
                     "days": days or [],
+                    "of_month": _of_month(before, of_month, named=bool(days), timed=timed),
+                    "not_after": (not_after or None) if not_after is not None else before.not_after if timed else None,
                 }
             )
-            now = {each.job.job_id: each.job.when for each in JobJournal(service).jobs(session_id)} if job_id else {}
-            if job_id in now:  # the days that are different stay: this form knows nothing of them
-                when = when.model_copy(update={"but": now[job_id].but})
+            when = when.model_copy(update={"but": before.but})  # this form knows nothing of these days, so they stay
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named),
                 title=named,

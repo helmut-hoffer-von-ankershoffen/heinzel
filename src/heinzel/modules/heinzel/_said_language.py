@@ -117,6 +117,16 @@ _GERMAN: Final = {
 """hz's lines in German, by the English ones. A Heinzel is never he or she, so no line needs to know."""
 _TIMES: Final = {
     "every day": "jeden Tag",
+    "if missed not after": "verpasst nicht später als",
+    "of each month": "jedes Monats",
+    "or its last day": "oder am letzten Tag",
+    "the first": "ersten",
+    "the second": "zweiten",
+    "the third": "dritten",
+    "the fourth": "vierten",
+    "the last": "letzten",
+    "day": "Tag",
+    "workday": "Arbeitstag",
     "every hour": "jede Stunde",
     "day and night": "Tag und Nacht",
     "on the hour": "zur vollen Stunde",
@@ -157,7 +167,8 @@ _TIMES: Final = {
     "December": "Dezember",
 }
 _A_TIME: Final = re.compile(rf"\b(?:{'|'.join(sorted(_TIMES, key=len, reverse=True))})\b")
-_A_DAY: Final = re.compile(r"\b(\d{1,2}) (?=[A-Z])")
+_A_DAY: Final = re.compile(r"\b(?:the )?(\d{1,2})(?:(?:st|nd|rd|th)\b| (?=[A-Z]))")
+"""“4 January”, or “the 1st” of a month."""
 
 
 class Called(str):
@@ -225,11 +236,15 @@ def say(language: str, line: str, **parts: str) -> str:
     return (_GERMAN[line] if language == "German" else line).format(**parts)
 
 
+def _in_german(day: re.Match[str]) -> str:
+    return f"{day[1]}.{' ' if day[0].endswith(' ') else ''}"
+
+
 def times(language: str, words: str) -> str:
     """Times or another of hz's few words, such as “every day at 08:00”, in `language`. Nobody's own words go in."""
     if language != "German":
         return words
-    return _A_TIME.sub(lambda found: _TIMES[found[0]], _A_DAY.sub(r"\1. ", words))
+    return _A_TIME.sub(lambda found: _TIMES[found[0]], _A_DAY.sub(_in_german, words))
 
 
 def quotation(language: str, words: str) -> str:

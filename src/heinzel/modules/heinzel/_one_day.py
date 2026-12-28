@@ -15,6 +15,7 @@ from pydantic import BeforeValidator, ConfigDict, Field, JsonValue, field_valida
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_models import ClockTime
+from heinzel.modules.heinzel._own_months import is_one_of
 from heinzel.services.core._restart_first import RESTART_FIRST
 from heinzel.spec._model import BaseModel
 
@@ -121,11 +122,17 @@ def own_moments(when: "JobWhen") -> list[datetime]:
     return sorted(moment_on(day, clock) for day, clocks in apart(when).items() for clock in clocks)
 
 
+def in_its_month(when: "JobWhen", day: date) -> bool:
+    """Whether this is one of the days of the month it comes on; every day is where none are named."""
+    named = getattr(when, "of_month", None)
+    return not named or is_one_of(named, day)
+
+
 def comes_at(when: "JobWhen", slot: datetime) -> bool:
     """Whether a time of the usual ones counts: on a day with times of its own only if it is one of these."""
     here = slot.astimezone()
     own = apart(when).get(here.date())
-    return own is None or f"{here:%H:%M}" in own
+    return in_its_month(when, here.date()) if own is None else f"{here:%H:%M}" in own
 
 
 def with_days(
@@ -186,6 +193,7 @@ __all__ = [
     "apart",
     "but_words",
     "comes_at",
+    "in_its_month",
     "left_today",
     "moment_on",
     "own_moments",
