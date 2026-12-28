@@ -110,7 +110,7 @@ describe("one kind of chat", () => {
     expect(await (await panel()).findByRole("button", { name: /^Fritz.*\. Switch Heinzel$/ })).toBeInTheDocument();
   });
 
-  it("switches Heinzels from the name and offers New Heinzel, nothing else", async () => {
+  it("switches Heinzels from the name and offers New Heinzel and deleting this one, nothing else", async () => {
     mockOneChat([
       summary(fritz),
       summary(helmi),
@@ -126,8 +126,9 @@ describe("one kind of chat", () => {
       "FritzIdle",
       "HelmiIdle",
       "New Heinzel",
+      "Delete Helmi for good…",
     ]);
-    expect(list.getByRole("button", { name: /Helmi/ })).toHaveAttribute("aria-current", "true");
+    expect(list.getByRole("button", { name: /^Helmi/ })).toHaveAttribute("aria-current", "true");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Your Heinzels" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
@@ -210,7 +211,8 @@ describe("one kind of chat", () => {
     const chat = await panel();
     await user.click(await chat.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
-    await within(list).findByRole("button", { name: /Helmi/ });
+    await within(list).findByRole("button", { name: /^Helmi/ });
+    await user.tab(); // Helmi, New Heinzel, Delete Helmi for good, and out
     await user.tab();
     await user.tab();
     await user.tab();

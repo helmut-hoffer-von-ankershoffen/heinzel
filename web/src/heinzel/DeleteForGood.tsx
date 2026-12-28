@@ -61,7 +61,7 @@ function UnclearChats({
   };
   const one = chats.length === 1;
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
+    <div className="flex flex-col gap-2">
       <p ref={words} tabIndex={-1} role="status" className="outline-none">
         {chats.length < found.length && `${t("gone.unclearGone")} `}
         {chats.length > 0 && t(one ? "gone.unclear" : "gone.unclears", { name, count: chats.length })}
@@ -204,7 +204,7 @@ export function DeleteForGood({
       <p>{t("gone.stays", { name })}</p>
       <p className="font-medium">{t("gone.noWay")}</p>
       {!retired && (
-        <div className="flex flex-col items-start gap-2 border-t border-border pt-3">
+        <div className="flex flex-col items-start gap-2 pt-3">
           <p className="text-muted-foreground">{t("gone.gentler", { name })}</p>
           <Button
             type="button"
