@@ -522,7 +522,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 {message.role === "assistant" && message.turn_id && (
                   <TurnSearched sessionId={sessionId} turnId={message.turn_id} newest={newestKey} />
                 )}
-                {message.noticed && <Noticed sessionId={sessionId} noticed={message.noticed} newest={newestKey} />}
+                {message.noticed && query.data?.state !== "retired" && (
+                  <Noticed sessionId={sessionId} noticed={message.noticed} newest={newestKey} />
+                )}
                 <TurnClosedQuestions closed={closed} name={heinzelName} />
                 {message.changed && message.turn_id && (
                   <MadeInTurn sessionId={sessionId} turnId={message.turn_id} newest={message.id === lastMessage?.id} />
