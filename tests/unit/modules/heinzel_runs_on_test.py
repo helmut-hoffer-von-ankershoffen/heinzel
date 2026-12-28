@@ -11,12 +11,12 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CurrentUser, HeinzelError, ModelOffer
-from heinzel.modules.heinzel import _helper_tools, _this_mac
+from heinzel.modules.heinzel import _helper_tools, _reply_shown, _this_mac
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._runs_on import BEGINS, RunsOn, another, line_of, runs_on
 from heinzel.modules.heinzel._session_models import BackendBinding, MessageRequest, SessionMessage
 from heinzel.modules.heinzel._this_mac import Slow
-from heinzel.modules.heinzel._turn_tracked import of_answer, turns_of
+from heinzel.modules.heinzel._turn_tracked import ended_as, first_word, of_answer, turns_of
 from tests.unit.modules.heinzel_job_cases_test import MORNING, Life, life
 from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
 from tests.unit.modules.user_chat_test import setup_chat
@@ -341,6 +341,34 @@ def test_a_turn_that_failed_is_known_by_its_model_too(talk):
     ran = talk.turns()[-1]
     assert (ran.asked_model, ran.effort, ran.access) == ("acme-fast-2", "high", "acme")
     assert ran.ended != "done"
+
+
+def test_the_first_word_is_the_first_of_the_text_that_stayed(monkeypatch):
+    clock = iter([12.0, 17.5])
+    monkeypatch.setattr(_reply_shown.time, "monotonic", lambda: next(clock))
+    shown = _reply_shown.ReplyShown(lambda _kind, _data: None)
+    assert first_word([shown], 10.0) is None
+    shown.show("Let me look")
+    shown.show("Let me look that up")
+    assert first_word([object(), shown], 10.0) == 2.0
+    shown.show("")  # it went on to use a tool, and that text is gone
+    assert first_word([shown], 10.0) is None
+    shown.show("It is")
+    assert first_word([shown], 10.0) == 7.5
+
+
+@pytest.mark.parametrize(
+    ("ending", "more", "ended"),
+    [
+        (None, {}, "done"),
+        ("stopped", {}, "stopped"),
+        ("time", {}, "limit"),
+        ("provider", {"problem": "The provider failed the request (500); try again later."}, "failed"),
+        ("provider", {"problem": "The provider refused the request (401): check the plugin's sign-in."}, "refused"),
+    ],
+)
+def test_how_a_turn_ended_is_told_apart(ending, more, ended):
+    assert ended_as(SimpleNamespace(ending=ending, **({"limit": None, "problem": ""} | more))) == ended
 
 
 def test_an_old_record_stays_readable_and_nothing_in_it_is_guessed(talk):

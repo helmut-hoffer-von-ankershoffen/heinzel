@@ -21,7 +21,7 @@ from tests.unit.modules.long_turn_test import FakeClaude, desk, finish, size  # 
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
-ROOM = 4000
+ROOM = 4800
 NOTES = "Mira wants the gate green. Emil paints it on Friday."
 
 

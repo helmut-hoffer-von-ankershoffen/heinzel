@@ -26,6 +26,7 @@ from heinzel.modules.heinzel._own_standing import StandingEntry, register_standi
 from heinzel.modules.heinzel._own_times import _clocks, in_plain_words, next_own
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._page_fetch import Brought
+from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._session_models import MessageRequest
 from tests.unit.modules.heinzel_job_runs_test import ALL, House
 
@@ -161,7 +162,9 @@ def test_every_hour_until_six_and_then_it_is_gone(house):
     assert house.ticks(30) == 0
     assert house.lines() == []
     first, last = house.prompts[0], house.prompts[-1]
-    assert first.startswith("It is Saturday, 2026-12-26, 11:00 (Europe/Berlin). This is its time.")
+    itself, _, said = first.partition("\n")
+    assert itself.startswith(BEGINS)
+    assert said.startswith("It is Saturday, 2026-12-26, 11:00 (Europe/Berlin). This is its time.")
     assert "You set yourself to wake now: looks whether the washing machine is done (entry own-" in first
     assert "\nLook whether the washing machine is done. It began at ten.\n" in first
     assert "It comes again by itself, next today at 12:00, also when this time is done" in first
