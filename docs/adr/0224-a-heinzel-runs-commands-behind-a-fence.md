@@ -75,8 +75,11 @@ together until 0195 names it.
 8. **It is on, and its person can switch it off** (`heinzel_hands`), and the network by itself
    (`heinzel_hands_network`). Until 28 December 2026 both were off; then the owner decided that everything built is on
    for everybody, with a plain switch in Settings (ADR 0115). The fence, the marks and the cards are the same as
-   before. While commands are off and could be on, a Heinzel says so when it is asked for one, and names the switch; it never switches it itself. When commands are switched off, what still runs is ended within a
-   minute; the list, the notes on changes and the way back stay.
+   before. While commands are off and could be on, a Heinzel says so when it is asked for one, and names the switch;
+   it never switches it itself. When commands are switched off, none starts any more, also not in an answer that is
+   at work, and what still runs is ended within a minute. When only the network is switched off, what runs with it is
+   ended the same way. Settings that can't be read let nothing start, but end nothing. The list, the notes on changes
+   and the way back stay, whatever is switched off.
 9. **Skills** (ADR 0237). A command finds in `$SKILLS` a copy of its own of those it may read, made when it starts:
    what is brought in or changed later never reaches it. One that was written after reading something private is closed
    to the network only: its person has read it and said yes to it for every chat.

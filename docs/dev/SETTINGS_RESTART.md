@@ -31,7 +31,7 @@ set of modules truly needs a restart.
 | `hz.features` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.heinzel_things` | no | Read again from the person's own files each time a file is added, listed or read. |
 | `hz.heinzel_hands` | no | Read again before every answer and every command; within a minute of going off, what still runs is ended. |
-| `hz.heinzel_hands_network` | no | Read again before every command. |
+| `hz.heinzel_hands_network` | no | Read again before every command; within a minute of going off, what runs with the network is ended. |
 | `hz.work_sessions` | no | Only a command uses it, and it reads it as it starts. |
 | `hz.disabled_modules` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.ui_port` | yes | The server's socket is opened once. |

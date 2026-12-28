@@ -48,7 +48,7 @@ def tell(kernel: "Kernel", session: str, command: str) -> bool:
     if known.ended is None or not commands.tell(command):
         return False
     changes = commands.note(known.about)
-    if not known.later or known.ended.how in {"stopped", "retired", "off"}:
+    if not known.later or known.ended.how in {"stopped", "retired", "off", "offline"}:
         return True  # an answer was waiting for it, or whoever stopped it knows
     about = commands.get(command).about  # its mark may have gone up
     text = woken(about, known.ended, commands.printed(about), changes)
