@@ -5,6 +5,7 @@ Everything in here is made up.
 
 import json
 import time
+from datetime import timedelta
 
 import pytest
 
@@ -135,6 +136,26 @@ def test_a_text_the_model_has_no_answer_to_holds_nobody_up(talk, naming, mind, m
     look(talk, naming, mind)
     mind.work()
     assert look(talk, naming, mind) == (False, ["Guess 2", ""])
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_scheduled_turn_that_did_not_run_gives_no_heading_and_the_page_comes_to_rest(talk, naming, mind, gone):  # noqa: F811
+    if gone:
+        talk.said(SONGS, "Three of them.", days=-3)
+    reason = "the computer had no network at that time and nobody was there"
+    with talk.person.user.local("cli"):
+        folder = talk.crud.repository.owner_store("control", lambda _a, _b: {}, "t").root / talk.session
+        for body in (folder / "turns").glob("*") if gone else ():
+            body.unlink()
+        talk.person.later = timedelta(days=-3)
+        with talk.crud.repository.control_writer(talk.session) as writer:
+            writer.append("agent.schedule-failed", key="failed-1", data={"message_id": "failed-1", "reason": reason})
+        talk.person.later = timedelta()
+    look(talk, naming, mind)
+    mind.work()
+    going, titles = look(talk, naming, mind)
+    assert (going, titles) == (False, [""])
+    assert mind.program.asked == []
 
 
 @pytest.mark.parametrize("by", ["cli", "stdio"])

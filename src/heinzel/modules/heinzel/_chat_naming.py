@@ -135,10 +135,14 @@ class Naming:
 
 
 def _material(said: Transcript, place: int, end: int) -> str:
-    """What was said from `place` to `end`, without who said it and without what somebody outside wrote."""
-    parts, size = list[str](), 0
+    """What was said from `place` to `end`, without who said it and without what somebody outside wrote.
+
+    Only messages that are kept count, as in `_chat_times`: a heading made from anything else, such as the line that a
+    scheduled turn did not run, would go again with the next look, and be asked for without end.
+    """
+    parts, size, kept = list[str](), 0, said.begins()
     for line in said.lines:
-        if not place <= line.event.seq <= end or line.stranger:
+        if not place <= line.event.seq <= end or line.stranger or line.event.seq not in kept:
             continue
         text = " ".join((said.text(line) or "").split())
         if not text:
