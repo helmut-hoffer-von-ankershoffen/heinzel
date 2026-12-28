@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._never_answered",
+    "heinzel.modules.heinzel._one_row",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
@@ -38,9 +39,7 @@ from heinzel.kernel._approval import (
     arguments_hash,
     consume_approval,
 )
-from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, sent_by
-from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._message_page import (
@@ -53,8 +52,8 @@ from heinzel.modules.heinzel._message_page import (
     message_page,
 )
 from heinzel.modules.heinzel._model_names import with_run
-from heinzel.modules.heinzel._mood_journal import mood_in
-from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
+from heinzel.modules.heinzel._never_answered import left_messages, marked, waiting_head
+from heinzel.modules.heinzel._one_row import summary_of
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
@@ -85,7 +84,6 @@ from heinzel.modules.heinzel._session_models import (
     SessionList,
     SessionMessage,
     SessionSnapshot,
-    SessionSummary,
     SkillDraft,
     SkillDraftPage,
     SkillDraftReference,
@@ -1739,39 +1737,8 @@ class SessionCrud(ApprovalIssuer):
         Raises:
             HeinzelError: If an authoritative journal is damaged.
         """
-        summaries: list[SessionSummary] = []
         now = self.clock()
-        for head in self.repository.heads():
-            if head.problem:
-                msg = "A personal Heinzel journal needs repair before listing can be completed"
-                raise HeinzelError(msg)
-            events = self.repository.control_read(head.session).events
-            profile, _revision = self._profile(head.session, events)
-            contracts = self._contracts(head.session, events)
-            schedule = self._schedule_view(head.session, events)
-            approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-            state = session_state(schedule, retired=is_retired(events))
-            runs = run_counts(answerable(self, head.session, events), now)
-            # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
-            waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)
-            summaries.append(
-                SessionSummary(
-                    session_id=head.session,
-                    name=profile.name,
-                    appearance=profile.appearance,
-                    state=state,
-                    last_seq=events[-1].seq,
-                    updated_at=events[-1].ts,
-                    contract_version=approved,
-                    waiting_count=waiting,
-                    runs_last_hour=runs.runs_last_hour,
-                    queued_runs=runs.queued_runs,
-                    last_run_failed=runs.last_run_failed,
-                    last_approved_at=runs.last_approved_at,
-                    activity=activity(activity_facts(runs, now, paused=state == "paused", waiting=waiting > 0)),
-                    mood=mood_in(self, head.session, now, events=events) if state != "retired" else None,
-                )
-            )
+        summaries = [summary_of(self, head, now) for head in self.repository.heads()]
         return SessionList(
             sessions=sorted(summaries, key=lambda item: (item.updated_at, item.session_id), reverse=True)
         )

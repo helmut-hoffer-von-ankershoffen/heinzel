@@ -16628,6 +16628,52 @@
         "title": "HeinzelHome",
         "type": "object"
       },
+      "HeinzelIntelligence": {
+        "additionalProperties": false,
+        "description": "What a Heinzel's profile stores about its intelligence; the default is left out of the stored profile.",
+        "properties": {
+          "level": {
+            "default": "auto",
+            "description": "How hard this Heinzel thinks: auto, low, medium or high.",
+            "enum": [
+              "auto",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An exact model id, an advanced choice that wins over the level; none for none.",
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI access option it runs on; none for the configured AI access.",
+            "title": "Provider"
+          }
+        },
+        "title": "HeinzelIntelligence",
+        "type": "object"
+      },
       "HeinzelJob": {
         "additionalProperties": false,
         "description": "What a Heinzel does for its person: a prompt in plain words, and a time.",
@@ -17341,6 +17387,128 @@
           "by_facts"
         ],
         "title": "HeinzelMood",
+        "type": "object"
+      },
+      "HeinzelNews": {
+        "description": "What changed since a number: every Heinzel once, as it stands now.",
+        "properties": {
+          "all": {
+            "default": false,
+            "description": "hz can't say what was missed: everything that is on the screen is read anew.",
+            "title": "All",
+            "type": "boolean"
+          },
+          "heinzels": {
+            "description": "The Heinzels that changed, the one that changed last at the end.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelNow"
+            },
+            "title": "Heinzels",
+            "type": "array"
+          },
+          "number": {
+            "description": "Everything up to here is in this; 0 in the answer of a press, which has only its own.",
+            "minimum": 0.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "shared": {
+            "description": "What changed that belongs to no one Heinzel, such as the notes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared",
+            "type": "array"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "title": "HeinzelNews",
+        "type": "object"
+      },
+      "HeinzelNow": {
+        "description": "One Heinzel as it stands, and what about it was told.",
+        "properties": {
+          "asks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The questions that are open now, by their ids; null as for the role.",
+            "title": "Asks"
+          },
+          "intelligence": {
+            "$ref": "#/components/schemas/HeinzelIntelligence",
+            "description": "Its level, provider and exact model: a new look has the same, and nothing about them is read then."
+          },
+          "now": {
+            "$ref": "#/components/schemas/SessionSummary",
+            "description": "Its row, the same as in the list of all."
+          },
+          "number": {
+            "description": "The number of the last change of it that this has.",
+            "minimum": 0.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "parts": {
+            "description": "What changed about it: read these anew, and nothing else.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "profile_revision": {
+            "description": "The revision of its name and look.",
+            "minimum": 1.0,
+            "title": "Profile Revision",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is there for; null for one who may not read it, or when it can't be read.",
+            "title": "Role"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tags on its page; null as for the role.",
+            "title": "Tags"
+          }
+        },
+        "required": [
+          "number",
+          "parts",
+          "now",
+          "profile_revision",
+          "intelligence"
+        ],
+        "title": "HeinzelNow",
         "type": "object"
       },
       "HeinzelRole": {
@@ -54098,6 +54266,52 @@
           }
         },
         "summary": "Create a durable personal Heinzel with an idempotent request, name and look.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/news": {
+      "get": {
+        "description": "Show every Heinzel that changed since a number, as it stands now.",
+        "operationId": "heinzel_news",
+        "parameters": [
+          {
+            "description": "The number of the last news this window has.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "The number of the last news this window has.",
+              "title": "Since",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelNews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show every Heinzel that changed since a number, as it stands now.",
         "tags": [
           "heinzel"
         ]

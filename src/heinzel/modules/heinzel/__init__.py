@@ -66,6 +66,7 @@ from heinzel.modules.heinzel._message_operations import register_message_operati
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
 from heinzel.modules.heinzel._native_operations import register_native_operations
 from heinzel.modules.heinzel._native_preview import register_native_preview
+from heinzel.modules.heinzel._news_operations import register_news_operations
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
 from heinzel.modules.heinzel._outside_operations import register_outside_operations
 from heinzel.modules.heinzel._own_operations import register_own_operations
@@ -215,6 +216,7 @@ module.service(CalendarHeinzel, ChosenCalendarHeinzel)
 module.service(RunYes, JobYes)
 module.service(SkillFolders, SharedSkills)
 register_session_operations(module)
+register_news_operations(module)
 register_data_operations(module)
 register_job_operations(module)
 register_change_operations(module)

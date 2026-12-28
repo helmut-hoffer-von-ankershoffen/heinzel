@@ -1,0 +1,388 @@
+// The one door into what this page keeps about Heinzels. hz tells every change once, with a number that only grows and
+// with the Heinzel as it stands now (`HeinzelNews`): over its stream, or in the answer of a press. From here it goes into
+// every answer that shows the Heinzel, and only what the change is about is read anew. What the person has just pressed
+// lies on top until hz has answered; an answer from before a change is never taken for one from after it.
+import { type Query, type QueryClient, replaceEqualDeep, useQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+import type { SchemaSessionSnapshot } from "@/api/client";
+import { keys } from "@/api/keys";
+import { answers, forgetNumbers, isAsNewAs, numberOf } from "@/api/numbers";
+import type { components } from "@/api/schema";
+import { EVERY_KIND, kindsAbout, type NewsPart } from "./newsParts";
+
+export { numbered } from "@/api/numbers";
+
+export type HeinzelNews = components["schemas"]["HeinzelNews"];
+export type HeinzelNow = components["schemas"]["HeinzelNow"];
+type Snapshot = SchemaSessionSnapshot;
+type Row = components["schemas"]["SessionSummary"];
+type List = components["schemas"]["SessionList"];
+type Level = components["schemas"]["LevelView"];
+/** What of a Heinzel is drawn in many places at once, and can be pressed. */
+export type Shown = Pick<Row, "name" | "appearance" | "state">;
+/** A Heinzel as any figure draws it; `look` is what hz keeps, for `appearanceLook`. */
+export type Now = { name: string; look: Row["appearance"]; mood: Row["mood"]; state: Row["state"] };
+
+/** The newest this page knows of one Heinzel, whoever said it. */
+type Known = { seq: number; number: number; shown: Shown; mood?: Row["mood"]; revision?: number; row?: Row };
+
+/** How many reads one change may have on their way: a browser asks one hz for six things at once, a press among them. */
+const AT_ONCE = 3;
+
+const known = new Map<string, Known>();
+const newest = new Map<string, HeinzelNow>();
+const presses = new Map<string, { look: Partial<Shown> }[]>();
+/** Up to which number each part was told: of one Heinzel, of no one ("") and of any (null). */
+const told = new Map<string | null, Map<string, number>>();
+/** Answers from before this number are old, whatever they are about: nobody told this page what came in between. */
+let floor = 0;
+let heardUpTo = 0;
+
+const listeners = new Set<() => void>();
+let version = 0;
+const changed = () => {
+  version += 1;
+  for (const listener of listeners) listener();
+};
+const listen = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** Everything up to here has come to this page; before the first news it is how new its oldest answer is. */
+export const newsNumber = (): number => heardUpTo || answers().least;
+
+/** Somebody else is signed in here, or the page begins anew: nothing of before is known. */
+export function forgetNews(): void {
+  for (const each of [known, newest, presses, told, met]) each.clear();
+  [floor, heardUpTo] = [0, 0];
+  forgetNumbers();
+  changed();
+}
+
+// What is shown ------------------------------------------------------------------------------------------------------
+
+const sameLook = (one: Partial<Shown>, other: Partial<Shown>) =>
+  one.name === other.name &&
+  one.state === other.state &&
+  replaceEqualDeep(one.appearance, other.appearance) === one.appearance;
+const lookOf = ({ name, appearance, state }: Shown): Shown => ({ name, appearance, state });
+
+/** Keep this one if it is the newest. A copy that was only touched here has no number: it says nothing new, unless it is
+ * `real`, as what hz answered to a press. */
+function learn(id: string, one: Known, real = one.number > 0): void {
+  const before = known.get(id);
+  if (before && (one.seq < before.seq || (one.seq === before.seq && one.number <= before.number))) return;
+  if (!before && !real) return;
+  const mood = one.mood === undefined ? before?.mood : one.mood;
+  known.set(id, { ...one, mood, revision: one.revision ?? before?.revision, row: one.row ?? before?.row });
+  if (!before || before.mood !== mood || !sameLook(before.shown, one.shown)) changed();
+}
+
+const pressedOn = (id: string): Partial<Shown> => Object.assign({}, ...(presses.get(id) ?? []).map(({ look }) => look));
+
+/** What stands in an answer, or the news where they are newer, and on top what is pressed. `again`: also when as new. */
+function lookNow(id: string, then: Shown, seq: number, again = false): Shown {
+  const now = known.get(id);
+  const newer = now && (now.seq > seq || (again && now.seq === seq));
+  return { ...lookOf(newer ? now.shown : then), ...pressedOn(id) };
+}
+
+function laidRow(row: Row, number: number | undefined, again = false): Row {
+  learn(row.session_id, { seq: row.last_seq, number: number ?? 0, shown: lookOf(row), mood: row.mood ?? null, row });
+  const now = known.get(row.session_id);
+  // Its mood, what it does and what waits change also without a new entry in its record.
+  const newer =
+    now?.row && (now.seq > row.last_seq || (now.seq === row.last_seq && now.number > (number ?? now.number)));
+  const base = newer && now.row ? now.row : row;
+  const look = lookNow(row.session_id, base, base.last_seq, again);
+  return sameLook(base, look) ? base : { ...base, ...look };
+}
+
+function laidList(list: List, number: number | undefined, again = false): List {
+  const rows = list.sessions?.map((row) => laidRow(row, number, again));
+  return rows?.some((row, at) => row !== list.sessions?.[at]) ? { ...list, sessions: rows } : list;
+}
+
+/** Its messages and its place in the record stay those of the answer: only a real one says how new they are. */
+function laidSnapshot(one: Snapshot, number: number | undefined, again = false): Snapshot {
+  const id = one.session_id;
+  learn(id, { seq: one.last_seq, number: number ?? 0, shown: lookOf(one), revision: one.profile_revision });
+  const now = known.get(id);
+  const look = lookNow(id, one, one.last_seq, again);
+  const revision = Math.max(one.profile_revision, now?.revision ?? 0);
+  return sameLook(one, look) && revision === one.profile_revision
+    ? one
+    : { ...one, ...look, profile_revision: revision };
+}
+
+const has = <K extends string>(data: unknown, ...names: K[]): data is Record<K, unknown> =>
+  typeof data === "object" && data !== null && names.every((name) => name in data);
+
+function laid(data: unknown, number: number | undefined): unknown {
+  if (
+    has(data, "sessions") &&
+    Array.isArray(data.sessions) &&
+    data.sessions.every((one) => has(one, "last_seq", "state"))
+  )
+    return laidList(data as unknown as List, number);
+  if (has(data, "session_id", "last_seq", "profile_revision", "state"))
+    return laidSnapshot(data as unknown as Snapshot, number);
+  return data;
+}
+
+type Share = (before: unknown, now: unknown) => unknown;
+
+/** For `structuralSharing`: an answer that began before the one that stands here is not taken, however late it comes. */
+export const newer =
+  (share: Share = (before, now) => replaceEqualDeep(before, now)): Share =>
+  (before, now) => {
+    const [was, is] = [numberOf(before), numberOf(now)];
+    if (was && is && is < was) return before;
+    const kept = share(before, laid(now, is));
+    if (is ?? was) isAsNewAs(kept, is ?? was ?? 0);
+    return kept;
+  };
+
+/** Another content for an answer that stays as old as it is, and stays marked as old if it was. */
+function put<T>(client: QueryClient, key: readonly unknown[], make: (data: T) => T): void {
+  const query = client.getQueryCache().find<T>({ queryKey: key, exact: true });
+  const data = query?.state.data;
+  if (!query || data === undefined) return;
+  const next = make(data);
+  if (next === data) return;
+  const { isInvalidated, dataUpdatedAt } = query.state;
+  client.setQueryData<T>(key, next as never, { updatedAt: dataUpdatedAt });
+  if (isInvalidated) query.invalidate();
+}
+
+/** Lay what is known of this Heinzel over every answer that shows it. */
+function layOver(client: QueryClient, id: string): void {
+  put<List>(client, keys.heinzel.sessions, (list) => {
+    const row = known.get(id)?.row;
+    const isNew = row && list.sessions && !list.sessions.some((one) => one.session_id === id);
+    const all = isNew ? { ...list, sessions: inOrder([...(list.sessions ?? []), row]) } : list;
+    const next = laidList(all, undefined, true);
+    return next === list ? list : { ...next, sessions: inOrder(next.sessions ?? []) };
+  });
+  put<Snapshot>(client, keys.heinzel.session(id), (one) => laidSnapshot(one, undefined, true));
+}
+
+/** As hz lists them: whoever changed last is first. */
+const inOrder = (rows: Row[]): Row[] =>
+  rows.toSorted((a, b) => b.updated_at.localeCompare(a.updated_at) || b.session_id.localeCompare(a.session_id));
+
+const knownFrom = (one: Snapshot): Known => ({
+  seq: one.last_seq,
+  number: numberOf(one) ?? 0,
+  shown: lookOf(one),
+  revision: one.profile_revision,
+});
+
+/** What hz answered to a press, or any answer that has the whole Heinzel: at once wherever it stands. */
+export function takeSnapshot(client: QueryClient, now: Snapshot): void {
+  learn(now.session_id, knownFrom(now), true);
+  layOver(client, now.session_id);
+}
+
+/**
+ * Shown at once and over everything, until hz has answered: call what this gives back then. If hz has refused, what stood
+ * there before, or what was told since, is there again.
+ */
+export function pressed(client: QueryClient, id: string, look: Partial<Shown>): () => void {
+  if (!presses.get(id)?.length) {
+    const own = client.getQueryData<Snapshot>(keys.heinzel.session(id));
+    const row = client.getQueryData<List>(keys.heinzel.sessions)?.sessions?.find((one) => one.session_id === id);
+    if (row)
+      learn(id, { seq: row.last_seq, number: numberOf(row) ?? 0, shown: lookOf(row), mood: row.mood, row }, true);
+    if (own) learn(id, knownFrom(own), true);
+  }
+  const one = { look };
+  presses.set(id, [...(presses.get(id) ?? []), one]);
+  const show = () => {
+    layOver(client, id);
+    changed();
+  };
+  show();
+  return () => {
+    const all = presses.get(id);
+    if (!all?.includes(one)) return;
+    presses.set(
+      id,
+      all.filter((each) => each !== one),
+    );
+    show();
+  };
+}
+
+/** How a Heinzel stands now, for any figure: what is told, else the list, else what the figure was given. */
+export function useNow(id: string | null | undefined, then: Partial<Now>): Partial<Now> {
+  useSyncExternalStore(listen, () => version);
+  const { data: row } = useQuery({
+    queryKey: keys.heinzel.sessions,
+    enabled: false,
+    select: (list: List) => list.sessions?.find((one) => one.session_id === id),
+  });
+  if (!id) return then;
+  const now = known.get(id);
+  const best = now && (!row || row.last_seq <= now.seq) ? now.shown : row;
+  if (!best) return then;
+  const { name, appearance, state } = { ...lookOf(best), ...pressedOn(id) };
+  const mood = best === row || now?.mood === undefined ? (row?.mood ?? then.mood) : now.mood;
+  return { name, look: appearance, mood, state };
+}
+
+// Cards --------------------------------------------------------------------------------------------------------------
+
+/** How much this page had heard when each card was first drawn: news from before it can't know the card. */
+const met = new Map<string, number>();
+
+/** Whether this card is still open: false as soon as news that can know it no longer have it. */
+export function standsOpen(id: string, askId: string): boolean {
+  const now = newest.get(id);
+  if (!met.has(askId)) met.set(askId, now?.asks?.includes(askId) ? 0 : Math.max(heardUpTo, now?.number ?? 0));
+  if (!now?.asks || now.asks.includes(askId)) {
+    if (now?.asks) met.set(askId, 0);
+    return true;
+  }
+  return now.number <= (met.get(askId) ?? 0);
+}
+
+/** `standsOpen` for a card on the screen, which hears of it. */
+export function useStandsOpen(id: string, askId: string): boolean {
+  return useSyncExternalStore(listen, () => standsOpen(id, askId));
+}
+
+// What is read anew --------------------------------------------------------------------------------------------------
+
+/** How new each query's last read is, for an answer without a number. */
+const begun = new WeakMap<Query, number>();
+/** For which news each query was asked again already, so that nothing is asked in circles. */
+const asked = new WeakMap<Query, number>();
+const waiting = new Map<string, Query>();
+let running = 0;
+
+/** The number of the last news about what this answer shows; 0 when there were none. */
+function needs({ queryKey: [area, kind, id] }: Query): number {
+  if (area !== "heinzel" || typeof kind !== "string" || !EVERY_KIND.has(kind)) return 0;
+  const about = typeof id === "string" && id.startsWith("hz-") ? [id, ""] : [null];
+  let need = floor;
+  for (const whose of about)
+    for (const [part, number] of told.get(whose) ?? []) if (number > need && kindsAbout(part).has(kind)) need = number;
+  return need;
+}
+
+const hasNumber = (query: Query): number => numberOf(query.state.data) ?? begun.get(query) ?? 0;
+
+/** Read what is on the screen, a few at a time; what is not is read when it opens. */
+function readAgain(client: QueryClient, query: Query, need: number): void {
+  const reading = query.state.fetchStatus !== "idle";
+  if (reading && query.state.data === undefined) return; // its first read can't begin anew: `follow` asks once more
+  if (reading && (begun.get(query) ?? 0) >= need) return;
+  asked.set(query, need);
+  query.invalidate();
+  if (!query.isActive()) return;
+  waiting.set(query.queryHash, query);
+  pump(client);
+}
+
+function pump(client: QueryClient): void {
+  while (running < AT_ONCE) {
+    const [next] = waiting;
+    if (!next) return;
+    const [hash, query] = next;
+    waiting.delete(hash);
+    running += 1;
+    void client.refetchQueries({ queryKey: query.queryKey, exact: true, type: "active" }).finally(() => {
+      running -= 1;
+      pump(client);
+    });
+  }
+}
+
+function readOld(client: QueryClient): void {
+  const old = client
+    .getQueryCache()
+    .findAll({ predicate: (query) => query.state.status !== "pending" || query.state.fetchStatus !== "idle" })
+    .map((query) => ({ query, need: needs(query) }))
+    .filter(({ query, need }) => need > hasNumber(query) && (asked.get(query) ?? 0) < need);
+  // The conversation first: it is what the person looks at.
+  old.sort((a, b) => Number(b.query.queryKey[1] === "session") - Number(a.query.queryKey[1] === "session"));
+  for (const { query, need } of old) readAgain(client, query, need);
+}
+
+function tellPart(whose: string, part: NewsPart | string, number: number): void {
+  for (const each of [whose, null]) {
+    const parts = told.get(each) ?? new Map<string, number>();
+    parts.set(part, Math.max(number, parts.get(part) ?? 0));
+    told.set(each, parts);
+  }
+}
+
+/** Its level stands in the news: only what follows from another one has to be read. */
+function layLevel(client: QueryClient, one: HeinzelNow): boolean {
+  const key = keys.heinzel.level(one.now.session_id);
+  const shown = client.getQueryData<Level>(key);
+  const { level, provider = null, model = null } = one.intelligence;
+  if (!shown || shown.level !== level || (shown.provider ?? null) !== provider || (shown.model ?? null) !== model)
+    return false;
+  put<Level>(client, key, (view) => ({ ...view, profile_revision: one.profile_revision }));
+  isAsNewAs(client.getQueryData(key), one.number);
+  return true;
+}
+
+/**
+ * Everything that was told, from the stream, another window or the answer of a press: into every place at once. `since`:
+ * the number it was asked with; 0 says what it is now, and nothing of what came before.
+ */
+export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNumber()): void {
+  if (news.all) {
+    // hz can't say what this page missed. Its numbers may begin anew, too.
+    forgetNumbers();
+    for (const each of [told, newest, met]) each.clear();
+    for (const [id, one] of known) known.set(id, { ...one, number: 0 });
+    [floor, heardUpTo] = [news.number, news.number];
+    for (const query of client.getQueryCache().findAll()) {
+      begun.delete(query);
+      asked.delete(query);
+    }
+  } else if (!since) floor = Math.max(floor, news.number);
+  for (const one of news.heinzels ?? []) {
+    const id = one.now.session_id;
+    const before = known.get(id)?.shown ?? listed(client, id);
+    if ((newest.get(id)?.number ?? 0) <= one.number) newest.set(id, one);
+    learn(id, {
+      seq: one.now.last_seq,
+      number: one.number,
+      shown: lookOf(one.now),
+      mood: one.now.mood ?? null,
+      revision: one.profile_revision,
+      row: one.now,
+    });
+    layOver(client, id);
+    for (const part of one.parts) if (part !== "level" || !layLevel(client, one)) tellPart(id, part, one.number);
+    if (before && !sameLook(before, one.now)) {
+      tellPart(id, "names", one.number);
+      void client.invalidateQueries({ queryKey: keys.ui.widgets });
+    }
+  }
+  for (const part of news.shared ?? []) tellPart("", part, news.number);
+  heardUpTo = Math.max(heardUpTo, news.number);
+  readOld(client);
+  changed();
+}
+
+const listed = (client: QueryClient, id: string): Row | undefined =>
+  client.getQueryData<List>(keys.heinzel.sessions)?.sessions?.find((one) => one.session_id === id);
+
+/** Watch what comes: an answer that is older than the news about it is asked for once more. */
+export function followAnswers(client: QueryClient): () => void {
+  return client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    const { query, action } = event;
+    if (action.type === "fetch") begun.set(query, Math.max(floor, heardUpTo));
+    if (action.type !== "success" || action.manual) return;
+    const need = needs(query);
+    if (need > hasNumber(query) && (asked.get(query) ?? 0) < need) readAgain(client, query, need);
+  });
+}
