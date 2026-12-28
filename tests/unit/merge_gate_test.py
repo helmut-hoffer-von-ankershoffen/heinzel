@@ -43,7 +43,6 @@ class World:
             "details_url": f"https://github.com/{REPO}/actions/runs/77/job/1",
         }
         self.total = "85.50"
-        self.badge = "92%"
         self.now = 0.0
         self.artifacts = 1
         self.queue_until = 0.0  # while now is below this, another check at this head waits for a runner
@@ -72,8 +71,6 @@ class World:
             return {"check_runs": ([self.job] if self.job else []) + waiting}
         if "/artifacts" in url:
             return {"artifacts": [{"archive_download_url": "https://api/zip"}] * self.artifacts}
-        if "endpoint.json" in url:
-            return {"message": self.badge}
         raise AssertionError(url)
 
     def zip(self, _url: str, _headers: dict | None = None) -> bytes:
@@ -180,7 +177,7 @@ def test_coverage_at_or_above_the_floor_passes_below_fails():
     world.total = "80.00"
     assert world.gate().run_coverage("Coverage", 80.0) == []
     world.total = "79.99"
-    assert "79.99% is below 80.0%" in world.gate().run_coverage("Coverage", 80.0)[0]
+    assert "79.99% is below the floor of 80.0%" in world.gate().run_coverage("Coverage", 80.0)[0]
 
 
 def test_coverage_waits_for_the_job_then_fails_closed():
@@ -240,12 +237,11 @@ def test_a_failed_coverage_job_fails_the_gate():
     assert "ended with failure" in world.gate().run_coverage("Coverage", 80.0)[0]
 
 
-def test_a_skipped_measurement_is_judged_by_mains_badge():
+def test_a_skipped_measurement_is_no_pass_and_asks_no_older_number():
+    """Main's published total was from 9 November and still passed every head that had measured nothing (bead khbei)."""
     world = World()
     world.job = {**world.job, "conclusion": "skipped"}
-    assert world.gate().run_coverage("Coverage", 80.0) == []
-    world.badge = "63%"
-    assert "63.0% is below" in world.gate().run_coverage("Coverage", 80.0)[0]
+    assert "ended with skipped" in world.gate().run_coverage("Coverage", 80.0)[0]
 
 
 @pytest.mark.parametrize("text", ["101", "fine", "85; rm -rf /", "", "-1"])
@@ -265,7 +261,7 @@ def test_a_missing_artifact_fails_closed():
         gate.run_coverage("Coverage", 80.0)
 
 
-def test_the_floor_is_the_badges_own_threshold():
+def test_the_floor_is_the_workflows_own_threshold():
     assert merge_gate.red_below("x:\n  MINIMUM_GREEN: 90\n  MINIMUM_ORANGE: 80\n") == 80.0
     with pytest.raises(merge_gate.UnavailableError, match="MINIMUM_ORANGE"):
         merge_gate.red_below("MINIMUM_GREEN: 90\n")

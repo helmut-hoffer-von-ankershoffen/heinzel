@@ -252,13 +252,15 @@ def badges(
     best_practices: int | None = None,
     pypi_project: str | None = None,
     *,
-    sonar: bool = False,
+    core: bool = False,
 ) -> str:
     """The badges of a repository, one per line: what it is checked with, how healthy it is, what it runs on.
 
     `best_practices` is this repository's OpenSSF registration; a new plugin has none. `pypi_project` selects the
     registry version badge only for a registered project; unpublished plugins retain their GitHub release badge.
-    Sonar badges require an imported project; scaffolding a plugin does not provision one.
+    `core` is this repository itself: Sonar badges require an imported project, and scaffolding a plugin does not
+    provision one. A coverage badge requires a CI that publishes its total, as a plugin's does; Core's judges the total
+    inside its run and publishes it nowhere.
     """
     github = f"https://github.com/{owner}/{repository}"
     scorecard = f"github.com/{owner}/{repository}"
@@ -273,7 +275,17 @@ def badges(
             f"{shield}/github/actions/workflow/status/{owner}/{repository}/ci.yml?branch=main&label=CI",
             f"{github}/actions/workflows/ci.yml",
         ),
-        ("Coverage", f"{shield}/endpoint?url={coverage_data}", f"{github}/tree/python-coverage-comment-action-data"),
+        *(
+            [
+                (
+                    "Coverage",
+                    f"{shield}/endpoint?url={coverage_data}",
+                    f"{github}/tree/python-coverage-comment-action-data",
+                )
+            ]
+            if not core
+            else []
+        ),
         (
             "CodeQL",
             f"{shield}/github/actions/workflow/status/{owner}/{repository}/codeql.yml?branch=main&label=CodeQL",
@@ -315,7 +327,7 @@ def badges(
                     f"https://sonarcloud.io/summary/overall?id={owner}_{repository}",
                 ),
             ]
-            if sonar
+            if core
             else []
         ),
         # Static, always-true badges use 44bb00 (design/tokens.json, badge-green); status badges keep the provider's
@@ -391,7 +403,7 @@ def main() -> int:
             TelemetryEntry, "urn:heinzel:telemetry-entry:1", "One entry of a Heinzelmännchen's telemetry log"
         ),
     }
-    ours = badges(OWNER, REPOSITORY, BEST_PRACTICES, pypi_project="heinzel", sonar=True)
+    ours = badges(OWNER, REPOSITORY, BEST_PRACTICES, pypi_project="heinzel", core=True)
     for page in BADGE_PAGES:
         text = with_block((ROOT / page).read_text(encoding="utf-8"), BADGES_START, BADGES_END, ours)
         outputs[ROOT / page] = text

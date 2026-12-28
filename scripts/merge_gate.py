@@ -5,7 +5,7 @@
 """The former merge gate: `merge_gate.py sonar` and `merge_gate.py coverage`, kept for manual runs and its readers.
 
 Rule: nothing merges unless SonarCloud's quality gate passes and overall reliability, security and maintainability are
-rated A, for both the pull request's analysis and the project; and nothing merges at a coverage where the badge is red.
+rated A, for both the pull request's analysis and the project; and nothing merges at a coverage below the floor.
 
 No Core workflow runs it as a check any more: the coverage floor is the `Coverage floor` job of ci.yml
 (scripts/coverage_floor.py) and Sonar is its own required check. scripts/focused_gate.py and release tooling still
@@ -327,34 +327,15 @@ class Gate:
         data = self.read_bytes(artifacts[0]["archive_download_url"], headers)
         return whole_total(data)
 
-    def badge_total(self) -> float:
-        """Main's published total, for a pull request whose CI skipped the measurement because no code changed.
-
-        Raises:
-            UnavailableError: The badge has no number.
-        """
-        url = f"https://raw.githubusercontent.com/{self.repo}/python-coverage-comment-action-data/endpoint.json"
-        match = re.fullmatch(r"(\d{1,3})(?:\.\d+)?%", str(self.read(url).get("message")))
-        if not match:
-            message = "main's coverage badge has no percentage"
-            raise UnavailableError(message)
-        return float(match[1])
-
     def run_coverage(self, check: str, floor: float) -> list[str]:
-        """What is wrong with the coverage at this head."""
+        """What is wrong with the coverage at this head. A run that measured nothing is no pass."""
         job = self.wait(f"the {check} job at {self.head[:8]}", COVERAGE_WAIT, lambda: self.coverage_job(check))
         conclusion = job.get("conclusion")
-        if conclusion == "skipped":
-            total, source = (
-                self.wait("main's coverage badge", 300, self.badge_total),
-                "main's badge; CI measured nothing here",
-            )
-        elif conclusion == "success":
-            total, source = self.wait("the measured total", 300, lambda: self.measured(job)), "measured at this head"
-        else:
+        if conclusion != "success":
             return [f"the {check} job ended with {conclusion}, so there is no coverage to judge: {job.get('html_url')}"]
-        print(f"coverage {total}% ({source}), red below {floor}%", flush=True)
-        return [] if total >= floor else [f"coverage {total}% is below {floor}%, where the badge turns red ({source})"]
+        total = self.wait("the measured total", 300, lambda: self.measured(job))
+        print(f"coverage {total}% (measured at this head), the floor is {floor}%", flush=True)
+        return [] if total >= floor else [f"coverage {total}% is below the floor of {floor}%"]
 
 
 def whole_total(data: bytes) -> float:
@@ -383,14 +364,14 @@ def whole_total(data: bytes) -> float:
 
 
 def red_below(workflow: str) -> float:
-    """The badge's own threshold: its MINIMUM_ORANGE, under which it is red. Read, so the two can't drift.
+    """The floor: the CI workflow's MINIMUM_ORANGE. Read, so the two can't drift.
 
     Raises:
         UnavailableError: The workflow doesn't set it.
     """
     found = re.findall(r"^\s*MINIMUM_ORANGE:\s*[\"']?(\d+(?:\.\d+)?)[\"']?\s*$", workflow, re.MULTILINE)
     if not found:
-        message = "no MINIMUM_ORANGE in the CI workflow: can't tell where the badge turns red"
+        message = "no MINIMUM_ORANGE in the CI workflow: can't tell where the floor is"
         raise UnavailableError(message)
     return max(float(value) for value in found)
 
@@ -421,7 +402,7 @@ def main(argv: list[str]) -> int:
             print("::error::the coverage gate judges a pull request; none given")
             return 1
         workflow = Path(env.get("CI_WORKFLOW", ".github/workflows/ci.yml")).read_text()
-        return finish(gate.run_coverage(env["COVERAGE_CHECK"], red_below(workflow)), "Coverage is above red.")
+        return finish(gate.run_coverage(env["COVERAGE_CHECK"], red_below(workflow)), "Coverage is above the floor.")
     except UnavailableError as error:
         print(f"::error::Failing closed, no verdict: {error}. Rerun this job when the service is back.")
         return 1

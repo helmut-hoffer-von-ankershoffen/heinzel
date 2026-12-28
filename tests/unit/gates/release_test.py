@@ -976,7 +976,7 @@ def sonar_answers():
 
 def ask_coverage(evidence, _world):
     def read(url, _headers=None):
-        return give(evidence["checks" if "check-runs" in url else "artifacts" if "/artifacts" in url else "badge"])
+        return give(evidence["checks" if "check-runs" in url else "artifacts"])
 
     now = iter(range(0, 100_000_000, 10_000))
     gate = merging.Gate("owner/thing", "7", HEAD, "token", read=read, sleep=lambda _: None, clock=lambda: next(now))
@@ -992,9 +992,7 @@ def coverage_answers():
         "started_at": "2026-12-22T10:00:00Z",
         "details_url": "https://github.com/owner/thing/actions/runs/7/job/1",
     }
-    return Case(
-        checks={"check_runs": [job]}, artifacts={"artifacts": [{"archive_download_url": "https://api/zip"}]}, badge={}
-    )
+    return Case(checks={"check_runs": [job]}, artifacts={"artifacts": [{"archive_download_url": "https://api/zip"}]})
 
 
 def ask_quality_gate(answer, world):
