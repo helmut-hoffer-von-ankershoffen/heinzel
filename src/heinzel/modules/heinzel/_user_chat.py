@@ -32,6 +32,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._stop_now",
     "heinzel.modules.heinzel._subscription_slots",
     "heinzel.modules.heinzel._talk_length",
+    "heinzel.modules.heinzel._this_mac",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._turn_at_rest",

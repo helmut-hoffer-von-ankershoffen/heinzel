@@ -33,10 +33,10 @@ from pydantic_ai.tools import ToolDefinition
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.kernel import Effort
-from heinzel.modules.heinzel import _this_mac
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, key_pays
 from heinzel.modules.heinzel._engine import TurnDeps
 from heinzel.modules.heinzel._model_names import short, title_of
+from heinzel.modules.heinzel._this_mac import in_a_line
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_use import paid_by
 
@@ -266,7 +266,7 @@ def line_of(now: RunsOn, before: RunsOn | None = None, mac: str | None = None) -
         fell = another(before.model, before.version)
         why = f" (it answered although {title_of(before.model or '')} was asked for)" if fell else ""
         told += f" New since this turn; before: {before.in_words}{why}."
-    mac = _this_mac.in_a_line() if mac is None else mac
+    mac = in_a_line() if mac is None else mac
     return f"{told} Your Mac: {mac}." if mac else told
 
 

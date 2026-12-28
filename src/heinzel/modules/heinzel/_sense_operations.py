@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._runs_on",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._talk_model",
     "heinzel.modules.heinzel._user_chat",
 ]
 

@@ -72,7 +72,7 @@ def register_turns_operations(module: Module) -> None:
         days: Annotated[int, Field(ge=1, le=MOST_DAYS, description="How many days back.")] = DAYS,
         kind: Annotated[Kind | None, Field(description="Only chat, job or helper; empty: all of them.")] = None,
     ) -> TurnsCompared:
-        """Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs."""
+        """Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures."""
         return compare(service, session_id, days=days, kind=kind, names_jobs=is_the_owner(current))
 
 

@@ -1519,7 +1519,7 @@ Module `heinzel`. Read-only. Result: `OwnTimes {session_id: string, entries: lis
 
 ## `heinzel_turns_compare`
 
-Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs.
+Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.
 
 Module `heinzel`. Read-only. Result: `TurnsCompared {since: string, turns: integer, groups: list[TurnsAlike], notes: list[string]}`.
 

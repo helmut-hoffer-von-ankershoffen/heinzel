@@ -6,7 +6,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._crew_tools import CREW_SAYS
 from heinzel.modules.heinzel._direct_tools import what_it_did
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_tracked import TurnRan, turns_of
@@ -154,7 +153,8 @@ def test_the_heinzel_finds_its_own_turns_without_the_one_that_asks(talk):  # noq
 
 
 def test_every_turn_is_offered_it_and_told_when_to_use_it(talk):  # noqa: F811
-    assert NAME in CREW_SAYS
+    talk.ask()
+    assert f"is in {NAME}: use it when you are asked how you do" in talk.sent[-1][1]
     assert what_it_did(None, NAME, {}, "{}") == "read"
     assert plain("turns:compare", done=True) == "Looked how its answers went"
 

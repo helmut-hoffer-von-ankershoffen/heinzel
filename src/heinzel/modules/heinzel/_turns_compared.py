@@ -33,6 +33,11 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 NAME: Final = "turns_compare"
+TURNS_SAY: Final = (
+    "How your own turns went by model, version and effort is in turns_compare: use it when you are asked how you do, "
+    "and before you propose another model or effort for a job of yours. "
+)
+"""Part of what every turn of a chat hears."""
 ENOUGH: Final = 10
 """From so many turns on each side a difference may be more than chance."""
 DAYS: Final = 30
@@ -258,4 +263,15 @@ class TurnsTool:
         return found.model_dump_json(exclude_none=True)
 
 
-__all__ = ["DAYS", "ENOUGH", "MOST_DAYS", "NAME", "TurnsAlike", "TurnsCompared", "TurnsTool", "compare", "compared"]
+__all__ = [
+    "DAYS",
+    "ENOUGH",
+    "MOST_DAYS",
+    "NAME",
+    "TURNS_SAY",
+    "TurnsAlike",
+    "TurnsCompared",
+    "TurnsTool",
+    "compare",
+    "compared",
+]

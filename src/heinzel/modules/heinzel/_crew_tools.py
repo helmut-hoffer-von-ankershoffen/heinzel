@@ -105,9 +105,7 @@ CREW_SAYS: Final = (
     "is wake_me. For new Heinzels use heinzel_make, one call for all of them. Do these only when they ask for it, then "
     "at once and without asking back; an idea of your own you say in words. Who is there, how they are and what they "
     "did, also in other workspaces, only heinzel_list and heinzel_read know. For other ongoing work propose its "
-    "contract with agent:propose if that is listed, before anything that depends on it. How your own turns went by "
-    "model, version and effort is in turns_compare: use it when you are asked how you do, and before you propose "
-    "another model or effort for a job of yours. "
+    "contract with agent:propose if that is listed, before anything that depends on it. "
 )
 """Part of what every turn of a chat hears."""
 

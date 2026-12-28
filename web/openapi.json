@@ -57745,7 +57745,7 @@
     },
     "/heinzel/turns-compare": {
       "get": {
-        "description": "Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs.",
+        "description": "Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.",
         "operationId": "heinzel_turns_compare",
         "parameters": [
           {
@@ -57815,7 +57815,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs.",
+        "summary": "Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.",
         "tags": [
           "heinzel"
         ]

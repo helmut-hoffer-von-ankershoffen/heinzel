@@ -4457,8 +4457,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs.
-         * @description Show how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures and your signs.
+         * Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.
+         * @description Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.
          */
         get: operations["heinzel_turns_compare"];
         put?: never;

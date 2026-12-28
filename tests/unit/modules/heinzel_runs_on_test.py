@@ -11,7 +11,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CurrentUser, HeinzelError, ModelOffer
-from heinzel.modules.heinzel import _helper_tools, _this_mac
+from heinzel.modules.heinzel import _helper_tools, _runs_on, _this_mac
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._runs_on import BEGINS, RunsOn, another, line_of, runs_on
 from heinzel.modules.heinzel._session_models import BackendBinding, MessageRequest, SessionMessage
@@ -114,8 +114,7 @@ def line_in(messages) -> str:
 
 @pytest.fixture(autouse=True)
 def mac(monkeypatch):
-    monkeypatch.setattr(_this_mac, "in_a_line", lambda _now=None: MAC)
-    monkeypatch.setattr(_this_mac, "look_ahead", lambda: None)
+    monkeypatch.setattr(_runs_on, "in_a_line", lambda: MAC)
 
 
 @pytest.fixture
