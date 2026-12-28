@@ -22,7 +22,7 @@ __lazy_modules__ = [
 
 import contextlib
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Generator
 from datetime import UTC, datetime
 from typing import Final
 
@@ -366,7 +366,7 @@ class Takeovers:
         return load(self._folder / _FILE, "what Heinzels took over from Claude", Book.model_validate_json, Book)
 
     @contextlib.contextmanager
-    def _writing(self) -> Iterator[Book]:
+    def _writing(self) -> Generator[Book]:
         with private_lock(self._folder / f"{_FILE}.lock"):
             book = self._book()
             yield book

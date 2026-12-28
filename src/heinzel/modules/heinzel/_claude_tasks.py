@@ -255,8 +255,10 @@ def last_answer(path: Path) -> str:
             said = json.loads(line)
             if said.get("type") != "assistant" or said.get("isSidechain") is True:
                 continue
-            parts = said["message"]["content"] if isinstance(said.get("message"), dict) else []
-            text = "\n".join(each["text"] for each in parts if isinstance(each, dict) and each.get("type") == "text")
+            message = said.get("message")
+            parts = cast("list[object]", cast("Row", message)["content"]) if isinstance(message, dict) else []
+            rows = [cast("Row", each) for each in parts if isinstance(each, dict)]
+            text = "\n".join(each["text"] for each in rows if each.get("type") == "text")
             if text.strip():
                 return text.strip()[:_TEXT]
     return ""

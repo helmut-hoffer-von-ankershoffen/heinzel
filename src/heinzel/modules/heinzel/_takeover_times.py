@@ -81,8 +81,8 @@ def _by_cron(cron: str, fields: list[list[Any]], now: datetime) -> Times:
     if "*" not in days or "*" not in months:
         return Times(cron, why="It runs on certain days of the month. A Heinzel's job knows days of the week only.")
     clocks = [hour * 60 + minute for hour in _all(hours, 24) for minute in _all(minutes, 60)]
-    on = [] if "*" in week else [_WEEK[int(cast("int", each)) % 7] for each in week]
-    chosen = [] if len(set(on)) == len(_WEEK) else list(dict.fromkeys(on))
+    on: list[Weekday] = [] if "*" in week else [_WEEK[int(cast("int", each)) % 7] for each in week]
+    chosen: list[Weekday] = [] if len(set(on)) == len(_WEEK) else list(dict.fromkeys(on))
     if (when := _job_times(clocks, chosen)) is None:
         return Times(cron, why=f"A Heinzel's job can't have exactly these times: {cron}")
     if _same(cron, when, now):
