@@ -47,8 +47,8 @@ Larch is where the person sits, birch is where the Heinzel lives.
    as it is now. "Always", "for an hour", undo and files from larch stay at birch.
    - **A yes from larch does one thing, once:** reading a kind of data this time, one search or page, an answer to a mail,
      a work item, a step in the browser, a call of a plugin or a connected server.
-   - **A card of hz itself is pressed at birch:** a command, a setting, an update, a plugin. So are those of any part of
-     hz nobody has decided about.
+   - **A card of hz itself is pressed at birch:** a command, a setting, an update, a plugin. Each part of hz is on one
+     of two lists, and a test fails for a new one until somebody decides.
    - **Every question a Heinzel stores for its person is about something that stays,** so its yes is pressed at birch:
      what it may use, another Heinzel, a job, a wake time, what it is there for, a skill, the model of the talk and the
      money of a day. A new kind of question is refused with them.
