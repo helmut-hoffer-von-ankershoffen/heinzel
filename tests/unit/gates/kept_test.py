@@ -322,6 +322,7 @@ WHOLE_PROCESS = {
     "modules/system/client/_workspace_version.py:_fixed_machine": "what this computer is, shown only",
     "modules/heinzel/_native_tree.py:icons": "reads a list that ships with hz; a failed read raises and is not kept",
     "modules/heinzel/_senses.py:_model": "what this Mac is; a failed read raises and is not kept",
+    "modules/heinzel/_this_mac.py:_libc": "a handle on macOS's own library; a failed load raises, not kept",
     "modules/heinzel/_page_fetch.py:_read_roots": "a list that comes with macOS; a failed read raises and is not kept",
     "modules/ai/access/_discovery.py:_opener": "builds what sends a request; asks nobody",
     "modules/system/daemon/_ledger.py:_parsed": "a file, kept until it changes; a failed read raises and is not kept",
