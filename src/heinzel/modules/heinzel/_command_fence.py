@@ -61,7 +61,12 @@ _BREW_FILES: Final = (
     "etc/gitconfig",
 )
 """Never all of `etc` or `var`: databases and their passwords are there."""
-_APPLE: Final = (Path("/Library/Developer/CommandLineTools"), Path("/private/var/db/xcode_select_link"))
+_APPLE: Final = (
+    Path("/Library/Developer/CommandLineTools"),
+    Path("/private/var/db/xcode_select_link"),
+    Path("/Applications/Xcode.app/Contents/Developer"),
+)
+"""The last one is what macOS takes where nobody chose any."""
 _CALLS: Final = (
     "SYS_fsgetpath 217 SYS_searchfs SYS_proc_rlimit_control SYS_shmget SYS_msgget SYS_semget SYS_shmsys SYS_msgsys "
     "SYS_semsys"
@@ -250,6 +255,9 @@ def around(run_id: str, openings: Openings, argv: Sequence[str]) -> list[str]:
 def environment(home: Path, openings: Openings, notes: Path) -> dict[str, str]:
     """The whole of it; nothing hz holds, no key and no line to the person's ssh agent, is in there."""
     found = [folder for folder in FOLDERS if Path(folder).is_dir()]
+    # Before `/usr/bin`: with Xcode alone its `git` looks for Apple's tools in folders that are closed here, and ends.
+    direct = [str(folder) for each in _APPLE if (folder := each / "usr/bin").is_dir()]
+    found[found.index("/usr/bin") : found.index("/usr/bin")] = direct
     real = certificates() if openings.network else None
     return {
         "PATH": ":".join([str(home / "bin"), *found]),

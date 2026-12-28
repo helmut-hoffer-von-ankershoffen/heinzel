@@ -116,6 +116,14 @@ def test_git_keeps_a_repository_among_the_files(space, git):
     assert (code, said) == (0, "first\n")
 
 
+@pytest.mark.skipif(not any("Developer" in str(git) for git in GITS), reason="Apple's tools are not here")
+def test_the_git_of_apple_starts_by_its_name_where_nobody_installed_another(space, monkeypatch):
+    monkeypatch.setattr(fence, "FOLDERS", ("/usr/bin", "/bin"))
+    path = fence.environment(space.home, space.openings, space.notes)["PATH"]
+    ended, said = space.run(f"PATH={path}; git init -q shop && cd shop && git status --short --branch")
+    assert (ended, said.startswith("## No commits yet")) == (0, True), said
+
+
 def test_python_starts(space):
     assert space.run("python3 -c 'import json, ssl, subprocess, sys; print(sum(range(5)))'") == (0, "10\n")
 
