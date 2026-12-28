@@ -247,9 +247,7 @@ class JobJournal:
         return self._ask(session, facts.access).access or Access()
 
     def _role(self, session: str, facts: Facts) -> str:
-        if facts.role is None:
-            return ""
-        role = self.crud.read_body(session, facts.role)
+        role = self.crud.read_body(session, facts.role) if facts.role is not None else ""
         return role if isinstance(role, str) else ""
 
     def _jobs(self, session: str, facts: Facts) -> list[StandingJob]:
