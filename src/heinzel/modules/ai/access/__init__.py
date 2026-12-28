@@ -48,6 +48,7 @@ from heinzel.modules.ai.access._pydantic import API_KEY, PydanticAiAccess, model
 from heinzel.modules.ai.access._pydantic import NAME as PYDANTIC_AI
 from heinzel.modules.ai.access._service import AccessService
 from heinzel.services.ai._sign_in import keep_key
+from heinzel.services.core._own_keychain import own_keychain
 from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -349,7 +350,7 @@ class KeyPlace(BaseModel):
     title: str = Field(description="The option's title, e.g. for the Mac app's list of Macs.")
     service: str = Field(description="Service the key is kept under, as `hz system credential list` shows it.")
     name: str = Field(description="Name of the credential.")
-    keychain: bool = Field(description="Whether it is kept in this computer's own keychain.")
+    keychain: bool = Field(description="Whether it is kept in this computer's own keychain, under its usual name.")
 
 
 # The Mac app asks this at a press (ADR 0212): so neither a page nor another Mac can name a credential to it.
@@ -374,7 +375,8 @@ def key_place(kernel: Kernel, credentials: Credentials, option: PluginOption) ->
         title=clean_text(title)[:64] if isinstance(title, str) and title.strip() else source.name,
         service=own[0].service,
         name=own[0].name,
-        keychain=getattr(credentials.backend, "os_keychain", False) is True,
+        # A second hz for trying out names its entries otherwise: the app would look at the usual hz's instead.
+        keychain=getattr(credentials.backend, "os_keychain", False) is True and not own_keychain(),
     )
 
 

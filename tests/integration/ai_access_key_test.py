@@ -218,6 +218,17 @@ def test_the_mac_app_learns_where_a_plugins_key_is_kept_and_nothing_of_the_key(m
     assert client.get("/ai/access/key-place", headers=HEADERS, params={"option": "keyed-models"}).status_code == 404
 
 
+def test_only_the_usual_entries_of_the_os_keychain_are_for_the_mac_app(make_kernel, monkeypatch):
+    kernel = make_kernel(builtins=True, keyed=keyed)
+    backend = MemoryBackend()
+    monkeypatch.setattr(backend, "os_keychain", True, raising=False)
+    kernel.bind(Credentials, Credentials(backend, [(r.qualname, let) for r, let in kernel.lets(CredentialLet)]))
+    monkeypatch.delenv("HZ_KEYCHAIN_NAME", raising=False)
+    assert place_of(kernel, "keyed-models")["keychain"] is True
+    monkeypatch.setenv("HZ_KEYCHAIN_NAME", "heinzel-try-out")  # its entries begin with that, not with heinzel/
+    assert place_of(kernel, "keyed-models")["keychain"] is False
+
+
 def test_a_module_with_a_second_credential_names_neither(make_kernel):
     two = Module("two", "A made-up plugin with a key and another secret.")
     two.credential("api-key", purpose="The made-up key.", required=False)
