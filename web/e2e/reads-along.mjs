@@ -195,6 +195,27 @@ async function journey(page, width, spoken) {
   await picture("stopped");
   const here = await ask("Are you there?", "I am here.");
   await here();
+  await settled();
+
+  // On a phone the chat takes the whole screen: a page that gets its figures late can't push it down.
+  if (page.viewportSize().width < 700) {
+    const place = () =>
+      page.evaluate(() => {
+        const top = (selector) => document.querySelector(selector).getBoundingClientRect().top;
+        const form = document.querySelector('[aria-label="Chat"] form').getBoundingClientRect();
+        return [Math.round(top(".workspace-panel") - top(".workspace-scroll")), Math.round(form.top)];
+      });
+    const before = await place();
+    assert.equal(before[0], 0, "the chat stands right below the top bar");
+    await page.evaluate(() => {
+      const late = document.createElement("div");
+      late.style.height = "120px";
+      document.querySelector("main").append(late);
+    });
+    await page.waitForTimeout(400);
+    await picture("page-grew");
+    assert.deepEqual(await place(), before, "a page that grows leaves the chat where it is");
+  }
   return { said: along.said, moved: after - before, frames: frames.length };
 }
 

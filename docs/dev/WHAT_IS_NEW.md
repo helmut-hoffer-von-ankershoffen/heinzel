@@ -1,8 +1,10 @@
 # What is new, in plain sentences
 
-"What's new" in hz shows at most eight sentences for each version: what a person can do now, and what works again. The
-full changelog is one press away, under "Everything, for programmers". The sentences come from the pull requests. No
-model writes them, and nobody rewords them later.
+"What's new" in hz and the pane behind the version in the status bar show the changelog: your version first, then the
+ones before it, for a test version all of its own number. Each has at most eight sentences, which say what a person can
+do now and what works again, and under them its changes, each with its pull request. The sentences come from the pull
+requests. No model writes them, and nobody rewords them later. The file itself, with every commit, is one press away in
+"What's new", under "Everything, for programmers".
 
 ## The rule
 
@@ -32,12 +34,15 @@ instead of the line in its text or its title; `[]` says nothing about it, as for
 
 1. The release cut collects them (`scripts/changelog_news.py`, called by `scripts/changelog_combines.py`) and writes
    `### What is new` into the new version's section of `CHANGELOG.md`. Only what the version before did not have counts.
-   Under it stand the lists of up to nine versions before it, each under `#### X.Y.ZrcN`: test versions have no section
-   of their own in the file.
-2. The installed hz reads them from the changelog it came with (`hz system changelog news`), without the network.
+   Under it stand the lists of the versions before it, each under `#### X.Y.ZrcN`: test versions have no section of
+   their own in the file. A line `Changes: 9547a1c, 20a98d5` under each names the commits it brought, for the section's
+   own groups repeat everything since the last final version.
+2. The installed hz reads them from the changelog it came with (`hz system changelog news`), without the network, and
+   finds the changes of each version by those commits. The app and the command show the same.
 
-A change without a sentence stands in the full list only. When no change of a version has one, hz says "Small repairs,
-nothing you need to know."
+A change without a sentence stands with the changes only. When no change of a version has one, the titles of its
+features and fixes stand in, except for those whose text says `nothing`. "Small repairs, nothing you need to know." is
+said only of a version without a change of any kind.
 
 Releases from before this rule have no such list. For them hz uses the introduction a maintainer wrote, else the titles
 of `feat`, `fix` and `perf`: only for a part of hz that people use, and only without words from inside hz.

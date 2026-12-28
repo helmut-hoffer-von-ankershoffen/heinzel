@@ -122,7 +122,7 @@ export async function verifyFooter(page, shots, proofItems = false) {
   });
   const samples = [];
   // 240px is this footer's minimum verified viewport; smaller widths cannot guarantee room for the pinned controls.
-  for (const width of [1440, 900, 640, 390, 360, 240]) {
+  for (const width of [1600, 1440, 1280, 900, 820, 640, 390, 360, 240]) {
     const height = width === 390 ? 844 : 900;
     await page.setViewportSize({ width, height });
     if (width < 1024) {
@@ -173,9 +173,19 @@ export async function verifyFooter(page, shots, proofItems = false) {
         buttons: [...(part.querySelector("[data-footer-content]")?.querySelectorAll("button") ?? [])]
           .map((button) => button.getBoundingClientRect())
           .map(({ width, height }) => ({ width, height })),
-        word: [...part.querySelectorAll("[data-footer-word]")].some(
-          (word) => word.parentElement.getBoundingClientRect().width > 0,
-        ),
+        // The letters a person sees beside an icon. The minutes of the calendar's ring are drawn in the icon itself.
+        words: [...(part.querySelector("[data-footer-content]")?.querySelectorAll("button") ?? [])]
+          .filter((button) => button.querySelector("svg, img"))
+          .flatMap((button) => {
+            const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+            const seen = [];
+            while (texts.nextNode()) {
+              const text = texts.currentNode;
+              if (!/\p{L}/u.test(text.data) || text.parentElement.closest("svg, .sr-only")) continue;
+              if (text.parentElement.getBoundingClientRect().width > 1) seen.push(text.data.trim());
+            }
+            return seen;
+          }),
       }));
       const quick = document.querySelector("[data-phone-navigation]");
       return {
@@ -219,9 +229,9 @@ export async function verifyFooter(page, shots, proofItems = false) {
           button.height >= 32 && button.width >= 32,
           `${part.id} is too small to hit at ${width}px: ${JSON.stringify(button)}`,
         );
-    // The names beside the icons take only room that is over: never while a control had to go under More.
-    const words = shown.filter((part) => part.word).map((part) => part.id);
-    assert.ok(!hidden.length || !words.length, `Words push controls out at ${width}px: ${JSON.stringify(words)}`);
+    // An icon stands alone at every width; its name is in the pane it opens, in its hover text and under More.
+    const words = shown.filter((part) => part.words.length).map((part) => [part.id, ...part.words]);
+    assert.deepEqual(words, [], `A word stands beside an icon at ${width}px`);
     if (phone) {
       // Beside the navigation the room is for the countdown to the next meeting, whatever a plugin asks for its item.
       // The version is the first to give way, and everything that did is under More, which is opened below.

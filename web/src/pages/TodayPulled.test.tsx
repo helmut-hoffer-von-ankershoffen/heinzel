@@ -70,6 +70,18 @@ it("goes away by a pull as by its X, and Undo brings it back", async () => {
   await undo();
 });
 
+it("puts the keyboard on the page after the X of hz's own card, never on nothing", async () => {
+  mockApi(base);
+  renderAt("/");
+  const card = await cardOf(DETAIL);
+  within(card)
+    .getByRole("button", { name: `Dismiss ${TITLE}` })
+    .focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(card).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole("main")).toContainElement(document.activeElement as HTMLElement));
+});
+
 it("brings back every notice that went while the line shows, the newest first", async () => {
   const at = new Date().toISOString();
   const notice = (id: string, title: string) => ({

@@ -143,3 +143,14 @@ def test_a_used_up_limit_says_when_it_ends_and_where_to_read_meanwhile(tags, mon
         )
     assert "when online" not in str(raised.value)
     assert f"https://github.com/{DEFAULT_REPOSITORY}/releases" in str(raised.value)
+
+
+def test_a_candidates_notes_leave_the_lists_of_the_versions_before_it_with_those():
+    from heinzel.modules.system._tagged_notes import own_news
+
+    before = "### What is new\n\nSmall repairs.\n\n### 🐛 Bug fixes\n\n- Old (#1)"
+    notes = (
+        "### What is new\n\nChanges: 0000002\n\n#### 0.9.99rc1 - 2026-12-24\n\n- Written by hand since then.\n\n"
+        "### 🐛 Bug fixes\n\n- Old (#1)\n- New (#2)"
+    )
+    assert own_news(notes, before) == "### 🐛 Bug fixes\n\n- New (#2)"
