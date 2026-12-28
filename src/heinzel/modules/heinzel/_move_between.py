@@ -54,6 +54,10 @@ class Moving(Protocol):
         """The other side is not there."""
         ...
 
+    def knows(self, move: str) -> bool:
+        """Whether this side has heard of a Heinzel that comes by this move."""
+        ...
+
     def cut(self, connection: str) -> None:
         """The connection is gone."""
         ...
@@ -102,9 +106,14 @@ class Moves(Moving):
         )
 
     def silent(self, connection: "Connection") -> None:
-        """The other side is not there at all."""
+        """The other side is not there at all; who has been decided about and could not begin needs it no more."""
+        self.coming.go_on()
         for one in self.leaving(connection.id):
             self.going.nobody_there(one.move)
+
+    def knows(self, move: str) -> bool:
+        """Whether a Heinzel comes or came by this move, or was refused."""
+        return self.store.begun and self.store.coming(move) is not None
 
     def cut(self, connection: str) -> None:
         """Who can still stay stays; who has not come yet never will."""
@@ -172,6 +181,10 @@ class AsOwner(Moving):
     def silent(self, connection: "Connection") -> None:
         with self._as_owner(connection.id):
             self._moves.silent(connection)
+
+    @override
+    def knows(self, move: str) -> bool:
+        return self._moves.knows(move)
 
     @override
     def cut(self, connection: str) -> None:

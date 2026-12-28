@@ -8,6 +8,10 @@ stay. A state longer ago than the stamps go back counts as a stranger, too.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._skill_text",
+]
+
 import hashlib
 from dataclasses import dataclass, replace
 from pathlib import Path

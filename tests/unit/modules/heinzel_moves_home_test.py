@@ -168,13 +168,14 @@ def test_it_comes_back_and_goes_on_below_what_it_left(helmi: Removal):
 
 def test_one_whose_old_record_was_changed_since_stays_where_it_is(helmi: Removal):
     helmi.go()
-    with helmi.larch.user.local("cli"), helmi.larch.sessions.repository.control_writer(helmi.helmi) as writer:
+    # Every writer of this hz refuses it (`heinzel_moves_left_test`); an older one that still runs may do it.
+    with helmi.larch.user.local("cli"), helmi.larch.sessions.repository.mover_writer(helmi.helmi) as writer:
         writer.append("mood.thanked", key="late", data={})
     helmi.go(helmi.birch)
     assert helmi.places() == ["birch"]
     [last] = [each for each in helmi.moves["birch"].store.all_leaving() if each.connection]
     assert last.state == "stays"
-    assert "a copy with a name of its own" in last.why
+    assert last.why.endswith("was changed since, so it can't go on below it. It stays where it is")
 
 
 def test_nobody_restores_the_one_that_left(helmi: Removal):

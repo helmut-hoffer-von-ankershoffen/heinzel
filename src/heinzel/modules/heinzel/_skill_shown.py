@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._skill_between",
     "heinzel.modules.heinzel._skill_text",
 ]
 

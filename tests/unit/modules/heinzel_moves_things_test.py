@@ -46,6 +46,7 @@ CHOSEN = {
     ("_thing_journal", "kind"): ["thing.came", "thing.noted", "thing.gone"],
     ("_key_limit", "kind"): ["ai.asked", "ai.billed"],
     ("_draft_workflow_journal", "kind"): ["draft.revoked"],
+    ("_left_writer", "kind"): [],  # it only passes on what the others write
 }
 """Where the kind is chosen as hz runs: what it can be."""
 

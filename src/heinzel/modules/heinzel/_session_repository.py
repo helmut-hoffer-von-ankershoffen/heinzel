@@ -1,5 +1,9 @@
 """Private per-principal session namespaces and the durable creation reservation catalog."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._left_writer",
+]
+
 import hashlib
 import os
 import secrets
@@ -12,6 +16,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, SessionHead, SessionProjector, SessionRead, SessionStore, SessionWriter
 from heinzel.kernel import Authentication
+from heinzel.modules.heinzel._left_writer import LeftWriter
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
 
 _SESSION = TypeAdapter(SessionId)
@@ -363,11 +368,19 @@ class PersonalSessionRepository:
         """One long turn writer, acquired before the short control writer if both are needed.
 
         Yields:
-            The owner's active main writer.
+            The owner's active main writer; it adds nothing for one that has left by a move.
         """
         self._owned(session_id)
-        with self._store("main").writer(session_id, wait=wait) as writer:
-            yield writer
+        with self._store("main").writer(session_id, wait=wait) as writer, self._asking(writer) as asking:
+            yield asking
+
+    @contextmanager
+    def _asking(self, writer: SessionWriter) -> Generator[SessionWriter]:
+        asking = LeftWriter(writer, self._store("control").root / writer.session / "session.jsonl")
+        try:
+            yield asking
+        finally:
+            asking.active = False
 
     def is_main_writer(self, session_id: str, writer: SessionWriter) -> bool:
         """Check the scoped active owner/session writer before dispatching a granted operation."""
@@ -377,6 +390,17 @@ class PersonalSessionRepository:
     @contextmanager
     def control_writer(self, session_id: str) -> Generator[SessionWriter]:
         """Wait only for this short control journal, never for a main turn writer.
+
+        Yields:
+            The owner's short control writer; it adds nothing for one that has left by a move.
+        """
+        self._owned(session_id)
+        with self._store("control").writer(session_id, wait=True) as writer, self._asking(writer) as asking:
+            yield asking
+
+    @contextmanager
+    def mover_writer(self, session_id: str) -> Generator[SessionWriter]:
+        """As `control_writer`, for the move itself: it alone writes where a Heinzel has left or comes in.
 
         Yields:
             The owner's short control writer.

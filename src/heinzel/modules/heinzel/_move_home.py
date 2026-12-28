@@ -9,8 +9,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._context",
+    "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._move_gave",
     "heinzel.modules.heinzel._move_letters",
@@ -35,9 +37,11 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionStore
 from heinzel.modules.heinzel._about_itself import withheld
+from heinzel.modules.heinzel._at_work import nobody_at_work
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._context import first_unanswered
+from heinzel.modules.heinzel._helper_record import known as helpers_of
 from heinzel.modules.heinzel._job_records import ANSWERED, CREW, ENDED, STARTED, TAKEN, facts_of, outcome_of
 from heinzel.modules.heinzel._move_gave import gave
 from heinzel.modules.heinzel._move_letters import Letters
@@ -125,13 +129,20 @@ class Leaving(_Home, Goes):
     @override
     def stand_still(self, heinzel: str, move: str) -> bool:
         repository = self._crud.repository
+        # A helper lost with its process is written down as that by this look: at the new home nobody could tell.
+        if any(each.ended is None for each in helpers_of(repository, self._kernel.settings.state_dir, heinzel)):
+            return False
         try:
-            with repository.main_writer(heinzel), repository.control_writer(heinzel) as writer:
+            with (
+                repository.main_writer(heinzel),
+                nobody_at_work(self._crud, heinzel) as alone,
+                repository.mover_writer(heinzel) as writer,
+            ):
                 events = self._events(heinzel)
                 if leaves_by(events) == move:
                     return True
                 _not_retired(events)
-                if _busy(events):
+                if not alone or _busy(events):
                     return False
                 writer.append("heinzel.retired", key=f"leaves-{move}", data={MOVES: move, **self._who()})
         except HeinzelError as exc:
@@ -218,7 +229,7 @@ class Leaving(_Home, Goes):
 
     @override
     def goes_on(self, heinzel: str, move: str) -> None:
-        with self._crud.repository.control_writer(heinzel) as writer:
+        with self._crud.repository.mover_writer(heinzel) as writer:
             if leaves_by(self._events(heinzel)) == move:
                 writer.append("heinzel.restored", key=f"stays-{move}", data={MOVES: move, **self._who()})
         self._tell()
@@ -468,7 +479,7 @@ class Arriving(_Home, Arrives):
 
     def _goes_on_here(self, head: Luggage) -> None:
         """Say in its record that it lives here now, and let it work."""
-        with self._crud.repository.control_writer(head.heinzel) as writer:
+        with self._crud.repository.mover_writer(head.heinzel) as writer:
             events = self._events(head.heinzel)
             if leaves_by(events) != head.move:
                 return  # it was begun before

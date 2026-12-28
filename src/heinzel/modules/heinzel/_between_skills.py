@@ -7,6 +7,11 @@ counts. A skill that waits for a yes here is named to nobody.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._skill_records",
+    "heinzel.modules.heinzel._this_workspace",
+]
+
 import contextlib
 import fcntl
 import hashlib

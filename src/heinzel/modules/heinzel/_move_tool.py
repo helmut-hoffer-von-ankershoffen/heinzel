@@ -26,9 +26,12 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._crew import Crew
 
 MOVE: Final = "heinzel_move"
-_GOES: Final = "{who} moves to {there} as soon as this answer is done. You can stop it on its page."
+_GOES: Final = (
+    "{who} moves to {there} as soon as this answer and what else it has begun are done. You can stop it on its page."
+)
 _GOES_IN_GERMAN: Final = (
-    "{who} zieht nach {there} um, sobald diese Antwort fertig ist. Anhalten kannst du das auf der Seite von {who}."
+    "{who} zieht nach {there} um, sobald diese Antwort und alles andere Begonnene fertig sind. Anhalten kannst du "
+    "das auf der Seite von {who}."
 )
 
 
@@ -45,7 +48,10 @@ def move_schemas(kernel: Kernel | None) -> list[dict[str, JsonValue]]:
     """The tool as the model sees it; none while there is nowhere to go."""
     if kernel is None or not kernel.provides(Removals):
         return []
-    homes = [each.name for each in kernel.resolve(Removals).homes() if not each.problem]
+    try:
+        homes = [each.name for each in kernel.resolve(Removals).homes() if not each.problem]
+    except (HeinzelError, OSError):
+        return []  # Settings says what is wrong with the list of workspaces; the chat goes on without this tool
     if not homes:
         return []
     said = (

@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._between_doors",
     "heinzel.modules.heinzel._between_rounds",
+    "heinzel.modules.heinzel._between_skills",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._mood_journal",
@@ -18,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_view",
     "heinzel.modules.heinzel._this_workspace",
+    "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_talk",
 ]
 
@@ -685,8 +687,13 @@ class Between(WorkspaceDoors):
         """What this workspace says about a Heinzel that moves; whoever wants to come is fetched at once."""
         if self._moves is None:
             return MoveWord(word="never", why="No Heinzel can move here")
-        if asked.step == "offer" and not self.store.allows(connection, "heinzels"):  # later ones still end what began
-            return MoveWord(word="never", why=f"On {self.name} it is switched off that Heinzels move there")
+        if not self.store.allows(connection, "heinzels"):  # what began before still ends
+            no = MoveWord(word="never", why=f"On {self.name} it is switched off that Heinzels move there")
+            if asked.step == "offer":
+                return no
+            if asked.step == "settle" and not self._moves.knows(asked.move):
+                self._moves.answer(connection, asked.model_copy(update={"step": "end"}))  # that word lasts
+                return no
         word = self._moves.answer(connection, asked)
         if asked.step == "offer" and word.word == "wait":
             self.rounds.heard(connection.id, None)

@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
@@ -42,6 +43,7 @@ from pydantic import JsonValue
 
 import heinzel  # NothingDue: an older hz that updates itself loads this file, and lacks the name
 from heinzel import HeinzelError, Notifications
+from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._job_left import RunFile, folder_of
 from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held
@@ -230,7 +232,8 @@ class MessageWakes(JobRuns):
             try:
                 if not self._messages.facts().wakes(session, datetime.now(UTC), self._at_once(session)):
                     return
-                with self._messages.waking(session), _places:
+                # It does not move away before the end of its turn is told.
+                with self._messages.waking(session), _places, at_work(self._crud, session):
                     if not self._once(session, ends):
                         return
             except HeinzelError as exc:

@@ -164,7 +164,7 @@ def _says(one: "Leaves", way: str, *, joined: bool, there: bool) -> str:
     if way == "waits" and not there:
         return f"It moves to {one.home} once {one.home} is there again, and works here until then"
     if way == "waits":
-        return f"It moves to {one.home} as soon as it has answered"
+        return f"It moves to {one.home} as soon as it has answered and nothing else of it goes on"
     if way == "packs":
         return f"It is on its way to {one.home} and does nothing until it is there"
     if way == "asks" and joined:

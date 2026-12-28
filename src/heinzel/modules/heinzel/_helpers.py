@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._call_id",
     "heinzel.modules.heinzel._done_copies",
     "heinzel.modules.heinzel._helper_run",
@@ -31,6 +32,7 @@ from typing import TYPE_CHECKING, Final
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel import _helper_record as record
+from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._call_id import call_id
 from heinzel.modules.heinzel._done_copies import calls_only
 from heinzel.modules.heinzel._helper_run import PACE, Asked, Caller, Done, Hears, work
@@ -73,8 +75,25 @@ class _Work:
     problem: str = ""
 
     def run(self) -> None:
+        """Do it and hand its answer over; until both are done its Heinzel does not move away from it.
+
+        Raises:
+            HeinzelError: If the end of one that was begun can't be written down.
+        """
+        crud = self.caller.chat._crud  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
+        try:
+            with at_work(crud, self.caller.session):
+                self._run(crud.repository)
+        except HeinzelError as exc:
+            if self.begun.is_set():
+                raise
+            self.problem = str(exc)
+        finally:
+            self.begun.set()
+            self.over.set()
+
+    def _run(self, repository: "SessionRepository") -> None:
         caller, asked = self.caller, self.asked
-        repository = caller.chat._crud.repository  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
         try:
             with record.place(caller.kernel.settings.state_dir, caller.session, asked.id):
                 self._write_start(repository)

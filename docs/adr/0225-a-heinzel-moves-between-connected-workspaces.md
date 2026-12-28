@@ -30,11 +30,13 @@ aren't connected.
 
 Chosen option: **one side decides at any time**. "Never two" is the rule that everything else gives way to.
 
-1. **The steps.** It answers first and ends its runs. Then it stands still, and only then its things are packed and
+1. **The steps.** It answers first and ends its runs. What outlives an answer ends first, too, in any process of hz: a
+   helper with its answer, the word about a run, a summary written ahead, a night. Then it stands still, and only then its things are packed and
    sealed with one hash. The other workspace fetches them in pieces. Once it has all of them, the old home writes down
    that it no longer decides, and asks for the last word. The new home checks everything as a whole, writes down `here`
-   or `never`, and only then lets it work. It says `here` once that is done and all its things are in place; until
-   then the old home keeps what it packed. What was said never changes, however often it is asked for.
+   or `never`, and only then lets it work, also while the old home is off. It says `here` once that is done and all its
+   things are in place; until then the old home keeps what it packed. What was said never changes, however often it is
+   asked for.
 2. **When something is lost.** Before the decision passes over, the old home can let it go on by itself: at once at the
    person's word, or after ten minutes without an answer. After that only the word counts. Until it comes the Heinzel
    works nowhere and the old home asks again and again. If the connection is cut right then, nobody but the person can
@@ -53,15 +55,16 @@ Chosen option: **one side decides at any time**. "Never two" is the rule that ev
 6. **Who can move it.** The person, by a press or by their own word in its chat, under the rules of
    [0220](0220-one-heinzel-knows-changes-and-makes-heinzels-at-its-persons-word.md). A connected workspace can offer one
    that lives there and can't ask for one that lives here. Both have to share everything. It is on at first, with a
-   switch for each connection in Settings, Workspaces; off on one side, none moves either way. One already on its way
-   then ends in one of the two places.
+   switch for each connection in Settings, Workspaces; off on one side, none moves either way, whatever the other side
+   asks. One already on its way then ends in one of the two places.
 7. **What stays behind.** The old home keeps the record as it was, retired by the move, so that an hz of before lets it
    do nothing either. It can't be restored there. Its page and diary, which live on
    at the new home, are deleted with every version: a copy here would outlast being deleted for good there. What somebody wrote into
    them after they were packed becomes a note of its own first, and the page names it. What was written to it leads to
    where it lives.
 8. **Undo.** On its way, "It stays here" stops it. Afterwards it moves back the same way, from its new home, and goes on
-   below the record it left. If that was changed since, it stays where it is, and the page says so.
+   below the record it left. So nothing is written into that one any more: every change there is refused, and the
+   refusal says that only its new home can change it. If an older hz changed it all the same, the Heinzel stays where it is, and the page says so.
 
 ### Consequences
 

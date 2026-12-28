@@ -102,7 +102,7 @@ def _tell(kernel: Kernel, title: str, text: str, key: str) -> None:
     """One line for the person; a lost one holds up nothing."""
     with contextlib.suppress(HeinzelError, NotImplementedError):
         notices = kernel.resolve(Notifications)
-        notices.emit_once(NoticeKind.HEINZEL, title, text, route=_SETTINGS, command="hz notify list", key=key)
+        notices.emit_once(NoticeKind.HEINZEL, title, text, route=_SETTINGS, command="hz system notify list", key=key)
 
 
 def register_between_operations(module: Module) -> None:

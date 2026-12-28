@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._shared_space",
+    "heinzel.modules.heinzel._skill_lock",
     "heinzel.modules.heinzel._skill_text",
 ]
 

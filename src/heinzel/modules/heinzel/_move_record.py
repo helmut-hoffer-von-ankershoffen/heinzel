@@ -130,8 +130,7 @@ STAYS: Final = {
 }
 """What a move leaves behind, by its reason. A test holds each kind hz writes to one of the two lists."""
 _CHANGED: Final = (
-    "The record this Heinzel left here was changed since, so it can't go on below it. Keep it where it is, or let it "
-    "come as a copy with a name of its own"
+    "The record this Heinzel left there was changed since, so it can't go on below it. It stays where it is"
 )
 
 
