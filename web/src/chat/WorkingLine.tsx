@@ -159,13 +159,10 @@ export function WorkingLine({
   );
   return (
     <div data-working-line="" className="relative min-w-0 text-sm text-muted-foreground">
-      <HeinzelAtWork
-        key={work.requestId}
-        look={look}
-        does={pictureOf(work, thinks, stopping)}
-        since={work.began}
-        className="pointer-events-none absolute top-0 left-0"
-      />
+      {/* Placed by a box of its own: the figure's own styles place what it holds. */}
+      <span className="pointer-events-none absolute top-0 left-0">
+        <HeinzelAtWork key={work.requestId} look={look} does={pictureOf(work, thinks, stopping)} since={work.began} />
+      </span>
       {/* Said once to a screen reader; the line itself changes every second and is read when it is looked for. */}
       <span role="status" className="sr-only">
         {t("chat.work.for", { name })}

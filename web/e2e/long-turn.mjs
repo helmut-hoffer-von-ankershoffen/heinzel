@@ -132,6 +132,12 @@ async function journey(page, width) {
   const moving = () =>
     page.evaluate(() => document.querySelector("[data-picture]")?.getAnimations({ subtree: true }).length ?? -1);
   assert.ok((await moving()) > 0, "the picture beside the words moves");
+  const beside = await page.evaluate(() => {
+    const figure = document.querySelector("[data-picture]").getBoundingClientRect();
+    const words = document.querySelector("[data-working-line] [data-doing]").getBoundingClientRect();
+    return words.top < figure.bottom && words.bottom > figure.top && words.left >= figure.right - 1;
+  });
+  assert.ok(beside, "the figure stands beside its words, not above them");
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(await moving(), 0, "without motion the picture is still, and there");
   await page.emulateMedia({ reducedMotion: null });
