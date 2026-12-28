@@ -21,13 +21,16 @@ function changing() {
   const { now, answers } = made;
   now.look = { age: "grown", build: "regular", beard: "medium", hat: "teal", shirt: "ochre", accessories: [] };
   let [seq, tags, asks, before] = [10, ["choir"], [], null];
-  /** What hz says on its notice stream: another one after every change, wherever it was made. */
-  let mark = 1;
+  /** As in hz: every change has a number, and says which parts it is about. */
+  const news = [{ number: 1000, parts: [] }];
+  const number = () => news.at(-1).number;
+  const tell = (...parts) => news.push({ number: number() + 1, parts });
   /** What the next answer of its chat does. */
   let told = {};
   const rows = [];
   const says = (role, text, more = {}) => {
     seq += 1;
+    tell("self", "chat");
     rows.push({ id: `m${seq}`, seq, role, text, status: "completed", at: at(), origin: "web-session", ...more });
     return rows.at(-1);
   };
@@ -36,7 +39,7 @@ function changing() {
     Object.assign(now, what, { revision: now.revision + 1 });
     tags = others ?? tags;
     seq += 1;
-    mark += 1;
+    tell("self", "changes", ...(others ? ["notes", "topics", "mind"] : []));
   };
   says("user", "Good morning!");
   says("assistant", "Good morning, Ada.", { turn_id: "t1" });
@@ -70,6 +73,7 @@ function changing() {
     "/api/heinzel/answer-ask": () => {
       change({ look: asks[0].other.itself.look });
       asks = [];
+      tell("asks", "jobs");
       const changed = { session_id: helmi, name: now.name, changes: ["change-look"], retired: false };
       return { ...answers["/api/heinzel/jobs"](), changed };
     },
@@ -112,24 +116,39 @@ function changing() {
           }
         : { row: { mark: { private: [], strangers: false }, tags }, sections: [], links_to: [] },
   });
+  /** What was told after `since`, in one piece, with the Heinzel as it is now. */
+  const newsSince = (since) => {
+    const parts = [...new Set(news.filter((one) => one.number > since).flatMap((one) => one.parts))];
+    const [row] = answers["/api/heinzel/sessions"]().sessions.filter((one) => one.session_id === helmi);
+    const beside = { profile_revision: now.revision, intelligence: { level: "auto" }, role: null, tags };
+    const one = { number: number(), parts, now: row, ...beside, asks: asks.map((ask) => ask.ask_id) };
+    return {
+      ...{ number: number(), all: false, heinzels: parts.length ? [one] : [] },
+      shared: parts.filter((part) => part === "notes" || part === "topics"),
+    };
+  };
+  answers["/api/heinzel/news"] = (_, query) => newsSince(Number(query.get("since")));
   const serve = (page) =>
     page.route(
       (url) => url.pathname.startsWith("/api/"),
       async (route) => {
         const [request, url] = [route.request(), new URL(route.request().url())];
         // hz ends its stream now and then, here after each word, and the window opens the next one a second later.
-        if (url.pathname === "/api/system/notify/stream")
-          return route.fulfill({
-            contentType: "text/event-stream",
-            body: `event: heinzels\ndata: {"mark": "${mark}"}\n\n`,
-          });
+        if (url.pathname === "/api/system/notify/stream") {
+          const said = newsSince(Number(url.searchParams.get("since") ?? number()));
+          const body = `event: heinzels\ndata: ${JSON.stringify(said)}\n\n`;
+          return route.fulfill({ contentType: "text/event-stream", body });
+        }
+        const before = number();
         const path = url.pathname.replace("/api/stream/", "/api/");
         const answer = answers[path]?.(request.method() === "POST" ? request.postDataJSON() : null, url.searchParams);
         await new Promise((done) => setTimeout(done, 40));
         if (answer === undefined) return route.fulfill({ status: 404, json: { error: `no answer for ${path}` } });
-        if (path === url.pathname) return route.fulfill({ json: answer });
+        // A read says the number from before it began, a press the one of what it changed.
+        const headers = { "X-Heinzel-News": String(request.method() === "GET" ? before : number()) };
+        if (path === url.pathname) return route.fulfill({ json: answer, headers });
         const body = `event: result\ndata: ${JSON.stringify({ data: answer })}\n\n`;
-        return route.fulfill({ contentType: "text/event-stream", body });
+        return route.fulfill({ contentType: "text/event-stream", body, headers });
       },
     );
   return {

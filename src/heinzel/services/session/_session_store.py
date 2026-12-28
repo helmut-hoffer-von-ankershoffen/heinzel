@@ -201,6 +201,8 @@ class SessionStore:
         self.clock = clock
         self.project = project
         self.projection_version = projection_version
+        self.told: Callable[[str, str], object] | None = None
+        """Hears of every record that was added, by its session and its kind, once it stands (`_heinzel_news`)."""
 
     @contextlib.contextmanager
     def writer(self, session: str, *, wait: bool = False) -> Generator["SessionWriter"]:
@@ -681,6 +683,8 @@ class SessionWriter:
             )
         _REMEMBERED.appended(self.store.root, self.session, line, info)  # only now does the index know it on disk
         TAILS.appended(self.store.root, self.session, line, info)
+        if (told := getattr(self.store, "told", None)) is not None:  # a store from before an update has none
+            told(self.session, kind)
         return event
 
     def append_body(self, turn: str, value: JsonValue) -> str:

@@ -316,6 +316,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Stage an inert model policy for independent human review. | — | — | — | `POST /api/heinzel/propose-model-policy` | yes |  |
 | Read the current exact proposed policy; no permission is granted. | — | — | — | `GET /api/heinzel/model-policy` |  |  |
 | Apply an exact human-confirmed policy; direct callers cannot issue or consume approval. | — | — | — | `POST /api/heinzel/approve-model-grant` | yes |  |
+| Show every Heinzel that changed since a number, as it stands now. | — | — | — | `GET /api/heinzel/news` |  | expert |
 | Answer whether this Heinzel may read a kind of your data; only your own press in the app counts. | — | — | — | `POST /api/heinzel/answer-data-question` | yes |  |
 | Say what can be added to this chat now: which files, how large, and which AI company reads them. | — | — | — | `GET /api/heinzel/adding` |  |  |
 | Add one file or photo to the next message of this chat; the AI gets it when you send. | — | — | — | `POST /api/heinzel/file-add` | yes |  |

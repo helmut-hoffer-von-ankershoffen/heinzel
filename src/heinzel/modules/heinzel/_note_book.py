@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._news_parts",
     "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._shared_space",
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import JsonValue
 
 from heinzel import CurrentUser, HeinzelError, clean_text
+from heinzel.modules.heinzel._news_parts import tell_pages
 from heinzel.modules.heinzel._note_folder import ENDING, TRASH, NoteFolder
 from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off
 from heinzel.modules.heinzel._note_index import Indexed, Look, NoteIndex
@@ -153,6 +155,10 @@ class NoteBook:
         self.folder = NoteFolder(root, workspace_name(settings.state_dir))
         self.index = NoteIndex(self.folder, self.own / "index.sqlite", _trusts(kernel))
         self.versions = Versions(self.own / "versions")
+        self._same = False
+        """Whether whoever writes found that all of it stands there already, so that nobody is told."""
+        self._pages = set[str]()
+        """The Heinzels whose pages say something else now, for the news about them."""
 
     @contextlib.contextmanager
     def writing(self) -> Generator[None]:
@@ -165,7 +171,8 @@ class NoteBook:
             HeinzelError: If somebody else writes for too long.
         """
         private_directory(self.own)
-        before = self.folder.changes
+        before, wrote = self.folder.changes, False
+        self._same, self._pages = False, set()
         descriptor = os.open(self.own / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             until = time.monotonic() + _WAIT
@@ -179,8 +186,11 @@ class NoteBook:
                         raise HeinzelError(msg) from None
                     time.sleep(0.02)
             yield
+            wrote = not self._same
         finally:
             os.close(descriptor)
+            if wrote or self.folder.changes != before:
+                tell_pages(self.kernel.resolve(CurrentUser).directory.parent, self._pages)
             if self.folder.changes != before:
                 self._nudge()
 
@@ -287,6 +297,7 @@ class NoteBook:
                 before = replace(before, head=replace(before.head, mark=NoteMark()))
             same = (new_title, now, its) == (before.note.title, before.text, before.head.tags)
             if same and not (checked and before.note.mark):
+                self._same = True
                 return self._written(look, before.note.note, new_title, before.note.path, "nothing", now)
             if source:
                 before = replace(before, head=replace(before.head, more=_with_source(before.head.more, source)))
@@ -403,6 +414,7 @@ class NoteBook:
                 "new into a note of this workspace with the same title: both are found together"
             )
             raise HeinzelError(msg)
+        self._pages |= {found.note.about} - {""}
         return found
 
     def _written(  # noqa: PLR0913, PLR0917 - all a writer hears
@@ -443,7 +455,10 @@ class NoteBook:
             text = _fit(text, look, path.rpartition("/")[0])
             head = replace(head, mark=head.mark.with_(whose.mark))
             if before is not None and (title, text, head) == (before.note.title, before.text, before.head):
+                self._same = True
                 return before  # nearly always: it is asked for at the beginning of each answer
+            if before is None or (title, text, head.tags) != (before.note.title, before.text, before.head.tags):
+                self._pages.add(session)  # not for what hz knows of it, as its look, which its journal has told
             if before is None:
                 self._put(path, title, head, text, whose, before=None)
             elif title != before.note.title:
@@ -496,6 +511,7 @@ class NoteBook:
                 if by_hand(opened.head, opened.text):  # it stays the person's text
                     head = replace(head, by=NoteBy(), at=found.at)
                 self.folder.write(found.path, as_file(found.title, head, opened.text))
+                self._pages |= {found.about} - {""}
                 done += 1
         return done
 

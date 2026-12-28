@@ -1,0 +1,480 @@
+"""Whatever changes a Heinzel is told to every window, by whatever way it comes (ADR 0255).
+
+Nobody can add a press, a tool or a kind of record and forget the windows: each stands here with a call that changes
+something and the parts it must tell, or with the records it writes where the call needs an AI or a stranger, or with
+the reason why there is nothing to tell. One that stands nowhere fails, and so does one that tells nothing.
+"""
+
+import ast
+import base64
+import importlib
+from collections.abc import Callable
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+import heinzel
+from heinzel import CallIdentity, CurrentUser
+from heinzel.kernel._lets import OperationLet
+from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.modules.heinzel import _thing_folder
+from heinzel.modules.heinzel._news_parts import KINDS, PARTS, QUIET_STORES
+from heinzel.modules.heinzel._note_models import NoteBy
+from heinzel.modules.heinzel._note_profile import Profiles
+from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.services.core import _heinzel_news as news
+from heinzel.services.session._tool_places import McpPlace, McpPlaces, Renewed
+from tests.unit.modules.heinzel_job_review_test import did, pip, turn  # noqa: F401 - the fixtures
+
+pytestmark = pytest.mark.integration
+
+ALL = frozenset({"private:read", "private:write"})
+LOOK = {"age": "grown", "build": "regular", "hat": "blue"}
+SKILL = {"text": "1. Look.", "description": "Water the plants. Use it when they are dry."}
+GREET = "---\nname: greet\ndescription: Say hello. Use it in the morning.\n---\nSay hello.\n"
+ENTRY = {"what": "Think of the garden", "prompt": "Think of the garden.", "at": ["08:00"]}
+
+
+def presses_of(kernel) -> list[OperationLet]:
+    """Every operation of the Heinzels."""
+    return [let for record, let in kernel.lets(OperationLet) if record.qualname == "heinzel"]
+
+
+class Places(McpPlaces):
+    """A made-up list of places that takes every press."""
+
+    def places(self) -> list[McpPlace]:
+        return [McpPlace("mcp-1", "Town Library", "claude", "ready", namespace="library", tools=3)]
+
+    def servers(self, places: frozenset[str]) -> frozenset[str]:
+        return frozenset({"library"}) if places else frozenset()
+
+    def refresh(self, place: str) -> Renewed:
+        return Renewed([], [], [])
+
+    def switch(self, place: str, *, on: bool) -> None:
+        """Take it."""
+
+    def add(self, address: str, name: str | None) -> None:
+        """Take it."""
+
+    def remove(self, place: str) -> None:
+        """Take it."""
+
+    def show(self, place: str) -> None:
+        """Take it."""
+
+
+class Hands:
+    """The person at a window, with one Heinzel, and what every other window hears of each press."""
+
+    def __init__(self, kernel, folder: Path) -> None:
+        self.kernel, self.folder, self.user = kernel, folder, kernel.resolve(CurrentUser)
+        self.root = self.user.directory.parent
+        self.requests, self.last, self.heard = 0, "", list[news.Word]()
+        self.pip = self("new-chat", request_id="request-0", name="Pip").session_id
+
+    def __call__(self, name: str, /, **arguments):
+        """Press it; only what this last press told is kept."""
+        [let] = [
+            let for record, let in self.kernel.lets(OperationLet) if (record.qualname, let.name) == ("heinzel", name)
+        ]
+        before, self.last = news.number(self.root), name
+        identity = CallIdentity(self.user.owner(), "web-session", "session", "hz-web", ALL)
+        with self.user.using(identity), calling(Caller("person", "web", attended=True)):
+            answer = self.kernel.invoke(let, **arguments)
+        self.heard = list(news.since(self.root, before) or ())
+        return answer
+
+    def of(self, name: str, /, **arguments):
+        """The same, of the one Heinzel."""
+        return self(name, session_id=self.pip, **arguments)
+
+    def once(self, name: str, /, **arguments):
+        """The same, for one that names its request."""
+        self.requests += 1
+        return self.of(name, request_id=f"request-{self.requests}", **arguments)
+
+    @property
+    def revision(self) -> int:
+        return self.of("session").profile_revision
+
+    def job(self) -> str:
+        return self.of("save-job", task="Say hello.", title="Hello", at=["08:00"]).jobs[0].job.job_id
+
+    def entry(self) -> str:
+        return self.of("save-own-entry", **ENTRY).entries[0].entry_id
+
+    def asked(self):
+        return self.of("ask-access", access={"may": [{"kind": "read", "data": "calendar"}]})
+
+    def note(self) -> str:
+        return self("note-save", title="Plants", text="The fern is dry.", tags=["garden"]).row.note
+
+    def file(self) -> str:
+        content = base64.b64encode(b"The fern is dry.").decode()
+        return self.of("file-add", name="plants.txt", content=content).id
+
+    def skill(self) -> None:
+        self("skill-save", name="water-the-plants", new=True, **SKILL)
+
+    def retired_skill(self) -> None:
+        self.skill()
+        self("skill-retire", name="water-the-plants")
+
+
+def _joined(hands: Hands) -> str:
+    hands.note()
+    return hands("note-tag-join", old="garden", new="plants").join
+
+
+def _in_the_trash(hands: Hands) -> str:
+    note = hands.note()
+    hands("note-delete", note=note)
+    return note
+
+
+def _changed_skill(hands: Hands) -> None:
+    hands.skill()
+    hands(
+        "skill-save",
+        name="water-the-plants",
+        saw=hands("skill", name="water-the-plants").print,
+        text="1. Look.\n2. Water.",
+    )
+
+
+def _brought_in(hands: Hands) -> None:
+    files = {"greet/SKILL.md": GREET}
+    hands("skill-bring-in", files=files, seen=hands("skill-bring-in", files=files).print)
+
+
+def _allowed(hands: Hands) -> None:
+    with hands.user.local("cli"):
+        folder = SkillShelf(hands.kernel).folder.root / "greet"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(GREET)
+    hands("skills")
+    hands("skill-allow", name="greet", saw=hands("skill", name="greet").print)
+
+
+def _folder(hands: Hands) -> str:
+    hands.of("folder-add", path=str(hands.folder))
+    return str(hands.folder)
+
+
+def _changed(hands: Hands) -> str:
+    hands.of("set-role", role="Looks after the garden.")
+    return hands.of("changes").changes[0].change_id
+
+
+Press = Callable[[Hands], object]
+PRESSES: dict[str, tuple[set[str], Press]] = {
+    # Who it is
+    "new-chat": ({"self"}, lambda h: h("new-chat", request_id="request-9", name="Nele")),
+    "profile": ({"self", "changes"}, lambda h: h.once("profile", expected_revision=h.revision, appearance=LOOK)),
+    "set-level": ({"level"}, lambda h: h.once("set-level", expected_revision=h.revision, level="high")),
+    "retire": ({"self", "jobs"}, lambda h: h.once("retire")),
+    "restore": ({"self", "jobs"}, lambda h: (h.once("retire"), h.once("restore"))),
+    "set-role": ({"self", "jobs", "changes"}, lambda h: h.of("set-role", role="Looks after the garden.")),
+    "undo-change": ({"self", "changes"}, lambda h: h.of("undo-change", change_id=_changed(h))),
+    "calendar-heinzel-choose": ({"calendar"}, lambda h: h("calendar-heinzel-choose", session_id=h.pip)),
+    # Its chat
+    "chat": ({"self", "chat"}, lambda h: h.once("chat", message="Hello.")),
+    "sum-up-at": ({"talk"}, lambda h: h.of("sum-up-at", kb=160)),
+    "set-chat-model": ({"talk"}, lambda h: h.once("set-chat-model", effort="high")),
+    # Its jobs
+    "save-job": ({"self", "jobs", "changes"}, Hands.job),
+    "pause-job": ({"jobs"}, lambda h: h.of("pause-job", job_id=h.job())),
+    "resume-job": ({"jobs"}, lambda h: (job := h.job(), h.of("pause-job", job_id=job), h.of("resume-job", job_id=job))),
+    "remove-job": ({"jobs"}, lambda h: h.of("remove-job", job_id=h.job())),
+    "limit-jobs": ({"jobs"}, lambda h: h.of("limit-jobs", usd="3")),
+    "ask-access": ({"self", "asks"}, Hands.asked),
+    "answer-ask": (
+        {"self", "asks", "jobs"},
+        lambda h: (ask := h.asked(), h.of("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True)),
+    ),
+    "take-access": (
+        {"jobs", "changes"},
+        lambda h: (
+            ask := h.asked(),
+            h.of("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=True),
+            h.of("take-access"),
+        ),
+    ),
+    # What it does by itself
+    "save-own-entry": ({"own", "changes"}, Hands.entry),
+    "pause-own-entry": ({"own"}, lambda h: h.of("pause-own-entry", entry_id=h.entry())),
+    "resume-own-entry": (
+        {"own"},
+        lambda h: (
+            entry := h.entry(),
+            h.of("pause-own-entry", entry_id=entry),
+            h.of("resume-own-entry", entry_id=entry),
+        ),
+    ),
+    "drop-own-entry": ({"own"}, lambda h: h.of("drop-own-entry", entry_id=h.entry())),
+    "todo-change": ({"todo"}, lambda h: h.of("todo-change", do="add", what="Water the fern")),
+    # What it has and may use
+    "file-add": ({"folders"}, Hands.file),
+    "file-drop": ({"folders"}, lambda h: h.of("file-drop", file=h.file())),
+    "folder-add": ({"folders"}, _folder),
+    "give-folder": ({"folders"}, lambda h: h.of("give-folder", path=_folder(h), change=True)),
+    "take-folder": ({"folders"}, lambda h: h.of("take-folder", path=_folder(h))),
+    "switch-place": ({"places"}, lambda h: h("switch-place", place="mcp-1", on=False)),
+    "refresh-place": ({"places"}, lambda h: h("refresh-place", place="mcp-1")),
+    "add-place": ({"places"}, lambda h: h("add-place", address="https://books.example/mcp")),
+    "remove-place": ({"places"}, lambda h: h("remove-place", place="mcp-1")),
+    "show-place": ({"places"}, lambda h: h("show-place", place="mcp-1")),
+    # Notes, topics and skills
+    "topic-write": ({"topics"}, lambda h: h("topic-write", topic="garden", text="It has rained.")),
+    "topic-follow": ({"topics"}, lambda h: h("topic-follow", topic="garden", session_id=h.pip)),
+    "note-save": ({"notes"}, Hands.note),
+    "note-undo": (
+        {"notes"},
+        lambda h: (
+            note := h.note(),
+            h("note-save", note=note, text="The fern is wet.", version=h("note", note=note).version),
+            h("note-undo", note=note),
+        ),
+    ),
+    "note-delete": ({"notes"}, _in_the_trash),
+    "note-bring-back": ({"notes"}, lambda h: h("note-bring-back", note=_in_the_trash(h))),
+    "note-drop": ({"notes"}, lambda h: h("note-drop", note=_in_the_trash(h))),
+    "note-section-save": (
+        {"self", "notes"},
+        lambda h: h("note-section-save", heinzel=h.pip, heading="What I know about you", text="Has a fern.", before=""),
+    ),
+    "note-tag-join": ({"notes", "topics"}, _joined),
+    "note-tag-undo": ({"notes", "topics"}, lambda h: h("note-tag-undo", join=_joined(h))),
+    "skill-save": ({"skills"}, Hands.skill),
+    "skill-bring-in": ({"skills"}, _brought_in),
+    "skill-allow": ({"skills"}, _allowed),
+    "skill-undo": ({"skills"}, lambda h: (_changed_skill(h), h("skill-undo", name="water-the-plants"))),
+    "skill-back-to": ({"skills"}, lambda h: (_changed_skill(h), h("skill-back-to", name="water-the-plants", number=1))),
+    "skill-switch": (
+        {"skills"},
+        lambda h: (h.skill(), h("skill-switch", name="water-the-plants", heinzel=h.pip, on=False)),
+    ),
+    "skill-retire": ({"skills"}, lambda h: (h.skill(), h("skill-retire", name="water-the-plants"))),
+    "skill-bring-back": (
+        {"skills"},
+        lambda h: (
+            h.skill(),
+            h("skill-retire", name="water-the-plants"),
+            h("skill-bring-back", name="water-the-plants"),
+        ),
+    ),
+    "skill-drop": (
+        {"skills"},
+        lambda h: (h.retired_skill(), h("skill-drop", name="water-the-plants")),
+    ),
+}
+"""Each press with what the other windows must hear of it."""
+
+_CARD: Final = ("connected.proposed", "connected.approved", "connected.revoked")
+_CARDS: Final = ("connected-set.proposed", "connected-set.reviewed", "connected-set.approved", "connected-set.revoked")
+_DRAFT: Final = ("draft.workflow-message", "draft.published", "draft.activated", "draft.revoked")
+_AGENT: Final = ("agent.proposed", "agent.contract-accepted", "agent.schedule-proposed", "agent.schedule-approved")
+BY_RECORD: dict[str, tuple[str, ...]] = {
+    # A turn, which needs an AI
+    "answer-chat": ("interactive.started", "message.replied"),
+    "stop-chat-turn": ("interactive.stop",),
+    "abandon-chat-turn": ("interactive.abandoned",),
+    "sum-up": ("interactive.summary",),
+    "stop-sum-up": ("interactive.summary",),
+    "add-to-summary": ("interactive.summary-line",),
+    "take-out-of-summary": ("interactive.summary-line",),
+    "answer-data-question": ("data.answered",),
+    "take-back-data": ("data.taken-back",),
+    "answer-web-search": ("search.answered",),
+    "undo-offered": ("crew.did", "crew.undo-offered"),
+    "run-job-now": ("job.started", "job.ended"),
+    "go-on": ("job.went-on",),
+    "dream-now": ("dream.ended",),
+    "undo-dream": ("dream.undone",),
+    # What a Heinzel made or asked for
+    "answer-alerts": ("alert.allowed", "alert.ended"),
+    "end-alert-right": ("alert.ended",),
+    "change-artifact": ("artifact.saved",),
+    "remove-artifact": ("artifact.removed",),
+    "answer-artifact": ("artifact.value",),
+    "associate-artifact": ("artifact.associated",),
+    "press-device-card": ("artifact.value",),
+    "made-undo": ("files.undone",),
+    "made-back": ("files.back",),
+    # An agent outside
+    "take-away-agent": ("agent.away",),
+    "let-agent-in": ("agent.back",),
+    "task-give": ("task.given",),
+    "task-say": ("task.said",),
+    # Before the jobs: contracts, check-ins and drafts
+    "propose-check-in": ("contract.proposed", "schedule.proposed"),
+    "schedule-control": ("schedule.activated", "schedule.pause", "schedule.resume"),
+    "propose-scheduled-agent": _AGENT,
+    "amend-scheduled-agent": _AGENT,
+    "accept-agent-contract": _AGENT,
+    "propose-agent-schedule": _AGENT,
+    "pause-agent-schedule": ("agent.schedule-paused",),
+    "approve-agent-schedule": ("agent.schedule-approved", "agent.schedule-declined"),
+    "propose-skill-draft": ("skill.draft",),
+    "propose-skill-sharing": ("skill.sharing",),
+    "queue-agent-notification": ("notification.proposed",),
+    "resolve-scheduled-notification": ("scheduled-notification.recorded", "scheduled-notification.abandoned"),
+    "propose-connected-read": _CARD,
+    "propose-rolling-connected-read": _CARD,
+    "approve-connected-read": _CARD,
+    "revoke-connected-read": _CARD,
+    "propose-connected-read-set": _CARDS,
+    "approve-connected-read-set": _CARDS,
+    "revoke-connected-read-set": _CARDS,
+    "propose-model-policy": ("model.grant-proposed",),
+    "approve-model-grant": ("model.grant-approved",),
+    "start-release-workflow": _DRAFT,
+    "publish-draft-workflow": _DRAFT,
+    "approve-release-draft": _DRAFT,
+    "share-draft-link": ("draft.share-approved",),
+    "revoke-release-workflow": _DRAFT,
+}
+"""What needs an AI, a stranger or a day of set-up: it changes a Heinzel by these records, and each of them is told."""
+
+_READS: Final = "it only looks, and writes at most how far it has looked"
+_LIST: Final = "the list of workspaces is hz's own; its page asks for it again by itself"
+_PROGRAM: Final = "what runs stands in the program's own file, and its card asks for it again by itself"
+_KEY: Final = "a setting of hz, for all Heinzels, on its own page"
+_TERMINAL: Final = "the drafts of the terminal, from before there were Heinzels one can talk to"
+_DEVICE: Final = "a card on a device is asked for by the device"
+CHANGES_NO_HEINZEL: dict[str, str] = {
+    "space-restore": "it brings back a file, and tells `notes`, for it may be one: `heinzel_command_off_test.py`",
+    **dict.fromkeys(("search-agent-conversations", "search-conversation", "indexed-conversation-search"), _READS),
+    **dict.fromkeys(("prepare-suggested-source", "prepare-connected-read-set-review"), _READS),
+    **dict.fromkeys(("prepare-release-draft-share", "review-release-draft"), _READS),
+    **dict.fromkeys(("workspace-rename", "workspace-invite", "workspace-code-read", "workspace-join"), _LIST),
+    **dict.fromkeys(("workspace-accept", "workspace-cut", "workspace-hand-over"), _LIST),
+    **dict.fromkeys(("run-command", "command-stop"), _PROGRAM),
+    **dict.fromkeys(("set-web-search-key", "remove-web-search-key"), _KEY),
+    **dict.fromkeys(("new", "sent", "wake", "prune"), _TERMINAL),
+    **dict.fromkeys(("put-on-devices", "stop-device-readings"), _DEVICE),
+}
+"""Each of the others with the reason why no window has to hear of it."""
+
+
+@pytest.fixture
+def hands(make_kernel, tmp_path, monkeypatch) -> Hands:
+    kernel = make_kernel(builtins=True)
+    kernel.bind(McpPlaces, Places())
+    folder = tmp_path / "garden"
+    folder.mkdir()
+    monkeypatch.setattr(_thing_folder, "_home", tmp_path.resolve)
+    return Hands(kernel, folder)
+
+
+@pytest.mark.parametrize("name", PRESSES)
+def test_a_press_is_told_with_all_it_changes(hands, name):
+    parts, press = PRESSES[name]
+    press(hands)
+    assert hands.last == name, "the press itself comes last"
+    heard = {part for word in hands.heard for part in word.parts}
+    assert parts <= heard
+    assert heard <= set(PARTS)
+
+
+def test_every_press_there_is_stands_in_one_of_the_tables(make_kernel):
+    """A new operation that changes something fails here until somebody says what the windows hear of it."""
+    changing = {let.name for let in presses_of(make_kernel(builtins=True)) if not let.read_only}
+    tables = [set(PRESSES), set(BY_RECORD), set(CHANGES_NO_HEINZEL)]
+    assert set[str]().union(*tables) == changing
+    assert sum(map(len, tables)) == len(changing), "one stands in two tables"
+
+
+def _kinds(module: object, wrote: ast.expr) -> set[str]:
+    """What this names as the kind of a record; nothing for one that is only passed on."""
+    found = set[str]()
+    if isinstance(wrote, ast.JoinedStr):
+        return found
+    for node in ast.walk(wrote):
+        value = node.value if isinstance(node, ast.Constant) else None
+        if isinstance(node, ast.Name):
+            value = getattr(module, node.id, None)
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            value = getattr(getattr(module, node.value.id, None), node.attr, None)
+        if isinstance(value, str) and "." in value:
+            found.add(value)
+    return found
+
+
+def test_every_record_there_is_says_which_parts_it_is_about():
+    """One that is missing is told with all parts, so nothing stays old; written down, it costs fewer reads."""
+    written, folder = dict[str, set[str]](), Path(heinzel.__file__).parent / "modules" / "heinzel"
+    for path in folder.glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        counts = any(f'owner_store("{store}"' in source for store in QUIET_STORES)
+        if counts or ".append(" not in source:
+            continue
+        module = importlib.import_module(f"heinzel.modules.heinzel.{path.stem}")
+        for node in ast.walk(ast.parse(source)):
+            named = isinstance(node, ast.Call) and {each.arg for each in node.keywords} & {"data", "key", "turn"}
+            if named and isinstance(node.func, ast.Attribute) and node.func.attr == "append" and node.args:
+                for kind in _kinds(module, node.args[0]):
+                    written.setdefault(kind, set()).add(path.name)
+    assert len(written) > 60, "the records are written in another way now: look for them there"
+    assert {kind: files for kind, files in written.items() if kind not in KINDS} == {}
+    assert {part for parts in KINDS.values() for part in parts} <= set(PARTS)
+
+
+@pytest.mark.parametrize("name", BY_RECORD)
+def test_what_needs_an_ai_writes_records_that_are_told(name):
+    assert [kind for kind in BY_RECORD[name] if not KINDS.get(kind)] == []
+
+
+# What a Heinzel does itself, in a turn --------------------------------------------------------------------------------
+
+NOTE = {"title": "Plants", "text": "The fern is dry.", "why": "To remember."}
+TOOLS: dict[str, tuple[set[str], tuple[str, dict[str, object]]]] = {
+    "mood": ({"self"}, ("mood_set", {"mood": "proud"})),
+    "note": ({"notes"}, ("note_write", NOTE)),
+    "todo": ({"todo"}, ("todo", {"do": "add", "what": "Water the fern"})),
+    "topic": ({"topics"}, ("message_send", {"to": "#garden", "text": "It has rained."})),
+}
+"""One for each way a tool writes: its own journal, the notes, its page, a topic."""
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_what_a_heinzel_does_in_a_turn_is_told_like_a_press(pip, name):  # noqa: F811
+    parts, tool = TOOLS[name]
+    root = pip.user.directory.parent
+    before = news.number(root)
+    turn(pip, "day", tool)
+    words = [word for word in news.since(root, before) or () if word.session in {pip.session, ""}]
+    assert parts <= {part for word in words for part in word.parts}
+
+
+def test_the_open_questions_of_the_news_are_those_of_its_page(hands):
+    """A card closes with the news, so the news and `jobs` may never list different ones."""
+    asked = hands.asked()
+    listed = [ask.ask_id for ask in hands.of("jobs").asks]
+    [row] = [one for one in hands("news", since=0).heinzels if one.now.session_id == hands.pip]
+    assert row.asks == listed == [asked.ask_id]
+    hands.of("answer-ask", ask_id=asked.ask_id, digest=asked.digest, yes=False)
+    [row] = [one for one in hands("news", since=0).heinzels if one.now.session_id == hands.pip]
+    assert row.asks == [ask.ask_id for ask in hands.of("jobs").asks] == []
+
+
+def test_a_new_look_reads_no_page_anew_and_a_new_word_on_it_does(hands):
+    """hz keeps the look on the page, too, where no window shows it: told as a new page it cost three reads a press."""
+
+    def told_by(write: Callable[[], object]) -> set[str]:
+        before = news.number(hands.root)
+        write()
+        words = [word for word in news.since(hands.root, before) or () if word.session == hands.pip]
+        return {part for word in words for part in word.parts}
+
+    with hands.user.using(CallIdentity(hands.user.owner(), "web-session", "session", "hz-web", ALL)):
+        pages = Profiles(hands.kernel)
+        pages.refresh(hands.pip)
+        hands.once("profile", appearance=LOOK, expected_revision=hands.revision)
+        assert told_by(lambda: pages.refresh(hands.pip)) == set()
+        assert pages.of(hands.pip).facts["look"]["hat"] == "blue"
+        assert {"mind", "todo"} <= told_by(lambda: pages.lived(hands.pip, "I began today."))
+        assert {"self", "mind"} <= told_by(lambda: pages.own(hands.pip, tags=["garden"], by=NoteBy()))

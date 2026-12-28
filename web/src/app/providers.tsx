@@ -5,6 +5,7 @@ import { ApiError, failedWorkspaceRead } from "@/api/client";
 import { timedOut } from "@/api/deadline";
 import { forgetRefused } from "@/api/standing";
 import { followHeinzels } from "@/heinzel/changed";
+import { newer } from "@/heinzel/news";
 import { nativeWorkspaces } from "@/layout/titlebar";
 import { splash, unreachableError } from "@/splash/store";
 
@@ -26,6 +27,7 @@ export function queryClient(): QueryClient {
       queries: {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
+        structuralSharing: newer(), // an answer from before a change is not taken for one from after it
         // A refused token won't get better by retrying.
         // Nor will a server that did not answer within the deadline.
         retry: (count, error) => !(timedOut(error) || (error instanceof ApiError && error.status < 500)) && count < 1,

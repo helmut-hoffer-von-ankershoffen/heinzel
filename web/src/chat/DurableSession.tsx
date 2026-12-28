@@ -59,7 +59,7 @@ import { useLong, useStopTurn } from "@/chat/stopTurn";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
-import { heinzelChanged, heinzelIs } from "@/heinzel/changed";
+import { heinzelAnswered, heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import { useChangesFollow } from "@/heinzel/jobs/changes";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
@@ -670,9 +670,9 @@ function useDurableChat({
       return next;
     });
   }, [approvalActions, approvalChatId, approvalQuery.isError, approvalQuery.isPending, setParams]);
-  const refreshConversation = async () => {
-    // A talk can change its own Heinzel and any other: how they look is read first, and its other cards beside it.
-    const changed = heinzelChanged(client);
+  /** `answer`: what has just ended. The news say what a talk changed of any Heinzel; its other cards are read anew. */
+  const refreshConversation = async (answer?: SchemaSessionMessage) => {
+    const changed = answer ? heinzelAnswered(client, sessionId, answer.seq) : heinzelChanged(client);
     const cards = [
       "tool-activity",
       "input-snapshot-history",
@@ -992,7 +992,7 @@ function useDurableChat({
     );
     dropPending(asked.id);
     if (stopped) meanwhile.hold(); // until the record is read, which says so too
-    void refreshConversation();
+    void refreshConversation(answer);
   }
   /**
    * Ends a turn that got no answer, then does what `done` says: a request it returns is sent. Nothing goes out while

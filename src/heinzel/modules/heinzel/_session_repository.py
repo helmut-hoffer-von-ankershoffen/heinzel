@@ -1,16 +1,22 @@
 """Private per-principal session namespaces and the durable creation reservation catalog."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._news_parts",
+]
+
 import os
 import secrets
 import stat
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 
 from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, SessionHead, SessionProjector, SessionRead, SessionStore, SessionWriter
 from heinzel.kernel import Authentication
+from heinzel.modules.heinzel._news_parts import QUIET_STORES, tell_record
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
 
 _SESSION = TypeAdapter(SessionId)
@@ -58,12 +64,19 @@ class PersonalSessionRepository:
 
     def _store(self, namespace: str) -> SessionStore:
         root = self.current.directory.parent / "heinzel-sessions" / self.principal_id / namespace
-        return SessionStore(root, clock=self.clock)
+        return self._told(SessionStore(root, clock=self.clock), namespace)
+
+    def _told(self, store: SessionStore, namespace: str) -> SessionStore:
+        """Have every record of this store told to the windows (`_heinzel_news`); what only counts is not."""
+        if namespace not in QUIET_STORES:
+            store.told = partial(tell_record, self.current.directory.parent)
+        return store
 
     def owner_store(self, namespace: str, project: SessionProjector, version: str) -> SessionStore:
         """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
         root = self._store(namespace).root
-        return SessionStore(root, clock=self.clock, project=project, projection_version=version)
+        store = SessionStore(root, clock=self.clock, project=project, projection_version=version)
+        return self._told(store, namespace)
 
     def _catalog(self) -> SessionRead:
         try:

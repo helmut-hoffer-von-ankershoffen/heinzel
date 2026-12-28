@@ -49,6 +49,11 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
   let now: Self = { name: "Helmi", appearance: RED, role: "", state: "awake", ...begins };
   let before = now;
   let seq = 4;
+  let activity: Schemas["SessionSummary"]["activity"] = "idle";
+  /** As in hz: each change has a number, and they only grow. */
+  let number = 1000;
+  let told = number;
+  let parts: string[] = [];
   let revision = 1;
   let undone = false;
   let open: HeinzelAsk[] = [];
@@ -64,6 +69,12 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
     now = { ...now, ...what };
     seq += 1;
     revision += 1;
+    tell("self", "changes");
+  };
+  /** Something about it changed, and hz will tell it: which parts, as `_news_parts.py` has them. */
+  const tell = (...about: string[]) => {
+    number += 1;
+    parts = [...new Set([...parts, ...about])];
   };
   const session = () => ({
     ...snapshot,
@@ -93,7 +104,7 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
     runs_last_hour: 0,
     queued_runs: 0,
     last_run_failed: false,
-    activity: "idle",
+    activity,
     mood: null,
   });
   const jobs = (more: object = {}) => ({
@@ -130,6 +141,26 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
     offered: [],
     more: false,
   });
+  const news = (since: number, about = parts) => ({
+    number,
+    all: false,
+    shared: [],
+    heinzels:
+      since >= number
+        ? []
+        : [
+            {
+              number,
+              parts: about,
+              now: row(),
+              profile_revision: revision,
+              intelligence: { level: "auto", provider: null, model: null },
+              role: now.role,
+              tags: [],
+              asks: open.map((one) => one.ask_id),
+            },
+          ],
+  });
   const answers: Record<string, unknown> = {
     ...shell,
     ...dataRights(sessionId),
@@ -159,6 +190,7 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
       messages.push(message);
       return { session_id: sessionId, request_id, message };
     },
+    "/api/heinzel/news": (request: Request) => news(Number(new URL(request.url).searchParams.get("since"))),
     "/api/heinzel/session": session,
     "/api/heinzel/sessions": () => ({ sessions: [row()] }),
     "/api/heinzel/jobs": () => jobs(),
@@ -209,6 +241,22 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
     change,
     session,
     row,
+    /** What it does now: one more entry in its record, and nothing about it changed. */
+    does: (now_: typeof activity) => {
+      activity = now_;
+      seq += 1;
+      tell("self", "chat");
+    },
+    tell,
+    news,
+    /** For `mockApi`: an hz that numbers its answers. */
+    number: () => number,
+    /** What the stream says now to every window: all that changed since it last said something. */
+    stream: () => {
+      const [since, about] = [told, parts];
+      [told, parts] = [number, []];
+      window.dispatchEvent(new CustomEvent("hz:heinzels", { detail: { news: news(since, about), since } }));
+    },
     /** What the next answer of its chat does to it, as "wear a green hat" does. */
     willChange: (what: Partial<Self>) => {
       next = what;

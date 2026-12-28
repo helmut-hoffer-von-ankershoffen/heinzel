@@ -6,6 +6,7 @@ decision-makers: owner (behaviour), builder (shape)
 amends: 0194, 0198
 amends-0194: a new Heinzel that needs nothing of the person's data is there at once when the person asked for it in this chat, with Undo; with any other it is still a card
 amends-0198: a name, a look, and every change of another Heinzel count at once under the same condition, instead of waiting on a card
+amended-by: 0255
 related: 0193, 0202
 ---
 

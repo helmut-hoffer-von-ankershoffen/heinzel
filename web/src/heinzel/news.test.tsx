@@ -1,0 +1,320 @@
+// The one door for what changed about the Heinzels: which answer is read anew for what, how a press stands on top until
+// hz has answered, and that no answer from before a change ever counts as one from after it.
+import { type QueryClient, QueryClientProvider, QueryObserver, useQuery } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import { queryClient } from "@/app/providers";
+import { sessionOptions } from "@/chat/sessionQuery";
+import { BLUE, changingHeinzel, RED } from "@/test/changingHeinzel";
+import { sessionId } from "@/test/heinzelPage";
+import { mockApi } from "@/test/render";
+import { followAnswers, type HeinzelNews, newsNumber, pressed, standsOpen, takeNews, useNow } from "./news";
+import { EVERY_KIND, kindsAbout } from "./newsParts";
+
+type Hz = ReturnType<typeof changingHeinzel>;
+const OTHER = "hz-0123456789abcdef0123456789abcdef";
+const news = (hz: Hz, since: number, parts?: string[]) => hz.news(since, parts) as unknown as HeinzelNews;
+const soon = (ms = 30) => new Promise((done) => setTimeout(done, ms));
+
+const stops: (() => void)[] = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+  vi.unstubAllGlobals();
+});
+/** An answer on the screen, that counts how often hz is asked for it. */
+function watched(client: QueryClient, queryKey: readonly unknown[], answer: () => unknown = () => ({})) {
+  const counted = { reads: 0 };
+  const observer = new QueryObserver(client, {
+    queryKey,
+    queryFn: () => {
+      counted.reads += 1;
+      return answer();
+    },
+  });
+  stops.push(observer.subscribe(() => {}));
+  return counted;
+}
+
+describe("what is read anew for what was told", () => {
+  /** Written down a second time, so that no line of the table can go without somebody seeing it. */
+  const READS: Record<string, string[]> = {
+    self: [],
+    calendar: [],
+    chat: ["session", "profile-proposal", "web-searches"],
+    jobs: ["jobs", "job-runs", "coming"],
+    asks: ["jobs"],
+    changes: ["changes", "profile-proposal"],
+    own: ["own-schedule", "coming"],
+    talk: ["chat-model", "inside", "room"],
+    level: ["level", "chat-model"],
+    folders: ["given-folders", "things"],
+    data: ["data-rights"],
+    places: ["tool-places", "chat-tools"],
+    alerts: ["alert-rights", "alerts"],
+    topics: ["topics", "crew-net"],
+    notes: ["notes", "note-files"],
+    skills: ["skills"],
+    todo: ["todo"],
+    mind: ["mind", "life", "nights"],
+    made: ["artifacts", "done"],
+    crew: ["topics", "crew-net", "crew-talk", "messages", "outside-agents"],
+    looks: ["changes", "topics"],
+    names: ["changes", "coming", "alerts", "topics", "notes", "artifacts", "crew-net", "crew-talk", "messages"],
+  };
+
+  it.each(Object.entries(READS))("reads for %s", (part, kinds) => {
+    expect([...kindsAbout(part)].sort()).toEqual([...kinds].sort());
+  });
+
+  it("names every kind of answer for at least one part, and reads all for a part it doesn't know", () => {
+    const all = new Set(Object.values(READS).flat());
+    expect([...EVERY_KIND].sort()).toEqual([...all, "sessions"].sort());
+    expect(kindsAbout("something-new")).toBe(EVERY_KIND);
+  });
+
+  it("reads each of them once for the Heinzel that changed, and none for another one", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    const mine = watched(client, keys.heinzel.jobs(sessionId));
+    const others = watched(client, keys.heinzel.jobs(OTHER));
+    const beside = watched(client, keys.heinzel.changes(sessionId));
+    const week = watched(client, keys.heinzel.coming(7));
+    await waitFor(() => expect([mine, others, beside, week].map(({ reads }) => reads)).toEqual([1, 1, 1, 1]));
+    await soon();
+    hz.tell("jobs");
+    takeNews(client, news(hz, 1000, ["jobs"]), 1000);
+    takeNews(client, news(hz, 1000, ["jobs"]), 1000); // another window passed it on, too
+    await soon();
+    expect([mine, others, beside, week].map(({ reads }) => reads)).toEqual([2, 1, 1, 2]);
+  });
+
+  it("reads what belongs to no one Heinzel when it is told so", async () => {
+    const client = queryClient();
+    const notes = watched(client, keys.heinzel.notes.all);
+    await waitFor(() => expect(notes.reads).toBe(1));
+    await soon();
+    takeNews(client, { number: 1001, all: false, heinzels: [], shared: ["notes"] }, 1000);
+    await waitFor(() => expect(notes.reads).toBe(2));
+  });
+
+  it("asks for few things at once, so that a press finds a free line", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    let [out, most] = [0, 0];
+    const slow = async () => {
+      out += 1;
+      most = Math.max(most, out);
+      await soon(5);
+      out -= 1;
+      return {};
+    };
+    const kinds = [
+      keys.heinzel.jobs(sessionId),
+      keys.heinzel.changes(sessionId),
+      keys.heinzel.ownSchedule(sessionId),
+      keys.heinzel.givenFolders(sessionId),
+      keys.heinzel.todo(sessionId),
+      keys.heinzel.mind(sessionId),
+    ].map((key) => watched(client, key, slow));
+    await waitFor(() => expect(out).toBe(0));
+    await soon();
+    most = 0;
+    hz.tell("jobs");
+    takeNews(client, news(hz, 1000, ["jobs", "changes", "own", "folders", "todo", "mind"]), 1000);
+    await waitFor(() => expect(kinds.every(({ reads }) => reads === 2)).toBe(true));
+    expect(most).toBe(3);
+  });
+
+  it("reads all once more when hz can't say what was missed", async () => {
+    const client = queryClient();
+    const all = [keys.heinzel.sessions, keys.heinzel.jobs(OTHER), keys.heinzel.skills.all].map((key) =>
+      watched(client, key),
+    );
+    await waitFor(() => expect(all.every(({ reads }) => reads === 1)).toBe(true));
+    await soon();
+    takeNews(client, { number: 5, all: true, heinzels: [], shared: [] }, 1000); // hz lost its numbers
+    await waitFor(() => expect(all.every(({ reads }) => reads === 2)).toBe(true));
+    expect(newsNumber()).toBe(5);
+  });
+});
+
+describe("an answer from before a change", () => {
+  /** hz, whose answer about the jobs can be held back. */
+  function held() {
+    const hz = changingHeinzel();
+    const waiting: (() => void)[] = [];
+    let hold = true;
+    let reads = 0;
+    mockApi(
+      {
+        ...hz.answers,
+        "/api/heinzel/jobs": async () => {
+          reads += 1;
+          const role = hz.session().name;
+          if (hold) await new Promise<void>((done) => waiting.push(done));
+          return { session_id: sessionId, role };
+        },
+      },
+      hz.number,
+    );
+    const client = queryClient();
+    stops.push(followAnswers(client, () => {}));
+    const read = () =>
+      unwrap(api.GET("/heinzel/jobs", { params: { query: { session_id: sessionId } } })) as Promise<{ role: string }>;
+    const observer = new QueryObserver(client, { queryKey: keys.heinzel.jobs(sessionId), queryFn: read });
+    stops.push(observer.subscribe(() => {}));
+    return {
+      hz,
+      client,
+      says: () => observer.getCurrentResult().data?.role,
+      reads: () => reads,
+      letGo: () => {
+        hold = false;
+        for (const go of waiting.splice(0)) go();
+      },
+    };
+  }
+
+  it("is asked for again when it was the very first one, for nothing is there that could stay", async () => {
+    const { hz, client, says, reads, letGo } = held();
+    await waitFor(() => expect(reads()).toBe(1));
+    hz.change({ name: "Fritz" });
+    takeNews(client, news(hz, 1000, ["jobs"]), 1000);
+    letGo();
+    await waitFor(() => expect(says()).toBe("Fritz"));
+    await soon();
+    expect(reads()).toBe(2);
+  });
+
+  it("never goes over what a press has answered since", async () => {
+    const { hz, client, says, letGo } = held();
+    letGo();
+    await waitFor(() => expect(says()).toBe("Helmi"));
+    const old = (await unwrap(api.GET("/heinzel/jobs", { params: { query: { session_id: sessionId } } }))) as never;
+    hz.change({ name: "Fritz" });
+    const answer = (await unwrap(api.GET("/heinzel/jobs", { params: { query: { session_id: sessionId } } }))) as never;
+    client.setQueryData(keys.heinzel.jobs(sessionId), answer);
+    client.setQueryData(keys.heinzel.jobs(sessionId), old); // it was out all the while
+    expect(says()).toBe("Fritz");
+  });
+});
+
+/** A card from before the change, which has only what was written on it then. */
+function Card() {
+  const { name, look, state } = useNow(sessionId, { name: "Helmi", look: RED });
+  return <p data-testid="card">{`${name} ${look?.hat} ${state ?? "-"}`}</p>;
+}
+function Page() {
+  const { data } = useQuery(sessionOptions(sessionId));
+  return <p data-testid="page">{`${data?.name} ${data?.appearance?.hat}`}</p>;
+}
+const says = (where: string) => screen.getByTestId(where).textContent;
+/** On both, and there it stays. */
+async function shows(both: [string, string]) {
+  await waitFor(() => expect([says("card"), says("page")]).toEqual(both), { timeout: 500 });
+  await act(() => soon());
+  expect([says("card"), says("page")]).toEqual(both);
+}
+async function open(hz: Hz) {
+  mockApi(hz.answers, hz.number);
+  const client = queryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <Card />
+      <Page />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(says("page")).toBe("Helmi red"));
+  return client;
+}
+
+describe("how a Heinzel stands now", () => {
+  it("is drawn from the news on a card that has only its own words, and on its page, without a read", async () => {
+    const hz = changingHeinzel();
+    const client = await open(hz);
+    hz.change({ name: "Fritz", appearance: BLUE });
+    act(() => takeNews(client, news(hz, 1000), 1000));
+    await shows(["Fritz blue awake", "Fritz blue"]);
+  });
+
+  it("shows a press at once, and what stood there before when hz refuses", async () => {
+    const hz = changingHeinzel();
+    const client = await open(hz);
+    let over = () => {};
+    act(() => {
+      over = pressed(client, sessionId, { appearance: BLUE });
+    });
+    await shows(["Helmi blue awake", "Helmi blue"]);
+    act(() => over());
+    await shows(["Helmi red awake", "Helmi red"]);
+  });
+
+  it("keeps the last of several quick presses on top while the news of the first ones come", async () => {
+    const hz = changingHeinzel();
+    const client = await open(hz);
+    const overs: (() => void)[] = [];
+    for (const hat of ["green", "blue"] as const)
+      act(() => void overs.push(pressed(client, sessionId, { appearance: { ...RED, hat } })));
+    hz.change({ appearance: { ...RED, hat: "green" } });
+    act(() => {
+      takeNews(client, news(hz, 1000), 1000);
+      overs[0]?.();
+    });
+    await shows(["Helmi blue awake", "Helmi blue"]);
+    hz.change({ appearance: BLUE });
+    act(() => {
+      takeNews(client, news(hz, 1001), 1001);
+      overs[1]?.();
+    });
+    await shows(["Helmi blue awake", "Helmi blue"]);
+  });
+
+  it("does not go back for news that are older than what is known", async () => {
+    const hz = changingHeinzel();
+    const client = await open(hz);
+    const old = news(hz, 0);
+    hz.change({ name: "Fritz", appearance: BLUE });
+    act(() => takeNews(client, news(hz, 1000), 1000));
+    act(() => takeNews(client, old, 1000));
+    await shows(["Fritz blue awake", "Fritz blue"]);
+  });
+});
+
+describe("a card that asks", () => {
+  const ASK = "ask-1";
+  const told = (number: number, asks: string[] | null) =>
+    ({
+      number,
+      all: false,
+      shared: [],
+      heinzels: [
+        {
+          number,
+          parts: ["asks"],
+          asks,
+          now: { session_id: sessionId, name: "Helmi", state: "awake", last_seq: number },
+          profile_revision: 1,
+          intelligence: {},
+        },
+      ],
+    }) as unknown as HeinzelNews;
+
+  it("closes as soon as news that can know it have it no more", () => {
+    const client = queryClient();
+    expect(standsOpen(sessionId, ASK)).toBe(true);
+    takeNews(client, told(1001, [ASK]), 1000);
+    expect(standsOpen(sessionId, ASK)).toBe(true);
+    takeNews(client, told(1002, []), 1001);
+    expect(standsOpen(sessionId, ASK)).toBe(false);
+  });
+
+  it("stays open for news from before it was there, and for one who may not read the questions", () => {
+    const client = queryClient();
+    takeNews(client, told(1001, []), 1000);
+    expect(standsOpen(sessionId, ASK)).toBe(true); // the card came with an answer after them
+    takeNews(client, told(1002, null), 1001);
+    expect(standsOpen(sessionId, ASK)).toBe(true);
+  });
+});

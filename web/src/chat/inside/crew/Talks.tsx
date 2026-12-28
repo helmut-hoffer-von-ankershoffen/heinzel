@@ -69,7 +69,7 @@ function noteOf({ messages, last }: Line): string {
   return [countOf(messages), at && t("insideCrew.last", { when: at })].filter(Boolean).join(" · ");
 }
 
-function dotsOf(net: CrewNet, lines: Line[], middle: string | null): NetDot[] {
+function dotsOf(net: CrewNet, lines: Line[], middle: string | null, known: Known): NetDot[] {
   const said = new Map<string, number>();
   for (const line of lines) for (const end of endsOf(line)) said.set(end, (said.get(end) ?? 0) + line.messages);
   const heinzels = net.heinzels
@@ -93,7 +93,11 @@ function dotsOf(net: CrewNet, lines: Line[], middle: string | null): NetDot[] {
               one.gone && "opacity-50 grayscale",
             )}
           >
-            <HeinzelAvatar view="head" {...appearanceLook(one.look)} className={id === middle ? "size-11" : "size-8"} />
+            <HeinzelAvatar
+              view="head"
+              {...appearanceLook(one.workspace ? one.look : (known.get(one.heinzel)?.appearance ?? one.look))}
+              className={id === middle ? "size-11" : "size-8"}
+            />
           </span>
         ),
       };
@@ -229,7 +233,7 @@ export function Talks({ heinzel, size, newest = "", toAll = null }: Readonly<Pro
             <>
               <Net
                 label={t(heinzel ? "insideCrew.talks" : "insideCrew.talksAll")}
-                dots={dotsOf(net, lines, middle)}
+                dots={dotsOf(net, lines, middle, known)}
                 lines={lines.map((line) => {
                   const [source, target] = endsOf(line);
                   return {
