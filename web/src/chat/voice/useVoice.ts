@@ -6,7 +6,7 @@ import { registerReloadHold } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
 import { insertAt } from "./insert";
 import { canRecord, forHz, type Recording, record } from "./record";
-import { getLanguage, type Hearing, hear, hearing, type Language, stopGetting } from "./server";
+import { getLanguage, type Hearing, hear, hearing, type Language, stopGetting, whenForgotten } from "./server";
 
 export type VoiceState =
   | { at: "ready" }
@@ -16,9 +16,14 @@ export type VoiceState =
   | { at: "working" }
   /** The person's language is not on the Mac. `words`: what came out in the other one. */
   | { at: "missing"; language: Language; words?: string }
+  /** The Mac has none of them. The person's own comes first. */
+  | { at: "none"; offers: Language[] }
+  /** The words are in the field, though they were perhaps said in a language the person went on without. */
+  | { at: "hint"; language: Language }
   | { at: "getting"; language: Language; part: number }
   | { at: "got"; language: Language }
-  | { at: "failed"; why: string };
+  /** `get`: the language that could not be had. `words`: what came out in the other one. */
+  | { at: "failed"; why: string; get?: Language; words?: string | undefined };
 
 export type Voice = {
   /** Whether there is a microphone to show at all. */
@@ -33,12 +38,12 @@ export type Voice = {
   finish: () => void;
   /** Throw the recording away, or close what went wrong. */
   discard: () => void;
-  /** The same recording once more if there is one, else a new one. */
+  /** The same once more: the language, the recording if there is one, else a new one. */
   again: () => void;
   /** The language to speak while the missing one is not there. */
   other: Language | undefined;
-  /** Get the missing language from Apple. */
-  get: () => void;
+  /** Get a missing language from Apple. */
+  get: (language: Language) => void;
   stopGet: () => void;
   /** Not now: speak the other language, or take the words as they are. */
   goOn: () => void;
@@ -91,21 +96,11 @@ export function useVoice({
   const recording = useRef<Recording | null>(null);
   /** What hz has not turned into words yet: a failed call must not cost two minutes of speech. */
   const kept = useRef<string | null>(null);
+  /** The words that came of it in the other language, while the person's own is on its way. */
+  const uncertain = useRef<string | undefined>(undefined);
   const write = useRef(onValue);
   write.current = onValue;
   const active = state.at === "asking" || state.at === "listening" || state.at === "working";
-
-  useEffect(() => {
-    if (!canRecord()) return;
-    let here = true;
-    hearing().then(
-      (answer) => here && setMac(answer),
-      () => {}, // no answer, no microphone
-    );
-    return () => {
-      here = false;
-    };
-  }, []);
 
   const discard = useCallback(() => {
     running.current?.abort();
@@ -113,12 +108,41 @@ export function useVoice({
     recording.current?.discard();
     recording.current = null;
     kept.current = null;
+    uncertain.current = undefined;
     setState({ at: "ready" });
   }, []);
   // A recording belongs to the chat it was made in, and ends with it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: another chat is another recording
   useEffect(() => discard, [sessionId, discard]);
   useEffect(() => (active ? registerReloadHold(() => true) : undefined), [active]);
+  useEffect(() => registerReloadHold(() => kept.current !== null), []);
+
+  useEffect(() => {
+    if (!canRecord()) return;
+    let latest = 0;
+    const ask = (afresh: boolean) => {
+      latest += 1;
+      const mine = latest;
+      hearing(afresh).then(
+        (answer) => {
+          if (mine !== latest) return;
+          setMac(answer);
+          if (!answer.ready) discard(); // switched off: nothing listens on, and nothing waits unseen
+        },
+        () => {}, // no answer, no microphone
+      );
+    };
+    // The switch may have been pressed in another window or on another device.
+    const back = () => ask(true);
+    ask(false);
+    window.addEventListener("focus", back);
+    const off = whenForgotten(() => ask(false));
+    return () => {
+      latest = -1;
+      off();
+      window.removeEventListener("focus", back);
+    };
+  }, [discard]);
 
   const land = useCallback(
     (words: string) => {
@@ -146,10 +170,13 @@ export function useVoice({
         const { text: words, perhaps } = ready.length < SHORT ? { text: "" } : await hear(ready, run.signal);
         if (run.signal.aborted) return;
         // The recording stays: once the language is here, it becomes words after all.
-        if (words && perhaps && !later(perhaps)) return setState({ at: "missing", language: perhaps, words });
+        if (words && perhaps && !later(perhaps)) {
+          uncertain.current = words;
+          return setState({ at: "missing", language: perhaps, words });
+        }
         kept.current = null;
         if (words) {
-          setState({ at: "ready" });
+          setState(perhaps ? { at: "hint", language: perhaps } : { at: "ready" });
           setLanded(true);
           land(words);
         } else setState({ at: "failed", why: t("voice.no.words") });
@@ -191,37 +218,56 @@ export function useVoice({
     if (!mac) return;
     if (mac.getting && !mac.getting.over)
       return setState({ at: "getting", language: mac.getting.language, part: mac.getting.part });
-    const language = mac.languages.length ? wanted(mac.missing) : mac.missing[0];
-    if (language && !(mac.languages.length && later(language))) setState({ at: "missing", language });
+    const language = wanted(mac.missing);
+    if (!mac.languages.length)
+      setState({
+        at: "none",
+        offers: [...mac.missing].sort((a, b) => Number(b === language) - Number(a === language)),
+      });
+    else if (language && !later(language)) setState({ at: "missing", language });
     else listen();
   }, [mac, listen]);
 
-  const again = useCallback(() => {
+  const getting = state.at === "getting" ? state.language : null;
+  const noGet = useCallback((language: Language) => {
+    const why = t("voice.no.get", { language: t(`voice.${language}`) });
+    setState({ at: "failed", why, get: language, words: uncertain.current });
+  }, []);
+  const get = useCallback(
+    (language: Language) => {
+      setState({ at: "getting", language, part: 0 });
+      getLanguage(language).then(setMac, () => noGet(language));
+    },
+    [noGet],
+  );
+  /** Without the language after all: what was said is offered as it came out, or there is nothing left to do. */
+  const without = useCallback(
+    (language: Language) => {
+      if (uncertain.current === undefined) discard();
+      else setState({ at: "missing", language, words: uncertain.current });
+    },
+    [discard],
+  );
+  const stopGet = useCallback(() => {
+    if (!getting) return;
+    without(getting);
+    // What hz said before is of a download that is over now.
+    setMac((now) => now && { ...now, getting: null });
+    void stopGetting().then(setMac, () => {});
+  }, [getting, without]);
+
+  const hearKept = useCallback(() => {
     const sound = kept.current;
     if (sound === null) return listen();
     const run = new AbortController();
     running.current = run;
     void toWords(run, async () => sound);
   }, [listen, toWords]);
-
-  const getting = state.at === "getting" ? state.language : null;
-  const noGet = useCallback(
-    (language: Language) => setState({ at: "failed", why: t("voice.no.get", { language: t(`voice.${language}`) }) }),
-    [],
-  );
-  const get = useCallback(() => {
-    if (state.at !== "missing") return;
-    const { language } = state;
-    setState({ at: "getting", language, part: 0 });
-    getLanguage(language).then(setMac, () => noGet(language));
-  }, [state, noGet]);
-  const stopGet = useCallback(() => {
-    discard();
-    void stopGetting().then(setMac, () => {});
-  }, [discard]);
+  const failed = state.at === "failed" ? state.get : undefined;
+  const again = useCallback(() => (failed ? get(failed) : hearKept()), [failed, get, hearKept]);
   const goOn = useCallback(() => {
-    if (state.at !== "missing") return;
-    later(state.language, true);
+    if (state.at !== "missing" && state.at !== "failed") return;
+    if (state.at === "missing") later(state.language, true);
     if (state.words === undefined) return listen();
     discard();
     setLanded(true);
@@ -239,9 +285,9 @@ export function useVoice({
           if (!now || now.language !== getting) return;
           if (!now.over) return setState({ at: "getting", language: getting, part: now.part });
           here = false;
-          if (now.problem === "stopped") discard();
+          if (now.problem === "stopped") without(getting);
           else if (now.problem) noGet(getting);
-          else if (kept.current !== null) again();
+          else if (kept.current !== null) hearKept();
           else setState({ at: "got", language: getting });
         },
         () => {}, // hz is away for a moment: ask again
@@ -251,7 +297,7 @@ export function useVoice({
       here = false;
       clearInterval(timer);
     };
-  }, [getting, again, discard, noGet]);
+  }, [getting, hearKept, without, noGet]);
 
   // Two minutes at most: what was said until then becomes words.
   const since = state.at === "listening" ? state.since : null;

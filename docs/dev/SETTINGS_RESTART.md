@@ -28,6 +28,7 @@ set of modules truly needs a restart.
 | `hz.auto_update_min_age_hours` | no | Read again when an update is announced. |
 | `hz.auto_update_plugin_min_age_hours` | no | Read again when an update is announced. |
 | `hz.update_channel` | no | The update status and release list read it again; the command line reads it as each command starts. |
+| `hz.heinzel_voice` | no | Read again from the person's own files each time the page asks about speech or sends a recording; open chats ask again when it is saved. |
 | `hz.features` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.disabled_modules` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.ui_port` | yes | The server's socket is opened once. |

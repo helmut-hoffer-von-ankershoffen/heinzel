@@ -51629,7 +51629,7 @@
     },
     "/heinzel/hearing-get": {
       "post": {
-        "description": "Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is.",
+        "description": "Have macOS get a language for speech from Apple; `hearing` says how far it is.",
         "operationId": "heinzel_hearing_get",
         "requestBody": {
           "content": {
@@ -51663,7 +51663,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is.",
+        "summary": "Have macOS get a language for speech from Apple; `hearing` says how far it is.",
         "tags": [
           "heinzel"
         ]

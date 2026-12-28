@@ -1859,8 +1859,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is.
-         * @description Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is.
+         * Have macOS get a language for speech from Apple; `hearing` says how far it is.
+         * @description Have macOS get a language for speech from Apple; `hearing` says how far it is.
          */
         post: operations["heinzel_hearing_get"];
         delete?: never;

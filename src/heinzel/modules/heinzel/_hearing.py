@@ -158,7 +158,7 @@ def here() -> Here:
     try:
         said = _run("languages")
     except HeinzelError:
-        said = _Said()
+        return known[1] if known else Here()  # a slow start is not believed: the next one who asks looks again
     there: dict[Language, str] = {}
     missing: dict[Language, str] = {}
     for language, kinds in SPOKEN.items():
@@ -194,9 +194,10 @@ def fetch(language: Language) -> Fetch:
 
 
 def stop_fetch() -> None:
-    """Call it off."""
+    """Call it off: it is over at once, though the program takes a moment to end."""
     if (now := _mac.fetch) is not None and not now.over:
         now.stop.set()
+        now.problem, now.over = "stopped", True
 
 
 def _fetch(now: Fetch, kind: str) -> None:
@@ -223,7 +224,8 @@ def _fetch(now: Fetch, kind: str) -> None:
         logger.warning("heinzel-hearing could not start")
     if done is None or done.returncode != 0 or last.problem or last.part != 1:
         now.problem = "stopped" if now.stop.is_set() else "failed"
-    _mac.known = None
+    if _mac.known is not None:
+        _mac.known = (-KNOWN_SECONDS, _mac.known[1])  # look again; should that fail, what was known still holds
     now.over = True
 
 

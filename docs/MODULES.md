@@ -309,7 +309,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List the files, photos and folders of this chat, the newest first. | — | — | — | `GET /api/heinzel/files` |  |  |
 | Show one page of a file of this chat, as a picture hz drew anew, or as text. | — | — | — | `GET /api/heinzel/file-view` |  |  |
 | Say whether you can speak instead of typing here, and for how long at once. | — | — | — | `GET /api/heinzel/hearing` |  |  |
-| Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is. | — | — | — | `POST /api/heinzel/hearing-get` | yes |  |
+| Have macOS get a language for speech from Apple; `hearing` says how far it is. | — | — | — | `POST /api/heinzel/hearing-get` | yes |  |
 | Stop getting a language from Apple. | — | — | — | `POST /api/heinzel/hearing-stop` | yes |  |
 | Turn what you said into words on this Mac; hz keeps neither the recording nor the words. | — | — | — | `POST /api/heinzel/hear` | yes |  |
 | List the folders in one folder of this computer; it names no file. | — | — | — | `GET /api/heinzel/folders` |  |  |

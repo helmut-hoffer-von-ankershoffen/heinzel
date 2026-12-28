@@ -1,7 +1,7 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-26
-implementation: partial
+implementation: built
 decision-makers: owner (behaviour), architect (shape)
 related: 0162, 0180, 0193, 0214
 ---

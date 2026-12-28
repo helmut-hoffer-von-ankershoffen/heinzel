@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
+import { reloadHeld } from "@/features/runtime/updates/work";
 import { expectAccessible } from "@/test/render";
 import { ChatField } from "../add/ChatField";
 import { JUST_MOVED_MS, NARROW } from "../add/stepAside";
@@ -232,6 +233,102 @@ it("uses the words anyway", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Use the words anyway" }));
   expect(field()).toHaveValue("Helmi, tea?");
   expect(get).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["en-GB", ["Get English", "Get German"]],
+  ["de-DE", ["Get German", "Get English"]],
+  ["fr-FR", ["Get German", "Get English"]],
+])("on a Mac with neither language offers both, the reader's own first (%s)", async (reader, offers) => {
+  reads.mockReturnValue([reader]);
+  hearing.mockResolvedValue({ ...both, languages: [], missing: ["de", "en"] });
+  get.mockResolvedValue({ ...both, languages: [], getting: { language: "en", part: 0, over: false, problem: "" } });
+  const { container } = show();
+  for (const _press of ["first", "after Close"]) {
+    await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("neither German nor English");
+    expect(screen.getAllByRole("button", { name: /^Get / }).map((each) => each.textContent)).toEqual(offers);
+    await expectAccessible(container);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  }
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get English" }));
+  expect(get).toHaveBeenCalledWith("en");
+  expect(screen.getByRole("progressbar", { name: "Getting English from Apple" })).toBeVisible();
+  expect(record).not.toHaveBeenCalled();
+});
+
+it("after 'Use the words anyway' the next uncertain words go in at once, and German can still be had", async () => {
+  hearing.mockResolvedValueOnce(english).mockResolvedValue(getting(1, true));
+  hear.mockResolvedValue({ text: "Yeah, bitter.", perhaps: "de" });
+  get.mockResolvedValue(getting(0));
+  const { container } = show();
+  await userEvent.click(await speak());
+  await userEvent.click(await screen.findByRole("button", { name: "Use the words anyway" }));
+  expect(field()).toHaveValue("Yeah, bitter.");
+  await userEvent.click(await speak());
+  await waitFor(() => expect(field()).toHaveValue("Yeah, bitter. Yeah, bitter."));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("That may have been German.")).toBeVisible();
+  expect(reloadHeld()).toBe(false); // nothing is left to lose
+  await expectAccessible(container);
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  expect(get).toHaveBeenCalledWith("de");
+  expect(await screen.findByText(/German is here/, {}, { timeout: 3000 })).toBeVisible();
+  expect(field()).toHaveValue("Yeah, bitter. Yeah, bitter.");
+  expect(hear).toHaveBeenCalledTimes(2);
+});
+
+it("holds the reload after an update as long as a recording is kept", async () => {
+  hear.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const { unmount } = show();
+  await userEvent.click(await speak());
+  await screen.findByRole("alert");
+  expect(reloadHeld()).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(reloadHeld()).toBe(false);
+  hearing.mockResolvedValue(english);
+  hear.mockResolvedValueOnce({ text: "Yeah, bitter.", perhaps: "de" });
+  await userEvent.click(await speak());
+  await screen.findByRole("button", { name: "Get German" });
+  expect(reloadHeld()).toBe(true);
+  unmount();
+  expect(reloadHeld()).toBe(false);
+});
+
+it("tries the same language again after it could not be had, and loses no words over it", async () => {
+  hearing.mockResolvedValue(english);
+  hear.mockResolvedValueOnce({ text: "Helmi, tea?", perhaps: "de" });
+  get.mockRejectedValue(new TypeError("Failed to fetch"));
+  show();
+  await userEvent.click(await speak());
+  await userEvent.click(await screen.findByRole("button", { name: "Get German" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("German could not be fetched");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("German could not be fetched");
+  expect(get.mock.calls).toEqual([["de"], ["de"]]);
+  expect(record).toHaveBeenCalledOnce();
+  expect(hear).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole("button", { name: "Use the words anyway" }));
+  expect(field()).toHaveValue("Helmi, tea?");
+  expect(reloadHeld()).toBe(false);
+});
+
+it("after Stop offers the language again and not a download that is over", async () => {
+  hearing.mockResolvedValueOnce(english).mockResolvedValue(getting(0.1));
+  hear.mockResolvedValueOnce({ text: "Helmi, tea?", perhaps: "de" });
+  get.mockResolvedValue(getting(0));
+  stopGetting.mockReturnValue(new Promise(() => {})); // hz has not answered yet
+  reads.mockReturnValue(["en-GB"]);
+  show();
+  await userEvent.click(await speak());
+  await userEvent.click(await screen.findByRole("button", { name: "Get German" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  // What was said is still here.
+  expect(screen.getByRole("button", { name: "Use the words anyway" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  await speak();
+  expect(record).toHaveBeenCalledTimes(2);
 });
 
 it("stops getting a language, and says when it could not be had", async () => {

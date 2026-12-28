@@ -13,6 +13,7 @@ from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _hearing
 from heinzel.modules.heinzel._hearing import MOST_BYTES, RATE, _Heard, _Mac, here, surest, words_of
 from heinzel.services.core._bounded_process import ProcessOutcome
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -124,7 +125,7 @@ def test_uncertain_words_are_only_that_when_both_are_there(mac, through):
 def _over():
     [thread] = [each for each in threading.enumerate() if each.name == "heinzel-hearing-fetch"] or [None]
     if thread:
-        thread.join(10)
+        thread.join(scaled(10))
 
 
 def test_a_language_comes_only_when_asked_for_and_says_how_far_it_is(english, through):
@@ -133,7 +134,7 @@ def test_a_language_comes_only_when_asked_for_and_says_how_far_it_is(english, th
     def fetch(_command, *, on_line, **_given):
         on_line('{"part": 0.5}')
         half.set()
-        assert go.wait(10)
+        assert go.wait(scaled(10))
         on_line('{"part": 1}')
         english["languages"] = {"languages": ["en-US", "de-DE"], "offered": []}
         return ProcessOutcome(0, "", "")
@@ -141,7 +142,7 @@ def test_a_language_comes_only_when_asked_for_and_says_how_far_it_is(english, th
     english["fetch"] = fetch
     assert through("hearing").getting is None
     through("hearing-get", language="de")
-    assert half.wait(10)
+    assert half.wait(scaled(10))
     through("hearing-get", language="de")  # a second press starts no second one
     now = through("hearing").getting
     assert (now.language, now.part, now.over) == ("de", 0.5, False)
@@ -154,7 +155,7 @@ def test_a_language_comes_only_when_asked_for_and_says_how_far_it_is(english, th
 
 def test_getting_a_language_can_be_stopped(english, through):
     def fetch(_command, *, cancel, **_given):
-        assert cancel.wait(10)
+        assert cancel.wait(scaled(10))
         return ProcessOutcome(None, "", "")
 
     english["fetch"] = fetch
@@ -163,6 +164,42 @@ def test_getting_a_language_can_be_stopped(english, through):
     _over()
     now = through("hearing")
     assert (now.missing, now.getting.over, now.getting.problem) == (["de"], True, "stopped")
+
+
+def test_a_stopped_language_is_over_at_once_and_can_be_had_again(english, through):
+    first, go = threading.Event(), threading.Event()
+
+    def fetch(_command, **_given):
+        first.set()
+        assert go.wait(scaled(10))  # the program takes a moment to end
+        return ProcessOutcome(None, "", "")
+
+    english["fetch"] = fetch
+    through("hearing-get", language="de")
+    assert first.wait(scaled(10))
+    slow = _hearing.fetching()
+    now = through("hearing-stop").getting
+    try:
+        assert (now.over, now.problem) == (True, "stopped")
+        assert not through("hearing-get", language="de").getting.over
+    finally:
+        go.set()
+        for thread in threading.enumerate():
+            if thread.name == "heinzel-hearing-fetch":
+                thread.join(scaled(10))
+    assert (slow.over, slow.problem) == (True, "stopped")
+    assert len([call for call in english["calls"] if call[0][1] == "fetch"]) == 2
+
+
+def test_one_failed_look_at_the_languages_is_not_believed(mac, through, monkeypatch):
+    good, mac["languages"] = mac["languages"], ProcessOutcome(None, "", "")
+    assert not through("hearing").ready
+    mac["languages"] = good
+    assert through("hearing").languages == ["de", "en"]
+    # What was known stays while a later look fails.
+    monkeypatch.setattr(_hearing, "KNOWN_SECONDS", 0)
+    mac["languages"] = ProcessOutcome(1, "", "")
+    assert through("hearing").languages == ["de", "en"]
 
 
 @pytest.mark.parametrize("line", ['{"problem": "failed"}', '{"part": 0.4}'])

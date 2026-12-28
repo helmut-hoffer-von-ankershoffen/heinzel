@@ -201,7 +201,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0227](0227-the-talk-with-a-heinzel-has-a-model-and-an-effort-of-its-own.md) The talk with a Heinzel has a model and an effort of its own | proposed · 26 Dec<br>built |  |
 | [0228](0228-a-heinzel-sends-helpers.md) A Heinzel sends helpers | proposed · 26 Dec<br>built |  |
 | [0229](0229-a-heinzel-senses-its-surroundings.md) A Heinzel senses its surroundings, and hears only what is different | proposed · 26 Dec<br>partial |  |
-| [0230](0230-speech-becomes-words-on-the-persons-own-mac.md) Speech becomes words on the person's own Mac | proposed · 26 Dec<br>partial |  |
+| [0230](0230-speech-becomes-words-on-the-persons-own-mac.md) Speech becomes words on the person's own Mac | accepted · 26 Dec<br>built |  |
 | [0231](0231-a-topic-is-a-tag-that-heinzels-follow-and-write-to.md) A topic is a tag that Heinzels follow and write to | proposed · 26 Dec<br>built |  |
 | [0232](0232-a-person-points-with-an-at-and-a-heinzel-works-on-a-copy.md) A person points with an @, and a Heinzel works on a copy | proposed · 26 Dec<br>built |  |
 | [0233](0233-a-screenshot-goes-into-the-message-by-one-press.md) A screenshot goes into the message by one press | proposed · 26 Dec<br>built |  |

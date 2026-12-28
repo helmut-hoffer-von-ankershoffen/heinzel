@@ -112,7 +112,7 @@ def register_hearing_operations(module: Module) -> None:
     def hearing_get(
         current: CurrentUser, language: Annotated[Language, Field(description="Which language.")]
     ) -> Hearing:
-        """Have macOS get a language for speech from Apple; it stays on this Mac, and `hearing` says how far it is."""
+        """Have macOS get a language for speech from Apple; `hearing` says how far it is."""
         _allowed(current)
         fetch(language)
         return _now()

@@ -12,6 +12,7 @@ export type Hearing = {
 };
 export type Words = { text: string; perhaps?: Language | null | undefined };
 let known: { at: number; answer: Promise<Hearing> } | null = null;
+const asking = new Set<() => void>();
 const KNOWN_MS = 5 * 60_000;
 
 /** Whether hz can turn speech into words, asked once in a while and not for every chat. */
@@ -19,15 +20,23 @@ export function hearing(afresh = false): Promise<Hearing> {
   if (!afresh && known && Date.now() - known.at < KNOWN_MS) return known.answer;
   const answer = unwrap(api.GET("/heinzel/hearing"));
   known = { at: Date.now(), answer };
-  answer.catch(() => {
-    known = null;
-  });
+  const forget = () => {
+    if (known?.answer === answer) known = null;
+  };
+  // "Not here" may be a Mac that was slow to answer: the next chat asks again.
+  answer.then((now) => now.ready || forget(), forget);
   return answer;
 }
 
-export const forgetHearing = () => {
+/** The switch was saved: what hz said before no longer holds, and every open chat asks again. */
+export function forgetHearing(): void {
   known = null;
-};
+  for (const ask of asking) ask();
+}
+export function whenForgotten(ask: () => void): () => void {
+  asking.add(ask);
+  return () => asking.delete(ask);
+}
 
 export const hear = (sound: string, signal: AbortSignal): Promise<Words> =>
   unwrap(api.POST("/heinzel/hear", { body: { sound }, signal }));

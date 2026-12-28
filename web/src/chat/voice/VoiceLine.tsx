@@ -51,6 +51,37 @@ function Time({ since, most }: { since: number; most: number }) {
 /** A language this Mac lacks: whether to get it, how far it is, and that it is here. */
 function LanguageLine({ voice }: { voice: Voice }) {
   const { state, other } = voice;
+  if (state.at === "none")
+    return (
+      <div data-voice="none" className="space-y-1 px-3.5 pt-2.5 text-sm">
+        <p role="alert">{t("voice.none")}</p>
+        <p className="text-muted-foreground text-xs">{t("voice.about")}</p>
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {state.offers.map((language) => (
+            <Button key={language} type="button" variant="outline" className="h-11" onClick={() => voice.get(language)}>
+              {t("voice.get", { language: t(`voice.${language}`) })}
+            </Button>
+          ))}
+          <Button type="button" variant="ghost" className="h-11" onClick={voice.discard}>
+            {t("voice.close")}
+          </Button>
+        </div>
+      </div>
+    );
+  if (state.at === "hint") {
+    const language = t(`voice.${state.language}`);
+    return (
+      <div data-voice="hint" className="flex flex-wrap items-center gap-x-1 pt-1.5 pr-1.5 pl-3.5 text-sm">
+        <p className="min-w-0 flex-1 basis-40 text-muted-foreground">{t("voice.hint", { language })}</p>
+        <Button type="button" variant="ghost" className="h-11 px-2.5" onClick={() => voice.get(state.language)}>
+          {t("voice.get", { language })}
+        </Button>
+        <Button type="button" variant="ghost" className="h-11 px-2.5" onClick={voice.discard}>
+          {t("voice.close")}
+        </Button>
+      </div>
+    );
+  }
   if (state.at !== "missing" && state.at !== "getting" && state.at !== "got") return null;
   const language = t(`voice.${state.language}`);
   if (state.at === "missing")
@@ -59,7 +90,7 @@ function LanguageLine({ voice }: { voice: Voice }) {
         <p role="alert">{t(state.words === undefined ? "voice.missing" : "voice.perhaps", { language })}</p>
         <p className="text-muted-foreground text-xs">{t("voice.about")}</p>
         <div className="flex flex-wrap gap-1.5 pt-1">
-          <Button type="button" variant="outline" className="h-11" onClick={voice.get}>
+          <Button type="button" variant="outline" className="h-11" onClick={() => voice.get(state.language)}>
             {t("voice.get", { language })}
           </Button>
           {(state.words !== undefined || other) && (
@@ -108,7 +139,9 @@ export function VoiceLine({ voice }: { voice: Voice }) {
         ? t("voice.working")
         : voice.landed && state.at === "ready"
           ? t("voice.here")
-          : "";
+          : voice.landed && state.at === "hint"
+            ? `${t("voice.here")} ${t("voice.hint", { language: t(`voice.${state.language}`) })}`
+            : "";
   return (
     <>
       <p role="status" className="sr-only">
@@ -122,6 +155,11 @@ export function VoiceLine({ voice }: { voice: Voice }) {
           <Button type="button" variant="outline" className="h-11" onClick={voice.again}>
             {t("voice.again")}
           </Button>
+          {state.words !== undefined && (
+            <Button type="button" variant="ghost" className="h-11" onClick={voice.goOn}>
+              {t("voice.useIt")}
+            </Button>
+          )}
           <Button type="button" variant="ghost" className="h-11" onClick={voice.discard}>
             {t("voice.close")}
           </Button>

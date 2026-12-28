@@ -11,6 +11,8 @@ export const voice = {
   "voice.de": "German",
   "voice.en": "English",
   "voice.missing": "{language} isn't on this Mac yet. Get it from Apple?",
+  "voice.none": "This Mac has neither German nor English yet. Get one from Apple?",
+  "voice.hint": "That may have been {language}.",
   "voice.perhaps": "That may have been {language}, and {language} isn't on this Mac yet. Get it from Apple?",
   "voice.about":
     "macOS doesn't say beforehand how large it is. It stays on the Mac, and nothing you say goes to Apple.",
