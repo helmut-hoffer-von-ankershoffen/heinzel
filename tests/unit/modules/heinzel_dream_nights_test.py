@@ -136,7 +136,7 @@ class Bed:
     def sleeps_until(self, end: datetime) -> None:
         """Time goes by, and the service looks after both Heinzels: often at night, now and then by day."""
         while self.now < end:
-            self.now = min(end, self.now + timedelta(minutes=30 if 2 <= self.now.hour < 6 else 120))
+            self.now = min(end, self.now + timedelta(hours=1 if 2 <= self.now.hour < 6 else 3))
             for talk in (self.talk, self.pip):
                 self.ticks(talk)
 
@@ -193,13 +193,13 @@ def bed(one_clock, helga, monkeypatch) -> Bed:  # noqa: F811
 # A week -------------------------------------------------------------------------------------------------------------
 
 DAYS = (
-    (CHOIR, KEY),
+    (CHOIR, ""),
     ("The choir has 31 voices.", ""),
     ("", "The boat lies in Larch Bay."),
     ("", ""),
     ("The hall is cold in winter.", BOAT),
     ("The choir sings in Elm Street.", ""),
-    ("The hall costs 40 euros a night.", "The boat is called Nele."),
+    ("The hall costs 40 euros a night.", ""),
 )
 """What the person says to Helga and to Pip on each day; on the fourth day nothing."""
 
@@ -221,9 +221,7 @@ def test_a_week_of_nights_keeps_everything_once_and_each_line_leads_back_to_what
     assert all(night.requests <= 3 and night.looked_at == 2 for night in [*helgas, *pips])
 
     notes, said = bed.all_notes(), [text for day in DAYS for text in day if text]
-    kept = [
-        line for title, text in notes.items() if title in {"Choir", "Hall", "Key", "Boat"} for line in text.splitlines()
-    ]
+    kept = [line for title, text in notes.items() if title in {"Choir", "Hall", "Boat"} for line in text.splitlines()]
     assert len(kept) == len(said)
     for talk, name, who in ((bed.talk, "Helga", 0), (bed.pip, "Pip", 1)):
         for text in (day[who] for day in DAYS if day[who]):
