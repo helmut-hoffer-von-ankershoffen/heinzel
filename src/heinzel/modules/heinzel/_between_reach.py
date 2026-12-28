@@ -75,7 +75,7 @@ _PRESSES: Final[Mapping[str, frozenset[str]]] = {
 FOR_ONCE: Final = frozenset({"mail", "tracker", "ui.browser"})
 """The modules of hz whose cards do one thing for this once, as those of plugins and connected servers do."""
 HZ_ITSELF: Final = frozenset(
-    {"ai", "document", "graph", "heinzel", "org", "shot", "suggest", "system", "team", "telemetry", "ui", "work"}
+    {"ai", "document", "graph", "heinzel", "org", "report", "shot", "suggest", "system", "team", "ui", "work"}
 )
 """All the others, each with what is below it: their cards run a command there, or set something of that hz or of its
 Heinzels. `web/src/api/there.ts` has both lists for the page."""

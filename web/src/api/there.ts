@@ -58,7 +58,18 @@ export function heardOf(neighbours: readonly Neighbour[]): void {
  * of `_between_reach.py`; that computer decides by them as well. */
 const FOR_ONCE = ["mail", "tracker", "ui.browser"];
 const HZ_ITSELF = [
-  ...["ai", "document", "graph", "heinzel", "org", "shot", "suggest", "system", "team", "telemetry", "ui", "work"],
+  "ai",
+  "document",
+  "graph",
+  "heinzel",
+  "org",
+  "report",
+  "shot",
+  "suggest",
+  "system",
+  "team",
+  "ui",
+  "work",
 ];
 export const staysThere = (module: string): boolean =>
   !FOR_ONCE.includes(module) && HZ_ITSELF.includes(module.split(".")[0] ?? "");
