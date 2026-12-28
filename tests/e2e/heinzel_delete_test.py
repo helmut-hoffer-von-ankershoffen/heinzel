@@ -15,6 +15,7 @@ from heinzel import CurrentUser
 from heinzel.heads import web
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.system.runner.chat._store import ChatStore
+from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._person import known_person
 from tests.e2e.docs_test import GuardedCommand
@@ -65,7 +66,7 @@ def test_mounted_delete_for_good_from_the_chat_and_from_the_page(make_kernel, mo
     thread = threading.Thread(target=lambda: web.serve(kernel, port=0, browser=False, announce=announce), daemon=True)
     thread.start()
     try:
-        assert ready.wait(15)
+        assert ready.wait(scaled(15))
         token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
         assert token
         command = [
@@ -93,7 +94,7 @@ def test_mounted_delete_for_good_from_the_chat_and_from_the_page(make_kernel, mo
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        thread.join(15)
+        thread.join(scaled(15))
     with kernel.resolve(CurrentUser).local("cli"):
         assert [item.session_id for item in crud.listing().sessions] == [kept]
         assert {crud.repository.deletion_state(session) for session in gone.values()} == {"deleted"}

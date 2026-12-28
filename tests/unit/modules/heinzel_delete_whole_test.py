@@ -175,7 +175,7 @@ def at_work(whole: Whole, begun: threading.Event, let_go: threading.Event, *, he
             _helper_record.place(whole.state, whole.ada, "h-2"),
         ):
             begun.set()
-            while not let_go.wait(0.02):
+            while not let_go.wait(scaled(0.02)):
                 if hears and stop_asked():
                     return
 

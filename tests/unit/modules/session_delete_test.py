@@ -29,6 +29,7 @@ from heinzel.modules.system.runner.chat._removal import ChatRemoval
 from heinzel.modules.system.runner.chat._store import ChatStore
 from heinzel.services.core._notifications import HeinzelNoticeRemoval
 from heinzel.services.session._chat_services import DamagedChat, PersonalChatRemoval
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -173,16 +174,16 @@ def test_an_answer_that_goes_on_is_stopped_first(crud, deletion):
     def answer() -> None:
         with crud.repository.main_writer(session):
             holds.set()
-            until = time.monotonic() + 10
+            until = time.monotonic() + scaled(10)
             while not watch.wanted() and time.monotonic() < until:
-                time.sleep(0.01)
+                time.sleep(scaled(0.01))
             seen.append(crud.repository.deletion_state(session))
 
     running = threading.Thread(target=contextvars.copy_context().run, args=(answer,))
     running.start()
-    assert holds.wait(5)
+    assert holds.wait(scaled(5))
     assert deletion.delete(session).deleted_at == AT
-    running.join(5)
+    running.join(scaled(5))
     assert seen == ["live"]  # it could still end properly: nothing was gone yet
 
 

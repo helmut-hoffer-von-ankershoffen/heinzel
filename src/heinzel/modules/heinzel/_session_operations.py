@@ -30,7 +30,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_operations",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._user_chat_models",
-    "heinzel.modules.heinzel._waiting_cards",
 ]
 
 import getpass
@@ -100,6 +99,7 @@ from heinzel.modules.heinzel._scheduled_notifications import (
 )
 from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_list import register_session_list
 from heinzel.modules.heinzel._session_models import (
     HeinzelAppearance,
     PersonalArtifact,
@@ -120,7 +120,6 @@ from heinzel.modules.heinzel._turn_operations import register_turn_operations
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserToolActivity
-from heinzel.modules.heinzel._waiting_cards import register_session_list
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]

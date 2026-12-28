@@ -38,10 +38,10 @@ import shutil
 import sys
 import time
 from collections.abc import Callable, Collection, Generator, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Final
 
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _command_beside as beside
@@ -62,10 +62,18 @@ from heinzel.modules.heinzel._command_ending import (
     keeper_of,
 )
 from heinzel.modules.heinzel._command_mark import running
-from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
+from heinzel.modules.heinzel._command_may import (
+    NeedsYesError,
+    Turn,
+    closed_notes,
+    may_begin_in_a_copy,
+    may_see,
+    no_network,
+    not_there,
+)
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
-from heinzel.modules.heinzel._command_start import keep, programs, prove, service_of
+from heinzel.modules.heinzel._command_start import Reach, Running, keep, prove, service_of, with_programs
 from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
 from heinzel.modules.heinzel._repository_copy import copy_at
@@ -92,30 +100,6 @@ MEMORY: Final = min(8 << 30, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_S
 KEPT: Final = 7 * 86_400.0
 """Seconds the output of a command stays."""
 _ALPHABET: Final = "0123456789abcdefghjkmnpqrstvwxyz"
-
-
-class Reach(NamedTuple):
-    """What one command may use, and what that makes of what it prints and writes."""
-
-    openings: fence.Openings
-    outside: int
-    read: bool
-
-
-@dataclass(slots=True)
-class Running:
-    """A command that has been started, or why it was not."""
-
-    asked: Asked
-    about: Command | None = None
-    problem: str = ""
-    asks: bool = False
-    """Whether it was not started because its person has to say yes first."""
-    pipe: int = -1
-    ended: Ended | None = None
-    changes: list[Change] = field(default_factory=list[Change])
-    hidden: int = 0
-    """How many places stayed closed to it because they may hold a stranger's words."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,7 +311,7 @@ class Commands:
         except (HeinzelError, OSError):
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        openings = self._with_programs(openings, home)
+        openings = with_programs(openings, home)
         about = Command(
             id=name,
             session=self._session,
@@ -370,8 +354,9 @@ class Commands:
 
     def reach(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
         """What this command may use, by where it begins; `_in_a_copy` and `_in_the_space` say what they refuse."""
-        begins = self._in_a_copy if given is not None and given.code else self._in_the_space
-        return begins(one, turn, given)
+        if given is not None and given.code:
+            return self._in_a_copy(one, turn, given)
+        return self._in_the_space(one, turn, given)
 
     def _in_the_space(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
         """What a command may use that begins in the shared files, or in a folder its person gave.
@@ -487,7 +472,7 @@ class Commands:
             raise HeinzelError(msg)
         return at, innermost, innermost.name
 
-    def _in_a_copy(self, one: Running, turn: Turn, copy: GivenTo | None) -> Reach:
+    def _in_a_copy(self, one: Running, turn: Turn, copy: GivenTo) -> Reach:
         """What a command may use that begins in the Heinzel's own copy of a code folder: that copy and nothing else.
 
         A stranger's words are no obstacle, for nothing of its person's can be changed from there and nothing gets out.
@@ -497,34 +482,11 @@ class Commands:
             HeinzelError: If it asks for the network.
             NeedsYesError: If nobody watches this turn.
         """
-        if one.asked.network or copy is None:
-            msg = "In a copy of code a command has no network. Fetch what you need into `Files` with one that has it"
-            raise HeinzelError(msg)
-        if turn.watched is not True:
-            raise NeedsYesError(not_there(turn))
+        may_begin_in_a_copy(one.asked, turn)
         strange = one.asked.marked or self.record(copy.path).closed(GIVEN) != ()
         outside = STRANGER if strange else max(turn.heard, GIVEN)
         printed = tuple(self._outputs(each) for each in range(outside + 1))
         return Reach(fence.Openings(self._mine, (copy.path,), printed, code=(copy.path,)), outside, read=True)
-
-    def _with_programs(self, openings: fence.Openings, home: Path) -> fence.Openings:
-        """The same with the private folder of the command, and with programs that lie outside of every open folder."""
-        tools, apart = [*fence.toolchains(), *map(Path, ("/usr/bin", "/bin"))], list[Path]()
-        for name, place in programs().items():
-            real = place.resolve()
-            if name == "rg" and not any(real.is_relative_to(each) for each in tools):
-                (home / "bin" / name).symlink_to(real)
-                apart.append(real)
-        return fence.Openings(
-            home,
-            change=openings.change,
-            look=openings.look,
-            given=openings.given,
-            closed=openings.closed,
-            programs=tuple(apart),
-            code=openings.code,
-            network=openings.network,
-        )
 
     def _outputs(self, outside: int) -> Path:
         place = self._mine / f"printed-{outside}"
