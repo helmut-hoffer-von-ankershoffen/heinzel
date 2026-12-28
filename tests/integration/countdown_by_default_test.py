@@ -241,6 +241,66 @@ def test_two_named_together_are_not_said_late_after_a_pause(day) -> None:
 LATE = "A meeting started 3 minutes ago: Open Today to see it."
 
 
+def taken_away(events: list[Event], title: str, how: str) -> list[Event]:
+    """`events` after the one called `title` was cancelled, declined in the calendar or moved by an hour."""
+    hour = timedelta(hours=1)
+    (one,) = [event for event in events if event.title == title]
+    changed = {
+        "gone": [],
+        "declined": [one.model_copy(update={"response": "declined"})],
+        "moved": [one.model_copy(update={"start": one.start + hour, "end": one.end + hour})],
+    }
+    return [event for event in events if event is not one] + changed[how]
+
+
+@pytest.mark.parametrize(("chosen", "other"), [("Budget", "Hiring"), ("Hiring", "Budget")])
+@pytest.mark.parametrize("how", ["gone", "declined", "moved"])
+def test_without_the_one_chosen_early_the_other_one_is_said(day, chosen: str, other: str, how: str) -> None:
+    day.events = two_at_once()
+    day.now = BOUNDARY - timedelta(minutes=8)
+    day.choose(chosen)
+    assert day.told(-8, -4.5) == [(-5, f"Meeting starts soon: {chosen}")]
+    day.events = taken_away(day.events, chosen, how)
+    assert day.told(-4, 24) == [(-4, f"Meeting starts soon: {other}")]
+
+
+@pytest.mark.parametrize("chosen", ["Budget", "Hiring"])
+def test_without_the_one_chosen_early_the_other_one_is_said_late_after_a_pause(day, chosen: str) -> None:
+    day.events = two_at_once()
+    day.now = BOUNDARY - timedelta(minutes=8)
+    day.choose(chosen)
+    assert day.told(-8, -4.5) == [(-5, f"Meeting starts soon: {chosen}")]
+    day.events = taken_away(day.events, chosen, "gone")
+    assert day.told(3, 9) == [(3, LATE)]
+
+
+@pytest.mark.parametrize(("first", "then"), [("Budget", "Hiring"), ("Hiring", "Budget")])
+def test_another_choice_after_the_reminder_names_the_new_one(day, first: str, then: str) -> None:
+    day.events = two_at_once()
+    day.now = BOUNDARY - timedelta(minutes=8)
+    day.choose(first)
+    assert day.told(-8, -4.5) == [(-5, f"Meeting starts soon: {first}")]
+    day.choose(then)
+    assert day.told(-4, 24) == [(-4, f"Meeting starts soon: {then}")]
+
+
+@pytest.mark.parametrize("chosen", ["Budget", "Hiring"])
+def test_a_choice_before_the_notice_of_both_is_shown_loses_nothing(day, chosen: str) -> None:
+    day.events, day.now = two_at_once(), BOUNDARY - timedelta(minutes=5)
+    day.looks()  # recorded, and no browser has fetched it yet
+    day.choose(chosen)
+    assert day.told(-4.5, 24) == [(-4.5, "Meeting starts soon: Budget and Hiring")]
+
+
+@pytest.mark.parametrize("known", ["Budget", "Hiring"])
+def test_a_second_meeting_accepted_after_the_reminder_is_named_too(day, known: str) -> None:
+    both = two_at_once()
+    day.events = [event for event in both if event.title == known]
+    assert day.told(-8, -4.5) == [(-5, f"Meeting starts soon: {known}")]
+    day.events = both
+    assert day.told(-4, 24) == [(-4, "Meeting starts soon: Budget and Hiring")]
+
+
 @pytest.mark.parametrize("act", ["onmyway", "join", "skip"])
 def test_a_pause_over_the_start_of_an_answered_meeting_brings_no_late_notice(day, act: str) -> None:
     day.events = [_meeting("next", 0, 30)]

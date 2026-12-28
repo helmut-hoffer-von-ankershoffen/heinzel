@@ -75,6 +75,8 @@ class Around:
     """The ids of the events whose start is not said late: answered on a meeting card, or left for another one."""
     together: Mapping[str, str] = field(default_factory=dict[str, str])
     """For accepted meetings that start at once, by event id: the id of the one their common notice goes by."""
+    several: frozenset[str] = frozenset()
+    """The ids of the meetings the next reminder names in one line; empty when it names one."""
 
     def on(self, now: datetime) -> list[Event]:
         """The meetings running at `now`, the one that began first in front."""
