@@ -356,3 +356,19 @@ it("takes a press beside the words into them, and keeps the presses of its butto
   expect(await screen.findByRole("menu", { name: "Add to your message" })).toBeInTheDocument();
   expect(field).not.toHaveFocus();
 });
+
+it("takes a press beside the words where the chat stands in a panel of the workspace", async () => {
+  mockApi({ "/api/heinzel/adding": adding, ...list });
+  shown(
+    <div role="tabpanel">
+      <Field />
+    </div>,
+  );
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Pip" });
+  await userEvent.type(field, "Good morning");
+  field.blur();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Add files, photos or connectors" }).parentElement as HTMLElement,
+  );
+  expect(field).toHaveFocus();
+});

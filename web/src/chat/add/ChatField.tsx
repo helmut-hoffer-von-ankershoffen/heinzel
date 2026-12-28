@@ -438,13 +438,12 @@ export function ChatField({
   );
 }
 
-/** Whether a press met nothing in the box: no button, no words, and nothing that opens from it. */
+/** Whether a press met nothing in the box: no button, no words, nothing that opens from it. What stands around it, as
+ *  the panel of the workspace, does not count. */
 function isEmptyPart({ target, currentTarget }: MouseEvent<HTMLElement>) {
-  return (
-    target instanceof Element &&
-    currentTarget.contains(target) &&
-    !target.closest("button, textarea, li, p, span, dialog, [role]")
-  );
+  if (!(target instanceof Element) || !currentTarget.contains(target)) return false;
+  const met = target.closest("button, textarea, li, p, span, dialog, [role]");
+  return !met || !currentTarget.contains(met);
 }
 
 /** One round button at the end of the field, 44 px to press; the disc is what one sees. */
