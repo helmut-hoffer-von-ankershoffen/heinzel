@@ -43,18 +43,28 @@ SOURCES = (
 )  # fmt: skip
 SESSION = "s" * 43
 MAIL, FORM, CARD, LONG, AWAY = (f"https://{host}.fixture.example/" for host in ("mail", "form", "card", "long", "away"))
-SECRETS = ("hunter2-secret", "shown-as-text", "482913", "555001", "dots-only", "4111 1111 1111 1111")
+SECRETS = (
+    "hunter2-secret", "shown-as-text", "482913", "5550", "-wren", "dots-only", "4111 1111 1111 1111", "4000 0000",
+    "770042", "661177", "884422",
+)  # fmt: skip
 FIELDS = """<!doctype html><title>Form</title><body><h1>Your account</h1>
 <form><label>Name <input name=name value="Wren Example"></label>
 <label>Password <input type=password name=a value="hunter2-secret"></label>
 <label>Password again <input type=text name=b value="shown-as-text"></label></form>
 <div><input name=x autocomplete=one-time-code value="482913"></div>
-<div><div><div role=textbox contenteditable aria-label="Verification code">555001</div></div></div>
+<div><div><div role=textbox contenteditable aria-label="Verification code">5550-wren</div></div></div>
+<div role=textbox aria-label="PIN">5550</div>
+<div role=textbox aria-label="Card number">4000 0000 0000 0002</div>
+<ul><li contenteditable aria-label="Verification code">770042</li></ul>
+<div id=open></div><div id=closed></div>
 <div><div><input name=y style="-webkit-text-security: disc" value="dots-only"></div></div>
 <textarea aria-label=Note>a note to read</textarea>
 <select aria-label=Colour><option>Red<option selected>Blue</select>
 <a href="/next">Next page</a><button hidden>Unseen</button>
 <script>
+for (const [mode, code] of [["open", "661177"], ["closed", "884422"]])
+    document.getElementById(mode).attachShadow({ mode }).innerHTML =
+        `<div role=textbox contenteditable aria-label="Verification code">${code}</div>`;
 // A page that tries to look into the reader, and to change what it uses.
 for (const [on, name] of [[Element.prototype, "getAttribute"], [JSON, "stringify"], [Array.prototype, "join"],
     [Document.prototype, "querySelectorAll"], [window, "getComputedStyle"],
@@ -72,7 +82,19 @@ def _page(title: str, body: str) -> tuple[int, dict[str, str], str]:
 
 ROWS = "".join(f"<p>Row {number}</p>" for number in range(400))
 BOX = "<div id=box style='height:100px;overflow:auto'><p>In the box</p><div style='height:900px'></div></div>"
+# A filled code field in a colour of its own, and a patch of that colour that is no secret.
+INK = "background:#0a64c8;color:#0a64c8;border:0"
+CODE = _page("Code", f"<input autocomplete=one-time-code value=482913 style='{INK};width:200px;height:100px'>")
+PATCH = f"<div style='{INK};width:40px;height:40px'></div>"
+UNSEEN = "<iframe src=/code style='position:fixed;inset:0;width:100%;height:100%;border:0;{}'></iframe>"
 SITE = {
+    "/code": CODE,
+    "/own-code": _page("Own", f"{PATCH}{CODE[2]}"),
+    "/framed": _page(
+        "Framed",
+        f"{PATCH}<iframe src=/code></iframe><iframe src=https://bank.fixture.example/code></iframe>"
+        f"<object data=/code type=text/html></object>{UNSEEN.format('opacity:0')}{UNSEEN.format('visibility:hidden')}",
+    ),
     "/more": _page("More", "<button>Archive</button>"),
     FORM: (200, {}, FIELDS),
     CARD: _page(
@@ -382,6 +404,19 @@ def test_a_picture_is_of_the_page_alone_and_has_a_box_where_a_secret_stands(app:
     assert (whole["width"], whole["height"]) == (1280, 800)
 
 
+@pytest.mark.parametrize("page", ["own-code", "framed"])
+def test_a_picture_covers_a_code_field_of_the_page_and_every_frame_that_shows(app: App, page: str) -> None:
+    url = f"https://form.fixture.example/{page}"
+    tab = app.agent("open", url=url)["id"]
+    assert app.script(url, "[...document.querySelectorAll('iframe[src=\"/code\"]')].every((frame) => "
+                           "frame.contentDocument.querySelector('input').value === '482913')")  # fmt: skip
+    taken = app.agent("screenshot", tab, scale=0.25)
+    width, height, colours = _colours(base64.b64decode(taken["data"]))
+    ink = sum(count for (r, g, b), count in colours.items() if r < 60 and 70 < g < 130 and b > 170)
+    assert 60 < ink <= 110, "the patch of 10 by 10 shows and no field does"
+    assert colours[b"\xff\xff\xff"] > width * height / 2, "a frame nobody sees is not covered"
+
+
 def test_scrolling_moves_the_page_or_the_box_and_a_ref_ends_with_its_page(app: App) -> None:
     tab = app.agent("open", url=LONG)["id"]
     assert app.agent("scroll", tab) == {"url": LONG}
@@ -435,9 +470,35 @@ def test_the_limits_are_those_of_the_desktop_app(app: App) -> None:
     assert app.refused("open", who="three") == many, "8 for all agents"
     assert len(app.person(action="new-tab")["tabs"]) == 10, "and the person's room is their own"
     app.person(probe="idle")
-    kept = app.agent("tabs", who="one")["tabs"][0]["id"]
+    kept, taken = (tab["id"] for tab in app.agent("tabs", who="one")["tabs"][:2])
+    app.refused("text", taken, who="one")
+    app.person(action="take-over", tab=taken)
     app.refused("text", kept, who="one")  # its last call, after which the time runs
-    _until(lambda: kept not in [tab["id"] for tab in app.agent("tabs", who="one")["tabs"]])
+
+    def left() -> list[str]:
+        return [tab["id"] for tab in app.agent("tabs", who="one")["tabs"]]
+
+    _until(lambda: kept not in left())
+    time.sleep(0.3)
+    assert taken in left(), "the person has it, so no time runs"
+    app.person(action="hand-back", tab=taken)
+    _until(lambda: taken not in left())
+
+
+def test_an_agent_without_tabs_keeps_its_count_while_another_one_calls(app: App) -> None:
+    for _ in range(20):
+        app.agent("close", app.agent("open")["id"])
+    assert app.refused("open")[0] == "rate"
+    app.agent("tabs", who="another")
+    assert app.refused("open")[0] == "rate"
+
+
+def test_without_a_window_an_agent_hears_that_and_not_that_its_address_is_wrong(app: App) -> None:
+    app.person(probe="no-window")
+    closed = ("failed", "The built-in browser needs an open app window.")
+    assert app.refused("open", url=MAIL) == closed
+    assert app.refused("open") == closed
+    assert app.agent("tabs") == {"tabs": []}
 
 
 F = "0" * 64

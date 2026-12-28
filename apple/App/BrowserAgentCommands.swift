@@ -22,6 +22,7 @@ enum BrowserAgentCommands {
         static let unopened = BrowserAgentError(
             code: "failed", message: "This page could not be opened, so there is nothing to read. Navigate to another address.")
         static let unknownTab = BrowserAgentError(code: "unknown_tab", message: "Unknown tab.")
+        static let window = BrowserAgentError(code: "failed", message: "The built-in browser needs an open app window.")
         static let failed = BrowserAgentError(code: "failed", message: "The browser could not do that.")
         static let agent = BrowserAgentError(code: "invalid", message: "Invalid agent.")
         static let command = BrowserAgentError(code: "invalid", message: "Invalid browser command.")
@@ -139,5 +140,8 @@ struct BrowserAgentPace {
         }
         calls.append((now, navigation))
     }
+
+    /// Whether a call of the last minute still counts, also when the agent has no tab any more.
+    func counts(at now: TimeInterval) -> Bool { calls.contains { now - $0.time < 60 } }
 }
 #endif

@@ -340,10 +340,13 @@ window size, and any tool that drives the YouTube player.
      `WKContentWorld` of their own: the page's scripts see neither the reader nor its refs, and what a page changes on
      its built-in objects does not reach it. No text of an agent is ever run. A ref ends with its document and no
      number is given out twice. What a password, one-time-code or card field holds is in no answer, and a grey box
-     covers it, and frames of payment pages, in a picture.
+     covers it in a picture. A frame is another document: it is not read, and a grey box covers every frame that shows.
+     A limit: no script finds a field in a closed shadow root, so what it shows stands in a picture; it is not in
+     `read` or `text`.
    - *Tabs.* An agent's tab uses the same store, proxy, content rules and address check as the person's; its page opens
      no windows. It has 1280 by 800 until the panel shows it. It closes after 30 minutes without a call. A click, a key
-     or a button of the panel on the tab takes it over, and a call that was running then ends as refused.
+     or a button of the panel on the tab takes it over, and a call that was running then ends as refused. While the
+     person has the tab no time runs; Hand back starts the 30 minutes again.
    - *The switch.* Settings > Browser has "Let Heinzels and other agents use this browser", on by default. The app keeps
      it. Off closes the agents' tabs and refuses every call as stopped. On again also allows the agents the person had
      stopped one by one.
@@ -370,7 +373,7 @@ window size, and any tool that drives the YouTube player.
 - **Mac app (`tests/integration/apple_browser_agent_test.py`):** hz's real bridge, tools and models against the app's
   compiled code, its panes in WebKit with a store in memory and an https website of the test: a page that needs a
   sign-in is read; another agent's and the person's tab, http, private addresses and a redirect to one are refused;
-  take over by button, click, key and reload; Stop; secret fields in text, reading and picture; a page that replaces
+  take over by button, click, key and reload; Stop; secret fields in text, reading and picture, also in frames; a page that replaces
   built-in functions; refs; the limits; a page that hangs; clicking and typing refused. The app itself is not started.
 - **Desktop e2e (real Electron):** a hidden agent tab is captured non-blank; trusted click and typing reach a fixture
   page; the indicator bar and Take over work; the product window cannot be reached.

@@ -270,8 +270,12 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             remove(tabs[index])
         case "take-over", "hand-back":
             guard let tab = tabs.first(where: { $0.id == request["tab"] as? String }), tab.agent != nil else { break }
-            tab.paused = request["action"] as? String == "take-over"
+            if request["action"] as? String == "take-over" { takeOver(tab); break }
+            tab.paused = false
             pageRevision &+= 1
+            #if os(macOS)
+            closeWhenIdle(tab)
+            #endif
         case "stop-agent":
             guard let agent = tabs.first(where: { $0.id == request["tab"] as? String })?.agent else { break }
             Self.stoppedAgents.insert(agent.id)
@@ -401,10 +405,11 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tab.navigationIdentity.attach(navigation, to: attempt)
     }
 
-    /// The person steers an agent's tab or uses its page: it is theirs until they hand it back.
+    /// The person steers an agent's tab or uses its page: it is theirs until they hand it back, however long that takes.
     private func takeOver(_ tab: Tab?) {
         guard let tab, tab.agent != nil, !tab.paused else { return }
         tab.paused = true
+        tab.idle?.cancel()
         pageRevision &+= 1
     }
 
@@ -985,7 +990,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 extension IntegratedBrowser {
     /// 4 tabs for one agent, and 8 for all of them beside the person's 8.
     static let agentTabs = 4, allAgentTabs = 8
-    /// An agent's tab closes after this long without a call from its agent.
+    /// An agent's tab closes after this long without a call from its agent, never while the person has it.
     static var agentIdle: Duration = .seconds(30 * 60)
     fileprivate static let agentSize = CGSize(width: 1280, height: 800)
 
@@ -1013,11 +1018,7 @@ extension IntegratedBrowser {
         /// A call of its agent, under the name hz gives it now.
         func touch(_ agent: BrowserAgent) {
             if tab.agent != agent { tab.agent = agent; pane.pageRevision &+= 1 }
-            tab.idle?.cancel()
-            tab.idle = Task { [weak pane, weak tab] in
-                do { try await Task.sleep(for: IntegratedBrowser.agentIdle) } catch { return }
-                if let tab { pane?.remove(tab) }
-            }
+            pane.closeWhenIdle(tab)
         }
 
         /// False: the browser could not make a page for it.
@@ -1043,6 +1044,14 @@ extension IntegratedBrowser {
         }
 
         func close() { pane.remove(tab) }
+    }
+
+    private func closeWhenIdle(_ tab: Tab) {
+        tab.idle?.cancel()
+        tab.idle = Task { [weak self, weak tab] in
+            do { try await Task.sleep(for: Self.agentIdle) } catch { return }
+            if let tab, !tab.paused { self?.remove(tab) }
+        }
     }
 
     /// The pane agents open tabs in: the one of this Mac's own workspace, a window's before one that shows none now.
@@ -1076,16 +1085,14 @@ extension IntegratedBrowser {
     static func allow(_ agent: String) { stoppedAgents.remove(agent) }
 
     /// Whether agents may open this address: the rule of every address the person types.
-    static func permitsAgent(_ url: URL) -> Bool {
-        guard let endpoint = paneForAgents?.endpoint else { return false }
+    static func permitsAgent(_ url: URL) throws(BrowserAgentError) -> Bool {
+        guard let endpoint = paneForAgents?.endpoint else { throw BrowserAgentCommands.Refusal.window }
         return permits(url, excluding: endpoint)
     }
 
     /// A new tab beside the person's. It never takes their view: they select it to watch.
     static func openForAgent(_ agent: BrowserAgent) throws(BrowserAgentError) -> AgentTab {
-        guard let pane = paneForAgents else {
-            throw BrowserAgentError(code: "failed", message: "The built-in browser needs an open app window.")
-        }
+        guard let pane = paneForAgents else { throw BrowserAgentCommands.Refusal.window }
         guard !guestClear.clearing, !clearFailed else {
             throw BrowserAgentError(code: "failed", message: "The browser could not open a tab.")
         }

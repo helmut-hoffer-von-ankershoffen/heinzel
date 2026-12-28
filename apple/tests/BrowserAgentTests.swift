@@ -52,7 +52,7 @@ struct BrowserAgentProbe {
         }
         _ = try await workspace.evaluateJavaScript("sessionStorage.setItem('hz.token', '\(arguments[2])')")
 
-        let browser = IntegratedBrowser()
+        var browser: IntegratedBrowser? = IntegratedBrowser()
         let taker = BrowserAgentTaker(load: .seconds(8))
         let socket = ChromeCookieSocket(place: "tabs", taker: { taker })
         print(socket.offer())
@@ -64,7 +64,7 @@ struct BrowserAgentProbe {
             guard let request = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
             var answer: [String: Any] = [:]
             switch request["probe"] as? String {
-            case nil: answer = await browser.handle(request, in: workspace, excluding: endpoint)
+            case nil: answer = await browser?.handle(request, in: workspace, excluding: endpoint) ?? [:]
             case "connect":
                 socket.connect(origin: endpoint.origin)
                 for _ in 0..<200 where !socket.isOpen { try await Task.sleep(for: .milliseconds(25)) }
@@ -98,6 +98,8 @@ struct BrowserAgentProbe {
                                                       windowNumber: window.windowNumber, context: nil, characters: "a",
                                                       charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0)!)
                 }
+            case "no-window":  // the app's window took its pane with it
+                browser = nil
             case "idle": IntegratedBrowser.agentIdle = .milliseconds(100)
             case "patience": BrowserAgentPage.patience = .milliseconds(500)
             case "pace": answer = pace()

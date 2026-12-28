@@ -7,7 +7,8 @@ import WebKit
 /// The scripts are the fixed texts of this file; what an agent sends goes in as arguments, never into the text. They run in
 /// a world of their own (`WKContentWorld`), so a script of the page can neither see them nor replace what they use.
 /// What a password, one-time-code or card field holds never leaves the page: the reader leaves the value out, and a
-/// picture has a grey box in its place. Frames of other documents are not read.
+/// picture has a grey box in its place. Frames of other documents are not read, and a picture has a grey box over them.
+/// No script finds a field in a closed shadow root: a picture shows it (ADR 0162).
 /// New after 0.9.98 (see `BrowserAgentCommands`).
 @MainActor
 struct BrowserAgentPage {
@@ -192,24 +193,30 @@ struct BrowserAgentPage {
 
     """#
 
-    /// The visible text of the page, as the person sees it, without what a secret field that is no form field shows.
+    /// The visible text of the page, as the person sees it. What an input, a text area or a select holds is not part of
+    /// it; what any other field holds is, so the secret ones are taken out, the longest first: one may hold another's text.
     private static let textBody = #"""
-    let all = String((document.body && document.body.innerText) || "").slice(0, 200000);
+    let all = String((document.body && document.body.innerText) || "");
+    const card = takesCard();
+    const shown = [];
     for (const el of every(document)) {
-        if ("value" in el || !el.isContentEditable || !secret(el)) continue;
-        const shown = String(el.innerText || "").trim();
-        if (shown) all = all.split(shown).join("");
+        if (["input", "textarea", "select"].includes(el.localName) || !(editable(el) && (card || secret(el)))) continue;
+        shown.push(String(el.innerText || "").trim());
     }
+    shown.sort((a, b) => b.length - a.length);
+    for (const value of shown) if (value) all = all.split(value).join("");
+    all = all.slice(0, 200000);
     return { content: all.slice(0, limit), truncated: all.length > limit };
     """#
 
     /// The boxes a picture must not show: secret fields that hold something, every filled field of a page that takes a
-    /// card, and the frames card numbers are typed into.
+    /// card, and every frame that shows: what stands in one is another document, which is not asked.
     private static let secretsBody = #"""
     const card = takesCard();
     const boxes = [];
     for (const el of every(document)) {
-        const frame = el.matches(CARD_FRAMES);
+        const frame = el.matches("iframe, frame, object, embed") &&
+            el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
         if (!frame && !(editable(el) && held(el).trim() !== "" && (card || secret(el)))) continue;
         const box = el.getBoundingClientRect();
         if (box.width > 0 && box.height > 0) boxes.push([box.left, box.top, box.width, box.height]);

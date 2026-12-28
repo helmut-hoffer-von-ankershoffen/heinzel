@@ -66,7 +66,7 @@ final class BrowserAgentTaker: BridgeTaker {
         if command == "allow" { IntegratedBrowser.allow(agent.id) }
         guard !IntegratedBrowser.isStopped(agent.id) else { throw Refusal.stopped }
         try paces[agent.id, default: BrowserAgentPace()].count(command, now: now())
-        paces = paces.filter { $0.key == agent.id || !IntegratedBrowser.tabs(of: $0.key).isEmpty || queues[$0.key] != nil }
+        paces = paces.filter { $0.value.counts(at: now()) }
         switch command {
         case "allow": return [:]
         case "tabs": return ["tabs": IntegratedBrowser.tabs(of: agent.id).map(\.facts)]
@@ -92,7 +92,7 @@ final class BrowserAgentTaker: BridgeTaker {
     }
 
     private func address(_ value: String) throws(BrowserAgentError) -> URL {
-        guard let url = URL(string: value), IntegratedBrowser.permitsAgent(url) else {
+        guard let url = URL(string: value), try IntegratedBrowser.permitsAgent(url) else {
             throw BrowserAgentCommands.Refusal.address
         }
         return url
