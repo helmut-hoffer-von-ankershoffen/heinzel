@@ -43,8 +43,7 @@ export function PluginRefresh({ name }: Readonly<{ name: string }>) {
         </Button>
       </div>
     );
-  if (!state)
-    return <p className="mt-1 text-xs text-muted-foreground">{t("updates.refreshChecking", { name })}</p>;
+  if (!state) return <p className="mt-1 text-xs text-muted-foreground">{t("updates.refreshChecking", { name })}</p>;
   if (state.state === "blocked")
     return (
       <div data-row-actions="" className="mt-1 text-xs break-words">
