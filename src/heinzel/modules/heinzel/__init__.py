@@ -91,6 +91,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_operations import register_session_operations
 from heinzel.modules.heinzel._skill_operations import register_skill_operations
 from heinzel.modules.heinzel._skill_shared import SharedSkills
+from heinzel.modules.heinzel._takeover_operations import register_takeover_operations
 from heinzel.modules.heinzel._talk_operations import register_talk_operations
 from heinzel.modules.heinzel._thing_operations import register_folder_operations, register_thing_operations
 from heinzel.modules.heinzel._todo_operations import register_todo_operations
@@ -225,6 +226,7 @@ register_talk_operations(module)
 register_thing_operations(module)
 register_message_operations(module)
 register_outside_operations(module)
+register_takeover_operations(module)
 register_topic_operations(module)
 register_crew_net_operations(module)
 register_inside_operations(module)
