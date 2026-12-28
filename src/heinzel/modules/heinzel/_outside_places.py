@@ -9,23 +9,23 @@ A file of its own, which no published hz has loaded (ADR 0180).
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
-from typing import Final, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple, cast
 
 from heinzel import CurrentUser, Kernel
 from heinzel.kernel import McpChatSessions
 from heinzel.spec._chat_tool_contracts import AUTHENTICATION
 from heinzel.spec._run_changes import Card, CardState
 
+if TYPE_CHECKING:
+    from pydantic import JsonValue
+
+    from heinzel.modules.heinzel._outside_journal import Known
+
 ASKED: Final = "“{agent}”, a program outside, asked for this."
 """What such a card says before the press."""
-MOST: Final = 20
-"""So many changes that tasks prepared wait at once for one Heinzel's person, who has to read each."""
-FULL: Final = "{most} changes that tasks from outside prepared wait for your person already, and more can't wait"
 LOST: Final = "A change of this task can't be read any more, so nobody knows whether it was made"
 NOT_DONE: Final = frozenset[CardState]({"failed", "unknown"})
 """How a change can end after a yes so that nobody may call its task done."""
-_OF_A_TASK: Final = "/run-out-"
-"""What the run of a task has in its name (`_outside_runs`)."""
 _ENDS: Final[Mapping[CardState, str]] = MappingProxyType(
     {
         "gone": "A change of this task went without a press, so it was not made",
@@ -45,6 +45,20 @@ def _cards(kernel: Kernel, session: str) -> list[Card]:
 def left_by(kernel: Kernel, session: str, run_id: str) -> list[str]:
     """The cards this run left, by their ids."""
     return [card.card for card in _cards(kernel, session) if card.run.endswith(f"/{run_id}")]
+
+
+def not_heard(known: "Known", lost: Collection[str]) -> list[str]:
+    """Those of the `lost` cards that no run has begun with: until one has, the loss counts as a failure.
+
+    When a chat was damaged nobody knows. So each run writes down which cards it could not read any more.
+    """
+    heard = {
+        str(each)
+        for run in known.runs
+        if run.ended is not None
+        for each in cast("list[JsonValue]", run.ended.data.get("lost") or [])
+    }
+    return [each for each in lost if each not in heard]
 
 
 class Placed(NamedTuple):
@@ -78,14 +92,6 @@ def _newest(card: Card, every: Sequence[Card]) -> Card:
     return card
 
 
-def too_many(kernel: Kernel, session: str, run: str) -> str:
-    """Why this run can't leave one more change for the person now; empty when it can, and for each run of a job."""
-    if _OF_A_TASK not in run:
-        return ""
-    waiting = sum(card.state == "waits" and _OF_A_TASK in card.run for card in _cards(kernel, session))
-    return FULL.format(most=MOST) if waiting >= MOST else ""
-
-
 def pressed_at(cards: Sequence[Card]) -> dict[str, tuple[bool, datetime]]:
     """What the person said to these and when, by the card."""
     return {
@@ -104,4 +110,14 @@ def not_made(cards: Sequence[Card], since: datetime | None = None) -> dict[CardS
     }
 
 
-__all__ = ["ASKED", "LOST", "MOST", "NOT_DONE", "Placed", "left_by", "not_made", "placed", "pressed_at", "too_many"]
+__all__ = [
+    "ASKED",
+    "LOST",
+    "NOT_DONE",
+    "Placed",
+    "left_by",
+    "not_heard",
+    "not_made",
+    "placed",
+    "pressed_at",
+]

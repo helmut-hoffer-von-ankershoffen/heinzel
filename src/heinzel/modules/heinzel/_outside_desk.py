@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_agents",
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._outside_places",
+    "heinzel.modules.heinzel._outside_room",
     "heinzel.modules.heinzel._outside_runs",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_reach",
@@ -42,7 +43,8 @@ from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_ask import KIND_OF, is_asked, kept_here, refused
 from heinzel.modules.heinzel._outside_journal import LONG_AGO, Known, OutsideJournal, task_id
-from heinzel.modules.heinzel._outside_places import LOST, NOT_DONE, not_made, placed, pressed_at
+from heinzel.modules.heinzel._outside_places import LOST, NOT_DONE, not_heard, not_made, placed, pressed_at
+from heinzel.modules.heinzel._outside_room import on_no_card, stop
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
 from heinzel.modules.heinzel._outside_turn import NOT_SUGGESTED, SUGGESTED, question_of, step_words
 from heinzel.modules.heinzel._own_reach import service_runs
@@ -192,8 +194,9 @@ class OutsideDesk:
     def give(self, agent: Agent, asked: Give) -> Task:
         """Keep the task and have the Heinzel begin; the same `request` again gives the same task."""
         with self._at_home(agent):
-            key = task_id(agent, asked.request, secrets.token_hex(16))
-            before = self._journal.of(agent).get(key)
+            mine = self._journal.of(agent)
+            key = _given_before(agent, asked.request, mine) or task_id(agent, asked.request, secrets.token_hex(16))
+            before = mine.get(key)
             whom = (before.heinzel, before.name) if before is not None else self._whom(asked)
             words = asked.model_dump(mode="json", include={"task", "done_when", "by"}, exclude_defaults=True)
             if asked.to:
@@ -232,9 +235,9 @@ class OutsideDesk:
             return self._told(agent, self._journal.one(agent, asked.task))
 
     def stop(self, agent: Agent, asked: Stop) -> Task:
-        """Stop a task; what is over already stays as it is."""
+        """Stop a task, and take back what of it waits for the person; what is over already stays as it is."""
         with self._at_home(agent):
-            self._journal.stop(agent, asked.task)
+            stop(self._kernel, self._journal, agent, asked.task)
             return self._told(agent, self._journal.one(agent, asked.task))
 
     # What an agent hears ----------------------------------------------------------------------------------------------
@@ -254,11 +257,13 @@ class OutsideDesk:
         new = [yes for yes, at in decided.values() if known.runs and at > known.runs[-1].at]
         ends = not_made(there.cards, known.runs[-1].at) if known.runs else {}
         ended = known.runs[-1].ended if known.runs else None
-        state, lost = known.state, _of_the_last_run(ended, there.lost)
-        if state == "done" and not waits and (lost or ends.keys() & NOT_DONE):
+        full = on_no_card(known)
+        state = "done" if full and known.state == "declined" else known.state
+        if state == "done" and not waits and (not_heard(known, there.lost) or ends.keys() & NOT_DONE):
             state = "failed"
         elif state == "done" and (waits or asks or never or False in new or "gone" in ends):
             state = "declined" if (never or not asks) and not waits else "needs-the-person"
+        state = "declined" if full and state == "done" else state
         doing, did = _steps(known, events)
         report = next((str(said.get("text", "")) for line, said in reversed(words) if not line.theirs), "")
         shows = ended is not None and known.state in {"done", "asks-you", "declined", "stopped"} and bool(report)
@@ -282,7 +287,9 @@ class OutsideDesk:
             waits_for=waits,
             result=Result(text=report, at=ended.ts) if shows and not held and ended is not None else None,
             held_back=_held(held, report, never=never, asks=asks) if held and shows else None,
-            why=_why(known) or self._behind(known) or _ended(_after(new), *ends.values(), LOST if there.lost else None),
+            why=_why(known)
+            or self._behind(known)
+            or _ended(full, _after(new), *ends.values(), LOST if there.lost else None),
             talk=[
                 Said(
                     by=known.agent_name if line.theirs else known.name, text=str(said.get("text", "")), at=line.event.ts
@@ -316,16 +323,18 @@ def _waits(known: Known, events: "Sequence[SessionEvent]", there: "Sequence[Card
     return [Waits(what=_WAITS) for _ in range(len(asked) + sum(card.state == "waits" for card in there))]
 
 
+def _given_before(agent: Agent, request: str | None, mine: dict[str, Known]) -> str | None:
+    """The task that this very call gave, also when hz kept the agent's name with quotation marks then."""
+    if request is None:
+        return None
+    names = {str(each.given.data["agent"]) for each in mine.values()}
+    return next((key for each in names if (key := task_id(Agent(each, agent.name), request, "")) in mine), None)
+
+
 def _after(answers: "Sequence[bool]") -> str | None:
     """What the person said to its suggestions once its answer was written, which still says that they wait."""
     said = pressed_words(answers)
     return f"Its person {said} that it had suggested; its answer is from before that" if said else None
-
-
-def _of_the_last_run(ended: SessionEvent | None, cards: "Sequence[str]") -> list[str]:
-    """Those of `cards` the last run left; a run that went well after one was left counts for itself."""
-    left = ended.data.get("cards") if ended is not None else None
-    return [each for each in cards if isinstance(left, list) and each in left]
 
 
 def _ended(*said: str | None) -> str | None:

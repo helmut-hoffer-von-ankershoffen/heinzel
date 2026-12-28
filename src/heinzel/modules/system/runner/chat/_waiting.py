@@ -6,8 +6,9 @@ there, everything it had prepared there goes with it, for good: a new yes is non
 for it: it follows from the proposals, and the yes, each time they are read, so a press on a card that is gone is
 refused in every process. When it went is a moment of the records, too, never the one of the look: who waits for news
 would else find some at each look. A yes that was taken back before the week was over, or before a newer card came,
-stays the reason. The same kind is the same job with the same operation; what one run prepares stands together. For a
-week the chat says which one nobody pressed.
+stays the reason. The same kind is the same job with the same operation; what one run prepares stands together. What a
+task of an outside agent prepared goes when that task is stopped (`_task_cards.py`). For a week the chat says which one
+nobody pressed.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -15,10 +16,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._answered",
     "heinzel.modules.system.runner.chat._letter",
+    "heinzel.modules.system.runner.chat._task_cards",
     "heinzel.modules.system.runner.chat._unsure",
 ]
 
-import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Final, TypedDict
@@ -28,10 +29,12 @@ from heinzel.modules.system.runner.chat._answered import is_an_answer
 from heinzel.modules.system.runner.chat._letter import but_for_its_text, with_text
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatSession
 from heinzel.modules.system.runner.chat._second_look import ActionLook, look_of
+from heinzel.modules.system.runner.chat._task_cards import all_of_it, gone_with_its_task, stopped
 from heinzel.modules.system.runner.chat._unsure import open_end
 from heinzel.services.session._says_it_changes import act_of
 from heinzel.spec._helper_note import ASKED_BY
 from heinzel.spec._mail_signs import mail_sign
+from heinzel.spec._outside_cards import TASK_RUN
 from heinzel.spec._run_changes import Card, CardState, FromRun, Look, RunYes, WaitingText
 from heinzel.spec._session_contracts import ProposedCall
 from heinzel.spec._unseen import show_unseen, without_unseen
@@ -42,19 +45,18 @@ LONGEST: Final = 20_000
 REPLACED: Final = "A newer one took its place."
 TOO_OLD: Final = "Nobody pressed it for a week, so it is gone."
 TAKEN_BACK: Final = "The yes it was prepared under does not stand any more, so it is gone. Nothing was done."
+STOPPED: Final = "Its task was stopped before anybody pressed it, so it is gone. Nothing was done."
 PREPARED: Final = "One of its jobs prepared this while nobody watched."
 FOR_A_TASK: Final = "It prepared this while nobody watched."
 """For a change from a task of an outside agent (ADR 0247), which the note on the card names."""
 FOR_SOMEBODY: Final = "It prepared this for a program outside while nobody watched."
 """The same for a card from before there was such a note."""
-_TASK_RUN: Final = "/run-out-"
-"""What the run of such a task has in its name."""
 READ: Final = "It had read your {read} before, so words of yours may be in it."
 REPLACES: Final = "It takes the place of an older one."
 WRITTEN_ANEW: Final = "Its text was written anew."
 SENT_BEFORE: Final = "The text before this one was already pressed, so this one is gone."
 LOOKS_AGAIN: Final = "Afterwards hz looks there once more, with “{tool}”."
-_BY_ITSELF: Final = frozenset({REPLACED, TOO_OLD, TAKEN_BACK, WRITTEN_ANEW, SENT_BEFORE})
+_BY_ITSELF: Final = frozenset({REPLACED, TOO_OLD, TAKEN_BACK, STOPPED, WRITTEN_ANEW, SENT_BEFORE})
 _STATES: Final[dict[str, CardState]] = {
     "pending": "waits",
     "running": "pressed",
@@ -119,9 +121,25 @@ def _ended(chat: ChatSession, kernel: Kernel | None, action: ChatAction) -> date
         return None
 
 
+def _gives_way(action: ChatAction, newer: ChatAction) -> bool:
+    """Whether the newest of its kind takes its place: what one run of a job prepares stands together.
+
+    The very same change of a task is one card, also when one run asks for it twice.
+    """
+    return action is not newer if TASK_RUN in action.run else action.run != newer.run
+
+
+def _by_itself(action: ChatAction, newer: ChatAction, at: datetime) -> list[tuple[datetime, str]]:
+    """When it ended for a newer one or for its age, and why; empty while it waits."""
+    if _gives_way(action, newer):
+        return [(newer.proposed, REPLACED)]
+    ends = action.proposed + WAITS
+    return [(ends, TOO_OLD)] if at >= ends else []
+
+
 def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None:
     """Let go of what a newer one replaced, of what waited too long and of what the person lets nobody do any more."""
-    actions, yes = chat.actions, _yes(chat, kernel)
+    actions, yes, over = chat.actions, _yes(chat, kernel), stopped(chat, kernel)
     ended = dict[tuple[str, str, int], datetime | None]()
 
     def taken_back(action: ChatAction) -> list[tuple[datetime, str]]:
@@ -135,27 +153,25 @@ def put_in_order(chat: ChatSession, at: datetime, kernel: Kernel | None) -> None
     def kind(action: ChatAction) -> tuple[str, ...]:
         # Two answers to two mails are two things; the same letter written again by a later run is one. A job does the
         # same each time; what tasks ask for is another thing each time, unless all of it is the same, a text included.
-        of_a_task = _TASK_RUN in action.run
-        what = json.dumps(action.arguments, sort_keys=True) if of_a_task else but_for_its_text(action)
+        what = all_of_it(action.arguments) if TASK_RUN in action.run else but_for_its_text(action)
         return action.run.partition("/")[0], action.module, action.operation, what
 
     _written_anew(actions)
     of_runs = [action for action in actions if action.run]
     newest = {kind(action): action for action in of_runs}
-    replaced = {kind(action) for action in of_runs if action.run != newest[kind(action)].run}
+    replaced = {kind(action) for action in of_runs if _gives_way(action, newest[kind(action)])}
     for action in of_runs:
         newer, ends = newest[kind(action)], action.proposed + WAITS
         if action.status == "pending":
-            went = [(newer.proposed, REPLACED)] if action.run != newer.run else []
-            went = went or ([(ends, TOO_OLD)] if at >= ends else [])
-            if went := [*went, *taken_back(action)]:
+            stops = [(then, STOPPED) for then in gone_with_its_task(action, over, of_runs)]
+            if went := [*_by_itself(action, newer, at), *taken_back(action), *stops]:
                 action.status = "declined"
                 action.decided, action.result = min(went)
         action.lapsed = action.result == TOO_OLD and at < ends + WAITS
         after = [READ.format(read=action.read)] if action.read else []
         said = [
             action.more,
-            (FOR_A_TASK if action.note else FOR_SOMEBODY) if _TASK_RUN in action.run else PREPARED,
+            (FOR_A_TASK if action.note else FOR_SOMEBODY) if TASK_RUN in action.run else PREPARED,
             *after,
             *([REPLACES] if action.status == "pending" and kind(action) in replaced else []),
             *(

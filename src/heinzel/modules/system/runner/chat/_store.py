@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._find",
     "heinzel.modules.system.runner.chat._models",
     "heinzel.modules.system.runner.chat._shown",
+    "heinzel.modules.system.runner.chat._task_cards",
     "heinzel.modules.system.runner.chat._unsure",
     "heinzel.modules.system.runner.chat._waiting",
 ]
@@ -58,6 +59,7 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSummary,
 )
 from heinzel.modules.system.runner.chat._shown import let_go, note_shown
+from heinzel.modules.system.runner.chat._task_cards import require_room
 from heinzel.modules.system.runner.chat._unsure import cut_off, waits
 from heinzel.modules.system.runner.chat._waiting import anew, card_of, origin, put_in_order, texts_of
 from heinzel.spec._run_changes import Card, WaitingText
@@ -587,6 +589,7 @@ class ChatStore(McpChatSessions):
                 ):
                     msg = "This check-in already has an action awaiting a decision or recovery"
                     raise HeinzelError(msg)
+                require_room(self, self._kernel, chat, call)
                 handle.seek(0)
                 count = sum(1 for line in handle if line.strip())
                 if count >= MAX_PROPOSALS:

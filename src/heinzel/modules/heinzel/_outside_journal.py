@@ -22,6 +22,7 @@ from pydantic import JsonValue, ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
+from heinzel.services.session._outside_names import as_now
 from heinzel.services.session._outside_tasks import ALL_OPEN, MOST_OPEN, Agent, TaskState
 
 if TYPE_CHECKING:
@@ -276,9 +277,9 @@ class OutsideJournal:
         same = _digest(task, text)
         with self._writer() as writer:
             known = self.one(agent, task)
-            key = (
-                f"said-{_digest(agent.key, task, request if request is not None else f'line {len(known.lines)}')[:40]}"
-            )
+            # The key as it was when the task was given: the same call sent again after an update is still the same.
+            who, call = str(known.given.data["agent"]), request if request is not None else f"line {len(known.lines)}"
+            key = f"said-{_digest(who, task, call)[:40]}"
             if (before := next((each.event for each in known.lines if each.event.key == key), None)) is not None:
                 _the_same(before, same)
                 return False
@@ -301,14 +302,15 @@ class OutsideJournal:
     def end(self, task: str, run_id: str, state: TaskState, text: str, *, why: str = "", **private: list[str]) -> None:
         """That run is over; the first end counts.
 
-        `kinds`: what of the person's its answer may repeat; `cards`: the questions it left for them.
+        `kinds`: what of the person's its answer may repeat; `cards`: the questions it left for them; `lost`: those of
+        earlier runs that could not be read any more when it began.
         """
         with self._writer() as writer:
             running = self.all()[task].running
             if running is None or running.run_id != run_id:
                 return
             body = immutable_body(writer, "answer", {"text": text}, control=True).model_dump(mode="json")
-            lists = {name: cast("JsonValue", private.get(name, [])) for name in ("kinds", "cards")}
+            lists = {name: cast("JsonValue", private.get(name, [])) for name in ("kinds", "cards", "lost")}
             data = {"task": task, "state": state, "why": why, **lists, **body}
             writer.append(ENDED, key=run_id, data=data)
 
@@ -347,7 +349,8 @@ def _apply(known: dict[str, Known], event: SessionEvent, journal: str) -> None:
     """Let one more record count; one of a later hz is passed over."""
     data, key = cast("Mapping[str, Any]", event.data), event.key or ""
     if event.kind == GIVEN:
-        agent, agent_name, heinzel, name = (str(data[each]) for each in ("agent", "agent_name", "heinzel", "name"))
+        agent, agent_name = as_now(str(data["agent"]), str(data["agent_name"]))
+        heinzel, name = str(data["heinzel"]), str(data["name"])
         first = Line(journal, event, theirs=True)
         known[key] = Known(
             key, agent, agent_name, str(data.get("client", "")), heinzel, name, event, [first], changed=event.ts
