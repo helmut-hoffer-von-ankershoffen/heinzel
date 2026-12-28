@@ -416,6 +416,14 @@ def test_the_profile_stands_by_itself_and_hz_keeps_no_second_copy_of_it(known):
     assert not any("Short answers" in each for each in kept)
 
 
+def test_a_key_in_the_profile_is_shown_neither_in_its_words_nor_as_the_ai_got_it(known):
+    key = "sk-ant-api03-" + "Ab3dE5fG7h" * 4
+    known.wants(f"Short answers.\n{key}")
+    shown = known.reader().text("profile")
+    assert "Ab3dE5fG7h" not in shown.model_dump_json()
+    assert (shown.kept, shown.hidden, "Short answers." in shown.raw) == ("exact", True, True)
+
+
 def test_an_old_answer_shows_the_profile_it_had_and_else_says_that_it_is_the_one_of_today(known, monkeypatch):
     known.wants("Short answers.")
     known.asks("turn-1")

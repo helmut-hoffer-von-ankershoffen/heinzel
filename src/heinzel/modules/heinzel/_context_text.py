@@ -497,8 +497,8 @@ class ContextReader:
         kept = list(kept_profile_lines(self.kernel))
         for said, at, text in kept:
             if sum_of(_of_hz(said)) == wanted:
-                more: dict[str, Any] = {"raw": _of_hz(said), "form": "markdown", "at": at, "can": can}
-                return self._shown("profile", "profile", text, "exact", **more)
+                raw = _written({"role": "system", "text": said})
+                return self._shown("profile", "profile", text, "exact", raw=raw, form="markdown", at=at, can=can)
         if not kept:
             return self._shown("profile", "profile", "", "no")
         _, at, text = kept[0]
