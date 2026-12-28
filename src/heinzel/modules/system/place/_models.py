@@ -60,6 +60,7 @@ class PlacesView(BaseModel):
 class WorkspaceTown(BaseModel):
     """What another program hears: the workspace's town, and nothing of the person."""
 
-    town: str = Field(description="The town; empty when it is not known, or not told to other programs.")
+    known: bool = Field(description="Whether it is known and told to other programs.")
+    town: str = Field(description="The town; empty when it is not known, or has no name here.")
     country: str = Field(default="", description="The country.")
     clock: str = Field(description="The time zone of the workspace.")

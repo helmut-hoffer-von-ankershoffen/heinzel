@@ -174,9 +174,7 @@ class PlaceService(Places):
         ]
         return PlacesView(
             you=self._said(both.person, both.last, both.why, self.person_clock(), now),
-            workspace=self._said(
-                both.workspace, None, "the Heinzel app on that Mac says it", self.workspace_clock(), now
-            ),
+            workspace=self._said(both.workspace, None, self._why_no_workspace(), self.workspace_clock(), now),
             together=both.together,
             same_time=self.same_time(now),
             devices=sorted(devices, key=lambda each: each.used or datetime.min.replace(tzinfo=UTC), reverse=True),
@@ -222,7 +220,10 @@ class PlaceService(Places):
         """The workspace's town, as another program hears it."""
         place = self._workspace()[0] if self._is_open() else None
         return WorkspaceTown(
-            town=place.name if place else "", country=place.country if place else "", clock=str(self.workspace_clock())
+            known=place is not None,
+            town=place.name if place else "",
+            country=place.country if place else "",
+            clock=str(self.workspace_clock()),
         )
 
     # Which one counts -------------------------------------------------------------------------------------------------
@@ -285,6 +286,12 @@ class PlaceService(Places):
             return _town(found[0], on="a Mac") if found else _nameless(spot, on="a Mac")
         town = self.towns.named(said)
         return _town(town, on="a Mac") if town is not None else None
+
+    def _why_no_workspace(self) -> str:
+        said = self._settings(PlaceSettings, SECTION).workspace.strip()
+        if not said or self._by_hand() is not None:
+            return "the Heinzel app on that Mac says it"
+        return f"hz doesn't find “{said}”. A point such as 38.72,-9.14 always works"
 
     def _is_open(self) -> bool:
         """A MacBook's place is its person's: others hear only one set by hand, or that of a Mac that stays."""

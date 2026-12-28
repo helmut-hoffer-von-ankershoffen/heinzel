@@ -32554,8 +32554,13 @@ export interface components {
              */
             country: string;
             /**
+             * Known
+             * @description Whether it is known and told to other programs.
+             */
+            known: boolean;
+            /**
              * Town
-             * @description The town; empty when it is not known, or not told to other programs.
+             * @description The town; empty when it is not known, or has no name here.
              */
             town: string;
         };

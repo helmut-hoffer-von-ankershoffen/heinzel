@@ -380,3 +380,14 @@ def test_a_terminal_of_this_mac_is_at_the_workspace_and_one_far_away_is_not(
         both = make().both()
     assert both.together is (not far)
     assert (both.person is not None) is (not far)
+
+
+def test_a_town_that_is_not_found_is_said_and_a_point_without_a_name_is_known(make) -> None:
+    lost = make(by_hand="Atlantis")
+    assert (
+        lost.view().workspace.note == "Not known: hz doesn't find “Atlantis”. A point such as 38.72,-9.14 always works."
+    )
+    assert str(render_town(lost.for_others())).startswith("Not known (")
+    sea = make(by_hand="0.0,-30.0").for_others()
+    assert (sea.known, sea.town) == (True, "")
+    assert str(render_town(sea)).startswith("A place hz has no name for (")

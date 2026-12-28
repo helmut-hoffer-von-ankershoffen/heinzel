@@ -40,7 +40,8 @@ def render(result: PlacesView) -> RenderableType:
 
 def render_town(result: WorkspaceTown) -> RenderableType:
     """The workspace's town and clock."""
-    return Text(f"{', '.join(filter(None, (result.town, result.country))) or 'Not known'} ({result.clock})")
+    unnamed = "A place hz has no name for" if result.known else "Not known"
+    return Text(f"{', '.join(filter(None, (result.town, result.country))) or unnamed} ({result.clock})")
 
 
 @module.operation(render=render, private=True, heads=_HEADS, audience="everyday")

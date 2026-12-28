@@ -41302,13 +41302,19 @@
             "title": "Country",
             "type": "string"
           },
+          "known": {
+            "description": "Whether it is known and told to other programs.",
+            "title": "Known",
+            "type": "boolean"
+          },
           "town": {
-            "description": "The town; empty when it is not known, or not told to other programs.",
+            "description": "The town; empty when it is not known, or has no name here.",
             "title": "Town",
             "type": "string"
           }
         },
         "required": [
+          "known",
           "town",
           "clock"
         ],
