@@ -8,7 +8,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._note_book",
+    "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._older_in_memory",
+    "heinzel.modules.heinzel._said_language",
 ]
 
 from typing import TYPE_CHECKING, Any, Final

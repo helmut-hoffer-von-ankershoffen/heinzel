@@ -59,7 +59,8 @@ The person's word for a helper is **sub-Heinzel**; `helper` stays in the code.
     and the person's language. What hz knows of the
     person, and the shared notes, it looks up only when it asks (`known_about_person`, `shared_notes`): nobody watches
     it, so what it has not read it can't send out. Looking the person up counts as a private read, after which its search
-    waits on a card; a stranger's words in either are marked on its own answer, also when it goes on. A turn that may not hear private data gives it neither. It can't change its Heinzel.
+    waits on a card; a stranger's words in either are marked on its own answer, also when it goes on. A turn that
+    may not hear private data gives it neither. It can't change its Heinzel.
 11. **One place says whose words a tool's answer is** (`_turn_mark`): a tool nobody has named there counts as a
     stranger's words.
 
