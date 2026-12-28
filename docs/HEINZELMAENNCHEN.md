@@ -411,6 +411,9 @@ something or needs you, and with 75 when its time is over (`--most`, in seconds)
 
 What a Heinzel would change or send for an agent waits for your own press. If you say no, the agent hears that too.
 
+An agent can say six things in one task, the task itself included. Then hz takes no more from it until you answer a card
+of that task or write to the Heinzel yourself, in the app or on your phone.
+
 ### 15. Schedule a Heinzel that thinks
 
 Older than jobs, and still there for the schedules you have. For something new, give it a job.

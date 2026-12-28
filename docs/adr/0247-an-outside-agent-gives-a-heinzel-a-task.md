@@ -78,8 +78,10 @@ Chosen option: **a task with a record and a run of its own**.
 8. The run hears the task, what was said about it, the Heinzel's name and role, and nothing of its chat. The chat shows
    a line "From NAME", the agent's words and the answer.
 9. At most 20 tasks of one agent are open, and 40 of all agents. Tasks from outside may use half of the Heinzel's money
-   limit of a day; the rest is for the person's own jobs. An answer wakes no agent, so
-   nothing goes round in a circle.
+   limit of a day; the rest is for the person's own jobs. An answer wakes no agent by itself, but an agent may wait for
+   it and speak again. So hz takes six words of an agent in one task without a word of its person, and refuses the
+   seventh. The task itself is the first word. A word of the person is a press on a card of this task, or a message
+   they wrote themselves to its Heinzel in the app or on the phone; after it the agent has six again.
 
 **The rights**
 
@@ -106,14 +108,16 @@ Chosen option: **a task with a record and a run of its own**.
 - Good, because a tool that comes later keeps answers here until somebody says that it is public.
 - Bad, because a Heinzel does not know in a task what it knows in its chat; the agent has to say it.
 - Bad, because everything a cut-off run had found is lost.
+- Bad, because an agent can begin a new task instead of saying a seventh word; only the limits on open tasks and on the
+  money of a day bound that.
 - Neutral, because whoever runs programs as this person can take any name over stdio, and the yes and the "Take away"
   of that name with it; they could read hz's files too. The card and Settings say so. A token proves its name.
 
 ### Confirmation
 
 `tests/unit/modules/heinzel_outside_test.py`, `heinzel_outside_ask_test.py`, `heinzel_outside_cards_test.py`,
-`heinzel_outside_rights_test.py`, `heinzel_outside_state_test.py`, `heinzel_outside_shell_test.py` and
-`tests/unit/heads/crew_server_test.py`.
+`heinzel_outside_rights_test.py`, `heinzel_outside_state_test.py`, `heinzel_outside_shell_test.py`,
+`heinzel_outside_words_test.py` and `tests/unit/heads/crew_server_test.py`.
 
 Not built: topics, files of a result, and a task for a Heinzel on a linked computer (`crew_find` names it and says
 that it can't be reached from here).
