@@ -13,6 +13,7 @@ from pydantic_ai.models.function import FunctionModel
 from heinzel import CurrentUser, HeinzelError, ModelOffer
 from heinzel.modules.heinzel import _helper_tools, _runs_on, _this_mac
 from heinzel.modules.heinzel._job_models import HeinzelJob
+from heinzel.modules.heinzel._mac_heat import Fan, Heat, clock
 from heinzel.modules.heinzel._runs_on import BEGINS, RunsOn, another, line_of, runs_on
 from heinzel.modules.heinzel._session_models import BackendBinding, MessageRequest, SessionMessage
 from heinzel.modules.heinzel._this_mac import Slow
@@ -23,6 +24,7 @@ from tests.unit.modules.user_chat_test import setup_chat
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
+IN_A_LINE = _this_mac.in_a_line
 MAC = "on for 2 days 3 h; awake for 4 min after 7 h of sleep; on battery, 62%"
 
 
@@ -398,6 +400,21 @@ def asleep(monkeypatch):
     monkeypatch.setattr(_this_mac, "_moment", kept.get)
     monkeypatch.setattr(_this_mac, "started", lambda: NOW - 2 * 86400 - 3 * 3600)
     return kept
+
+
+def test_how_warm_it_is_changes_only_the_line_and_never_the_instructions(talk, monkeypatch):
+    monkeypatch.setattr(_runs_on, "in_a_line", IN_A_LINE)
+    for degrees in (62.0, 97.0):
+        fans = (Fan(1359.0, 4900.0),)
+        monkeypatch.setattr(_this_mac, "_heat", Heat(clock(), degrees, degrees + 5, 55.0, fans, 0))
+        talk.ask()
+    (first, told), (second, told_later) = talk.sent
+    assert told == told_later
+    assert "°C" not in told
+    assert line_in(first).endswith("processor 62 °C, graphics 55 °C, fan 1,360 rpm (28%).")
+    fine = "processor 97 °C, graphics 55 °C, fan 1,360 rpm (28%), which is fine: macOS doesn't slow it for heat."
+    assert line_in(second).endswith(fine)
+    assert line_in(first) in lines_in(second)  # what was said before stays letter for letter
 
 
 def battery(monkeypatch, percent, plugged) -> None:
