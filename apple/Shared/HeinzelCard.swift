@@ -112,12 +112,18 @@ enum HeinzelCardLanguage: String, Sendable {
     case en, de
 
     /// Dates and numbers follow the card's language too, with the customs of the person's region.
-    var locale: Locale {
-        guard Locale.current.language.languageCode?.identifier != rawValue else { return .current }
-        var parts = Locale.Components(locale: .current)
-        parts.languageComponents = Locale.Language.Components(languageCode: Locale.LanguageCode(rawValue), region: Locale.current.region)
+    var locale: Locale { locale(for: .current) }
+
+    /// A region where this language isn't at home, such as German in the US, would write 1.5 for 1,5: there the language alone decides.
+    func locale(for person: Locale) -> Locale {
+        guard person.language.languageCode?.identifier != rawValue else { return person }
+        guard let region = person.region, Self.atHome.contains("\(rawValue)_\(region.identifier)") else { return Locale(identifier: rawValue) }
+        var parts = Locale.Components(locale: person)
+        parts.languageComponents = Locale.Language.Components(languageCode: Locale.LanguageCode(rawValue), region: region)
         return Locale(components: parts)
     }
+
+    private static let atHome = Set(Locale.availableIdentifiers)
 
     /// The app's own words in this language; "%@" is what is put in, in order.
     func callAsFunction(_ english: String, _ values: String...) -> String {
