@@ -288,9 +288,9 @@ try {
     const ready = Promise.withResolvers();
     const release = Promise.withResolvers();
     const inserted = Promise.withResolvers();
-    // The Heinzel's page grows late when its list answers ("How it is doing" appears above the reviews), as /doctor
-    // did when its report answered: hold that answer between a press and its release.
-    await page.route("**/api/heinzel/jobs?*", async (route) => {
+    // "Done" grows late when the list of what was changed answers ("History" appears above the reviews), as /doctor did
+    // when its report answered: hold that answer between a press and its release.
+    await page.route("**/api/heinzel/changes?*", async (route) => {
       const response = await route.fetch();
       ready.resolve();
       await release.promise;

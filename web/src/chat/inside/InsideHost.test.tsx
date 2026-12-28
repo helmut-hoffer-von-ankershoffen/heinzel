@@ -51,7 +51,7 @@ function App({ chat, beside = true }: { chat: boolean; beside?: boolean }) {
 }
 
 let router: ReturnType<typeof createMemoryRouter>;
-function show(at: string, { chat = true, beside = true, state = "awake" } = {}) {
+function show(at: string | { pathname: string; state: object }, { chat = true, beside = true, state = "awake" } = {}) {
   mockApi({
     "/api/heinzel/session": (request: Request) => {
       const id = new URL(request.url).searchParams.get("session_id") ?? helmi;
@@ -124,10 +124,16 @@ it("leaves the large view with one Back, however many tabs were pressed, and the
   await user.click(await press("Make it large"));
   for (const tab of ["Crew", "Customize", "Done"]) await user.click(await screen.findByRole("tab", { name: tab }));
   expect(router.state.location.search).toBe("?inside=done");
+  await waitFor(() => expect(selected()).toBe("Done"));
   await act(() => router.navigate(-1));
   expect(router.state.location.pathname).toBe("/doctor");
   await waitFor(() => expect(size()).toBe("beside"));
   expect(selected()).toBe("Done");
+});
+
+it("takes the focus on its title where the app is loaded anew at it, however one came there first", async () => {
+  show({ pathname: `/heinzel/${helmi}`, state: { quiet: true } });
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Inside Helmi" })).toHaveFocus());
 });
 
 it("closes both with one press, and leads to the page one came from", async () => {
@@ -176,11 +182,17 @@ it.each([
 });
 
 it("shows of a retired Heinzel only what it did, without tabs, and the press that brings it back", async () => {
-  show(insidePath(helmi, "now"), { state: "retired" });
+  show(insidePath(helmi, "now"), { state: "retired", chat: false });
   expect(await screen.findByText("Helmi is retired. Everything Helmi did is still here.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Bring Helmi back" })).toBeEnabled();
   expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   expect(await press(/^For programmers/)).toBeInTheDocument();
+});
+
+it("leaves that press to the chat of a retired one, where that stands beside it", async () => {
+  show(insidePath(helmi, "now"), { state: "retired" });
+  expect(await press(/^For programmers/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Bring Helmi back" })).not.toBeInTheDocument();
 });
 
 it("is always about the Heinzel of the chat: whoever opens another one takes the chat along, and back", async () => {

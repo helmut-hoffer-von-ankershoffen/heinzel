@@ -124,7 +124,7 @@ async function states(options) {
     reminder: ["Reminds you to send the choir the plan", "Thinks back on its day"],
     runs: ["Inside Helmi", "At work", "Count the words in all notes", "Clean up the shopping list"],
     mind: ["What Helmi remembers", "Helmi alerts you at once to “Mail from the school”", "Helmi can use 3 skills"],
-    life: ["Born on 3 November", "Lives on Mac mini.", "History: “News from the choir” set up "],
+    life: ["Born on 3 November", "Lives on Mac mini.", "History: set up with “What is on today”"],
     asks: ["Helmi asks you something", "Answer in the chat", "Every day · next: "],
     broken: [NO_AI, "What Helmi does by itself", "Waits until you sign in · Every day"],
     retired: ["Helmi is retired. Everything Helmi did is still here.", "Bring Helmi back", "What Helmi did by itself"],

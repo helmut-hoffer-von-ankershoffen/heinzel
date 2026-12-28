@@ -141,7 +141,8 @@ export function Inside(props: Readonly<Props>) {
       data-size={size}
       className={cn(
         "@container flex flex-col",
-        large ? "mx-auto min-h-full w-full max-w-3xl" : "min-h-0 flex-1 bg-background",
+        // Isolated: where the chat has the whole screen, the head that stays at the top must not show through it.
+        large ? "isolate mx-auto min-h-full w-full max-w-3xl" : "min-h-0 flex-1 bg-background",
       )}
     >
       <div

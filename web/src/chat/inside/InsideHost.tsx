@@ -63,7 +63,7 @@ type Props = {
 
 export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readonly<Props>) {
   const navigate = useNavigate();
-  const { pathname, state } = useLocation();
+  const { pathname, state, key } = useLocation();
   const [params, setParams] = useSearchParams();
   useOneHeinzel(navigate);
   const known = useKnown();
@@ -88,7 +88,9 @@ export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readon
       host.remove();
     };
   }, [host]);
-  const quiet = (state as { quiet?: boolean } | null)?.quiet === true;
+  // The browser keeps what was said of a step also when the app is loaded anew at it: then one does land here.
+  const [loadedAt] = useState(key);
+  const quiet = key !== loadedAt && (state as { quiet?: boolean } | null)?.quiet === true;
   /** Whose view stood on the page last: a new one says to a screen reader where one has landed. */
   const landed = useRef<string | null>(null);
   useLayoutEffect(() => {

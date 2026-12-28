@@ -8,7 +8,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
 import type { SchemaSessionSummary } from "@/api/schema";
 import { doingWords, isSending } from "@/chat/inside/doing";
-import { FACE_RING, FacePress } from "@/chat/inside/FacePress";
+import { FACE_RING, FacePress, faceSize, SMALL_PENCIL } from "@/chat/inside/FacePress";
 import { goesOn, largeIn, OPEN } from "@/chat/inside/parts";
 import { ChatPlaceContext, type InsideControl } from "@/chat/inside/place";
 import { WayBack } from "@/chat/inside/WayBack";
@@ -240,8 +240,8 @@ export function HeinzelHeader({
         name={name}
         button={inside.picture}
         onPress={() => inside.go("customize", "who")}
-        className="flex size-11 items-center justify-center"
-        pencil="right-0.5 bottom-0.5 size-4 [&_svg]:size-2.5"
+        className={cn("size-11", faceSize.head)}
+        pencil={cn("right-0.5 bottom-0.5 size-4", SMALL_PENCIL)}
       >
         <HeinzelAvatar
           view="bust"

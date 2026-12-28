@@ -60,7 +60,13 @@ export function renderPage(element: ReactNode, path = `/heinzel/${sessionId}`) {
   return { router, client, ...view };
 }
 
-/** Unfold "Older records" at the foot of the tab "Done", as a person does. */
+/** Unfold "Older records", where the tab "Done" is open. */
+export async function unfoldRecords() {
+  const heading = await screen.findByRole("heading", { name: "Older records" });
+  if (!heading.closest("details")?.open) fireEvent.click(heading);
+}
+
+/** Open the tab "Done" of the large view and unfold "Older records" at its foot, as a person does. */
 export async function openRecords() {
   const large = await waitFor(() => {
     const page = document.querySelector<HTMLElement>('[data-inside-view][data-size="page"]');
@@ -68,8 +74,7 @@ export async function openRecords() {
     return page;
   });
   fireEvent.click(await within(large).findByRole("tab", { name: "Done" }));
-  const heading = await screen.findByRole("heading", { name: "Older records" });
-  if (!heading.closest("details")?.open) fireEvent.click(heading);
+  await unfoldRecords();
 }
 
 export const posted = (calls: Request[], suffix: string) =>

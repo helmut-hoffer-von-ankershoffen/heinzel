@@ -2610,7 +2610,7 @@ it("opens an owner-search match in its exact helper without confirming any actio
   // is now, and keeps no review link of the first.
   await waitFor(() => expect(router.state.location.pathname).toBe(`/heinzel/${target}`));
   expect([...new URLSearchParams(router.state.location.search)]).toEqual([["chat", target]]);
-  expect(router.state.location.state).toEqual({ quiet: true, front: "chat" });
+  await waitFor(() => expect(router.state.location.state).toBeNull());
   expect(
     calls.some((request) => {
       const url = new URL(request.url);

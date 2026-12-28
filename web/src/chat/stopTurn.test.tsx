@@ -11,6 +11,7 @@ import { renderAt } from "@/test/renderApp";
 
 const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const at = "2026-11-14T09:00:00Z";
+const sonnet = { model: "claude-sonnet-5-6", title: "Sonnet 5.6", effort: "low", effort_title: "Low" };
 
 type Row = { id: string; role: string; text: string; ending?: string; status?: string; origin?: string };
 
@@ -51,6 +52,19 @@ function server({
     ...base,
     "/api/system/runner/chat/heinzel-actions": () => [],
     ...dataRights(helmi),
+    "/api/heinzel/chat-model": {
+      ...{ session_id: helmi, chosen: null, next: sonnet, usual: sonnet, problem: null, limit: null },
+      models: [
+        {
+          usable: true,
+          why_not: "",
+          usual_effort: "low",
+          ...sonnet,
+          line: "",
+          efforts: [{ effort: "low", title: "Low" }],
+        },
+      ],
+    },
     "/api/heinzel/sessions": {
       sessions: [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 1, updated_at: at }],
     },

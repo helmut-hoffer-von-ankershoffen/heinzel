@@ -1127,12 +1127,14 @@ function useDurableChat({
   // each time the page has read how the turn stands.
   const cut = busy || !query.data || (pending && !pending.accepted) ? null : pending ? turnState : headState;
   const goesOn = goesOnAs(cut?.data, tried);
-  const wentOn = useRef({ name: "", times: 0 });
+  const wentOn = useRef({ name: "", times: 0, read: 0 });
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each such reading
   useEffect(() => {
-    if (!goesOn) return;
-    const { name, times } = wentOn.current;
-    wentOn.current = { name: goesOn, times: name === goesOn ? times + 1 : 1 };
+    const at = cut?.dataUpdatedAt ?? 0;
+    const { name, times, read } = wentOn.current;
+    // The same reading shows again once the asking has ended, until the page has read anew: that is no second time.
+    if (!goesOn || (name === goesOn && read === at)) return;
+    wentOn.current = { name: goesOn, times: name === goesOn ? times + 1 : 1, read: at };
     if (wentOn.current.times > TRIES) return setTried(goesOn);
     if (pending) return void send({ ...pending, reason: undefined });
     const shown = foreignHead && query.data?.messages?.find((message) => message.id === foreignHead.id);

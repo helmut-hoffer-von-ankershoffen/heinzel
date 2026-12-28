@@ -931,8 +931,8 @@ async function full(browser, options) {
   await page.getByRole("button", { name: /^Comes next: / }).click();
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-comes="job-day"] [aria-expanded]')?.getAttribute("aria-expanded") === "true" &&
-      document.querySelector('[data-comes="job-day"]').getBoundingClientRect().top < innerHeight,
+      document.querySelector('[data-comes="job-day"] [aria-expanded][aria-controls]')?.getAttribute("aria-expanded") ===
+        "true" && document.querySelector('[data-comes="job-day"]').getBoundingClientRect().top < innerHeight,
   );
   await picture("5-comes");
 
@@ -1103,6 +1103,19 @@ async function large(browser, options) {
   }
   await page.locator("[data-face-press][aria-hidden]").last().click();
   await tab(page, "Customize").waitFor();
+  if (touch) {
+    // A link to it has the whole screen, and so has the chat one goes on to: nothing of the view shows through it.
+    await page.goto(`${page.url()}&large`);
+    await page.locator('[data-inside-view][data-size="page"]').waitFor();
+    await page.getByRole("button", { name: "To the chat" }).click();
+    await page.getByRole("button", { name: /Switch Heinzel$/ }).click({ trial: true });
+    const top = await page.evaluate(() => {
+      const spots = [8, 60, 100].map((y) => document.elementFromPoint(innerWidth / 3, y));
+      return spots.some((node) => node?.closest("[data-inside-view]"));
+    });
+    assert.equal(top, false, "the chat covers the large view, its head too");
+    await picture("large-3-chat-over-it");
+  }
   assert.deepEqual(errors, []);
   await context.close();
 }

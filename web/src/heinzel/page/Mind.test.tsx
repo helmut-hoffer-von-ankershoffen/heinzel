@@ -123,7 +123,7 @@ it("takes a part away with its last word, and keeps the keyboard among the other
   await userEvent.clear(screen.getByRole("textbox"));
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: /^What Helmi knows/ })).toBeNull());
-  const other = screen.getByRole("button", { name: /^What Helmi learned/ });
+  const other = screen.getByRole("button", { name: /^Who Helmi works with/ });
   await waitFor(() => expect(other.closest("[tabindex='-1']")).toHaveFocus());
 });
 

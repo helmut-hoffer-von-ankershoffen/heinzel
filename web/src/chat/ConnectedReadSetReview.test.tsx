@@ -7,7 +7,7 @@ import { Providers, queryClient } from "@/app/providers";
 import { ConnectedReadSetReview } from "@/chat/ConnectedReadSetReview";
 import { DurableSession } from "@/chat/DurableSession";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
-import { openRecords } from "@/test/heinzelPage";
+import { unfoldRecords } from "@/test/heinzelPage";
 import { InsideAround } from "@/test/insideAround";
 import { lookInside } from "@/test/lookInside";
 import { mockApi } from "@/test/render";
@@ -44,7 +44,7 @@ const chatAndPage = () => [
 /** The review sections are inside the Heinzel, in the tab "Done" under "Older records". */
 async function showDetails() {
   await lookInside("Done", "For programmers");
-  await openRecords();
+  await unfoldRecords();
 }
 const entries = [
   { capability: "calendar", method: "events", fixed_arguments: { window: { since: "Monday", until: "Tuesday" } } },
