@@ -44,7 +44,7 @@ it.each([
       heinzelJobs({ access: reads("calendar"), readable: ["calendar", "mail"], sources: [source] }),
   });
   renderPage(<AccessSection sessionId={pip} name="Pip" retired={false} />);
-  await screen.findByRole("list", { name: /^In its jobs/ });
-  expect(screen.queryByText(/Not possible here yet: .*your mail/)).not.toBeInTheDocument();
+  await screen.findByRole("list", { name: /works by itself$/ });
+  expect(screen.queryByText(/^To let Pip read .*your mail/)).not.toBeInTheDocument();
   expect(screen.getByText("Your mail")).toBeVisible();
 });

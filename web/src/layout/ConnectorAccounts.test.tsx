@@ -253,7 +253,7 @@ it("never says that an account is added again before anybody signed in", async (
     await user.type(screen.getByRole("textbox", { name: "What do you call this account?" }), "Family{Enter}");
   };
   await name();
-  await user.click(await screen.findByRole("button", { name: "Sign in to Google with read and write access" }));
+  await user.click(await screen.findByRole("button", { name: "Read and change: sign in to Google" }));
   expect(await screen.findByText("Family is added.")).toBeVisible();
   // The wrong account was chosen on Google's page: remove it, and add it again under the same name.
   await user.click(await screen.findByRole("button", { name: "Remove Family" }));
@@ -264,5 +264,5 @@ it("never says that an account is added again before anybody signed in", async (
   await new Promise((done) => setTimeout(done, 300));
   expect(connects).toEqual([1]);
   expect(screen.queryByText("Family is added.")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Sign in to Google with read and write access" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Read and change: sign in to Google" })).toBeVisible();
 });

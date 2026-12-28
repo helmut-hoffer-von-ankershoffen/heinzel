@@ -102,6 +102,8 @@ def test_no_address_can_be_named(allowed):
 
 
 def test_who_writes_from_another_chat_gets_no_such_tool(allowed):
+    says(allowed, allowed.asked)
+    assert ANSWER in allowed.tools_seen
     says(allowed, "later", elsewhere=True)
     assert ANSWER not in allowed.tools_seen
 
@@ -123,4 +125,4 @@ def test_a_mailbox_that_only_reads_offers_the_words_to_copy(make_kernel):
         pip = Writer(kernel)
         says(pip, "day")
         assert ANSWER not in pip.tools_seen
-        assert REPLIES.strip() in str(pip.begins)
+        assert REPLIES.strip() in pip.begins[0]
