@@ -289,8 +289,8 @@ export const PAGES: Page[] = [
     title: "System",
     icon: Cpu,
     heading: "computer",
-    owns: ["system", "suggest"],
-    keywords: "directory",
+    owns: ["system", "suggest", "hz.point_at_it"],
+    keywords: "directory suggest a change wish bug idea feedback point tracker issues",
   },
 ];
 

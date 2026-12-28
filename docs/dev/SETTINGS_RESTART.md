@@ -33,6 +33,7 @@ set of modules truly needs a restart.
 | `hz.heinzel_hands` | no | Read again before every answer and every command; within a minute of going off, what still runs is ended. |
 | `hz.heinzel_hands_network` | no | Read again before every command; within a minute of going off, what runs with the network is ended. |
 | `hz.native_widgets` | no | Read afresh when a widget is asked for and at each turn. |
+| `hz.point_at_it` | no | Read again from the person's own files each time the app asks whether to offer it, and before each suggestion. |
 | `hz.work_sessions` | no | Only a command uses it, and it reads it as it starts. |
 | `hz.disabled_modules` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.ui_port` | yes | The server's socket is opened once. |

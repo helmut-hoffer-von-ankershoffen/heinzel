@@ -31,14 +31,11 @@ FEATURES: dict[str, str] = {
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
     "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
     "for that device (bead qb6uo); the Mac app's end of it is not built yet.",
-    "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
-    "issue with a picture in the tracker you choose for it in `suggest.tracker` (ADR 0141); a project's hz.toml can't "
-    "switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
 SWITCHES: frozenset[str] = frozenset(
-    {"heinzel_hands", "heinzel_hands_network", "heinzel_things", "native_widgets", "work_sessions"}
+    {"heinzel_hands", "heinzel_hands_network", "heinzel_things", "native_widgets", "point_at_it", "work_sessions"}
 )
 """What is on unless its person switches it off: each is a yes-or-no setting of this name in the kernel's `Settings`,
 which a project's hz.toml can't set. A setting `features` that still names one is ignored, not reported."""

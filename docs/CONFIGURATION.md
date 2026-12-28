@@ -54,6 +54,7 @@ does not inherit it.
 | `heinzel_hands` | `HZ_HEINZEL_HANDS` | `True` | A Heinzel runs commands, several at once and in the background. Each runs behind a fence that opens only the shared folder and the folders you gave that Heinzel. Off, no command starts, and what runs is ended. Needs a Mac. Never read from a project's hz.toml. |
 | `heinzel_hands_network` | `HZ_HEINZEL_HANDS_NETWORK` | `True` | A command may reach web servers when the Heinzel asks for that; it then sees no notes and no folder you gave. It also reaches the devices in your home network, and can send away what lies in the shared folder Files. Off, no command has a network. It counts only while commands are on. Never read from a project's hz.toml. |
 | `native_widgets` | `HZ_NATIVE_WIDGETS` | `True` | A Heinzel makes a widget for the iPhone, the iPad and the Mac's desktop, and you see it before you add it. Off, no Heinzel makes one, and those you added get no new values until you switch this on again. Never read from a project's hz.toml. |
+| `point_at_it` | `HZ_POINT_AT_IT` | `True` | Point at anything in the app, say what should be different, and it becomes an issue with a picture in the tracker you choose for it when you first use it. Nothing is sent before you press Send. Off, the button and its key are gone. Never read from a project's hz.toml. |
 | `work_sessions` | `HZ_WORK_SESSIONS` | `True` | The groundwork for a Heinzel that works on code in a folder you give it. So far it is one check in a terminal, hz work check, which tries whether the boundary around such work holds on this Mac. Never read from a project's hz.toml. |
 | `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. Never read from a project's hz.toml. |
 | `activity_sampling` | `HZ_ACTIVITY_SAMPLING` | `True` | Keep a running count of what Heinzelmännchen spends its processor time on, by connector, job and request, for Doctor and Today. It slows down or pauses by itself if counting costs more than one percent. Turn it off only if you suspect the count itself. Takes effect when hz starts again. Never read from a project's hz.toml. |
@@ -171,7 +172,7 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `tracker` | `HZ_SUGGEST__TRACKER` | `None` | The connector that takes what you suggest about Heinzel. Your work tracker is used only if you choose it here; while none is chosen, you can't suggest a change. Never read from a project's hz.toml. |
+| `tracker` | `HZ_SUGGEST__TRACKER` | `None` | The connector that takes what you suggest about Heinzel. Your work tracker is used only if you choose it; while none is chosen, Suggest a change asks for one first. Never read from a project's hz.toml. |
 | `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in that tracker that gets what you suggest about Heinzel, by the tracker's own name. |
 
 ## `[system.agent]`

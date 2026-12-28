@@ -5437,7 +5437,7 @@ export interface paths {
          * @description File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
          *
          *     Raises:
-         *         HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text
+         *         HeinzelError: If it is switched off, no tracker is chosen, it would go elsewhere than the page said, the text
          *             or the picture can't be used, or the tracker refused the issue.
          */
         post: operations["suggest_send"];
@@ -26329,13 +26329,18 @@ export interface components {
              */
             adapter?: string | null;
             /**
+             * Choices
+             * @description While it is not ready: the trackers to choose from, none of them chosen.
+             */
+            choices?: components["schemas"]["TrackerChoice"][];
+            /**
              * Project
              * @description The project there that gets it.
              */
             project?: string | null;
             /**
              * Ready
-             * @description The preview is on and the tracker you chose takes new issues.
+             * @description It is switched on and the tracker you chose takes new issues.
              */
             ready: boolean;
             /**
@@ -26345,7 +26350,7 @@ export interface components {
             reason?: string | null;
             /**
              * Settings
-             * @description The page of Settings that puts it right, e.g. `suggest`; none if no page does.
+             * @description The page of Settings that puts it right, e.g. `suggest`; none if no page does or it is switched off. With one, the app offers Suggest a change all the same and asks who gets it.
              */
             settings?: string | null;
             /**
@@ -26353,6 +26358,11 @@ export interface components {
              * @description Who takes it, by the name people see, e.g. `Issues`.
              */
             tracker?: string | null;
+            /**
+             * Unusable
+             * @description Why the tracker chosen before can't take it, in one sentence; none if none was.
+             */
+            unusable?: string | null;
         };
         /**
          * RecipientPreview
@@ -32144,6 +32154,22 @@ export interface components {
             writes: components["schemas"]["WrittenTopic"][];
         };
         /**
+         * TrackerChoice
+         * @description A tracker that can take suggestions, for the person to choose.
+         */
+        TrackerChoice: {
+            /**
+             * Label
+             * @description The name people see; it says so when the person's work is in it.
+             */
+            label: string;
+            /**
+             * Name
+             * @description Its name in `suggest.tracker`, e.g. `issues`.
+             */
+            name: string;
+        };
+        /**
          * TurnLevel
          * @description What a turn recorded about its level: asked, ran as, by which rule, and how the model was chosen.
          */
@@ -37704,6 +37730,7 @@ export type SchemaToolReference = components['schemas']['ToolReference'];
 export type SchemaToolWork = components['schemas']['ToolWork'];
 export type SchemaTopicPiece = components['schemas']['TopicPiece'];
 export type SchemaTopicsOf = components['schemas']['TopicsOf'];
+export type SchemaTrackerChoice = components['schemas']['TrackerChoice'];
 export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnSearches = components['schemas']['TurnSearches'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];

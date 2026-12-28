@@ -1,16 +1,17 @@
-// The steps of "Suggest a change", loaded when it is first used: pick, write, send, and the notice at the end.
+// The steps of "Suggest a change", loaded when it is first used: choose who gets it (only once), pick, write, send, and the notice at the end.
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { Ask } from "./Ask";
 import { withMarks } from "./Markup";
 import { nameOf, pageName, sortOf } from "./names";
 import { Picker } from "./Picker";
 import { packed, takePicture, windowSize } from "./picture";
 import { Sent } from "./Sent";
 import { closeSheet, Sheet } from "./Sheet";
-import { changeDraft, type Draft, type Goes, point, setPoint, usePoint } from "./store";
+import { changeDraft, type Draft, type Goes, goOnPointing, point, setPoint, usePoint } from "./store";
 import { titleOf } from "./title";
 
 /** The element is chosen: open the sheet at once, and put the picture in when it is there. */
@@ -100,6 +101,7 @@ export default function Point() {
   }, [setParams]);
   return (
     <>
+      {stage === "ask" && <Ask onReady={goOnPointing} onClose={closeSheet} />}
       {stage === "pick" && <Picker onChoose={choose} onEnd={end} onList={list} />}
       {stage === "write" && draft && (
         <Sheet

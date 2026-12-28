@@ -159,7 +159,7 @@ export const useHeinzelmaennchen = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
 export const useContracts = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
-/** Whether "Suggest a change" can be offered, and where a suggestion goes. */
+/** Whether "Suggest a change" can be sent, where it goes, and else who could take it. */
 export const usePointAnswer = () =>
   useQuery({
     queryKey: keys.suggest.ready,
@@ -269,8 +269,8 @@ export const useSetSetting = () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
-        // Another tracker chosen: "Suggest a change" is offered, or no longer, without waiting for the next look.
-        ...(variables.key.startsWith("suggest.")
+        // Another tracker chosen, or switched on or off: "Suggest a change" follows without waiting for the next look.
+        ...(variables.key.startsWith("suggest.") || variables.key === "hz.point_at_it"
           ? [keys.suggest.ready, keys.suggest.list].map((queryKey) => client.invalidateQueries({ queryKey }))
           : []),
         // A limit raised: the Heinzel that had reached it can be spoken to at once.

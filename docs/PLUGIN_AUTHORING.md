@@ -243,8 +243,8 @@ def cards() -> Cards:
 
 A page can offer this with a button of its own. `sdk.startPointing()` takes no argument and opens the picker of "Suggest
 a change", as the button in the footer does. It works only within a click of the person on your page; at any other time
-it does nothing. It is `undefined` while the preview `point_at_it` is off or no tracker takes suggestions, and on an
-older Heinzel. So read it each time you draw, and leave the button out without it:
+it does nothing. While no tracker is chosen it first asks who gets the suggestions. It is `undefined` once the person
+switched "Suggest a change" off (`hz.point_at_it`), and on an older Heinzel. So read it each time you draw, and leave the button out without it:
 
 ```javascript
 sdk.startPointing && h(sdk.Button, { onClick: () => sdk.startPointing?.() }, "Point at it");
@@ -511,9 +511,10 @@ the method may be left out. People see a plain "can't do that here" in the CLI, 
 
 #### A tracker that takes suggestions
 
-With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
-Heinzel files that through your `tracker` adapter and tells them when it is done, once they chose it for this:
-`hz system config set suggest.tracker acme`, or in Settings under "Suggest a change". The tracker bound in
+People point at something in Heinzel and say what should be different (ADR 0141), unless they switched that off
+(`hz.point_at_it`). Heinzel files it through your `tracker` adapter and tells them when it is done, once they chose it
+for this: Heinzel asks at the first press of "Suggest a change", and it can be changed in Settings or with
+`hz system config set suggest.tracker acme`. The tracker bound in
 `[capabilities]` is for their work and gets no suggestion unless it is chosen there too. Beside Send they read where it
 goes: your adapter's name as people write it, and the project. Your adapter needs:
 

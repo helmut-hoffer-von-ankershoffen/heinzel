@@ -237,6 +237,14 @@ class Settings(ModuleSettings):
         "you add it. Off, no Heinzel makes one, and those you added get no new values until you switch this on again.",
         json_schema_extra={"x-live": True},
     )
+    point_at_it: bool = Field(
+        default=True,
+        title="Suggest a change",
+        description="Point at anything in the app, say what should be different, and it becomes an issue with a "
+        "picture in the tracker you choose for it when you first use it. Nothing is sent before you press Send. Off, "
+        "the button and its key are gone.",
+        json_schema_extra={"x-live": True},
+    )
     work_sessions: bool = Field(
         default=True,
         title="Work sessions",

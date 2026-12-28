@@ -737,7 +737,7 @@ function MenuLink({ icon: Icon, onSelect, shortcut, children, ...target }: MenuL
   );
 }
 
-/** "Suggest a change" and what became of it (ADR 0141): only when a tracker takes it. */
+/** "Suggest a change" and what became of it (ADR 0141), unless it is switched off. */
 function SuggestItem({ onSelect }: { onSelect: () => void }) {
   if (!usePointReady()) return null;
   return (
