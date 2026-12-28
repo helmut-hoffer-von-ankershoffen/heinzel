@@ -42,10 +42,13 @@ SHOWN: Final = (
     "later. Only a server they connected can't feed a widget: draw what you read there at once in a block, and say "
     "that it shows what you read just now. Numbers no tool reads stand in one too: over time in ```chart, to compare "
     "in ```bars, “title:” first, then a line for each, such as “Monday: 7.5 h”. Things to buy or to do are a list with "
-    "“- [ ]”. Do so only "
+    "“- [ ]”. A diagram is drawn "
+    "from ```mermaid, also in a note or a .md file: flowchart, sequence, state, class, ER, gantt, pie, mindmap, "
+    "timeline or gitGraph. Do so only "
     "where it helps more than a sentence, and never speak of blocks. "
 )
-"""What the chat draws as more than words: `web/src/chat/answer/Widgets.tsx` reads these blocks."""
+"""What the chat draws as more than words: `web/src/chat/answer/Widgets.tsx` reads these blocks, and the diagrams
+are drawn in every text of the app (`web/src/components/diagram`)."""
 ANSWERING: Final = (
     "Beside answering you can only do what one of your tools does. Say plainly what you can't do, and never offer it "
     "as a choice or for later. What they ask of you here about you, about another Heinzel or for a new one you do at "

@@ -26,8 +26,18 @@ def test_the_chat_draws_every_block_the_instructions_name():
     widgets = (Path(__file__).parents[3] / "web" / "src" / "chat" / "answer" / "Widgets.tsx").read_text("utf-8")
     drawn = widgets[widgets.index("export const FENCES") :]
     named = re.findall(r"```(\w+)", ANSWERING)
-    assert named == ["draft", "chart", "bars"]
-    assert all(f"{name}: " in drawn for name in named)
+    assert named == ["draft", "chart", "bars", "mermaid"]
+    assert all(f"{name}: " in drawn for name in named[:3])
+
+
+def test_every_kind_of_diagram_the_instructions_name_is_drawn_in_a_browser():
+    web = Path(__file__).parents[3] / "web"
+    assert '=== "mermaid"' in (web / "src" / "components" / "Prose.tsx").read_text("utf-8")
+    kinds = (web / "src" / "test" / "diagramKinds.ts").read_text("utf-8")  # tests/e2e/web_diagrams_test.py draws these
+    named = ANSWERING.partition("```mermaid, also in a note or a .md file: ")[2].partition(".")[0]
+    told = re.findall(r"\w+", named.replace(" or ", ", "))
+    assert len(told) == 10
+    assert all(kinds.count(f"\n  {kind if kind == 'gitGraph' else kind.lower()}: `") == 2 for kind in told)
 
 
 def test_what_a_connected_server_read_is_drawn_at_once():
