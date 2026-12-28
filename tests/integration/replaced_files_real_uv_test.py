@@ -198,7 +198,8 @@ def server(tmp_path, environment, python):
         )
 
     def ask(path: str) -> tuple[int, dict[str, object]]:
-        base, _, fragment = printed.read_text().split()[0].partition("/#token=")
+        link = next(word for word in printed.read_text().split() if "#token=" in word)  # a notice may stand before it
+        base, _, fragment = link.partition("/#token=")
         headers = {"Authorization": f"Bearer {fragment.split('&')[0]}"}
         answer = httpx.get(base + path, headers=headers, timeout=scaled(20))
         return answer.status_code, answer.json()
