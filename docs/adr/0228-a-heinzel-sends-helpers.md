@@ -38,6 +38,9 @@ The person's word for a helper is **sub-Heinzel**; `helper` stays in the code.
 1. **A task, and if wanted a model, an effort and whether to wait.** The helper gets its task, what the Heinzel
    passes on and who sent it (point 10), answers once and is gone. Without a word it thinks on the Heinzel's model with low effort; a model is
    one of the Heinzel's own company.
+   With the model `this-mac` the task goes to the small model on this Mac (ADR 0235), where one answers: no tools, no
+   cost, only the task and what was passed on, and the answer says that it is that model's. What it can't do, the
+   Heinzel's own AI does.
 2. **Side by side**: four for one Heinzel, twelve on a computer. A helper starts none itself.
 3. **Its tools are built as the turn's own were**, without the browser. It searches the web where its Heinzel could,
    and what was read goes with it, so a search after private data waits on a card all the same.
