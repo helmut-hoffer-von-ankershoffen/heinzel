@@ -101,8 +101,9 @@ folder stays as it is. Every copy closes as soon as they take that folder back.
   never go along. The person's own hooks don't run then, for one could obey a file that a command wrote.
 
 ADR 0192 hosts the person's own coding program instead; both can stand side by side.
+What is said here is tried by `tests/unit/modules/heinzel_code_test.py`.
 
 ### Confirmation
 
 `tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py` and
-`tests/unit/modules/heinzel_command_card_test.py`; for code `tests/unit/modules/heinzel_code_test.py`.
+`tests/unit/modules/heinzel_command_card_test.py`.
