@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.timeout(600)
 def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monkeypatch):
+    web_build.ensure_built()
     known_person(monkeypatch)
     kernel = make_kernel(builtins=True)
     current = kernel.resolve(CurrentUser)
