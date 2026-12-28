@@ -22263,6 +22263,11 @@ export interface components {
          */
         NoteList: {
             /**
+             * Called As Lists
+             * @description Files a person wrote as `index.md` or `log.md`, the names of lists: they count as no notes.
+             */
+            called_as_lists: string[];
+            /**
              * Folder
              * @description Where the notes are on this computer; it opens in any editor for Markdown.
              */

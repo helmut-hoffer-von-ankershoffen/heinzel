@@ -59,14 +59,15 @@ def with_head(raw: str, changes: Mapping[str, JsonValue]) -> str:
     """The file with these keys of its head changed, None taking one out, and every other letter as it was.
 
     Raises:
-        HeinzelError: If its head can't be read, or not changed line by line.
+        HeinzelError: If its head can't be read, or not changed line by line without another key saying something else.
     """
     ending = "\r\n" if raw.partition("\n")[0].endswith("\r") else "\n"
     if (parts := parts_of(raw)) is None:
         lines = [line_of(key, value) for key, value in changes.items() if value is not None]
         return ending.join([FENCE, *lines, FENCE, "", raw])
     first, last, _ = parts
-    if taken_apart(raw).fields is None:
+    before = taken_apart(raw).fields
+    if before is None:
         msg = "The head of this file can't be read, so hz changes nothing in it"
         raise HeinzelError(msg)
     lines = raw[first:last].splitlines(keepends=True)
@@ -79,7 +80,12 @@ def with_head(raw: str, changes: Mapping[str, JsonValue]) -> str:
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += ending
     lines += [line_of(key, value) + ending for key, value in left.items() if value is not None]
-    return f"{raw[:first]}{''.join(lines)}{raw[last:]}"
+    changed = f"{raw[:first]}{''.join(lines)}{raw[last:]}"
+    after = taken_apart(changed).fields
+    if after is None or any(after.get(key) != value for key, value in before.items() if key not in changes):
+        msg = "Another key in the head of this file repeats what was to be changed, so hz leaves it as it is"
+        raise HeinzelError(msg)
+    return changed
 
 
 def _places(head: str, count: int) -> dict[str, tuple[int, int]]:

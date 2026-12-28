@@ -55,6 +55,7 @@ from heinzel.modules.heinzel._thing_models import switched_on
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._note_book import Open
     from heinzel.modules.heinzel._note_kit import NoteKit
+    from heinzel.modules.heinzel._okf_models import BundleCheck, BundleFinding
 
 LOOK: Final = "bundle_look"
 WRITE: Final = "bundle_write"
@@ -219,7 +220,9 @@ class BundleTools:
 
     def _over(self, places: Places, top: str, bundle: Bundle) -> dict[str, JsonValue]:
         """What the bundle is and what is in it, by its own list where it has one."""
-        about, page = bundle.about, bundle.pages.get(INDEX)
+        index = bundle.pages.get(INDEX)
+        page = index if index is not None and self._heard(places, top, bundle, [index]) else None
+        about = bundle.about if page is not None else About()
         said: dict[str, JsonValue] = {
             key: value
             for key, value in (
@@ -232,38 +235,60 @@ class BundleTools:
         }
         shown = bundle.concepts[:_LINKS]
         if page is not None and page.taken.body.strip():
-            self._heard(places, top, bundle, [page])
             text = page.taken.body.strip()
             said["list"] = text[:_LIST]
             if len(text) > _LIST:
                 said["cut"] = "the list is longer; look with `words` or `type`"
         else:
-            said["concepts"] = [self._row(bundle, each) for each in self._heard(places, top, bundle, shown)]
-        self._heard(places, top, bundle, [])
-        said["types"] = {kind[:80]: count for kind, count in [*bundle.types.items()][:_LINKS]}
+            said["concepts"] = [
+                self._row(places, top, bundle, each) for each in self._heard(places, top, bundle, shown)
+            ]
+        said["types"] = cast("JsonValue", self._types(places, top, bundle))
         said["there_are"] = f"{len(bundle.concepts)} concepts"
         if bundle.away or bundle.left_out:
             said["not_read"] = f"{bundle.away} files are only in iCloud, {bundle.left_out} are too many"
         said["how"] = f"{LOOK} with `path` reads one, with `words`, `type` or `tag` it searches. {_THEIRS}"
         return said
 
+    def _types(self, places: Places, top: str, bundle: Bundle) -> dict[str, int]:
+        """The types there are with how many concepts have each; whoever made up such a name is heard with it.
+
+        A name that also stands in a concept without a mark is taken from there: it is no word of a stranger's then.
+        """
+        first = dict[str, Page]()
+        for page in bundle.concepts:
+            there = first.get(page.facts.kind)
+            if there is None or (_is_marked(there) and not _is_marked(page)):
+                first[page.facts.kind] = page
+        told = [*bundle.types.items()][:_LINKS]
+        may = {each.path for each in self._heard(places, top, bundle, [first[kind] for kind, _ in told])}
+        return {kind[:80]: count for kind, count in told if first[kind].path in may}
+
     def _found(self, places: Places, top: str, bundle: Bundle, asked: _Look) -> dict[str, JsonValue]:
         hits = bundle.search(asked.words, kind=asked.type, tag=asked.tag)
         begin = (asked.part - 1) * _SHOWN
         pages = self._heard(places, top, bundle, [hit.page for hit in hits[begin : begin + _SHOWN]])
-        said: dict[str, JsonValue] = {"found": len(hits), "concepts": [self._row(bundle, each) for each in pages]}
+        said: dict[str, JsonValue] = {
+            "found": len(hits),
+            "concepts": [self._row(places, top, bundle, each) for each in pages],
+        }
         if begin + _SHOWN < len(hits):
             said["more"] = f"part {asked.part + 1} goes on"
         if not hits:
-            said["types"] = [kind[:80] for kind in [*bundle.types][:_LINKS]]
+            said["types"] = [*self._types(places, top, bundle)]
         return said
 
-    def _row(self, bundle: Bundle, page: Page) -> dict[str, JsonValue]:
+    def _next(self, places: Places, top: str, bundle: Bundle, page: Page) -> Page | None:
+        """What takes the place of a retired concept, if this turn may hear of it."""
+        instead = bundle.instead(page)
+        return instead if instead is not None and self._heard(places, top, bundle, [instead]) else None
+
+    def _row(self, places: Places, top: str, bundle: Bundle, page: Page) -> dict[str, JsonValue]:
         facts = page.facts
         said: dict[str, JsonValue] = {"path": page.path, "title": page.title, "type": facts.kind}
         if about := facts.description or plain(page.taken.body[:600]):
             said["about"] = about[:_SAID]
-        return said | _holds(bundle, page)
+        return said | _holds(page, self._next(places, top, bundle, page))
 
     def _one(self, places: Places, top: str, bundle: Bundle, asked: _Look) -> dict[str, JsonValue]:
         page = bundle.find(asked.path)
@@ -293,7 +318,7 @@ class BundleTools:
             "written": _by(facts),
         }
         said |= {key: value for key, value in more.items() if value}
-        said |= _holds(bundle, page, whole=True)
+        said |= _holds(page, self._next(places, top, bundle, page), whole=True)
         if sources := _sources(bundle, page):
             said["sources"] = sources
         if facts.kind == COMPUTATION:
@@ -324,17 +349,26 @@ class BundleTools:
 
     def _checked(self, places: Places, top: str, bundle: Bundle) -> dict[str, JsonValue]:
         check = checked(bundle)
-        named = [page for each in check.findings[:_LINKS] if (page := bundle.pages.get(each.file)) is not None]
-        self._heard(places, top, bundle, {each.path: each for each in named}.values())
-        return {
+        first = check.findings[:_LINKS]
+        told = self._findings(places, top, bundle, first)
+        said: dict[str, JsonValue] = {
             "conformant": check.conformant,
             "concepts": check.concepts,
             "confirmed": f"{check.by_people} by a person, {check.by_machines} only by a program",
             "to_look_at_again": check.stale,
             "computations": f"{check.computations}, {_NOT_CHECKED}" if check.computations else 0,
-            "findings": [*in_words(check, _LINKS)],
+            "findings": _lines(check, told, check.more + len(check.findings) - len(first)),
             "how": "`wrong` breaks the format; `look` is only to know, and readers pass over it.",
         }
+        return said | _not_told(len(first) - len(told))
+
+    def _findings(
+        self, places: Places, top: str, bundle: Bundle, found: "Sequence[BundleFinding]"
+    ) -> "list[BundleFinding]":
+        """Those about files whose words this turn may hear; they quote them."""
+        named = {each.file: page for each in found if (page := bundle.pages.get(each.file)) is not None}
+        may = {each.path for each in self._heard(places, top, bundle, named.values())}
+        return [each for each in found if each.file not in named or each.file in may]
 
     # Write ------------------------------------------------------------------------------------------------------------
 
@@ -360,8 +394,7 @@ class BundleTools:
         check = checked(after)
         touched = {each.path for each in news} | {INDEX, LOG}
         mine = [each for each in check.findings if each.kind == "wrong" or each.file in touched]
-        named = [page for each in mine if (page := after.pages.get(each.file)) is not None]
-        self._heard(places, top, after, {each.path: each for each in named}.values())
+        told = self._findings(places, top, after, mine)
         said: dict[str, JsonValue] = {
             "is in": "/".join(filter(None, [folder.name if top else FILES, bundle.root])),
             "written": [each.path for each in news if writing.changed(each)],
@@ -369,8 +402,9 @@ class BundleTools:
         }
         if same_ := sum(not writing.changed(each) for each in news):
             said["unchanged"] = same_
-        if mine:
-            said["to_mend"] = [*in_words(check.model_copy(update={"findings": mine, "more": 0}))]
+        if told:
+            said["to_mend"] = _lines(check, told)
+        said |= _not_told(len(mine) - len(told))
         said["for your person"] = (
             "They see each file under your answer and can undo it there. What you wrote is yours and not confirmed: "
             "never say that they checked it"
@@ -395,6 +429,17 @@ class BundleTools:
         writing.log([each for each in news if writing.changed(each)])
 
 
+def _lines(check: "BundleCheck", told: "Sequence[BundleFinding]", more: int = 0) -> list[JsonValue]:
+    return [*in_words(check.model_copy(update={"findings": [*told], "more": more}), _LINKS)]
+
+
+def _not_told(count: int) -> dict[str, JsonValue]:
+    if not count:
+        return {}
+    many = "1 finding is" if count == 1 else f"{count} findings are"
+    return {"not_told": f"{many} about private data, which this chat goes without; your person can check the folder"}
+
+
 # What is told ---------------------------------------------------------------------------------------------------------
 
 
@@ -403,12 +448,16 @@ def _says(page: Page, mark: str) -> JsonValue:
     return (page.taken.fields or {}).get(f"x-heinzel-{mark}") or None
 
 
-def _holds(bundle: Bundle, page: Page, *, whole: bool = False) -> dict[str, JsonValue]:
+def _is_marked(page: Page) -> bool:
+    return bool(_says(page, "strangers") or _says(page, "private"))
+
+
+def _holds(page: Page, instead: Page | None, *, whole: bool = False) -> dict[str, JsonValue]:
     """How far a concept holds: only what says something, and all of it for one that is read."""
     facts, said = page.facts, dict[str, JsonValue]()
     if facts.status != "stable":
         said["status"] = facts.status[:80]
-    if (instead := bundle.instead(page)) is not None:
+    if instead is not None:
         said["instead"] = instead.path
     match facts.fresh():
         case "stale":

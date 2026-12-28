@@ -100,7 +100,11 @@ class NoteFolder:
                     old.rmdir()
 
     def files(self) -> Iterator[Seen]:
-        """Every Markdown file below the folder.
+        """Every file that can be a note (`every`): none that is called as a list."""
+        return (each for each in self.every() if not is_a_list(each.path))
+
+    def every(self) -> Iterator[Seen]:
+        """Every Markdown file below the folder, also those that are called as a list (`is_a_list`).
 
         Yields:
             Each with its size and when it was changed.
@@ -113,7 +117,7 @@ class NoteFolder:
             folder, before, deep = waiting.pop()
             with os.scandir(folder) as entries:
                 for each in entries:
-                    if each.name.startswith(".") or each.name in RESERVED:
+                    if each.name.startswith("."):
                         continue
                     if each.name.lower().endswith(ENDING):
                         if each.is_file(follow_symlinks=False) and count < MOST:
@@ -192,10 +196,7 @@ class NoteFolder:
             raise HeinzelError(msg) from None
 
     def free_for_a_list(self, path: str) -> bool:
-        """Whether a list may stand there: never where a note is called so, in whatever letters.
-
-        One from before these names were kept gets another name first, for as a list nobody would see it as a note.
-        """
+        """Whether a list may stand there: never where a note is called so, in whatever letters."""
         above, _, name = path.rpartition("/")
         with contextlib.suppress(FileNotFoundError):
             alike = [each for each in os.listdir(self.root / above) if each.casefold() == name]  # noqa: PTH208 - names only
@@ -203,12 +204,15 @@ class NoteFolder:
                 return False
             if alike and (self.root / path).is_symlink():
                 return False
-            if alike and taken_off(self.read(path))[0].note:
-                number, stem = 2, path.removesuffix(ENDING)
-                while self.there(to := f"{stem} {number}{ENDING}"):
-                    number += 1
-                self.rename(path, to)
+            return not alike or not taken_off(self.read(path))[0].note
         return True
+
+    def with_a_number(self, path: str) -> str:
+        """The next free name with a number behind it."""
+        number, stem = 2, path.removesuffix(ENDING)
+        while self.there(to := f"{stem} {number}{ENDING}"):
+            number += 1
+        return to
 
     def workspaces(self) -> list[str]:
         """The folders of the workspaces, by name."""
@@ -289,9 +293,26 @@ class NoteFolder:
         return gone
 
 
+def is_a_list(path: str) -> bool:
+    """Whether a file is called as a list, so that it is never a note, in whatever folder it is."""
+    return path.rpartition("/")[2] in RESERVED
+
+
 def is_kept_name(title: str) -> bool:
     """Whether a note can't be called so, for its file would have the name of a list."""
     return f"{title}{ENDING}".casefold() in RESERVED
 
 
-__all__ = ["ENDING", "MOST_BYTES", "RESERVED", "TRASH", "NoteFolder", "Seen", "is_kept_name"]
+def free_name(title: str) -> str:
+    """The title, unless a file of this name is a list and never a note.
+
+    Raises:
+        HeinzelError: If it is one of the two names that are kept.
+    """
+    if is_kept_name(title):
+        msg = f"“{title}” is the name of a list in the folder of the notes. Take a title that says what it is about"
+        raise HeinzelError(msg)
+    return title
+
+
+__all__ = ["ENDING", "MOST_BYTES", "RESERVED", "TRASH", "NoteFolder", "Seen", "free_name", "is_a_list", "is_kept_name"]

@@ -42,6 +42,8 @@ export const notes = {
   "notes.drop.words": "It can't be brought back after that.",
   "notes.cancel": "Cancel",
   "notes.unread": "These files can't be read, so hz leaves them alone: {files}",
+  "notes.calledAsLists":
+    "These files are called like the lists hz keeps, so no Heinzel finds them. Give them another name and they are notes again: {files}",
   "notes.joined": "The tag “{old}” is “{new}” now.",
   "notes.undo": "Undo",
   "notes.failed": "That did not work. {reason}",

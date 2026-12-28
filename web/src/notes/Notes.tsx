@@ -145,6 +145,22 @@ export function Tags({ list, tag, onTag }: Readonly<{ list: NoteList; tag: strin
   );
 }
 
+/** The files in the folder that count as no notes, and why. */
+export function NoNotes({ list }: Readonly<{ list: NoteList }>) {
+  const lines = [
+    ["notes.unread", list.unread],
+    ["notes.calledAsLists", list.called_as_lists],
+  ] as const;
+  return lines.map(
+    ([says, files]) =>
+      files.length > 0 && (
+        <p key={says} className="break-words text-sm text-muted-foreground">
+          {t(says, { files: files.join(", ") })}
+        </p>
+      ),
+  );
+}
+
 function TheNotes() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -277,11 +293,7 @@ function TheNotes() {
                 )}
               </section>
             )}
-            {list.unread.length > 0 && (
-              <p className="break-words text-sm text-muted-foreground">
-                {t("notes.unread", { files: list.unread.join(", ") })}
-              </p>
-            )}
+            <NoNotes list={list} />
             {!away && (
               <Button
                 type="button"

@@ -51,6 +51,17 @@ def test_a_head_that_can_not_be_changed_line_by_line_is_left_alone(head):
         with_head(f"---\n{head}\n---\n", {"title": "Ida"})
 
 
+@pytest.mark.parametrize("changes", [{"title": "Porch"}, {"title": None}])
+def test_a_key_others_repeat_is_not_changed_under_them(changes):
+    raw = "---\ntype: Place\ntitle: &t Hall\naliases: [*t]\n---\n\nWords.\n"
+    with pytest.raises(HeinzelError, match="hz leaves it as it is"):
+        with_head(raw, changes)
+    assert "aliases: [*t]" in with_head(raw, {"type": "Room"})
+    twice = "---\na: &t Hall\nb: &t Porch\nc: *t\n---\n"
+    with pytest.raises(HeinzelError):  # it could still be read, and would say something else
+        with_head(twice, {"b": "Roof"})
+
+
 @pytest.mark.parametrize("said", ["no", "012", "2026-01-02", "a: b", "# x", "“ü” \u2028 \x85", '"', "- x", "~"])
 def test_a_text_is_read_back_as_the_text_it_was(said):
     assert taken_apart(new_file({"type": "A", "title": said}, "x")).fields["title"] == said

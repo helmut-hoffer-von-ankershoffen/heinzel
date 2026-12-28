@@ -2,8 +2,9 @@
 
 `index.md` at the top says what this folder is and which workspaces write in it. Each workspace keeps the list of its
 own notes and what changed on which day beside them, `larch/index.md` and `larch/log.md`. hz writes only between two
-lines of its own: whatever a person adds above or below stays letter for letter. Both are made from the index of the
-notes, so a note that was deleted or got a mark since stands in neither.
+lines of its own: whatever a person adds above or below stays letter for letter, and in a file they began with words of
+their own hz writes nothing. Both are made from the index of the notes, so a note that was deleted or got a mark since
+stands in neither.
 
 A note that may hold a stranger's words or repeat private data is counted there and never named: a command of a Heinzel
 may read these lists in a turn that is not marked for it.
@@ -68,11 +69,15 @@ def take_lists_back(folder: "NoteFolder") -> None:
     for path in (INDEX, f"{folder.own}/{INDEX}", f"{folder.own}/{LOG}"):
         if (raw := _raw(folder, path)) and BEGINS in raw:
             rest = _with_part(raw, "")
-            left = taken_apart(rest)
-            if left.body.strip() in {"", _LOG} and (left.fields or _HEAD) == _HEAD:
+            if rest.strip() in {"", _LOG, new_file(_HEAD, "").strip()}:  # not a letter in it is anybody else's
                 (folder.root / path).unlink(missing_ok=True)
             else:
                 folder.write_list(path, rest)
+
+
+def is_theirs(text: str) -> bool:
+    """Whether somebody wrote this text without a list of hz in it: hz then begins none below their words."""
+    return BEGINS not in text and text.strip() not in {"", _LOG}
 
 
 def _raw(folder: "NoteFolder", path: str) -> str | None:
@@ -86,7 +91,7 @@ def _raw(folder: "NoteFolder", path: str) -> str | None:
 
 
 def _keep(folder: "NoteFolder", path: str, part: str, first: str = "") -> None:
-    if (raw := _raw(folder, path)) is None:
+    if (raw := _raw(folder, path)) is None or is_theirs(taken_apart(raw).body):
         return
     now = _with_part(raw or first, part)
     if path == INDEX:
@@ -173,4 +178,4 @@ def _log(folder: "NoteFolder", notes: "Sequence[Indexed]") -> str:
     return "\n".join(lines).rstrip() or "Nothing yet."
 
 
-__all__ = ["BEGINS", "ENDS", "MOST_LISTED", "take_lists_back", "write_lists"]
+__all__ = ["BEGINS", "ENDS", "MOST_LISTED", "is_theirs", "take_lists_back", "write_lists"]

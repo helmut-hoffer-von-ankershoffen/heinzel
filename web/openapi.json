@@ -23520,6 +23520,14 @@
       "NoteList": {
         "description": "Notes, the best match or the newest first.",
         "properties": {
+          "called_as_lists": {
+            "description": "Files a person wrote as `index.md` or `log.md`, the names of lists: they count as no notes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Called As Lists",
+            "type": "array"
+          },
           "folder": {
             "description": "Where the notes are on this computer; it opens in any editor for Markdown.",
             "title": "Folder",
@@ -23592,6 +23600,7 @@
           "tags",
           "workspaces",
           "unread",
+          "called_as_lists",
           "joins"
         ],
         "title": "NoteList",

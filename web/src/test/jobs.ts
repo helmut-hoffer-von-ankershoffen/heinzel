@@ -159,6 +159,7 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   outcome: "done",
   read: [],
   unread: [],
+  called_as_lists: [],
   left: [],
   looked_at: null,
   looked_at_more: 0,

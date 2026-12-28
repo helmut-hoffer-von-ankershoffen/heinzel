@@ -150,6 +150,9 @@ class NoteList(BaseModel):
     tags: list[NoteTag] = Field(description="The tags there are, the most used first.")
     workspaces: list[NotePlace] = Field(description="The workspaces there are notes of.")
     unread: list[str] = Field(description="Files that can't be read as a note, by their path in the folder.")
+    called_as_lists: list[str] = Field(
+        description="Files a person wrote as `index.md` or `log.md`, the names of lists: they count as no notes."
+    )
     joins: list[TagJoin] = Field(description="Tags that were made one, the newest first; each can be taken back.")
 
 

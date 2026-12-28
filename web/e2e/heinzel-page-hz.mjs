@@ -37,6 +37,7 @@ const run = (id, report, more = {}) => ({
   report,
   limit: null,
   unread: [],
+  called_as_lists: [],
   ...more,
 });
 const past = (days, time) => ({ meant_for: on(days, time), started_at: on(days, time) });

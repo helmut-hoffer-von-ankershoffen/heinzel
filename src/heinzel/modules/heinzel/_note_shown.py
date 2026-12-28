@@ -106,6 +106,7 @@ def listed(  # noqa: PLR0913 - each is one way to ask for less
             tags=[NoteTag(tag=tag, notes=len(its), by=_writers(its)) for tag, its in look.tags().items()],
             workspaces=[NotePlace(workspace=name, notes=count) for name, count in look.workspaces()],
             unread=look.unread(),
+            called_as_lists=look.called_as_lists(by_hand=True),
             joins=[*joins],
         )
 
