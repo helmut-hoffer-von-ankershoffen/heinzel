@@ -184,7 +184,8 @@ function standing(task: Task): string {
   const name = seen(task.heinzel);
   if (state === "proposed") return t("takeover.state.proposed", { agent: seen(proposed_by) });
   if (state === "trial") return t(bothRun(task) ? "takeover.state.trial" : "takeover.state.alone", { name });
-  return state === "moved" ? t("takeover.state.moved", { name }) : t("takeover.state.found");
+  if (state !== "moved") return t("takeover.state.found");
+  return t(task.problem ? "takeover.state.unread" : "takeover.state.moved", { name }); // with a problem hz can't tell
 }
 
 function Row({ task }: { task: Task }) {

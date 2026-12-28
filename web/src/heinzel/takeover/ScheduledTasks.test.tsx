@@ -143,6 +143,14 @@ it.each([
   expect(screen.queryByText(/Happy with it/)).toBeNull();
 });
 
+it("doesn't say that the Heinzel does it while hz can't read the Heinzel, also once the old one is off", async () => {
+  const unread = { ...trial, state: "moved", on: false, problem: "hz can't read the Heinzel that took this over now." };
+  mockApi({ "/api/heinzel/claude-tasks": { tasks: [unread], problems: [] } });
+  renderPage(<ScheduledTasks />);
+  expect(await screen.findByText("Larch watchdog took it over. The old one is off.")).toBeVisible();
+  expect(screen.queryByText(/Larch watchdog does it/)).toBeNull();
+});
+
 it("offers no press for a task that can't be a job, and says when there is none at all", async () => {
   let tasks = [larch];
   mockApi({

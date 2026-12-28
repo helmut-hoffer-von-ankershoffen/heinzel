@@ -32,7 +32,7 @@ def _state(each: "ScheduledTask") -> str:
         "found": "No Heinzel does it.",
         "proposed": f"{each.proposed_by} suggests that a Heinzel takes it over.",
         "trial": f"On trial with {each.heinzel}. {_BOTH_RUN if both else ''}".strip(),
-        "moved": f"{each.heinzel} does it. The old one is off.",
+        "moved": f"{each.heinzel} {'took it over' if each.problem else 'does it'}. The old one is off.",
     }
     return said[each.state]
 

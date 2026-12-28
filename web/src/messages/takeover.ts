@@ -14,6 +14,7 @@ export const takeover = {
   "takeover.state.trial": "On trial with {name}. Both run now.",
   "takeover.state.alone": "On trial with {name}.",
   "takeover.state.moved": "{name} does it. The old one is off.",
+  "takeover.state.unread": "{name} took it over. The old one is off.",
   "takeover.paused": "{name}'s job is paused.",
   "takeover.changed": "The old one has changed since you took it over.",
   "takeover.look": "Look at it",
