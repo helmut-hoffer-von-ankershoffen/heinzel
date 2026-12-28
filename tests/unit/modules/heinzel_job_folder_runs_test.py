@@ -380,7 +380,7 @@ def test_of_two_that_begin_together_only_one_takes_the_last_place(garden, monkey
     def slowly(state):
         found = counted(state)
         with contextlib.suppress(threading.BrokenBarrierError):
-            both.wait(0.5)  # without the lock both have counted by now
+            both.wait(scaled(0.5))  # without the lock both have counted by now
         return found
 
     monkeypatch.setattr(_folder_runs, "at_work", slowly)
