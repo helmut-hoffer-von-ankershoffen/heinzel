@@ -383,6 +383,18 @@ def test_a_rule_is_said_in_words_or_stands_as_it_is(rule, words):
 LONG = "<b>Agenda</b> " + "x" * 2500 + " LAST LINE"
 
 
+@pytest.fixture
+def older(monkeypatch, make_kernel, world) -> Calendars:
+    """With the published connector, which can't bring a cancelled entry back as itself."""
+    monkeypatch.delattr(CalendarWorld, "restore_event")
+    config = Config(files=(), data={"capabilities": {"calendar": "world"}, "org": {"timezone": "Europe/Berlin"}})
+    kernel = make_kernel(builtins=True, config=config, world=calendar_module(world))
+    with kernel.resolve(CurrentUser).local("cli"):
+        chat = Calendars(kernel, world)
+        chat.allow()
+        yield chat
+
+
 def noted(allowed, raw: str, **more):
     """The dentist, with notes of which hz sees only a part."""
     entry = allowed.world.titled("Dentist")[0]
@@ -534,3 +546,91 @@ def test_the_day_is_named_by_its_weekday_or_as_today_or_tomorrow():
     assert not day_said("Tea on Friday", date(2027, 1, 7), monday)
     assert not day_said("Tea on Friday", date(2027, 1, 22), monday), "that Friday is weeks away"
     assert not day_said("Do so this month", monday, date(2027, 1, 3))
+
+
+@pytest.mark.parametrize(
+    ("raw", "seen"),
+    [
+        ("Secret notes", {"private": True, "withheld": ["description"]}),
+        (LONG, {"description": "Agenda " + "x" * 1993}),
+        ("<b>Bring</b> the card", {"description": "Bring the card"}),
+        ("", {"conference_url": "https://meet.example.com/larch"}),
+        ("", {"free": True}),
+    ],
+    ids=["private", "long", "formatted", "call", "free"],
+)
+def test_undo_cancel_older_connector(older, raw, seen):
+    noted(older, raw, **seen)
+    older.do("Cancel the dentist.", ("calendar_cancel", {"entry": "dentist"}))
+    assert not older.world.calls
+    (card,) = older.cards()
+    assert card.arguments["undo"].startswith("Undo can't bring it back")
+    assert "calendar's own trash" in card.arguments["undo"]
+    assert older.confirm().status == "done"
+    (hand,) = older.run("hands", session_id=older.helmi).hands
+    assert hand.undo == card.arguments["undo"]
+    said = older.do("Take that back.", ("take_back", {}))
+    assert "It lies in the calendar's own trash for some time" in said
+    assert "Taken back:" not in said
+    assert not older.world.titled("Dentist"), "a poorer one was put in"
+    assert older.world.calls == ["cancel"]
+
+
+def test_an_older_connector_puts_a_plain_entry_in_again_and_the_card_says_so(older):
+    was = older.world.titled("Dentist")[0]
+    older.do("Cancel the dentist.", ("calendar_cancel", {"entry": "dentist"}))
+    assert older.cards()[0].arguments["undo"].startswith("Undo puts in a new entry with the same title, time and place")
+    older.confirm()
+    assert "Taken back:" in older.do("Take that back.", ("take_back", {}))
+    (now,) = older.world.titled("Dentist")
+    assert (now.start, now.end, now.location) == (was.start, was.end, was.location)
+
+
+def test_after_a_strangers_words_nothing_is_cancelled_or_emptied_without_a_press(allowed):
+    allowed.do("What is on next week?", LOOK)
+    allowed.do("Is the dentist on Tuesday?", ("calendar_cancel", {"entry": "dentist"}))
+    allowed.do("Where is the dentist on Tuesday?", ("calendar_change", {"entry": "dentist", "place": ""}))
+    assert not allowed.world.calls
+    assert len(allowed.cards()) == 2
+
+
+def test_another_month(allowed):
+    allowed.do("What is on next week?", LOOK)
+    day = at(4, "17:00")
+    later = next(each for n in range(20, 90) if (each := day + timedelta(days=n)).day == day.day)
+    step = ("calendar_put", {"title": "Tea", "start": f"{later:%Y-%m-%dT%H:%M}"})
+    allowed.do(f"Put tea in on {day.day} {day:%B} at 17.", step)
+    allowed.do(f"Put tea in on the {day.day} at 17.", step)
+    assert not allowed.world.calls
+    assert len(allowed.cards()) == 2
+    allowed.do(f"Put tea in on {day.day} {day:%B} at 17.", put("Tea", 4, "17:00"))
+    assert allowed.world.titled("Tea")
+
+
+@pytest.mark.parametrize(
+    ("message", "day", "named"),
+    [
+        ("Tea on 8 January at 17", date(2027, 1, 8), True),
+        ("Tea on 8 January at 17", date(2027, 3, 8), False),
+        ("Tea on 8 January at 17", date(2027, 1, 17), False),
+        ("Tea on 8 January at 17", date(2028, 1, 8), False),
+        ("Tea on 8 January 2028", date(2028, 1, 8), True),
+        ("Tee am 8. M\u00e4rz um 17 Uhr", date(2027, 3, 8), True),
+        ("Tea on March 8th, 17:00", date(2027, 3, 8), True),
+        ("Tee am 8.3. um 17 Uhr", date(2027, 3, 8), True),
+        ("Tee am 8.3.28", date(2028, 3, 8), True),
+        ("Tea on 2027-03-08", date(2027, 3, 8), True),
+        ("Tea on 3/8 at 17", date(2027, 3, 8), False),
+        ("Tea on Friday 22 January", date(2027, 1, 8), False),
+        ("Tea on the 8th at 17", date(2027, 1, 8), True),
+        ("Tea on the 8th at 17", date(2027, 2, 8), False),
+        ("Tea at 17", date(2027, 1, 17), False),
+        ("Tea at 17:00", date(2027, 1, 17), False),
+        ("Tea on the 17th at 17", date(2027, 1, 17), True),
+        ("Tea in 2027", date(2027, 1, 20), False),
+        ("Tea on the 3rd", date(2027, 1, 3), False),
+        ("May I have tea on the 8th", date(2027, 1, 8), True),
+    ],
+)
+def test_a_day_is_named_with_its_month_or_by_the_next_such_number(message, day, named):
+    assert day_said(message, day, date(2027, 1, 4), 17) is named

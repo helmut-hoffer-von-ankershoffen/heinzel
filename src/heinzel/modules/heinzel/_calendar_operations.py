@@ -21,6 +21,7 @@ from heinzel import Calendar, CurrentUser, HeinzelError, Kernel, Module
 from heinzel.kernel import CapabilityView
 from heinzel.modules.heinzel._calendar_hands import (
     CalendarDesk,
+    ComesBack,
     Done,
     Entry,
     Kept,
@@ -78,6 +79,7 @@ class Named(BaseModel):
     guests: int = Field(description="How many others are in it.")
     series: bool = Field(description="Whether it is one of a series.")
     notes_hidden: bool = Field(default=False, description="Whether its notes may hold more than hz can see.")
+    comes_back: ComesBack = Field(default="itself", description="What Undo could make of it once it is cancelled.")
 
 
 class Beside(BaseModel):
@@ -178,7 +180,8 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         day: Annotated[str, Field(max_length=40, description="Its day, when it was named.")] = "",
     ) -> Named:
         """Find the one entry somebody means."""
-        found = _desk(calendar, view, settings, choice).named(which, day)
+        desk = _desk(calendar, view, settings, choice)
+        found = desk.named(which, day)
         return Named(
             event=found.id,
             stands=kept(found),
@@ -186,6 +189,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
             guests=guests_of(found),
             series=found.series is not None,
             notes_hidden=notes_hidden(found),
+            comes_back=desk.comes_back(found),
         )
 
     @module.operation(**_READS)
@@ -302,7 +306,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         expected_state: Kept,
         guests_told: Annotated[int, Field(description="How many get a mail that it is off.")] = 0,
         whole_series: Annotated[bool, Field(description="Whether every one of the series goes.")] = False,
-        undo: Annotated[str, Field(max_length=300, description="What Undo can do afterwards.")] = "",  # noqa: ARG001 - said on the card
+        undo: Annotated[str, Field(max_length=400, description="What Undo can do afterwards.")] = "",  # noqa: ARG001 - said on the card
         expected_request_id: Turn = "",
     ) -> Did:
         """Cancel this entry in your calendar: guests get a mail that it is off.

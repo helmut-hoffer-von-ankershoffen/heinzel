@@ -5,16 +5,17 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = ["heinzel.modules.heinzel._said_language"]
 
+import re
+from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
-from heinzel.modules.heinzel._calendar_hands import Done, Kept, when_said, words_in
+from heinzel.modules.heinzel._calendar_hands import Done, Kept, flat, when_said, words_in
 from heinzel.modules.heinzel._file_hands import FileDone
 from heinzel.modules.heinzel._said_language import say as said
 from heinzel.modules.heinzel._said_language import times
 
 if TYPE_CHECKING:
     from datetime import date, datetime
-
 
 _DAYS: Final = (
     ("monday", "montag"),
@@ -30,12 +31,76 @@ _NEAR: Final = 13
 """Days for which the name of a weekday still says which one is meant."""
 
 
-def day_said(message: str, day: "date", today: "date") -> bool:
-    """Whether a message names `day` by its weekday, or as today or tomorrow; only whole names count."""
-    ahead, words = (day - today).days, words_in(message)
-    if 0 <= ahead < len(_SOON) and words & set(_SOON[ahead]):
+_MONTHS: Final = (
+    "jan(?:uary|uar|ner)?",
+    "feb(?:ruary|ruar)?",
+    "mar(?:ch|z)?",
+    "apr(?:il)?",
+    "ma[iy]",
+    "jun[ei]?",
+    "jul[iy]?",
+    "aug(?:ust)?",
+    "sept?(?:ember)?",
+    "o[ck]t(?:ober)?",
+    "nov(?:ember)?",
+    "de[cz](?:ember)?",
+)
+_MONTH: Final = "|".join(_MONTHS)
+_NUMBER: Final = r"(?<![\d.:/-])(\d{1,2})"
+_DATES: Final = re.compile(
+    rf"(?P<iso>(?<!\d)(\d{{4}})-(\d\d)-(\d\d)(?!\d))"
+    rf"|{_NUMBER}(?:st|nd|rd|th|\.)?\s*(?:of\s+)?\b({_MONTH})\b(?:\.?,?\s*(\d{{4}}))?"
+    rf"|\b({_MONTH})\b\.?\s*(?:the\s+)?(\d{{1,2}})(?!\d|:)(?:st|nd|rd|th)?\b(?:,?\s*(\d{{4}}))?"
+    rf"|{_NUMBER}\.\s?(\d{{1,2}})\.((?:\s?\d{{4}}|\d\d)(?![\d:]))?"
+    rf"|(?P<slash>(?<!\d)\d{{1,2}}/\d{{1,2}}(?:/\d{{2,4}})?(?!\d))"
+)
+"""A day with its month: 2027-01-08, 8 January 2027, January 8th, 8.1.2027. With slashes nobody knows which is which."""
+_TIME: Final = re.compile(r"\d{1,2}:\d\d")
+_ALONE: Final = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
+
+
+def _month(name: str) -> int:
+    return next(at for at, each in enumerate(_MONTHS, start=1) if re.fullmatch(each, name))
+
+
+def _dates_in(text: str) -> list[tuple[int, int, int]]:
+    """Every day a text names with its month, as year, month and day; the year is 0 when it is not named."""
+    found = list[tuple[int, int, int]]()
+    for each in _DATES.finditer(text):
+        _, y, m, d, d2, m2, y2, m3, d3, y3, d4, m4, y4, _ = each.groups()
+        if y:
+            found.append((int(y), int(m), int(d)))
+        elif d2 or d3:
+            found.append((int(y2 or y3 or 0), _month(m2 or m3), int(d2 or d3)))
+        elif d4:
+            found.append((int(y4 or 0) + (2000 if len(y4 or "") == 2 else 0), int(m4), int(d4)))  # noqa: PLR2004
+        else:
+            found.append((0, 0, 0))
+    return found
+
+
+def day_said(message: str, day: "date", today: "date", hour: int | None = None) -> bool:
+    """Whether a message names `day`: with its month, by its weekday, as today or tomorrow, or by its number alone.
+
+    A day named with its month is the only one that counts then. Without a year it is the next such day, and a number
+    alone is the next day of that number; `hour` is the number that says the hour instead.
+    """
+    ahead, text = (day - today).days, flat(message)
+    if ahead < 0:
+        return False
+    if dates := _dates_in(text):
+        next_one = ahead < 365  # noqa: PLR2004 - the same day a year later is another one
+        return any((m, d) == (day.month, day.day) and (y == day.year if y else next_one) for y, m, d in dates)
+    words = words_in(message)
+    if ahead < len(_SOON) and words & set(_SOON[ahead]):
         return True
-    return 0 <= ahead <= _NEAR and any(word.startswith(_DAYS[day.weekday()]) for word in words)
+    if ahead <= _NEAR and any(word.startswith(_DAYS[day.weekday()]) for word in words):
+        return True
+    numbers = [int(each) for each in _ALONE.findall(_TIME.sub(" ", text))]
+    clocks = [int(each[:-3]) for each in _TIME.findall(text)]
+    if hour in numbers and hour not in clocks:
+        numbers.remove(hour)
+    return day.day in numbers and all((today + timedelta(days=each)).day != day.day for each in range(ahead))
 
 
 def _time(language: str, start: "datetime", end: "datetime", *, all_day: bool) -> str:

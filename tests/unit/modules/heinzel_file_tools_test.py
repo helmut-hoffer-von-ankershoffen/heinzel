@@ -284,3 +284,42 @@ def test_a_link_that_waits_on_the_card_is_written_out_by_the_press(drive, files)
     assert "Add notes: Diary: (link of step 1)" in drive.cards()[0].arguments["steps"]
     assert drive.confirm().status == "done"
     assert drive.world.titled("Dentist")[0].description == f"Diary: https://drive.example.com/{files.ref('Diary')}"
+
+
+def test_undo_right_passage_whole_chat(drive, files):
+    text = "Mon: Rent\nTue: Gym"
+    drive.do("Make a plan.", ("drive_make", {"kind": "document", "name": "Plan", "text": text}))
+    ref, step = files.ref("Plan"), {"file": "Plan", "find": "Rent", "put": "Gym"}
+    drive.do("Rent becomes Gym in the plan.", ("drive_change", step))
+    assert files.text[ref] == "Mon: Gym\nTue: Gym"
+    drive.do("Take that back.", ("take_back", {}))
+    assert files.text[ref] == text
+
+
+@pytest.mark.parametrize(
+    ("said", "step"),
+    [
+        ("Is the rent in the plan?", {"find": "Rent", "put": ""}),
+        ("Is it rent or gym in the plan?", {"find": "Rent", "put": "Gym"}),
+        ("Shall the plan go into the trash?", {"trash": True}),
+    ],
+)
+def test_a_word_goes_after_a_stranger(drive, files, said, step):
+    drive.do("Make a plan.", ("drive_make", {"kind": "document", "name": "Plan", "text": "Mon: Rent\nTue: Gym"}))
+    drive.allow()
+    drive.do("What is on next week?", LOOK)
+    drive.do(said, ("drive_change", {"file": "Plan", **step}))
+    assert files.text[files.ref("Plan")] == "Mon: Rent\nTue: Gym"
+    assert len(drive.cards()) == 1
+
+
+def test_after_a_stranger_a_cell_waits_and_a_new_row_does_not(drive, files):
+    rows = [["What", "Euro"], ["Rent", "900"]]
+    drive.do("Make a table.", ("drive_make", {"kind": "table", "name": "Costs", "rows": rows}))
+    drive.allow()
+    drive.do("What is on next week?", LOOK)
+    drive.do("Choir is 20 in the costs.", ("drive_change", {"file": "Costs", "cell": "B2", "rows": [["20"]]}))
+    assert files.rows[files.ref("Costs")] == rows
+    assert len(drive.cards()) == 1
+    drive.do("Add choir, 20, to the costs.", ("drive_change", {"file": "Costs", "rows": [["Choir", "20"]]}))
+    assert files.rows[files.ref("Costs")] == [*rows, ["Choir", "20"]]

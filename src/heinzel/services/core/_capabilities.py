@@ -648,6 +648,13 @@ class Capabilities:
             raise HeinzelError(msg)
         return candidates[0], self._instance(candidates[0], CAPABILITIES[capability])
 
+    def lacks(self, capability: str, method: str) -> bool:
+        """Whether what serves `capability` can't do `method`, or nothing serves it."""
+        declared = CAPABILITIES[capability]
+        mode = declared.methods.get(method)
+        adapter = self.serving("", Requirement(capability, frozenset({mode})))[0] if mode is not None else None
+        return adapter is None or method in declared_unsupported(self._instance(adapter, declared), declared)
+
     def installed(self, capability: str) -> list[str]:
         """The names of the installed adapters of `capability`, sorted."""
         return sorted({adapter for (name, adapter) in self.adapters if name == capability})
@@ -746,6 +753,10 @@ class CapabilityView:
         """
         adapter, problem = self._capabilities.serving(module or "", requirement)
         return (adapter.let.adapter if adapter else None), problem
+
+    def lacks(self, capability: str, method: str) -> bool:
+        """Whether what serves `capability` can't do an optional `method` (ADR 0160), to say so before it is needed."""
+        return self._capabilities.lacks(capability, method)
 
     def installed(self, capability: str) -> list[str]:
         """The names of the installed adapters of `capability`, sorted."""

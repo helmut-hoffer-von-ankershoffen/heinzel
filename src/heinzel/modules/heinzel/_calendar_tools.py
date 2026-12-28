@@ -11,7 +11,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._calendar_hands",
     "heinzel.modules.heinzel._calendar_operations",
-    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._hands_journal",
     "heinzel.modules.heinzel._hands_words",
     "heinzel.modules.heinzel._job_tools",
@@ -32,17 +31,16 @@ from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._calendar_hands import (
     NOTES_HIDDEN,
-    TOLD_IT_IS_OFF,
     CalendarDesk,
     Entry,
     entry_of,
     moment,
     repeats_said,
     span,
+    undo_of_cancel,
     when_said,
 )
 from heinzel.modules.heinzel._calendar_operations import Beside, Did, Named
-from heinzel.modules.heinzel._data_journal import READ
 from heinzel.modules.heinzel._hands_journal import HandsJournal, HandSuggestion
 from heinzel.modules.heinzel._hands_kit import TOLD, HandsKit, HandTurn, has, log
 from heinzel.modules.heinzel._hands_together import OnTheCard, has_link, link_of
@@ -405,7 +403,9 @@ class CalendarKit(HandsKit):
         }
         beside = self._beside(start, end, found.event) if start is not None and end is not None and not whole else ""
         words = [wish.entry, wish.title or "", wish.place or "", wish.notes or "", *wish.add_files]
-        more = bool(wish.end.strip()) or (wish.whole_series and found.series)
+        # What goes away is in no sentence either: the old place or the old notes.
+        gone = wish.place == "" or wish.notes is not None
+        more = bool(wish.end.strip()) or gone or (wish.whole_series and found.series)
         now = self._at_once(words, start, whole=whole, day=wish.day, more=more) and not has_link(notes or added or "")
         if found.guests or guests or not now:
             return self._card("calendar-change", arguments)
@@ -415,19 +415,25 @@ class CalendarKit(HandsKit):
         return self._now("calendar-change", arguments, told, beside)
 
     def _cancel(self, wish: _Which) -> str:
+        """Take an entry out: at once only when Undo brings it back itself and the talk holds no stranger's words.
+
+        A sentence that only asks about an entry holds its words, too, so the press says that it goes.
+        """
         found = self._named(wish)
+        every = wish.whole_series and found.series
+        back = "never" if every and found.comes_back != "itself" else found.comes_back
         arguments = {
             "session_id": self.turn.session,
             "entry": bare_line(found.stands),
             "expected_event": found.event,
             "expected_state": found.stands.model_dump(mode="json"),
             "guests_told": found.guests,
-            "whole_series": wish.whole_series and found.series,
-            "undo": TOLD_IT_IS_OFF if found.guests else "",
+            "whole_series": every,
+            "undo": undo_of_cancel(back, found.guests),
             "expected_request_id": self.turn.turn,
         }
-        every = wish.whole_series and found.series
-        if found.guests or not self._at_once([wish.entry], None, day=wish.day, more=every):
+        waits = found.guests or back != "itself" or self._heard_strangers()
+        if waits or not self._at_once([wish.entry], None, day=wish.day, more=every):
             return self._card("calendar-cancel", arguments)
         return self._now("calendar-cancel", arguments, "The entry you named is cancelled.")
 
@@ -442,7 +448,7 @@ class CalendarKit(HandsKit):
         done, problems = 0, list[str]()
         language = self.turn.language()
         for hand in there if wish.what == "all" else there[:1]:
-            if hand.done is not None and hand.undo:  # nobody else hears of it without a press
+            if hand.done is not None and hand.done.told:  # nobody else hears of it without a press
                 problems.append(said(language, _MAILS, what=line_of(hand.done, language)))
                 continue
             try:
@@ -479,7 +485,7 @@ class CalendarKit(HandsKit):
         """Whether it counts now; once the talk holds a stranger's words, only what the person wrote themselves does.
 
         `day`: the day by which the entry was found. `more`: it says something hz can't find in a sentence, such as
-        how often it repeats, that every one of a series is meant, or when it ends.
+        how often it repeats, that every one of a series is meant, when it ends, or that something of it goes away.
         """
         message = self.turn.message
         if not (message.strip() and self._watched() and self.turn.fresh()):
@@ -488,7 +494,7 @@ class CalendarKit(HandsKit):
             return True
         if not self._in_message(*words):
             return False
-        if self.turn.strangers or self._read_entries():
+        if self._heard_strangers():
             return self._all_said(start, whole=whole, day=day, more=more)
         if start is None or any(first <= start < last for first, last in self._free):
             return True
@@ -498,27 +504,17 @@ class CalendarKit(HandsKit):
     def _all_said(self, start: datetime | None, *, whole: bool, day: str, more: bool) -> bool:
         """Whether the person's message names the day and the hour, and nothing is left that hz can't look for in it."""
         found_by = moment(day.strip()[:10], self._home)[0] if day.strip() else None
-        if more or (found_by is not None and not self._day_in_message(found_by)):
-            return False
-        if start is None or whole:
-            return start is None or self._day_in_message(start)
-        named = [int(each) for each in _CLOCKS.findall(self.turn.message)]
-        hour = next((each for each in named if each in {start.hour, start.hour % 12 or 12}), None)
-        if hour is None or start.minute not in {0, *named}:
-            return False
-        named.remove(hour)  # an hour is no day of the month
-        return self._day_in_message(start, named)
+        hour = None
+        if start is not None and not whole:
+            named = [int(each) for each in _CLOCKS.findall(self.turn.message)]
+            hour = next((each for each in named if each in {start.hour, start.hour % 12 or 12}), None)
+            if hour is None or start.minute not in {0, *named}:
+                return False
+        return not more and all(self._day_in_message(each, hour) for each in (found_by, start) if each is not None)
 
-    def _day_in_message(self, day: datetime, numbers: list[int] | None = None) -> bool:
-        """Whether the person named this day; `numbers` are those of their message that say no time."""
-        message = self.turn.message
-        there = [int(each) for each in _CLOCKS.findall(message)] if numbers is None else numbers
-        return day.day in there or day_said(message, day.astimezone(self._home).date(), self._desk.now().date())
-
-    def _read_entries(self) -> bool:
-        """Whether an answer of this talk read the person's data itself: others write in invitations and in files."""
-        events = self.turn.crud.repository.control_read(self.turn.session).events
-        return any(each.kind == READ and each.data.get("kind") != "heard" for each in events)
+    def _day_in_message(self, day: datetime, hour: int | None = None) -> bool:
+        """Whether the person named this day; `hour`: the number in their message that says the hour."""
+        return day_said(self.turn.message, day.astimezone(self._home).date(), self._desk.now().date(), hour)
 
     def _now(self, operation: str, arguments: dict[str, Any], told: str, beside: str = "") -> str:
         """Do it. The person reads hz's line; the model hears `told`, which holds only what it sent itself."""

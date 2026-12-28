@@ -54,8 +54,19 @@ _OLD_NOTES: Final = (
 )
 _ALL_NOTES: Final = 1990
 """Notes this long may be cut: a connector gives at most 2000 characters, without a break at their end."""
-TOLD_IT_IS_OFF: Final = (
-    "Undo brings the entry back. Its guests were told that it is off: they may get a new invitation, or you tell them."
+_TOLD: Final = "Its guests were told that it is off: they may get a new invitation, or you tell them."
+_NEW_ONE: Final = (
+    "Undo puts in a new entry with the same title, time and place, for this calendar's connector can't bring the old "
+    "one back."
+)
+_NO_UNDO: Final = (
+    "Undo can't bring it back: this calendar's connector can't, and a new entry would lack what hz does not see of "
+    "this one. You find it in the calendar's own trash."
+)
+_IN_THE_TRASH: Final = (
+    "Nothing was done: this calendar's connector can't bring a cancelled entry back, and a new one would lack what hz "
+    "does not see of the old one, such as the look of its notes or that it is private. It lies in the calendar's own "
+    "trash for some time: bring it back there"
 )
 _REPEATS: Final = re.compile(
     r"FREQ=(?:DAILY|WEEKLY|MONTHLY|YEARLY)(?:;(?:INTERVAL=\d{1,3}|COUNT=\d{1,3}|UNTIL=\d{8}(?:T\d{6}Z)?|BYDAY=[-+0-9A-Z,]+"
@@ -64,6 +75,8 @@ _REPEATS: Final = re.compile(
 _WORD: Final = re.compile(r"[^\W_]+")
 
 Did = Literal["put", "change", "cancel"]
+ComesBack = Literal["itself", "copy", "never"]
+"""What Undo makes of a cancelled entry: it comes back itself, as a new one that lacks nothing, or not at all."""
 
 
 class Kept(BaseModel):
@@ -97,13 +110,14 @@ class Done(BaseModel):
     told: int = Field(default=0, description="How many guests got a mail.")
     wrote: str | None = Field(default=None, description="What hz wrote at the end of the notes; none if nothing.")
     instead: str = Field(default="", description="What stood there before; all of the notes when hz replaced them.")
+    comes_back: ComesBack = Field(default="itself", description="Of a cancelled entry: what Undo makes of it.")
 
     @property
     def undo(self) -> str:
-        """What Undo does to others, said before it is pressed; empty when nobody else is in it."""
-        if not self.told:
-            return ""
-        return TOLD_IT_IS_OFF if self.did == "cancel" else "Undo sends its guests a mail, too."
+        """What Undo does to others or can't do, said before it is pressed; empty when there is nothing to say."""
+        if self.did == "cancel":
+            return undo_of_cancel(self.comes_back, self.told)
+        return "Undo sends its guests a mail, too." if self.told else ""
 
 
 class Entry(BaseModel):
@@ -139,6 +153,21 @@ def kept(event: Event) -> Kept:
 def notes_hidden(event: Event) -> bool:
     """Whether its notes may hold more than hz can see."""
     return event.private or "description" in event.withheld or len(event.description or "") >= _ALL_NOTES
+
+
+def undo_of_cancel(comes_back: ComesBack, told: int) -> str:
+    """What Undo of a cancelled entry can do, for the card before the press; empty when it simply comes back."""
+    first = {"itself": "Undo brings the entry back." if told else "", "copy": _NEW_ONE, "never": _NO_UNDO}[comes_back]
+    return " ".join(filter(None, [first, _TOLD if told else ""]))
+
+
+def _more_than_seen(event: Event) -> bool:
+    """Whether a new entry could lack something of this one.
+
+    Any notes count: hz gets their words without their look, and can't tell whether they had one.
+    """
+    held = event.description or event.conference_url or event.rooms or event.free or event.kind != "default"
+    return bool(held) or notes_hidden(event)
 
 
 def guests_of(event: Event) -> int:
@@ -243,10 +272,14 @@ def repeats_said(said: str) -> str:
 # The calendar -------------------------------------------------------------------------------------------------------
 
 
+def flat(text: str) -> str:
+    """A text without case and accents."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
+
+
 def words_in(text: str) -> set[str]:
     """The words of a text, without case and accents."""
-    flat = "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
-    return set(_WORD.findall(flat))
+    return set(_WORD.findall(flat(text)))
 
 
 def named_by(wanted: str, title: str) -> bool:
@@ -357,6 +390,13 @@ class CalendarDesk:
             raise HeinzelError(GONE)
         return found
 
+    def comes_back(self, event: Event, *, series: bool = False) -> ComesBack:
+        """What Undo could make of `event` once it is cancelled, by what the calendar's connector can do."""
+        lacks = getattr(self.bindings, "lacks", None)  # an hz in the middle of its update can't say
+        if lacks is not None and not lacks(CALENDAR.capability, "restore_event"):
+            return "itself"
+        return "never" if series or _more_than_seen(event) else "copy"
+
     # Doing ---------------------------------------------------------------------------------------------------------
 
     def put(self, entry: Entry) -> Done:
@@ -466,10 +506,10 @@ class CalendarDesk:
             HeinzelError: As `change`.
         """
         now = self._mine(event, seen)
-        told = guests_of(now)
+        told, back = guests_of(now), self.comes_back(now, series=series)
         more: dict[str, Any] = {"series": True} if series else {}
         gone = self.calendar.cancel_event(event, bool(told), **more)
-        return Done(did="cancel", event=gone.id, before=kept(now), whole_series=series, told=told)
+        return Done(did="cancel", event=gone.id, before=kept(now), whole_series=series, told=told, comes_back=back)
 
     def _mine(self, event: str, seen: Kept) -> Event:
         now = self.standing(event)
@@ -489,7 +529,7 @@ class CalendarDesk:
         """
         before, after = done.before, done.after
         if done.did == "cancel" and before is not None:
-            self._bring_back(done.event, before, whole=done.whole_series)
+            self._bring_back(done.event, before, copy=done.comes_back == "copy")
         elif after is not None and before is None:
             self.cancel(done.event, after, series=done.whole_series)
         elif after is not None and before is not None:
@@ -504,25 +544,23 @@ class CalendarDesk:
                 new |= {"start": before.start, "end": before.end, "all_day": before.all_day}
             self.change(done.event, after, series=done.whole_series, **new)
 
-    def _bring_back(self, event: str, before: Kept, *, whole: bool) -> None:
-        """The cancelled entry itself where the calendar can, else a new one with the same content.
+    def _bring_back(self, event: str, before: Kept, *, copy: bool) -> None:
+        """The cancelled entry itself where the calendar can, else a new one if that lacks nothing.
 
         Raises:
-            HeinzelError: If it was a whole series and the calendar can't bring it back.
+            HeinzelError: If the calendar can't bring it back and a new one would be poorer.
         """
         try:
             self.calendar.restore_event(event)
         except (NotSupportedError, AttributeError):
-            if whole:
-                msg = "This calendar can't bring a cancelled series back; put it in again"
-                raise HeinzelError(msg) from None
+            if not copy:
+                raise HeinzelError(_IN_THE_TRASH) from None
             entry = Entry(
                 title=before.title,
                 start=before.start,
                 end=before.end,
                 all_day=before.all_day,
                 place=before.location,
-                notes=before.description,
                 guests=before.guests,
             )
             self.put(entry)
@@ -578,17 +616,19 @@ def entry_of(  # noqa: PLR0913 - what a Heinzel says of an entry
 
 __all__ = [
     "NOTES_HIDDEN",
-    "TOLD_IT_IS_OFF",
     "CalendarDesk",
+    "ComesBack",
     "Done",
     "Entry",
     "Kept",
     "entry_of",
+    "flat",
     "guests_of",
     "kept",
     "moment",
     "notes_hidden",
     "repeats_said",
     "span",
+    "undo_of_cancel",
     "when_said",
 ]

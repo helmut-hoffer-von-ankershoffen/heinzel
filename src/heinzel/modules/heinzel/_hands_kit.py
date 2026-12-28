@@ -6,6 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._calendar_hands",
     "heinzel.modules.heinzel._calendar_operations",
+    "heinzel.modules.heinzel._data_journal",
 ]
 
 from collections.abc import Callable, Sequence
@@ -16,6 +17,7 @@ from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, ProposedCall
 from heinzel.kernel import McpChatSessions
 from heinzel.modules.heinzel._calendar_hands import words_in
 from heinzel.modules.heinzel._calendar_operations import inner
+from heinzel.modules.heinzel._data_journal import READ
 from heinzel.modules.heinzel._hands_together import TOGETHER, HandStep, OnTheCard, steps_said
 from heinzel.services.core._capabilities import CapabilityView
 from heinzel.services.core._error_kind import broke
@@ -88,6 +90,13 @@ class HandsKit:
 
     def _watched(self) -> bool:
         return self.turn.rights is not None and self.turn.rights.attended and not self.turn.run
+
+    def _heard_strangers(self) -> bool:
+        """Whether this talk holds what somebody else may have written: they write in invitations and in files, too."""
+        if self.turn.strangers:
+            return True
+        events = self.turn.crud.repository.control_read(self.turn.session).events
+        return any(each.kind == READ and each.data.get("kind") != "heard" for each in events)
 
     def _card(self, operation: str, arguments: dict[str, Any]) -> str:
         """Put it on this answer's card, with what stands there already."""

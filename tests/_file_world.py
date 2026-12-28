@@ -150,13 +150,16 @@ class FileWorld:
             update["folder"], back["folder"] = change.folder or None, was.folder or ""
         if change.put is not None:
             text = self.text.get(ref, "")
-            if change.find and (n := text.count(change.find)) != 1 and not (change.last and n):
+            if change.exact and not change.find and text:
+                msg = "Somebody wrote in it since"
+                raise HeinzelError(msg)
+            if change.find and (n := text.count(change.find)) != 1:
                 msg = f"“{change.find}” stands there {n} times; name a passage that is there once"
                 raise HeinzelError(msg)
-            at = text.rindex(change.find) if change.find else len(text)
+            at = text.index(change.find) if change.find else len(text)
             put = change.put if change.find or not text else f"\n{change.put}"
             self.text[ref] = text[:at] + put + text[at + len(change.find) :]
-            back |= {"find": put, "put": change.find, "last": True}
+            back |= {"find": self.text[ref], "put": text, "exact": True}  # so it fits only as long as nobody wrote
         if change.rows:
             back |= self._cells(ref, change)
         return FileChanged(file=self.touch(ref, **update), back=FileChange.model_validate(back))

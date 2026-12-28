@@ -38,8 +38,11 @@ when does it ask, and how is it taken back?
 their own things are touched and the answer has read nothing that somebody else may have written. In every other case a
 card shows what would happen: with guests in the entry, whenever the provider would send a mail, and after a stranger's
 words. Once the chat holds such words, all that would be written must stand in the person's own message, in an entry and
-in a file alike: its words, its hour and its day. What hz can't find in a sentence, namely a whole series, how often an
-entry repeats and a given end, waits on a card then. Somebody else's entry is never changed. Nothing is deleted for good.
+in a file alike: its words, its hour and its day. A day named with its month is only that one, and a number alone is the
+next such day. What hz can't find in a sentence, namely a whole series, how often an entry repeats and a given end,
+waits on a card then. So does whatever takes something away, for a sentence that only asks about a thing holds its
+words, too: cancelling, the trash, a passage taken out or replaced, cells written over, and old notes or an old place.
+Somebody else's entry is never changed. Nothing is deleted for good.
 
 **What the Heinzel hears back.** An invitation's title or a file's name may give orders. The answer of a tool that
 looks for files or into one always counts as a stranger's words, and what the same answer changes after it is a card;
@@ -78,8 +81,10 @@ entry marked as free take no time. When a calendar could not be read, hz names i
 
 **One record for each thing done,** with how it stood before and after. Undo puts back what was changed, and refuses
 with a sentence when the entry was changed since by somebody else. A cancelled entry comes back as itself where the
-connector can do that (`restore_event`), otherwise as a new entry with the same content. A made file goes into the
-trash only while it holds what the Heinzel first put into it.
+connector can do that (`restore_event`). Where it can't, cancelling always waits on a card, and the card and the words
+beside Undo say what Undo can do: a plain entry comes back as a new one with the same title, time and place. One that is
+private, has notes, a call, a room or anything else a new entry could lack does not: Undo refuses and names the
+calendar's own trash. A made file goes into the trash only while it holds what the Heinzel first put into it.
 
 **What hz can't see stays.** An entry's notes reach hz as plain text, cut, and not at all when it is private. So hz never
 writes them back: a link goes below the notes as the calendar holds them, and new notes replace only those it saw whole.
@@ -98,9 +103,11 @@ trash. The rules are the same: at once with Undo when only this person can open 
 file somebody else owns is not changed. A file or a folder that was shared between the card and the press is left alone.
 What a file says is a stranger's words, also in a file this Heinzel made. A job's run is not given files to read yet.
 
-**A change says what must stand there now,** the passage or the cells, and is refused when that is gone. Undo works the
-same way, because a provider's own revision numbers may last only a day. A cell is written as plain text, never as a
-formula, for a formula can send data out. A cell that holds a formula is left alone.
+**A change says what must stand there now,** the passage or the cells, and is refused when that is gone or, of a
+passage, there more than once. Undo works the same way, because a provider's own revision numbers may last only a day.
+It names what stands around the changed words as well: so it changes that one place, does nothing twice, and refuses
+when somebody wrote there since. What could not be taken back like that is refused beforehand. A cell is written as
+plain text, never as a formula, for a formula can send data out. A cell that holds a formula is left alone.
 
 **The narrow right for files.** Making and changing files asks the provider only for files hz made or the person picked.
 The wide right to search all files is asked for when the person wants that, and the sign-in says so in one sentence.

@@ -70,7 +70,6 @@ class FileChange(BaseModel):
     folder: str | None = Field(default=None, description="The folder it moves to; an empty text is the top.")
     find: str = Field(default="", max_length=20_000, description="The passage to replace, exactly; empty: at the end.")
     put: str | None = Field(default=None, max_length=60_000, description="What stands there then; empty removes it.")
-    last: bool = Field(default=False, description="Take the last such passage; else there must be exactly one.")
     at: str = Field(default="", pattern=r"^(?:[A-Z]{1,3}[1-9][0-9]{0,5})?$", description="The first cell, e.g. `B3`.")
     rows: list[list[Cell]] = Field(
         default_factory=list[list[Cell]], max_length=500, description="Cells from `at` on; without it, new rows below."
@@ -80,8 +79,8 @@ class FileChange(BaseModel):
     )
     exact: bool = Field(
         default=False,
-        description="Whether each cell is written as it is given, as in the change that takes one back; else a plain "
-        "number in words becomes a number, so that a sum counts it.",
+        description="Whether it is written just as it is given, as in the change that takes one back; else a plain "
+        "number in words becomes a number, so that a sum counts it. Without `find` the file must be empty then.",
     )
 
     @model_validator(mode="after")
@@ -106,8 +105,10 @@ class Files(Protocol):
     """The files of a person (capability `files`).
 
     A change names the `revision` it was decided on, and an adapter refuses with a `HeinzelError` when the file has
-    changed since. Without one, what the change says must stand there decides: its passage, or `was`. What a change does
-    not name stays byte by byte; an adapter that can't keep it so refuses. A `ref` is a
+    changed since. Without one, what the change says must stand there decides: its passage, or `was`. The change that
+    takes a passage back names what stands around it too, so that it fits that one place and does nothing twice; what
+    can't be taken back is refused before anything is written. What a change does not name stays byte by byte; an
+    adapter that can't keep it so refuses. A `ref` is a
     `StoredFile.ref`, or the address a person sees.
     """
 

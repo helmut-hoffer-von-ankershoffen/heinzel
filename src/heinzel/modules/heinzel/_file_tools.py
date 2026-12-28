@@ -278,7 +278,7 @@ class FilesKit(HandsKit):
         }
         if wish.trash:
             told = "The file you named is in the trash."
-            return self._go("files-trash", seen, told, alone=alone, words=[wish.file])
+            return self._go("files-trash", seen, told, alone=alone and not self._heard_strangers(), words=[wish.file])
         if not file.changeable:
             msg = f"Nothing was done: this sign-in may not change “{wish.file}”."
             raise HeinzelError(msg)
@@ -297,12 +297,16 @@ class FilesKit(HandsKit):
         says = {"expected_change": change.model_dump(mode="json"), "becomes": shown_change(change)}
         new = [wish.new_name or "", wish.move_to, wish.put or "", *(cell for row in wish.rows for cell in row)]
         told = "The file you named is changed."
+        if _takes_away(wish) and self._heard_strangers():
+            alone = False  # their message may only ask about these words
         return self._go("files-change", seen | says, told, alone=alone, words=[wish.file, wish.find, *new])
 
     # At once or on a card --------------------------------------------------------------------------------------------
 
     def _go(self, operation: str, arguments: dict[str, Any], told: str, *, alone: bool, words: list[str]) -> str:
-        """Do it or put it on the card; `words` are what it would write and what it names, `alone`: nobody else sees it.
+        """Do it or put it on the card; `words` are what it would write and what it names.
+
+        `alone`: nobody else sees it, and it is nothing that waits on a card in any case.
 
         Once the talk holds a stranger's words, only what the person wrote themselves counts at once.
         """
@@ -330,6 +334,11 @@ class FilesKit(HandsKit):
 
     def _note(self) -> None:
         cast("TurnDataRights", self.turn.rights).note_read("documents")
+
+
+def _takes_away(wish: _Change) -> bool:
+    """Whether something that stands in the file is gone afterwards: a passage, or what was in the cells."""
+    return bool(wish.cell and wish.rows) or (wish.put is not None and wish.find not in wish.put)
 
 
 class FileTools(CalendarTools):
