@@ -61,8 +61,7 @@ export const profile = {
 
   "mine.facts": "Facts about you",
   "mine.words": "profile taste preferences style tone Profil Geschmack Vorlieben Stil Ton",
-  "mine.only": "Only {name} hears this. What all shall know stands in",
-  "mine.only.link": "your profile",
+  "mine.only": "Only {name} hears this. What all shall know stands in your profile.",
 
   "mine.ask": "Shall this go into your profile?",
   "mine.ask.all": "Every Heinzel goes by your profile, not only this one.",

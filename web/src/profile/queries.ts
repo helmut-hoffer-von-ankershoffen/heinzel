@@ -30,16 +30,15 @@ export const useOtherFiles = () =>
 /** One change of the text: hz answers with how it stands then, also after it refused one that somebody was faster with. */
 function useChange<Asked>(ask: (asked: Asked) => Promise<ProfileView>) {
   const client = useQueryClient();
-  const text = keys.heinzel.person("text");
   return useMutation({
     mutationFn: ask,
     onSuccess: async (now) => {
       // A read that began before the press must not bring back what stood before it.
-      await client.cancelQueries({ queryKey: text });
-      client.setQueryData(text, now);
+      await client.cancelQueries({ queryKey: keys.heinzel.person("text") });
+      client.setQueryData(keys.heinzel.person("text"), now);
       await client.invalidateQueries({ queryKey: keys.heinzel.notes.all });
     },
-    onError: () => client.invalidateQueries({ queryKey: text }),
+    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.person("text") }),
   });
 }
 
