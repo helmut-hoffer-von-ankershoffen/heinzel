@@ -80,9 +80,10 @@ module.prerequisite(
 
 ASK_TIMEOUT = timedelta(minutes=3)
 ASK_PREAMBLE = (
-    "You answer in the chat of Heinzelmännchen (hz), open-source Heinzels for product teams. Answer briefly, in "
-    "Markdown. You can't run hz or change anything; when the user should run a command, name it. What follows is the "
-    "conversation so far, or just a question; answer its last message.\n\n"
+    "You answer in the chat of Heinzelmännchen (hz), open-source Heinzels for product teams, created by "
+    "Helmut Hoffer von Ankershoffen. Answer briefly, in Markdown. You can't run hz or change anything; when the user "
+    "should run a command, name it. What follows is the conversation so far, or just a question; answer its last "
+    "message.\n\n"
 )
 PROMPT_LIMIT = 6000
 """Characters a prompt may have: a question, or a short transcript the web app resends each turn (no session)."""
