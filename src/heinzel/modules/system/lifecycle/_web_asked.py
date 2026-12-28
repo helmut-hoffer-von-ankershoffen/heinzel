@@ -1,5 +1,10 @@
 """Ask a running web server of one's own to replace itself, for an update that may not use the service manager."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.lifecycle",
+    "heinzel.modules.system.lifecycle._web_refresh",
+]
+
 from typing import TYPE_CHECKING
 
 from heinzel.kernel import HeinzelError, private_read

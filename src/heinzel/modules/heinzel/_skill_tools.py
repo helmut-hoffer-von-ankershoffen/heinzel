@@ -5,10 +5,11 @@ in the turn, and in a run, which nobody watches, it is a card. A skill that was 
 advice and no more: its words are a stranger's in this turn and in all that hear its answer (ADR 0193), and in the
 answer that opens it nothing counts at once but a change of this very skill.
 
-A file of its own, which no published hz has loaded (ADR 0180).
+From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_undo",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._said_changes",
@@ -18,19 +19,32 @@ __lazy_modules__ = [
 ]
 
 import logging
+from datetime import UTC, datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import JsonValue
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._crew_tools import CrewTools
+from heinzel.modules.heinzel._crew_undo import (
+    _NO_NAME as SAYS_NOTHING,  # pyright: ignore[reportPrivateUsage] - as above
+)
+from heinzel.modules.heinzel._crew_undo import (
+    LATELY,
+    TAKEN,
+    Lasts,
+    _words,  # pyright: ignore[reportPrivateUsage] - one rule for an Undo in words
+)
 from heinzel.modules.heinzel._data_journal import note_stranger
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_tools import RunNoteTools, or_none
-from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, without_repeating
+from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, without_repeating
 from heinzel.modules.heinzel._said_language import language_of
-from heinzel.modules.heinzel._skill_ask import ask_for_skill
-from heinzel.modules.heinzel._skill_kit import OPEN, RETIRE, WRITE, SkillKit, Turn, schemas, wants
+from heinzel.modules.heinzel._skill_ask import ask_for_skill, open_skill_asks
+from heinzel.modules.heinzel._skill_back import Did, SkillButtons, back, note
+from heinzel.modules.heinzel._skill_kit import OPEN, RETIRE, WRITE, SkillKit, Turn, Wanted, schemas, wants
+from heinzel.modules.heinzel._skill_learn import BY_ITSELF, Ideas
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -56,6 +70,11 @@ _NAME_ONE: Final = frozenset({"heinzel_change", "heinzel_make", "wake_me"})
 """The tools that can say by which skill something is done at its times."""
 
 
+def names_none(words: str) -> bool:
+    """Whether an “undo” names nothing, or only that it is about a skill."""
+    return not _words(words) - SAYS_NOTHING - {"skill", "skills", "den"}
+
+
 def kit_of(kernel: "Kernel", turn: Turn) -> SkillKit:
     """The skills of this hz for one turn."""
     return SkillKit(SkillShelf(kernel), turn, kernel.resolve(Skills) if kernel.provides(Skills) else None)
@@ -65,7 +84,7 @@ def skills_line(kernel: "Kernel | None", session: str) -> str | None:
     """The list of the skills, as the talk of this Heinzel hears it before everything that was said."""
     if kernel is None:
         return None
-    turn = Turn(session, NoteBy, lambda _: False, lambda _wanted, _why: "")
+    turn = Turn(session, NoteBy, lambda _: False, lambda _: "")
     return or_none(lambda: kit_of(kernel, turn).line())
 
 
@@ -75,7 +94,7 @@ def real_name(kernel: "Kernel", session: str, skill: str) -> str:
     Raises:
         HeinzelError: If there is none for this Heinzel.
     """
-    turn = Turn(session, NoteBy, lambda _: False, lambda _wanted, _why: "")
+    turn = Turn(session, NoteBy, lambda _: False, lambda _: "")
     return str(with_real_skills(kit_of(kernel, turn), {"skill": skill})["skill"])
 
 
@@ -121,8 +140,33 @@ class SkillTools(CrewTools):
             hands=self._hands is not None,
             turn=self._turn or "",
             says=SAID_FOR_GOOD,
+            says_undo=SAID,
+            ideas=self._ideas,
+            wrote=self._wrote,
+            by_itself=self._by_itself,
+            cards=self._on_cards,
         )
         return or_none(lambda: kit_of(kernel, turn))
+
+    @cached_property
+    def _ideas(self) -> Ideas:
+        heard = str(getattr(self._things, "about", ""))
+        return Ideas(self._journal.crud, self._session, message=self._message, heard=heard)
+
+    def _wrote(self, one: Did, how: str) -> bool:
+        """Keep what counted at once, for the button below this answer; no button without a turn or for an undo."""
+        if not self._turn:
+            return False
+        note(self._journal.crud, self._session, self._turn, one, how=how, language=language_of(self._name()))
+        return one.did != "undone"
+
+    def _by_itself(self, says: str) -> None:
+        with self._journal.crud.repository.control_writer(self._session) as writer:
+            writer.append(BY_ITSELF, turn=self._turn, data={"says": says})
+
+    def _on_cards(self) -> list[str]:
+        crud = self._journal.crud
+        return or_none(lambda: [each.skill.name for each in open_skill_asks(crud, self._session) if each.skill]) or []
 
     def _opened(self, skill: str) -> None:
         if not self._from_elsewhere:
@@ -153,12 +197,17 @@ class SkillTools(CrewTools):
     def _may_ask(self) -> bool:
         return super()._may_ask() and not getattr(self, "_from_elsewhere", None)
 
-    def _asks(self, wanted: "SkillAsk", why: str) -> str:
+    def _asks(self, wanted: Wanted) -> str:
         """Put it on a card, and say so to the model."""
         heard = self._heard_a_stranger()
-        ask_for_skill(self._journal.crud, self._session, wanted, why=why, after_reading=heard, turn=self._turn)
-        because = f"you read or heard {self._read()} in this chat" if heard else "your person did not just ask for it"
-        return f"Not done yet: {because}, so it stands on a card right below your answer. {one_press(_would(wanted))}"
+        _on_a_card(self._journal.crud, self._session, self._turn, wanted, heard=heard)
+        because = (
+            f"you read or heard {self._read()} in this chat"
+            if heard
+            else wanted.because or "your person did not just ask for it"
+        )
+        would = one_press(_would(wanted.ask))
+        return f"Not done yet: {because}, so it stands on a card right below your answer. {would}"
 
     @property
     @override
@@ -169,7 +218,10 @@ class SkillTools(CrewTools):
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
-        return [*super().schemas(), *(schemas() if self._skills is not None else [])]
+        return [*super().schemas(), *(self._its_schemas() if self._skills is not None else [])]
+
+    def _its_schemas(self) -> list[dict[str, JsonValue]]:
+        return schemas(by_itself=or_none(self._ideas.learns) == "on")
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
@@ -178,14 +230,70 @@ class SkillTools(CrewTools):
         if name in ALL:
             return self._skills.do(name, arguments)
         if name in _NAME_ONE:
+            if name == "heinzel_change" and (said := self._undo_of_a_skill(self._skills, arguments)) is not None:
+                return said
             arguments = with_real_skills(self._skills, arguments)
         return super()._do(name, arguments)
+
+    def _undo_of_a_skill(self, kit: SkillKit, arguments: "Mapping[str, JsonValue]") -> str | None:
+        """A bare “undo” takes a skill back when that was the last thing done here; None when it is not about one.
+
+        Raises:
+            HeinzelError: If it has to be a press, or the person has to be asked first.
+        """
+        words = arguments.get("undo")
+        if not isinstance(words, str) or set(arguments) - {"undo", "why"} or not names_none(words) or self._taken:
+            return None
+        crud, turn, now = self._journal.crud, self._turn or "", datetime.now(UTC)
+        buttons = SkillButtons(crud, kit.shelf, self._session)
+        last = max(buttons.answers(), key=lambda each: each.at, default=None)
+        lasts = Lasts(crud, self._session, self._turn)
+        others = max((each.at for each in lasts.here() if not each.by_undo), default=None)
+        is_last = last is not None and now - last.at <= LATELY and (others is None or last.at > others)
+        if not self._at_once():
+            if not is_last:
+                return None
+            msg = (
+                f"Nothing was taken back: what was done here last was with a skill, {last.names if last else ''}. Its "
+                "Undo button stands below that answer; tell your person to press it"
+            )
+            raise HeinzelError(msg)
+        undone = max(filter(None, (lasts.undone_at, buttons.undone_at)), default=None)
+        newest = last.at if is_last and last is not None else others
+        by_a_skill = undone is not None and undone == buttons.undone_at
+        if undone is not None and (newest is None or undone > newest) and (is_last or by_a_skill):
+            if newest is None:
+                msg = "What was done here last is taken back already. Nothing more was taken back; say so"
+                raise HeinzelError(msg)
+            if not buttons.may_ask_again(turn):
+                buttons.ask_first(turn)
+                before = f"the skill {last.names}" if is_last and last is not None else "a change of a Heinzel"
+                msg = (
+                    f"Nothing was taken back now: the last thing here was an undo already. Before it came {before}. "
+                    "Ask your person in one short sentence whether that shall go too. Only when their next message "
+                    "wants it, call this again in the same way"
+                )
+                raise HeinzelError(msg)
+        if not is_last or last is None:
+            return None
+        self._taken = TAKEN
+        by = kit.turn.by()
+        said = [
+            kit.taken_back(back(kit.shelf, by, each.known, each.was, each.did), each.known.version) for each in last.did
+        ]
+        return said[-1]
 
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about skills."""
         said = self._skills.said() if self._skills is not None else []
         return "\n\n".join(filter(None, [*said, super().with_changes(without_repeating(text) if said else text)]))
+
+
+def _on_a_card(crud: "SessionCrud", session: str, turn: str | None, wanted: Wanted, *, heard: bool) -> None:
+    """Store the question with whose idea it was. It is marked when it may repeat what somebody read."""
+    marked = heard or wanted.after_reading
+    ask_for_skill(crud, session, wanted.ask, why=wanted.why, after_reading=marked, turn=turn, reason=wanted.reason)
 
 
 def _would(wanted: "SkillAsk") -> str:
@@ -234,6 +342,7 @@ class RunSkillTools(RunNoteTools):
             turn=self._turn or "",
             job=self._of,
             run=self._run_id,
+            ideas=Ideas(self._journal.crud, self._session, run=True),
         )
         kit = or_none(lambda: kit_of(kernel, turn))
         return kit if kit is not None and (self._skill or or_none(kit.entries)) else None
@@ -243,9 +352,8 @@ class RunSkillTools(RunNoteTools):
         rights = self._rights or self.run_rights
         _note(self._journal.crud, self._session, self._turn, None if rights == "not known" else rights)
 
-    def _asks(self, wanted: "SkillAsk", why: str) -> str:
-        heard = self._heard_a_stranger()
-        ask_for_skill(self._journal.crud, self._session, wanted, why=why, after_reading=heard, turn=self._turn)
+    def _asks(self, wanted: Wanted) -> str:
+        _on_a_card(self._journal.crud, self._session, self._turn, wanted, heard=self._heard_a_stranger())
         return "It stands on a card in your chat and waits for your person's yes. Go on by the skill as it is today."
 
     @property
@@ -275,8 +383,6 @@ class RunSkillTools(RunNoteTools):
             HeinzelError: If the skill of the job is not there for this Heinzel.
         """
         if self._skill and self._kernel is not None:
-            from heinzel import HeinzelError  # noqa: PLC0415 - only for a skill that can't be looked up
-
             if self._skills is None:
                 msg = f"The skills can't be read now, and this job goes by “{self._skill}”"
                 raise HeinzelError(msg)

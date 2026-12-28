@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-26
 implementation: partial
 decision-makers: owner (behaviour), architect (shape)
-related: 0061, 0180, 0193, 0194, 0198, 0218, 0220, 0224
+related: 0061, 0180, 0193, 0194, 0198, 0218, 0220, 0223, 0224
 ---
 
 # 0237: A Heinzel has skills, makes them and changes them
@@ -12,7 +12,8 @@ related: 0061, 0180, 0193, 0194, 0198, 0218, 0220, 0224
 
 A scheduled job often does nothing but go by a skill: a folder with a `SKILL.md` that says how a piece of work is done.
 hz read such skills (ADR 0061), but no Heinzel knew of one, could write one down after a talk, or had a job that names
-one. Their person could not see which skills there are and how they did. The form is open
+one. Their person could not see which skills there are and how they did. And who shows a Heinzel how work is done does
+not think of asking for a skill, so what they said was lost with the talk. The form is open
 ([agentskills.io](https://agentskills.io/specification)), and Claude's skills have it too.
 
 ## Considered Options
@@ -22,6 +23,9 @@ one. Their person could not see which skills there are and how they did. The for
 - **A skill for each Heinzel**: nothing to share and nothing to switch off, but what one learned the others would not know.
 - **The text of the skill in the task of the job**: no second thing, but five jobs would hold five copies to mend.
 - **hz's own fields in `SKILL.md`** for writer, versions and uses: all in one place, but no longer the skill that was brought in.
+- **Skills only when the person asks**: nothing unexpected, but few would ever ask.
+- **A second request to the AI after each answer**, whether it was worth a skill: a cost on every answer, and the person is gone by then.
+- **Asking “shall I make a skill of this?”**: one more question, where Undo is one press.
 
 ## Decision Outcome
 
@@ -48,6 +52,47 @@ says so; it never guesses. A skill that is renamed takes its jobs along, and its
 answer. In a run, which nobody watches, and in a turn that holds private data or a stranger's words, all of the skill
 stands on a card, beside what stands there today.
 
+**It makes and changes skills by itself.** When its person corrects recurring work a second time, leads it through some,
+or says how it shall be from now on, a Heinzel writes that down in the same answer, without asking. If a skill
+describes that work, one correction is enough, and that skill is changed. The words of the tool say so.
+
+A line from hz behind the last message says when it may be the moment: the last answer went by a skill, was stopped or
+stepped into, or the same job was changed twice within 14 days. It says only what happened; the AI judges the words.
+
+What counts is for hz to decide, never for the AI. For an idea of its own the Heinzel names one to three pieces of what its
+person said, letter for letter. hz looks for them in the messages the person typed in this chat, without quotes, code,
+links and forwarded text.
+
+| | What happens |
+| --- | --- |
+| The newest message asks for a skill, and only the person's words are in the turn | at once |
+| Own idea: a change, with one piece found | at once |
+| Own idea: a new skill, with pieces from two messages, or one that says it shall hold | at once |
+| The turn holds private data or a stranger's words, or it is a run | a card |
+| Own idea, and one of these: one piece for a new skill; a piece only in a message of over 1,000 letters, maybe pasted; new needs; a file beside it; a link the person did not write; a skill that was brought in; one with a version the person wrote, unless they say it shall hold; more than one new skill or three changes a day | a card |
+| Own idea, and one of these: no piece found; switched off; the person said no here; they put that skill in the trash, took it back or turned its card down within 30 days | nothing, and the Heinzel hears why |
+
+“Asks for a skill” and “shall hold” are fixed words, English and German. Before a new skill, name and purpose
+are compared with all there are. One that is near is named to the Heinzel once, which then changes that one or says that
+its own is about other work. Unasked, it never renames, retires, takes back or switches off.
+
+**Each version says how it came about.** `how` is `asked`, `own` or `night`, and `yes` says whether it had the person's
+yes on a card. A session and a cursor open the chat where the person said it. Their words are not copied: not into the
+version, `SKILL.md` or MCP. If that chat is gone, so is the way there.
+
+For versions from before, all of it is empty. A change and an own idea need a reason, and it goes along with a card.
+
+**Three ways to say no.** The Undo button under an answer takes back what was written there at once, and so does a bare
+“undo” while the skill was the last thing done. It names its version: if the skill was changed since, it takes nothing
+back.
+
+“Don't make a skill of this” holds for what was said so far and until the talk rests for an hour. “Never by yourself”
+holds for this Heinzel until its person says otherwise. The Heinzel notes these two, and hz confirms them above the
+answer. For all Heinzels it is one switch, `heinzel.learn_skills`, on by default.
+
+**On and off in the chat.** When its person says so, a Heinzel switches a skill off for itself, and on again (`for_me`).
+The others keep it.
+
 **A skill gives no right.** It opens no data, place or tool, and the Heinzel hears that with it. A card and the page say
 what it asks for. Programs beside it are started only as commands inside the fence (ADR 0224), which can read the
 skills this Heinzel may use and change none. They, and the person's own AI, read a copy that hz makes of the version
@@ -63,11 +108,16 @@ change of this very skill in the answer that opened it. The trash gives no yes: 
 the person takes it out.
 
 **How it went.** Each use is kept with its version. A run that was done went well, one that failed or was partly done
-did not, and a chat says nothing. A version that went wrong twice is what the night may suggest to mend (ADR 0223).
+did not, and a chat says nothing. The night (ADR 0223) does not
+look at skills yet; one that went wrong twice is what it could suggest to mend.
 
 ### Consequences
 
 - What one Heinzel writes down, all others can use. A person switches one off for one Heinzel on its page.
+- A Heinzel that looked at the web, mail or calendar has a stranger's words in its chat from then on, so its own ideas
+  there go on a card. Writing them from the person's words alone, in a request of its own, would spare the card. That is
+  the next step if there are too many.
+- What a Heinzel writes after it opened a skill with that mark has the mark, too.
 - A skill that is written after reading private data or a stranger's words needs the person's yes. It keeps that mark
   from then on, and a command with the network can't read it, nor one that was brought in.
 - A job by a skill that was brought in is a run with a stranger's words in it: it writes marked notes, and its commands
@@ -80,5 +130,6 @@ did not, and a chat says nothing. A version that went wrong twice is what the ni
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_skill_shelf_test.py`, `tests/unit/modules/heinzel_skill_tools_test.py` and
-`tests/unit/modules/heinzel_skill_operations_test.py`.
+`tests/unit/modules/heinzel_skill_shelf_test.py`, `tests/unit/modules/heinzel_skill_tools_test.py`,
+`tests/unit/modules/heinzel_skill_operations_test.py` and `tests/unit/modules/heinzel_skill_learn_test.py`. Whether an
+AI sees the right moment is counted by `scripts/skill_bench.py`, with made-up talks.

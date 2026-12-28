@@ -1,6 +1,6 @@
 """The skills as their person sees them in the app: the list, who uses which, and one with all it says (ADR 0237).
 
-A file of its own, which no published hz has loaded (ADR 0180).
+From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 __lazy_modules__ = [
@@ -104,8 +104,19 @@ def _row(known: Known, uses: Sequence[SkillUse], off: set[str], living: "Sequenc
     )
 
 
+def _knows_makers() -> bool:
+    """Whether the skills in memory can say who made one.
+
+    An hz since 0.9.99rc88 loads this file only when its person opens the page. If its files were replaced before, it
+    still holds its older shelf, records and models, and shows what it did until it restarts (ADR 0180).
+    """
+    return hasattr(SkillShelf, "first_and_last")
+
+
 def _with_makers(row: SkillRow, shelf: SkillShelf, known: Known, places: Places) -> SkillRow:
     """The same with who made it and who wrote what counts."""
+    if not _knows_makers():
+        return row
     first, last = shelf.first_and_last(known)
     made = places.of(first) if first is not None else None
     now = made if known.version == 1 else places.of(last) if last is not None else None
@@ -172,7 +183,7 @@ def shown(crud: "SessionCrud", shelf: SkillShelf, known: Known, number: int | No
         head=opened.text.shown(),
         texts=opened.texts,
         left_out=list(known.left_out),
-        versions=[places.of(each) for each in shelf.versions(known)],
+        versions=[places.of(each) if _knows_makers() else each.seen() for each in shelf.versions(known)],
         uses=uses[:_LAST],
         print=known.print,
         folder=str(shelf.folder.root / known.name),

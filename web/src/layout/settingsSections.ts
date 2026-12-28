@@ -124,6 +124,9 @@ export type Page = {
 /** The settings of the core for searching the web: they stand with the connectors, not with the contracts. */
 export const WEB_SEARCH_SETTINGS = ["heinzel.searches_ask_first", "heinzel.searches_month_max"];
 
+/** How Heinzels come to skills: it stands with the Heinzels, not with the contracts. */
+export const SKILL_SETTINGS = ["heinzel.learn_skills"];
+
 export const PAGES: Page[] = [
   {
     id: "appearance",
@@ -163,9 +166,16 @@ export const PAGES: Page[] = [
     icon: Bot,
     heading: "customize",
     // What a Heinzel can do unless one switches it off: `SWITCHES` in src/heinzel/spec/_feature_flags.py.
-    owns: ["hz.heinzel_things", "hz.heinzel_hands", "hz.heinzel_hands_network", "hz.native_widgets", "hz.work_sessions"],
+    owns: [
+      "hz.heinzel_things",
+      "hz.heinzel_hands",
+      "hz.heinzel_hands_network",
+      "hz.native_widgets",
+      "hz.work_sessions",
+      ...SKILL_SETTINGS,
+    ],
     keywords:
-      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen switch off",
+      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen skill learn correct switch off",
   },
   {
     id: CONNECTORS,
