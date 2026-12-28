@@ -1,5 +1,5 @@
-// Whatever is pressed: what a Heinzel shows of itself is read anew after it, from its own answer and from the list. And
-// the net below that: a late read of before, a list that knows more than the open page, a page that knows more than the list.
+// Whatever is pressed: a Heinzel stands as it is now after it, in its own answer and in the list. And the net below
+// that: a late read of before, a list that knows more than the open page, a page that knows more than the list.
 import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -191,17 +191,23 @@ function Folders() {
 const show = (client: QueryClient, ui = <Shown />) =>
   render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 
-describe("every press on a Heinzel", () => {
-  // Without the net below: each press has to do it by itself.
-  it.each(Object.entries(PRESSES))("reads it anew after %s", async (_name, { path, answer, use }) => {
+describe.each([
+  ["an hz that tells what changed", true],
+  ["an hz from before, which only answers", false],
+])("every press on a Heinzel, with %s", (_hz, tells) => {
+  // Without the stream: each press has to do it by itself.
+  it.each(Object.entries(PRESSES))("shows it as it is after %s", async (_name, { path, answer, use }) => {
     const hz = changingHeinzel();
-    mockApi({
-      ...hz.answers,
-      [`/api/heinzel/${path}`]: () => {
-        hz.change({ name: "Fritz", appearance: BLUE });
-        return answer;
+    mockApi(
+      {
+        ...hz.answers,
+        [`/api/heinzel/${path}`]: () => {
+          hz.change({ name: "Fritz", appearance: BLUE });
+          return answer;
+        },
       },
-    });
+      tells ? hz.number : undefined,
+    );
     show(
       queryClient(),
       <>
@@ -328,6 +334,19 @@ describe("what is pressed about a Heinzel beside its look, words and jobs", () =
     },
   );
 
+  it("needs no word to the other windows in an hz that tells them", async () => {
+    const hz = changingHeinzel();
+    mockApi(hz.answers, hz.number);
+    const { heard, close } = listening();
+    const client = queryClient();
+    show(client);
+    await shows(HELMI);
+    await heinzelChanged(client, [sessionId]);
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(heard).toEqual([]);
+    close();
+  });
+
   it("is read anew in a window that hears of it", async () => {
     let folders = ["Garden"];
     mockApi({
@@ -351,25 +370,28 @@ describe("what is pressed about a Heinzel beside its look, words and jobs", () =
 });
 
 describe("the net below every press", () => {
-  /** hz, whose answers for its own page can be held back. */
+  /** hz, whose answers for its own page can be held back; each has the number from before it began, as there. */
   function held() {
     const hz = changingHeinzel();
     const waiting: (() => void)[] = [];
     let hold = false;
     const counted = { session: 0, sessions: 0 };
-    mockApi({
-      ...hz.answers,
-      "/api/heinzel/session": async () => {
-        counted.session += 1;
-        const read = hz.session();
-        if (hold) await new Promise<void>((done) => waiting.push(done));
-        return read;
+    mockApi(
+      {
+        ...hz.answers,
+        "/api/heinzel/session": async () => {
+          counted.session += 1;
+          const read = hz.session();
+          if (hold) await new Promise<void>((done) => waiting.push(done));
+          return read;
+        },
+        "/api/heinzel/sessions": () => {
+          counted.sessions += 1;
+          return { sessions: [hz.row()] };
+        },
       },
-      "/api/heinzel/sessions": () => {
-        counted.sessions += 1;
-        return { sessions: [hz.row()] };
-      },
-    });
+      hz.number,
+    );
     return {
       ...hz,
       counted,
@@ -385,12 +407,19 @@ describe("the net below every press", () => {
       },
     };
   }
+  let stop = () => {};
+  afterEach(() => stop());
+  async function open(client = queryClient()) {
+    stop = followHeinzels(client);
+    show(client);
+    await shows(HELMI);
+    return client;
+  }
+  const soon = (ms = 100) => act(() => new Promise((done) => setTimeout(done, ms)));
 
   it("never lets a read of before put the old look back over an answer", async () => {
     const hz = held();
-    const client = queryClient();
-    show(client);
-    await shows(HELMI);
+    const client = await open();
     hz.hold(true);
     void client.refetchQueries({ queryKey: keys.heinzel.session(sessionId) }); // began before the press
     await waitFor(() => expect(hz.counted.session).toBe(2));
@@ -403,9 +432,7 @@ describe("the net below every press", () => {
 
   it("does not put an answer to an older press over a newer one", async () => {
     const hz = held();
-    const client = queryClient();
-    show(client);
-    await shows(HELMI);
+    const client = await open();
     const older = hz.session() as Parameters<typeof heinzelIs>[1];
     hz.change({ name: "Fritz", appearance: BLUE });
     act(() => heinzelIs(client, hz.session() as Parameters<typeof heinzelIs>[1]));
@@ -413,99 +440,78 @@ describe("the net below every press", () => {
     await shows(FRITZ);
   });
 
-  it("begins the very first read anew when it was out before the change", async () => {
+  it("is not fooled by a very first read that was out before the change", async () => {
     const hz = held();
     const client = queryClient();
+    stop = followHeinzels(client);
     hz.hold(true);
     show(client);
     await waitFor(() => expect(hz.counted.session).toBe(1));
     hz.change({ name: "Fritz", appearance: BLUE });
     hz.hold(false);
+    act(() => hz.stream());
+    await hz.letGo();
+    await shows(FRITZ);
+  });
+
+  it("begins the very first read anew in an hz from before", async () => {
+    const hz = changingHeinzel();
+    let go = () => {};
+    let read = 0;
+    mockApi({
+      ...hz.answers,
+      "/api/heinzel/session": async () => {
+        const now = hz.session();
+        read += 1;
+        if (read === 1) await new Promise<void>((done) => (go = done));
+        return now;
+      },
+    });
+    const client = queryClient();
+    show(client);
+    await waitFor(() => expect(read).toBe(1));
+    hz.change({ name: "Fritz", appearance: BLUE });
     act(() => void heinzelChanged(client, [sessionId]));
     await shows(FRITZ);
-    await hz.letGo();
+    await act(async () => go());
     await shows(FRITZ);
   });
 
-  it("reads its page anew when the list knows more, once, also when hz still answers as before", async () => {
+  it("shows on its page what the list knows, and the other way round, without a read", async () => {
     const hz = held();
-    const client = queryClient();
-    const stop = followHeinzels(client);
-    show(client);
-    await shows(HELMI);
-    const now = { ...hz.row(), name: "Fritz", last_seq: 99 }; // the page's answer stays behind
-    const { session } = hz.counted;
-    act(() => void client.setQueryData(keys.heinzel.sessions, { sessions: [now] }));
-    await waitFor(() => expect(hz.counted.session).toBe(session + 1));
-    await act(() => new Promise((done) => setTimeout(done, 100)));
-    expect(hz.counted.session).toBe(session + 1);
-    stop();
-  });
-
-  it("reads anew as soon as hz says that one changed elsewhere, and not at its first word", async () => {
-    const hz = held();
-    const client = queryClient();
-    const stop = followHeinzels(client);
-    show(client);
-    await shows(HELMI);
-    const says = (mark: string) =>
-      act(() => void window.dispatchEvent(new CustomEvent("hz:heinzels", { detail: mark })));
-    const { session } = hz.counted;
-    hz.change({ name: "Fritz", appearance: BLUE }); // the CLI, the phone, another browser
-    says("1");
-    says("1"); // the same stream, opened anew
-    await act(() => new Promise((done) => setTimeout(done, 100)));
-    expect(hz.counted.session).toBe(session);
-    says("2");
-    await shows(FRITZ);
-    stop();
-  });
-
-  it("asks nothing when the list only counts more of its record", async () => {
-    const hz = held();
-    const client = queryClient();
-    const stop = followHeinzels(client);
-    show(client);
-    await shows(HELMI);
-    const { session } = hz.counted;
-    act(() => void client.setQueryData(keys.heinzel.sessions, { sessions: [{ ...hz.row(), last_seq: 99 }] }));
-    await act(() => new Promise((done) => setTimeout(done, 100)));
-    expect(hz.counted.session).toBe(session);
-    stop();
-  });
-
-  it("looks again when what was being read is there and is still of before", async () => {
-    const hz = held();
-    const client = queryClient();
-    const stop = followHeinzels(client);
-    show(client);
-    await shows(HELMI);
-    hz.hold(true);
-    void client.refetchQueries({ queryKey: keys.heinzel.session(sessionId) });
-    await waitFor(() => expect(hz.counted.session).toBe(2));
+    const client = await open();
     hz.change({ name: "Fritz", appearance: BLUE });
     await act(() => client.refetchQueries({ queryKey: keys.heinzel.sessions }));
-    hz.hold(false);
-    await hz.letGo();
     await shows(FRITZ);
-    stop();
-  });
-
-  it("shows in the list at once what its own page has just read", async () => {
-    const hz = held();
-    const client = queryClient();
-    const stop = followHeinzels(client);
-    show(client);
-    await shows(HELMI);
+    expect(hz.counted.session).toBe(1);
     const { sessions } = hz.counted;
-    hz.change({ name: "Fritz", appearance: BLUE });
-    await act(() => client.refetchQueries({ queryKey: keys.heinzel.session(sessionId) }));
-    await shows(FRITZ);
-    expect(hz.counted.sessions).toBe(sessions);
     hz.change({ name: "Helmi", appearance: RED });
     await act(() => client.refetchQueries({ queryKey: keys.heinzel.session(sessionId) }));
     await shows(HELMI);
-    stop();
+    expect(hz.counted.sessions).toBe(sessions);
+  });
+
+  it("shows what the stream says at once, and asks for no more than was told", async () => {
+    const hz = held();
+    await open();
+    const { session, sessions } = hz.counted;
+    hz.change({ name: "Fritz", appearance: BLUE }); // the CLI, the phone, another browser
+    act(() => hz.stream());
+    await shows(FRITZ);
+    act(() => hz.stream()); // the same stream, opened anew
+    await soon();
+    expect(hz.counted).toEqual({ session, sessions });
+  });
+
+  it("asks once for what it has missed when the stream says that it can't tell", async () => {
+    const hz = held();
+    await open();
+    hz.change({ name: "Fritz", appearance: BLUE });
+    act(() => {
+      window.dispatchEvent(new CustomEvent("hz:heinzels", { detail: null }));
+      window.dispatchEvent(new CustomEvent("hz:heinzels", { detail: null }));
+    });
+    await shows(FRITZ);
   });
 });
 

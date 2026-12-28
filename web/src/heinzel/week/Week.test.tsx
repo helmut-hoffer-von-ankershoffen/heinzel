@@ -57,21 +57,21 @@ it("says for each day who does what and when, and leads to that job", async () =
   await expectAccessible(container);
 });
 
-it("lets go of what was forgotten in a chat beside it, as soon as that answer is there", async () => {
+it("lets go of what was forgotten in a chat beside it, as soon as hz says so", async () => {
   let rows = [row({}), row({ kind: "own", id: "own-1", title: "Reminds you to read the meters" })];
-  let last_seq = 4;
   const heinzel = { session_id: helmi, name: "Helmi", state: "awake", activity: "idle", appearance: null };
   mockApi({
     ...shell,
-    "/api/heinzel/sessions": () => ({ sessions: [{ ...heinzel, last_seq }] }),
+    "/api/heinzel/sessions": () => ({ sessions: [{ ...heinzel, last_seq: 4 }] }),
     "/api/heinzel/coming": () => ({ zone: "Europe/Berlin", until: at(31, "23:59"), service: true, rows }),
   });
   const { client } = renderAt("/heinzel/week");
   expect(await screen.findByText("Reminds you to read the meters")).toBeVisible();
   await waitFor(() => expect(client.getQueryData(keys.heinzel.sessions)).toBeDefined());
   rows = rows.slice(0, 1);
-  last_seq = 9;
-  await act(() => client.invalidateQueries({ queryKey: keys.heinzel.sessions })); // as the chat does after each answer
+  const now = { number: 9, parts: ["own", "changes"], now: { ...heinzel, last_seq: 9 }, intelligence: {} };
+  const detail = { news: { number: 9, all: false, heinzels: [now], shared: [] }, since: 4 };
+  act(() => void window.dispatchEvent(new CustomEvent("hz:heinzels", { detail })));
   await waitFor(() => expect(screen.queryByText("Reminds you to read the meters")).toBeNull());
   expect(screen.getByText("What is on today")).toBeVisible();
 });

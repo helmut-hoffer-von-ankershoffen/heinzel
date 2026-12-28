@@ -23,15 +23,17 @@ export type NewsPart =
   | "chat"
   | "crew"
   | "calendar"
-  /** Not from hz: it has another name, look or state, and an answer about others names or draws it. */
-  | "names";
+  /** Not from hz: it has another name or state, and an answer about others names it. */
+  | "names"
+  /** Nor this: it has another look, which an answer about others draws. Most figures are drawn from the news. */
+  | "looks";
 
 /** Each answer once, with what it shows. Name, look, mood and state come with the news and need no read. */
 const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.session(""), "chat"],
   [keys.heinzel.jobs(""), "jobs", "asks", "changes"],
   [keys.heinzel.jobRuns.all(""), "jobs"],
-  [keys.heinzel.changes(""), "changes", "names"],
+  [keys.heinzel.changes(""), "changes", "names", "looks"],
   [keys.heinzel.ownSchedule(""), "own"],
   [keys.heinzel.coming(0), "jobs", "own", "names"],
   [keys.heinzel.level(""), "level"],
@@ -47,7 +49,7 @@ const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.chatToolsAll, "places"],
   [keys.heinzel.alertRights(""), "alerts"],
   [keys.heinzel.alerts, "alerts", "names"],
-  [keys.heinzel.topics.all, "topics", "crew", "names"],
+  [keys.heinzel.topics.all, "topics", "crew", "names", "looks"],
   [keys.heinzel.notes.all, "notes", "names"],
   [keys.heinzel.noteFiles, "notes"],
   [keys.heinzel.skills.all, "skills"],
@@ -64,7 +66,7 @@ const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
 ];
 
 const kindOf = (key: QueryKey) => String(key[1]);
-const [LIST] = [kindOf(keys.heinzel.sessions)];
+export const LIST = kindOf(keys.heinzel.sessions);
 
 /** All that can be old: the list too, when nobody can say what was missed. */
 export const EVERY_KIND: ReadonlySet<string> = new Set([LIST, ...SHOWS.map(([key]) => kindOf(key))]);
