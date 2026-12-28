@@ -1,9 +1,9 @@
 """The Mac a Heinzel runs on, as it is now: since when it runs and is awake, its power, room and network (ADR 0229).
 
-An answer reads only what macOS says at once, all of it well under a millisecond. What needs a program of macOS
-(whether the battery charges, Wi-Fi or cable, the language, the screens) is read in the background and kept for a short
-time; so is how warm it is (`_mac_heat`). What isn't known is left out and never guessed, and nothing here asks for a
-permission or names a network.
+An answer reads only what macOS says at once, all of it well under a millisecond. What needs a program of macOS (whether
+the battery charges, Wi-Fi or cable, the language, the screens) is read in the background and kept for a short time; so
+is how warm it is (`_mac_heat`), for which the first answer after a pause waits a moment. What isn't known is left out
+and never guessed, and nothing here asks for a permission or names a network.
 
 macOS writes down when it last woke and when it last fell asleep. A Mac also wakes for moments at night to look for
 mail, and each of those counts: so the last sleep can be shorter than the night was, and the words say that it is the
@@ -47,8 +47,8 @@ CHARGES: Final = 120.0
 """Seconds after which nobody says any more whether the battery charges, how the Mac is connected, or how warm it is."""
 UNHURRIED: Final = 2.0
 """Seconds that a run of a job, for which nobody waits, can spare to know its Mac as it is now."""
-_MOMENT: Final = 0.004
-"""Seconds an answer waits at most for how warm it is, and only while nobody knows it."""
+_MOMENT: Final = 0.002
+"""Seconds an answer asks to wait for how warm it is, only while nobody knows it; macOS adds a thousandth or two."""
 STAYS: Final = 3600.0
 """Seconds after which the screens are counted anew: that takes a third of a second. The degrees are asked for again."""
 _MINUTE, _HOUR, _DAY = 60, 3600, 86400
@@ -250,11 +250,11 @@ def look_ahead(wait: float = 0.0) -> None:
 def _look() -> None:
     global _slow, _heat, _fahrenheit  # noqa: PLW0603 - one Mac, so one of it
     try:
+        _heat = _sensors().read()  # first, for an answer may wait for it, and the programs below take their time
         import psutil  # noqa: F401, PLC0415 - loaded here, so that no answer waits for it # pyright: ignore[reportUnusedImport]
 
-        if _fahrenheit is None:
+        if _fahrenheit is None:  # until this is known, degrees are told in °C, and the line says so
             _fahrenheit = _reads_fahrenheit()
-        _heat = _sensors().read()  # first, for on a Mac with much to do the programs below take their time
         before = _slow
         _slow = read_slow(before)  # these take a few hundredths of a second, so the turn that begins now has them
         if before is None or time.monotonic() - before.screens_at > STAYS:

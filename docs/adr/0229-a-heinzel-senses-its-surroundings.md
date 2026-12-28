@@ -76,9 +76,10 @@ Chosen option: **a sheet kept ready, told by its differences**.
 13. **When a company answers with another model than hz asked for**, its answer names it. The Heinzel hears that behind
     its next tool's result, and at the latest with its next turn. A web search runs on a small model of its own; that
     one is counted with the turn and never named as the one that answers.
-14. **Reading the Mac costs an answer less than a millisecond.** What needs a program of macOS (charging, Wi-Fi or
-    cable, language, screens) is read in the background. No permission is asked for and no network is named. The rest,
-    such as the system, memory and disk, stands only in its own profile, under `your_mac`.
+14. **Reading the Mac costs an answer less than a millisecond**, and the first one after a pause a few thousandths of a
+    second, for it waits a moment for how warm the Mac is; on a very busy Mac it can be more. What needs a program of
+    macOS (charging, Wi-Fi or cable, language, screens) is read in the background. No permission is asked for and no
+    network is named. The rest, such as the system, memory and disk, stands only in its own profile, under `your_mac`.
 15. **How warm it is comes from the chip that watches over the Mac**, which answers any program and is only ever read:
     the mean of the sensors at the processor's cores, the same for the graphics, and how fast each fan turns. Which
     sensors these are is known for each chip by name; on any other, and on Intel, Linux and a virtual machine, there is

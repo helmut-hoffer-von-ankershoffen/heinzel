@@ -366,7 +366,7 @@ def test_an_answer_waits_a_moment_only_while_nobody_knows_and_a_job_until_it_is_
     monkeypatch.setattr(_this_mac, "warmth", lambda: None)
     _this_mac.look_ahead()
     assert len(looks.waited) == 1
-    assert looks.waited[0] < 0.005
+    assert 0 < looks.waited[0] <= 0.002  # macOS rounds it up by one to two thousandths, and 5 ms is the most
     monkeypatch.setattr(_this_mac, "warmth", lambda: Heat(0))
     monkeypatch.setattr(_this_mac, "_heat", None)
     _this_mac.look_ahead()
@@ -501,6 +501,21 @@ def test_a_look_that_began_a_moment_ago_is_not_begun_twice(on, looks):
     _this_mac.look_ahead()
     assert not looks.begun
     _this_mac._reading.release()
+
+
+def test_the_first_look_reads_the_sensors_before_any_program_of_macos_runs(on, looks, monkeypatch):
+    on(Mac(**M4))
+    known = []
+
+    def says(*command):
+        known.append(_this_mac.warmth())
+        return "Fahrenheit" if "AppleTemperatureUnit" in command else ""
+
+    monkeypatch.setattr(_this_mac, "_says", says)
+    _this_mac.look_ahead()
+    assert known
+    assert all(heat is not None and heat.processor == 65.5 for heat in known)
+    assert _this_mac._fahrenheit is True
 
 
 def test_what_was_slow_before_is_still_there(on, looks):
