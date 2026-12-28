@@ -1,16 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bot, MessageSquare, Plus, RefreshCw } from "lucide-react";
-import { Fragment } from "react";
+import { Bot, ChevronRight, MessageSquare, Plus, RefreshCw } from "lucide-react";
+import { Fragment, useContext } from "react";
 import { useSearchParams } from "react-router";
-import { api, unwrap } from "@/api/client";
+import { api, type SchemaSessionSummary, unwrap } from "@/api/client";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
-import { PaneAction } from "@/components/PaneActions";
+import { PaneAction, PaneLeave } from "@/components/PaneActions";
+import { NavRow } from "@/components/ui/nav-row";
 import { ActivityFace } from "@/heinzel/ActivityFace";
 import { sessionWord } from "@/heinzel/activity";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
-import { createDraftPath } from "@/lib/chatIntent";
+import { createDraftPath, useOpenChat } from "@/lib/chatIntent";
 
 const useDurableHeinzels = () =>
   useQuery({
@@ -21,7 +22,36 @@ const useDurableHeinzels = () =>
     retry: false,
   });
 
+/** One Heinzel of the pane; a press on the whole row closes the pane and opens the chat with exactly this one. */
+function SessionRow({ session, onOpen }: Readonly<{ session: SchemaSessionSummary; onOpen: (id: string) => void }>) {
+  const leave = useContext(PaneLeave);
+  const word = sessionWord(session);
+  return (
+    <NavRow
+      className="w-full gap-2 px-1.5 py-1"
+      // It holds the visible words, name and state, so that who speaks to the screen can say what they see.
+      aria-label={`${t("durable.chatWith", { name: session.name })}, ${word}`}
+      onClick={() => {
+        // First the pane: what it hands back on closing must not take the focus from the chat.
+        leave?.();
+        onOpen(session.session_id);
+      }}
+    >
+      <ActivityFace
+        appearance={session.appearance}
+        activity={session.activity}
+        mood={session.mood}
+        className="size-6 shrink-0 overflow-hidden"
+      />
+      <span className="min-w-0 flex-1 truncate">{session.name}</span>{" "}
+      <span className="shrink-0 text-xs text-muted-foreground">{word}</span>
+      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </NavRow>
+  );
+}
+
 export function DurableHeinzelStatus() {
+  const openChat = useOpenChat();
   const query = useDurableHeinzels();
   const [params] = useSearchParams();
   const sessions = query.isError ? undefined : query.data?.sessions;
@@ -92,19 +122,10 @@ export function DurableHeinzelStatus() {
         ) : sessions?.length ? (
           <>
             <p>{t(count === 1 ? "durable.countOne" : "durable.count", { count: count ?? 0 })}</p>
-            <ul aria-label={t("chat.personalSessions")} className="max-h-48 space-y-0.5 overflow-y-auto">
+            <ul aria-label={t("chat.personalSessions")} className="-mx-1 max-h-60 space-y-0.5 overflow-y-auto p-1">
               {sessions.map((session) => (
                 <li key={session.session_id}>
-                  <div className="flex min-h-8 items-center gap-2 px-1.5 py-1">
-                    <ActivityFace
-                      appearance={session.appearance}
-                      activity={session.activity}
-                      mood={session.mood}
-                      className="size-6 shrink-0 overflow-hidden"
-                    />
-                    <span className="min-w-0 flex-1 truncate">{session.name}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{sessionWord(session)}</span>
-                  </div>
+                  <SessionRow session={session} onOpen={openChat} />
                 </li>
               ))}
             </ul>
