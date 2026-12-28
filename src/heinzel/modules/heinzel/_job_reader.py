@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._chat_answered",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._made_files",
     "heinzel.modules.heinzel._thing_journal",
@@ -15,6 +16,7 @@ __lazy_modules__ = [
 
 from typing import TYPE_CHECKING, Final
 
+from heinzel.modules.heinzel._chat_answered import answered
 from heinzel.modules.heinzel._job_records import READERS, with_runs
 from heinzel.modules.heinzel._made_files import with_made
 from heinzel.modules.heinzel._thing_journal import ThingJournal
@@ -54,6 +56,7 @@ def for_its_reader(
 ) -> "list[SessionMessage]":
     """The messages of `page` as whoever asks may read them."""
     read = with_runs([crud.read_message(session, event) for event in page], events, crud.clock())
+    read = answered(read, events)
     if any(message.attachment_ids for message in read):
         along = ThingJournal(crud, session).beside([message.attachment_ids for message in read], events)
         read = [each.model_copy(update={"things": its}) for each, its in zip(read, along, strict=True)]
