@@ -16,6 +16,7 @@ from heinzel.modules.heinzel._interactive_turn import interactive_turn_id
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_tools import RunNoteTools
+from heinzel.modules.heinzel._person_profile import person_profile
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.heinzel._turn_bounds import TurnBounds
@@ -259,6 +260,7 @@ def test_a_hostile_file_moves_nothing_by_itself(kiosk):
         book = NoteBook(kiosk.kernel)
         with book.looking() as look:
             noted = book.open(look, json.loads(note)["note"]).note
+        assert not person_profile(kiosk.kernel).text
     assert not standing.jobs  # it is a card, whatever the file says
     assert "card" in job
     assert noted.mark.strangers  # a note with a stranger's words, which is never the person's own

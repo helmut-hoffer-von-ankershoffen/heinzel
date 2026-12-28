@@ -65,7 +65,13 @@ def one(found, path: str):
 
 def test_all_of_it_stands_in_the_order_it_counts(pip, through):
     found = through("goes-by")
-    assert [each.kind for each in found.rows if each.kind != "file"][-4:] == ["rules", "role", "learned", "skills"]
+    assert [each.kind for each in found.rows if each.kind != "file"] == [
+        "profile",
+        "rules",
+        "role",
+        "learned",
+        "skills",
+    ]
     assert [each.kind for each in found.rows][-1] == "file"
     assert files(found) == [
         ("AGENTS.md", "on", ""),

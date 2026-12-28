@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._older_in_memory",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._skill_shelf",
     "heinzel.modules.heinzel._space_changes",
     "heinzel.modules.heinzel._who_it_is",
@@ -38,11 +39,12 @@ from heinzel.modules.heinzel._dream_heard import learned
 from heinzel.modules.heinzel._given_folders import folders_of
 from heinzel.modules.heinzel._instruction_kept import HeardOf, Stands
 from heinzel.modules.heinzel._instruction_turn import TurnInstructions, tops
-from heinzel.modules.heinzel._instructions import Instructs, Why
+from heinzel.modules.heinzel._instructions import Instructs, Why, sum_of
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._older_in_memory import profile_of
+from heinzel.modules.heinzel._person_profile import person_profile
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.modules.heinzel._space_changes import YOU
@@ -144,7 +146,7 @@ class GoesByReader:
     def all(self) -> GoesBy:
         """Everything, in its order."""
         given = folders_of(self.crud, self.session)
-        rows, whole = [*self._profile(), self._rules(), self._role(), self._learned(), self._skills()], True
+        rows, whole = [self._profile(), self._rules(), self._role(), self._learned(), self._skills()], True
         for folder in tops(each.path for each in given if not each.why):
             files, seen = self.instructions.files(folder).everywhere()
             whole = whole and seen
@@ -161,8 +163,24 @@ class GoesByReader:
 
     # hz's own ---------------------------------------------------------------------------------------------------------
 
-    def _profile(self) -> Iterator[GoesByRow]:
-        yield from ()
+    def _profile(self) -> GoesByRow:
+        try:
+            now = person_profile(self.kernel)
+        except (HeinzelError, OSError, sqlite3.Error):
+            return GoesByRow(kind="profile", state="none")
+        if not now.text:
+            return GoesByRow(kind="profile", state="none" if now.on else "off")
+        by: Whom = "heinzel" if now.by.heinzel else "hz" if now.by.name else "you"
+        return GoesByRow(
+            kind="profile",
+            letters=now.letters,
+            at=now.at,
+            by=by,
+            by_name=now.by.name if now.by.heinzel else "",
+            state="on" if now.on else "off",
+            ref="profile",
+            digest=sum_of(now.heard),
+        )
 
     @staticmethod
     def _rules() -> GoesByRow:
