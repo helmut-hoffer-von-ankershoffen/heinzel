@@ -254,8 +254,8 @@ class NoteTools(ThingTools):
     def _refuses(self, mark: NoteMark) -> str:
         if mark.private and not self._hears_all:
             return (
-                "may repeat your person's private data, which this chat goes without; they can read it on its page in "
-                "the app"
+                "may repeat your person's private data, which this chat goes without; they can read it on the note's "
+                "page in the app"
             )
         return ""
 

@@ -93,7 +93,7 @@ def hold(kit: "NoteKit", arguments: "dict[str, JsonValue]", *, strange: bool) ->
     if strange:
         why = STRANGE
     elif arguments.get("undo"):
-        why = "to take a note back your person has to say it in your chat, or press Undo on its page"
+        why = "to take a note back your person has to say it in your chat, or press Undo on the note's page"
     elif kit.did and note not in {kit.did[-1].note, kit.did[-1].title}:
         why = f"you have written “{kit.did[-1].title}” already, and a message brings one note only"
     elif note:
