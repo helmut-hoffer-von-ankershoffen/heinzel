@@ -16569,6 +16569,12 @@ export interface components {
              */
             change: boolean;
             /**
+             * History
+             * @description Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.
+             * @default false
+             */
+            history: boolean;
+            /**
              * Name
              * @description What it is called.
              */

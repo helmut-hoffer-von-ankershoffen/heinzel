@@ -115,9 +115,17 @@ class CodeCopy(BaseModel):
         """Files that no commit has yet and git was not told to leave out."""
         return [each for each in self.git("ls-files", "--others", "--exclude-standard", "-z").split("\0") if each]
 
-    def commits(self) -> list[str]:
-        """What was committed in it, the newest first, a line each."""
-        return [each for each in self.git("log", "--format=%h %s", f"{self.base}..HEAD").split("\n") if each]
+    def commits(self, room: int = 1000) -> list[str]:
+        """What was committed in it, the newest first, a line each, cut after `room` characters.
+
+        Of a message only the first line is there, and it says so if there are more.
+        """
+        found = self.git("log", "-z", "--format=%h %s%x00%b", f"{self.base}..HEAD", "--").split("\0")
+        return [
+            (line if len(line) <= room else f"{line[:room]}…")
+            + (" (its message has more lines)" if more.strip() else "")
+            for line, more in zip(found[::2], found[1::2], strict=False)
+        ]
 
 
 def copies_of(settings: "Settings", crud: "SessionCrud", session: str) -> list[CodeCopy]:

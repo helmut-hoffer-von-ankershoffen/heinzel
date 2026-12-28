@@ -243,15 +243,17 @@ def register_thing_operations(module: Module) -> None:
 FolderPath = Annotated[str, Field(min_length=1, max_length=2000, description="The folder, as `folders` names it.")]
 
 
-def _given(service: SessionCrud, session: str) -> FoldersGiven:
-    """What stands on its page; nothing while files are switched off here, for then none of them is open."""
-    return FoldersGiven(
-        machine=machine(),
-        folders=[
-            FolderGiven(path=each.path, name=each.name, change=each.change, why=why_closed(each.path))
-            for each in (ThingJournal(service, session).folders() if switched_on() else [])
-        ],
-    )
+def _given(kernel: Kernel, service: SessionCrud, session: str) -> FoldersGiven:
+    """What stands on its page; nothing while files are switched off here, for then none of them is open.
+
+    One under git says so here too: it may have been given before Heinzels could make copies (ADR 0224).
+    """
+    folders, copies = list[FolderGiven](), Commands.able(kernel, service)
+    for each in ThingJournal(service, session).folders() if switched_on() else []:
+        why = why_closed(each.path)
+        history = copies and not why and can_be_copied(Path(each.path))
+        folders.append(FolderGiven(path=each.path, name=each.name, change=each.change, why=why, history=history))
+    return FoldersGiven(machine=machine(), folders=folders)
 
 
 def register_folder_operations(module: Module) -> None:
@@ -284,29 +286,31 @@ def register_folder_operations(module: Module) -> None:
         return added(_mine(current, service, session_id).give(path, change=change))
 
     @module.operation(private=True, heads=HEADS, audience="everyday")
-    def given_folders(current: CurrentUser, service: SessionCrud, session_id: Identity) -> FoldersGiven:
+    def given_folders(kernel: Kernel, current: CurrentUser, service: SessionCrud, session_id: Identity) -> FoldersGiven:
         """List the folders you gave this Heinzel, and what it may do in each."""
         _person_only(current)
-        return _given(service, session_id)
+        return _given(kernel, service, session_id)
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
     def give_folder(
-        current: CurrentUser,
+        kernel: Kernel,
         service: SessionCrud,
         session_id: Identity,
         path: FolderPath,
         change: Annotated[bool, Field(description="Whether it may change what is in there, and not only look.")],
     ) -> FoldersGiven:
         """Say whether this Heinzel may change what is in a folder you gave it, or only look."""
-        _mine(current, service, session_id).let_change(path, change=change)
-        return _given(service, session_id)
+        _mine(kernel.resolve(CurrentUser), service, session_id).let_change(path, change=change)
+        return _given(kernel, service, session_id)
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
-    def take_folder(current: CurrentUser, service: SessionCrud, session_id: Identity, path: FolderPath) -> FoldersGiven:
+    def take_folder(
+        kernel: Kernel, current: CurrentUser, service: SessionCrud, session_id: Identity, path: FolderPath
+    ) -> FoldersGiven:
         """Take back a folder you gave this Heinzel; nothing in the folder changes."""
         _person_only(current)  # also once the switch is off again: what was given must not stay for that
         ThingJournal(service, session_id).take_back(path)
-        return _given(service, session_id)
+        return _given(kernel, service, session_id)
 
 
 __all__ = ["register_folder_operations", "register_thing_operations"]

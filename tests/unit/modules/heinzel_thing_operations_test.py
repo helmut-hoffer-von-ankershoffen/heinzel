@@ -277,8 +277,11 @@ def test_before_the_press_a_folder_under_git_says_that_all_ever_committed_can_be
     monkeypatch.setattr(Commands, "able", lambda *_: True)
     said = [through("folders", path=str(tmp_path / "home" / each)).history for each in ("shop", "Letters")]
     assert said == [True, False]
+    through("folder-add", path=str(tmp_path / "home/shop"))
+    assert [each.history for each in through("given-folders").folders] == [True]  # also one given long ago
     monkeypatch.setattr(Commands, "able", lambda *_: False)  # without commands nobody makes a copy
     assert through("folders", path=str(tmp_path / "home/shop")).history is False
+    assert [each.history for each in through("given-folders").folders] == [False]
 
 
 def test_a_folder_is_chosen_from_folders_alone(monkeypatch, tmp_path, through):
