@@ -2448,7 +2448,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -6534,7 +6535,8 @@
                   "work-items",
                   "mail",
                   "calendar",
-                  "documents"
+                  "documents",
+                  "messages"
                 ],
                 "type": "string"
               },
@@ -10294,7 +10296,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -10328,7 +10331,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -10355,7 +10359,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -10377,7 +10382,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"
@@ -15635,6 +15641,7 @@
                     "mail",
                     "calendar",
                     "documents",
+                    "messages",
                     "files",
                     "web",
                     "heinzel",
@@ -16229,7 +16236,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -18391,7 +18399,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -18461,7 +18470,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Data",
             "type": "string"
@@ -20229,7 +20239,8 @@
                 "work-items",
                 "mail",
                 "calendar",
-                "documents"
+                "documents",
+                "messages"
               ],
               "type": "string"
             },
@@ -20282,7 +20293,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Data",
             "type": "string"
@@ -45861,7 +45873,8 @@
               "work-items",
               "mail",
               "calendar",
-              "documents"
+              "documents",
+              "messages"
             ],
             "title": "Kind",
             "type": "string"

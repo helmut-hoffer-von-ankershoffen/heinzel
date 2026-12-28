@@ -145,7 +145,8 @@ def mine(service: Tickets) -> list[Ticket]:
     return service.mine()
 ```
 
-- `data` is `work-items`, `mail`, `calendar` or `documents`. An operation that requires one of the capabilities
+- `data` is `work-items`, `mail`, `calendar`, `documents` or `messages` (chats such as Slack; no capability
+  stands for it, so name it). An operation that requires one of the capabilities
   `tracker`, `mail`, `calendar` or `documents`, itself or through its module, can only name that capability's kind. When
   it names none, a Heinzel's turn goes by the capability all the same: hz asks before it runs, and proposes a write. The
   conformance kit warns about such an operation. hz writes the question.

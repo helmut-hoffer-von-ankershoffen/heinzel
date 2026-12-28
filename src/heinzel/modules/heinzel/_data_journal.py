@@ -57,6 +57,7 @@ WORDS: Final[Mapping[DataKind, str]] = {
     "mail": "mail",
     "calendar": "calendar",
     "documents": "documents",
+    "messages": "chat messages",
 }
 """The kinds in plain words, for the model and in the message a press leaves in the conversation."""
 _PRESSED: Final[Mapping[Answer, str]] = {

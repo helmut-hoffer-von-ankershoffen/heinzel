@@ -72,6 +72,13 @@ def test_an_operation_names_its_kind(kind):
     assert data_of(declare(data=kind)) == kind
 
 
+def test_chat_messages_are_a_kind_of_their_own_that_no_capability_stands_in_for():
+    """A yes to mail is no yes to what people write in chats, and `chat` alone asks for nothing new."""
+    assert "messages" in DATA_KINDS
+    assert "messages" not in KIND_OF_CAPABILITY.values()
+    assert "chat" not in KIND_OF_CAPABILITY
+
+
 @pytest.mark.parametrize(
     ("options", "problem"),
     [

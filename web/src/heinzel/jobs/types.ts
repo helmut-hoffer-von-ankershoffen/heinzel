@@ -33,7 +33,7 @@ export type JobRun = Full<Schemas["JobRun"]>;
 
 export const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 /** The kinds of data in the order they are shown: what everybody has comes first. */
-export const DATA_KINDS: readonly DataKind[] = ["mail", "calendar", "work-items", "documents"];
+export const DATA_KINDS: readonly DataKind[] = ["mail", "calendar", "work-items", "documents", "messages"];
 
 /** As long as the words for what a Heinzel is there for may be: `MAX_ROLE` in `_job_models.py`. */
 export const MAX_ROLE = 2000;

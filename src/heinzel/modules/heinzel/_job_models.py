@@ -26,7 +26,7 @@ OneLine = StringConstraints(pattern=r"^[^\x00-\x1f\x7f\x85\u2028\u2029]*$")
 ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Tell = Literal["needs-you", "every-time", "never"]
-DataWord = Literal["work-items", "mail", "calendar", "documents"]
+DataWord = Literal["work-items", "mail", "calendar", "documents", "messages"]
 MailSign = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{12}$")]
 """hz's own short name for a mail; no word of a stranger fits into it."""
 Folder = Annotated[str, StringConstraints(min_length=2, max_length=1000, pattern=r"^(?:/|~/)[^\x00-\x1f\x7f]*$")]
@@ -221,7 +221,9 @@ class NewHeinzel(_Fixed):
     access: Access = Field(default_factory=Access, description="What it may use; often nothing.")
 
 
-Heard = Literal["work-items", "mail", "calendar", "documents", "files", "web", "heinzel", "server", "plugin"]
+Heard = Literal[
+    "work-items", "mail", "calendar", "documents", "messages", "files", "web", "heinzel", "server", "plugin"
+]
 """Where words came from that a Heinzel read before it asked something: a word of hz's own, never a name."""
 
 

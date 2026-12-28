@@ -380,6 +380,9 @@ export const heinzel = {
   "data.kind.mail": "mail",
   "data.kind.calendar": "calendar",
   "data.kind.documents": "documents",
+  "data.kind.messages": "chat messages",
+  "data.sees.messages":
+    "It then sees the channels and direct messages you are in: who wrote what, and when. The text goes to {ai}.",
   "data.wants": "{name} wants to read your {kind}.",
   "data.sees.work-items": "It then sees their titles, how they stand and who works on them. The text goes to {ai}.",
   "data.sees.mail": "It then sees who writes to you and what. The text goes to {ai}.",

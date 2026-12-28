@@ -9864,7 +9864,7 @@ export interface components {
              * Readable
              * @description The kinds of data a Heinzel can read here now; asking for another one is refused.
              */
-            readable: ("work-items" | "mail" | "calendar" | "documents")[];
+            readable: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * Role
              * @description What it is there for, in plain words.
@@ -12156,7 +12156,7 @@ export interface components {
              * Data
              * @description The kind of your data there, which it asks for before the first look.
              */
-            data: ("work-items" | "mail" | "calendar" | "documents") | null;
+            data: ("work-items" | "mail" | "calendar" | "documents" | "messages") | null;
             /**
              * Does
              * @description The most it does there; none for a connected server that wasn't asked yet.
@@ -14393,7 +14393,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Until
              * Format: date-time
@@ -14417,7 +14417,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
         };
         /**
          * DataQuestion
@@ -14434,7 +14434,7 @@ export interface components {
              * @description The kind of data it wants to read.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
         };
         /**
          * DataRight
@@ -14446,7 +14446,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Since
              * Format: date-time
@@ -17473,7 +17473,7 @@ export interface components {
              * Heard
              * @description With `after_reading`: where the words came from that were read before this was written. Null when hz can't name it all; empty when a yes sets only values from hz's own lists, such as a hat's colour.
              */
-            heard?: ("work-items" | "mail" | "calendar" | "documents" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
+            heard?: ("work-items" | "mail" | "calendar" | "documents" | "messages" | "files" | "web" | "heinzel" | "server" | "plugin")[] | null;
             /** @description Another Heinzel. */
             heinzel?: components["schemas"]["NewHeinzel"] | null;
             /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */
@@ -17785,7 +17785,7 @@ export interface components {
              * Readable
              * @description The kinds of data a Heinzel can read here now; asking for another one is refused.
              */
-            readable: ("work-items" | "mail" | "calendar" | "documents")[];
+            readable: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * Role
              * @description What it is there for, in plain words.
@@ -19023,7 +19023,7 @@ export interface components {
              * Read
              * @description The kinds of your data it read.
              */
-            read?: ("work-items" | "mail" | "calendar" | "documents")[];
+            read?: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
             /**
              * Reason
              * @description Why it failed, was skipped or is done only partly, in plain words.
@@ -19068,7 +19068,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            data: "work-items" | "mail" | "calendar" | "documents";
+            data: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Others
              * @description Other connectors installed here for it, which are not read.
@@ -20109,7 +20109,7 @@ export interface components {
              * Kinds
              * @description What had been read; empty when hz can't tell the kinds.
              */
-            kinds?: ("work-items" | "mail" | "calendar" | "documents")[];
+            kinds?: ("work-items" | "mail" | "calendar" | "documents" | "messages")[];
         };
         /**
          * MayFolder
@@ -20143,7 +20143,7 @@ export interface components {
              * @description The kind of data.
              * @enum {string}
              */
-            data: "work-items" | "mail" | "calendar" | "documents";
+            data: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * @description This entry reads a kind of data. (enum property replaced by openapi-typescript)
              * @enum {string}
@@ -34949,7 +34949,7 @@ export interface components {
              * @description The kind of your data.
              * @enum {string}
              */
-            kind: "work-items" | "mail" | "calendar" | "documents";
+            kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
