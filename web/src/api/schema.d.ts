@@ -5642,12 +5642,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what is new in your version and the ones before it: at most eight plain sentences each, then its changes.
-         * @description Show what is new in your version and the ones before it: at most eight plain sentences each, then its changes.
+         * Show what is new in your version and the ones before it, in at most eight plain sentences each.
+         * @description Show what is new in your version and the ones before it, in at most eight plain sentences each.
          *
-         *     They are the sentences and titles the pull requests were merged with, not a summary: nothing is asked and nothing
-         *     is made up. A test version has all of its own number before it. `hz system changelog` is the file itself, with
-         *     every commit.
+         *     The changes of each follow below them. Sentences and titles are those the pull requests were merged with, not a
+         *     summary: nothing is asked and nothing is made up. A test version has all of its own number before it.
+         *     `hz system changelog` is the file itself, with every commit.
          */
         get: operations["system_changelog_news"];
         put?: never;

@@ -20,6 +20,7 @@ import { albumStill } from "./AlbumVisual";
 import { albumAction, hostAlbums, nativeAlbum, playAlbum, useAlbum, usePickedAlbum } from "./album";
 import { setDocked, setMinimized, setPhoneDocked, useDockPref, useMinimizedPlayer } from "./dock";
 import { effective, isProgramme, pendingResume, useSetSound, useSoundSetting, useSoundscapes } from "./queries";
+import { SoundscapePicture } from "./SoundscapePicture";
 import { inDesktop } from "./StreamPlayer";
 import { play, selectAlbum, toggle, useSound } from "./store";
 
@@ -109,6 +110,7 @@ export function SoundChoices({
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui hover:bg-accent aria-busy:opacity-50"
             >
+              <SoundscapePicture soundscape={soundscape} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{soundscape.title}</span>
                 {about && <span className="block truncate text-xs text-muted-foreground">{about}</span>}
