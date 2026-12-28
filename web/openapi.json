@@ -55208,7 +55208,7 @@
     },
     "/heinzel/save-job": {
       "post": {
-        "description": "Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
+        "description": "Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
         "operationId": "heinzel_save_job",
         "requestBody": {
           "content": {
@@ -55242,7 +55242,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.",
+        "summary": "Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.",
         "tags": [
           "heinzel"
         ]

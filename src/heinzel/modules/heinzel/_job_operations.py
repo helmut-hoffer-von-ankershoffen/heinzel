@@ -318,7 +318,7 @@ def _register_jobs(module: Module) -> None:
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
     ) -> HeinzelJobs:
-        """Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.
+        """Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.
 
         Raises:
             HeinzelError: If it isn't you, or the times don't fit together.

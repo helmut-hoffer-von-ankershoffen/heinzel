@@ -3411,8 +3411,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.
-         * @description Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.
+         * Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.
+         * @description Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.
          *
          *     Raises:
          *         HeinzelError: If it isn't you, or the times don't fit together.

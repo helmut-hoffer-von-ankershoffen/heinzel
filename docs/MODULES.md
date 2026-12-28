@@ -164,7 +164,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take back that this Heinzel may read a kind of your data, also in an answer that runs. | `hz heinzel take-back-data` | — | — | `POST /api/heinzel/take-back-data` | yes |  |
 | Show a Heinzel's jobs with their times, what it may use, and what it asks you now. | `hz heinzel jobs` | — | — | `GET /api/heinzel/jobs` |  |  |
 | Say what a Heinzel is there for; it hears that in every run. | `hz heinzel set-role` | — | — | `POST /api/heinzel/set-role` | yes |  |
-| Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press. | `hz heinzel save-job` | — | — | `POST /api/heinzel/save-job` | yes |  |
+| Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once. | `hz heinzel save-job` | — | — | `POST /api/heinzel/save-job` | yes |  |
 | Pause a job; it runs at none of its times until you let it go on. | `hz heinzel pause-job` | — | — | `POST /api/heinzel/pause-job` | yes |  |
 | Let a paused job run again at its times. | `hz heinzel resume-job` | — | — | `POST /api/heinzel/resume-job` | yes |  |
 | Remove a job; its reports stay in the chat. | `hz heinzel remove-job` | — | — | `POST /api/heinzel/remove-job` | yes |  |

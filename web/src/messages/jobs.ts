@@ -113,7 +113,7 @@ export const jobs = {
   "jobs.other.setup": "Fixed for each run",
   "jobs.setup.fixed": "hz sets this for every command of each run",
   "jobs.setup.run": "In place of {sign} stands hz's own name for the run.",
-  "jobs.setup.first": "hz asks this command before each run. If it says no, the run is left out:",
+  "jobs.setup.first": "This command is asked before each run. If it says no, the run is left out:",
   "jobs.setup.none": "Nothing",
   "jobs.setup.change": "To change this, tell {name} in the chat. It counts once you press yes.",
   "jobs.other.today": "Report",
