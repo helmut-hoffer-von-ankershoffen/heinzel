@@ -745,6 +745,22 @@ def test_over_ssh_a_server_that_stays_old_is_reported_without_sending_anyone_to_
     assert ("mutation pending" in result.detail) == (answer is not None)
 
 
+@pytest.mark.parametrize("answer", [TimeoutError("busy"), HeinzelError("mutation pending")])
+@pytest.mark.parametrize("recorded", [True, False])
+def test_over_ssh_the_old_server_too_busy_for_the_first_look_never_counts_as_its_successor(tmp_path, answer, recorded):
+    """After an update of plugins only, the old server already reports the target version."""
+    busy = WebStatus(installed=True, loaded=True, ready=False, pid=4242, problem="no answer")
+    web, _, _ = _over_ssh(tmp_path, [busy, busy, ready("a" * 32, "1.1")], answer=answer)
+    if recorded:
+        web.runtime.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        web.runtime.write_text('{"instance": "' + "a" * 32 + '"}')
+        web.runtime.chmod(0o600)
+        assert web.recorded_instance() == "a" * 32
+    result = web.refresh("1.1")
+    assert result.status == "failed"
+    assert str(answer) in result.detail
+
+
 def test_at_the_desktop_the_manager_still_restarts_the_server(tmp_path):
     web, commands = _managed(tmp_path, "darwin")
     web.status = service(tmp_path, [ready("a" * 32, "1.0"), ready("b" * 32, "1.1")])[0].status  # type: ignore[method-assign]

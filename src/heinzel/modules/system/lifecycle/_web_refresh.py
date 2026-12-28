@@ -16,6 +16,7 @@ class Refreshable(Protocol):
     def status(self) -> WebStatus: ...
     def restart_job(self) -> WebRestart: ...
     def ask_to_restart(self) -> str: ...
+    def recorded_instance(self) -> str | None: ...
 
 
 class OwnServerError(HeinzelError):
@@ -73,14 +74,26 @@ _Asked = tuple[str | None, str | None]
 
 
 def _ask_in_place(service: Refreshable, before: WebStatus, own: HeadRefresh) -> HeadRefresh | _Asked:
-    """Ask the running server to replace itself, when only the desktop session may use the service manager."""
+    """Ask the running server to replace itself, when only the desktop session may use the service manager.
+
+    A server too busy to answer the first look is known by its runtime record. When neither names it and it did not
+    accept, nobody could tell it from a successor, so nothing is waited for and nothing counts as verified.
+    """
+    old = before.instance or service.recorded_instance()
     try:
         return service.ask_to_restart(), ""
     except OwnServerError:
         return own
     except (OSError, ValueError, KeyError, HeinzelError, subprocess.SubprocessError) as exc:
+        if not old:
+            return HeadRefresh(
+                head="web",
+                status="failed",
+                version=before.version,
+                detail=f"The web server couldn't restart ({exc}). Check `hz ui status`.",
+            )
         # It may be replacing itself right now, so its successor is waited for either way.
-        return before.instance, f" It did not accept a restart from this session ({exc})."
+        return old, f" It did not accept a restart from this session ({exc})."
 
 
 def _restart_other(service: Refreshable, before: WebStatus) -> HeadRefresh | _Asked:

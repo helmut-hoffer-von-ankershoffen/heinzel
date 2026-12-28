@@ -498,12 +498,12 @@ def with_news(changelog: str, version: str, repo: Path, pull_of: PullOf) -> str:
     found = re.search(r"\[\x23\d+\]\((?P<repo>https://github\.com/[^/)]+/[^/)]+)/pull/", changelog)
 
     @functools.cache
-    def pull(number: int) -> tuple[str, str]:
+    def pull(number: int) -> tuple[str, str | None]:
         try:
             return pull_of(found["repo"], number) if found else ("", "")
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             print(f"The text of #{number} can't be read, so no sentence of it counts: {exc}", file=sys.stderr)
-            return "", ""
+            return "", None  # unlike a text without the line: its title must not stand in
 
     try:
         spec = importlib.util.spec_from_file_location("changelog_news", path)

@@ -61,8 +61,8 @@ class Entry(Protocol):
         ...
 
 
-type Pull = Callable[[int], tuple[str, str]]
-"""A pull request's title and text by its number."""
+type Pull = Callable[[int], tuple[str, str | None]]
+"""A pull request's title and text by its number; no text when it can't be read."""
 type Section = tuple[str, str]
 """A release heading's rest of the line, and the text under it."""
 
@@ -151,17 +151,21 @@ def news(text: str, before: str, pull: Pull) -> list[str]:
     silent: set[Entry] = set()
 
     def lines(entry: Entry) -> list[str]:
+        unread = False
         for number in (entry.number, *entry.via):
             if number is None:
                 continue
-            given = hand[number] if number in hand else words.said(pull(number)[1])
+            body = "" if number in hand else pull(number)[1]
+            unread = unread or body is None  # it may say "nothing", so its title does not stand in
+            given = hand[number] if number in hand else words.said(body or "")
             good = [line for line in given or [] if words.problem(line) is None]
             if given is None or (given and not good):
                 continue
             first = number not in used
             used.add(number)
             return good if first else []
-        silent.add(entry)
+        if not unread:
+            silent.add(entry)
         return []
 
     fresh = words.fresh(text, before)

@@ -237,6 +237,9 @@ def test_the_cut_writes_the_list_and_never_stops_because_of_it(repo, monkeypatch
     assert combines.main([str(changelog), "--version", "0.9.99rc10", "--repo", str(repo)]) == 0
     assert own(changelog.read_text(encoding="utf-8"), "0.9.99rc10") == []
     assert "no sentence of it counts" in capsys.readouterr().err
+    assert (
+        "Thing number 3 is there" not in changelog.read_text(encoding="utf-8").partition("### ✨")[0]
+    )  # maybe "nothing"
 
     changelog.write_text(plain, encoding="utf-8")
     assert combines.main([str(changelog), "--version", "0.9.99rc10", "--repo", str(repo / "missing")]) == 0
