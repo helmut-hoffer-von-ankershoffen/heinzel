@@ -621,6 +621,8 @@ class NoteBook:
         Raises:
             HeinzelError: If it is not there.
         """
+        from heinzel.modules.heinzel._note_erase import spare  # noqa: PLC0415 - it needs the notes itself
+
         with self.writing(), self.looking() as look:
             path, found = next(
                 ((path, each) for path, each in self.trash() if note in {each.note.note, each.note.title}), ("", None)
@@ -640,6 +642,7 @@ class NoteBook:
                 note=found.note.note or _new_id(),
                 aliases=found.head.aliases[1:],
             )
+            spare(self, head.note)  # before the file is back: what is called off too early harms nobody
             self.folder.write(target, as_file(title, head, found.text))
             self.folder.take_away(path)
             did = self._written(look, head.note, title, target, "back", found.text)

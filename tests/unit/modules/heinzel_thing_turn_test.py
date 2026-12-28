@@ -259,7 +259,7 @@ def folder(monkeypatch, tmp_path):
     (house / "Old").mkdir(parents=True)
     (house / "boiler.md").write_text(NOTES)
     (house / "Old" / "2019.csv").write_bytes(COSTS)
-    (house / ".secret.md").write_text("The key is 1234.")
+    (house / ".secret.md").write_text("The key is marzipan.")
     (house / "way-out.md").symlink_to(tmp_path / "outside.md")
     (tmp_path / "outside.md").write_text("The key of somebody else.")
     monkeypatch.setattr(_thing_folder, "_home", lambda: home)
@@ -292,7 +292,7 @@ def test_a_folder_is_listed_searched_and_read_and_nothing_beside_it(chat, folder
     assert "Here are 1 to 1 of 1 rows with these words out of 3" in row
     assert all(each.startswith("Not done: ") for each in refused)
     assert "somebody else" not in str(chat.asked)
-    assert "1234" not in str(chat.asked)
+    assert "marzipan" not in str(chat.asked)
 
 
 @on_a_mac

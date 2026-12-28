@@ -190,6 +190,8 @@ function stand(here) {
     slow: 0,
     answer: "",
     hold: null,
+    /** Where set, a switch is not answered before it resolves. */
+    switched: null,
     asked: [],
   };
   const at = () => new Date().toISOString();
@@ -261,7 +263,8 @@ function stand(here) {
       ...{ goes_to: "Claude", machine: "Pat's Mac mini" },
     }),
     "/api/heinzel/tool-places": () => ({ places, hidden: [], machine: "Pat's Mac mini", here }),
-    "/api/heinzel/switch-place": ({ place: id, on, session_id }) => {
+    "/api/heinzel/switch-place": async ({ place: id, on, session_id }) => {
+      await now.switched;
       const place = places.find((one) => one.place === id);
       if (session_id) place.off_here = !on;
       else place.state = on ? "ready" : "off";
@@ -778,11 +781,17 @@ async function walk(options) {
   assert.deepEqual(await order(), before, "no row jumps");
   await pubmed.scrollIntoViewIfNeeded();
   await sound("off-in-this-chat");
+  // The switch turns with the press; the row can be picked only once hz has answered, which here comes late.
+  let answer;
+  hz.now.switched = new Promise((done) => (answer = done));
   await press(pubmed);
   await connectors.getByRole("switch", { name: "PubMed in this chat", checked: true }).waitFor();
   await connectors.getByRole("searchbox").or(connectors.getByRole("textbox")).fill("papers");
-  assert.equal(await connectors.locator("[data-place]").count(), 2);
-  await press(connectors.locator("[data-place-pick]").first());
+  assert.deepEqual(await order(), ["known:pubmed", "known:alphaxiv"]);
+  // By its name: until hz has answered, PubMed's row is no button yet, and the first one that is one is another's.
+  const picking = press(connectors.locator('[data-row="known:pubmed"] [data-place-pick]'));
+  answer();
+  await picking;
   await connectors.waitFor({ state: "hidden" });
   await page.getByText("with PubMed").waitFor();
   await field.fill("What helps against black spots on roses?");

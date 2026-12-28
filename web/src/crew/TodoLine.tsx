@@ -42,7 +42,7 @@ export function TodoLine({
     // Where both don't fit, the list gets shorter, never the message box below it.
     <section
       aria-label={t("todo.label", { name })}
-      className="flex min-h-0 shrink-[999] flex-col border-b border-border"
+      className="flex min-h-0 shrink-[999] flex-col overflow-y-auto border-b border-border"
     >
       <NavRow
         aria-expanded={open}

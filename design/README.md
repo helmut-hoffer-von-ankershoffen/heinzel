@@ -198,6 +198,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 | Container | Good |
 |---|---|
 | Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] [💬 Open chat] |
+| Heinzelmännchen pane | The count; one row per Heinzel (face, name, state, ›), pressed as a whole it opens that Heinzel's chat; counts by state; divider; [💬 Open chat] |
 | Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar]. [🛡 Calendar permissions] only once a calendar write action exists and the connector is read-only (`writable: false`); none exists yet |
 | Calendar side pane | Day-grouped agenda, dates in sticky day headers, times in rows; divider; [📅 Today] [‹] [›] [🔧] |
 | System health pane | Check summary; divider; [🩺 Open Doctor] [⟳ Refresh health checks] |

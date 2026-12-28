@@ -3,6 +3,7 @@
 Everything in here is made up.
 """
 
+import re
 import threading
 from datetime import timedelta
 from types import SimpleNamespace
@@ -223,6 +224,22 @@ def test_a_retired_heinzel_is_not_there_and_a_name_nobody_has_is_an_error(outsid
     assert "Larch" not in {each["heinzel"] for each in outside("crew_find")["heinzels"]}
     with pytest.raises(HeinzelError, match="Nobody here is called"):
         outside("task_give", task="Count", to="Larch")
+
+
+def test_the_id_of_a_chat_finds_its_heinzel_also_when_two_have_the_same_name(outside):
+    first = outside.crew.ids["Birch"]
+    second = outside.crew.make("Birch")
+    with pytest.raises(HeinzelError, match="More than one"):
+        outside("task_give", task="Count", to="Birch")
+    for chat, asked in ((first, "Count the oaks"), (second, "Count the elms")):
+        assert outside.done(task=asked, to=chat)["to"] == "Birch"
+        outside.crew.ids["Birch"] = chat
+        said = " ".join(text for _, text in outside.chat_of("Birch"))
+        assert re.findall(r"Count the \w+", said) == [asked]
+    with outside.crew.user.local("cli"):
+        outside.crew.crud.retire(first, "gone", retired=True)
+    with pytest.raises(HeinzelError, match="Nobody here is called"):
+        outside("task_give", task="Count", to=first)
 
 
 def test_twenty_tasks_are_all_that_one_agent_has_open(outside, monkeypatch):

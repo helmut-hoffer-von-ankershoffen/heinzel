@@ -53,6 +53,7 @@ export function GivenFolders({ sessionId, name }: { readonly sessionId: string; 
                     {t("folders.takeBack")}
                   </Button>
                 </div>
+                {folder.history && <p className="text-xs">{t("folders.history", { name })}</p>}
                 {folder.why ? (
                   <p className="text-xs">{folder.why}</p>
                 ) : (

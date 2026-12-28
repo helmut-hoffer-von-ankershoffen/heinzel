@@ -29,7 +29,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.testing import scaled
 
-pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits", "without_claude_code")]
 
 ALL = frozenset({"private:read", "private:write"})
 TASK, TITLE = "Say whether the blog is well.", "Look after my blog"

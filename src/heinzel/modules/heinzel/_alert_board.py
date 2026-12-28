@@ -197,6 +197,11 @@ class AlertBoard:
         if board.model_dump_json() != before:
             tell(self.path.parent.parent, "", "alerts")  # every screen puts it up, or away
 
+    def sweep(self) -> None:
+        """Remove what hz was writing when it ended. Whoever calls holds the alerts to change them."""
+        for each in self.path.parent.glob(f".{self.path.name}-*.tmp"):
+            each.unlink(missing_ok=True)
+
     def _write(self, board: Board) -> None:
         temporary = self.path.with_name(f".{self.path.name}-{secrets.token_hex(4)}.tmp")
         try:

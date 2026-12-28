@@ -3,6 +3,7 @@
 import io
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from rich.console import Console
@@ -161,7 +162,7 @@ def test_a_failed_prune_leaves_no_temporary_file_and_never_fails_recording(ledge
     def refuse(self, _target):
         raise OSError
 
-    monkeypatch.setattr(usage.Path, "replace", refuse)
+    monkeypatch.setattr(Path, "replace", refuse)
     ledger.record(entry(1))
     assert len(ledger.entries()) == 1
     # The file and its lock; no temporary file is left behind.

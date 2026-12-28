@@ -122,6 +122,12 @@ def _invalidate(storage: str, owner: str, session: str) -> None:
         cache.close()
 
 
+def forget(storage: str, owner: str, session: str) -> None:
+    """Drop what this process has in memory of a chat that is gone; another process can't read its own any more."""
+    with _LOCK:
+        _invalidate(storage, owner, session)
+
+
 def _cursor(request: HistorySearchRequest, owner: str, storage: str) -> _Cursor | None:
     if request.cursor is None:
         return None

@@ -53,7 +53,8 @@ export type PluginHold = {
   name: string;
   why: "pinned" | "source" | "kept";
   version?: string | null;
-  how?: "git" | "folder" | "link" | null;
+  how?: "commit" | "unread" | "git" | "folder" | "link" | null;
+  reason?: string | null;
 };
 
 export const KEY = ["web", "auto-update"] as const;

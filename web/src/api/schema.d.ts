@@ -1134,6 +1134,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/code-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.
+         * @description Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.
+         *
+         *     Raises:
+         *         HeinzelError: If something is not as the card says, or it can't be sent.
+         */
+        post: operations["heinzel_code_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/code-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the copies of your code a Heinzel works in, with its commits and what is different.
+         * @description List the copies of your code a Heinzel works in, with its commits and what is different.
+         */
+        get: operations["heinzel_code_work"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/coming": {
         parameters: {
             query?: never;
@@ -1409,6 +1452,72 @@ export interface paths {
          * @description Show what this Heinzel may read of your data, and what it asks you now.
          */
         get: operations["heinzel_data_rights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/delete-for-good": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete a Heinzel for good with its chat, its jobs and its files; there is no way back.
+         * @description Delete a Heinzel for good with its chat, its jobs and its files; there is no way back.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you, you did not say that you know, or it can't be deleted now.
+         */
+        post: operations["heinzel_delete_for_good"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/delete-unclear-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.
+         * @description Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you, you did not say that you know, or it is gone, busy or can be read by now.
+         */
+        post: operations["heinzel_delete_unclear_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say what would go with a Heinzel, for the question before it is deleted for good.
+         * @description Say what would go with a Heinzel, for the question before it is deleted for good.
+         */
+        get: operations["heinzel_deletion_preview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13110,6 +13219,53 @@ export interface components {
         /** @enum {string} */
         Cloth: "green" | "blue" | "purple" | "red-brown" | "ochre" | "teal" | "slate" | "rose" | "red" | "brown" | "black";
         /**
+         * CodeWork
+         * @description A Heinzel's copy of a code folder, and what is different in it.
+         */
+        CodeWork: {
+            /**
+             * Branch
+             * @description Its own branch.
+             */
+            branch: string;
+            /**
+             * Changed
+             * @description Which files are different, and by how many lines.
+             */
+            changed: string;
+            /**
+             * Commits
+             * @description What the Heinzel committed, the newest first.
+             */
+            commits: string[];
+            /**
+             * Difference
+             * @description The difference itself, when you asked for one copy.
+             * @default
+             */
+            difference: string;
+            /**
+             * Folder
+             * @description Where the copy lies.
+             */
+            folder: string;
+            /**
+             * Name
+             * @description What the copy is called.
+             */
+            name: string;
+            /**
+             * New
+             * @description New files that are not committed yet.
+             */
+            new: string[];
+            /**
+             * Of
+             * @description Your folder it was made from.
+             */
+            of: string;
+        };
+        /**
          * ColourDoc
          * @description One colour token of a theme, in both modes.
          */
@@ -15144,6 +15300,32 @@ export interface components {
             value: components["schemas"]["JsonValue"];
         };
         /**
+         * DeletionPreview
+         * @description What goes when this Heinzel is deleted for good, for the question before it.
+         */
+        DeletionPreview: {
+            /**
+             * Files
+             * @description How many files, photos and folders are in its chat; a folder itself stays.
+             */
+            files: number;
+            /**
+             * Jobs
+             * @description The names of its jobs, which end.
+             */
+            jobs: string[];
+            /**
+             * Name
+             * @description Its name.
+             */
+            name: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+        };
+        /**
          * Delivered
          * @description What `ack` marked as shown.
          */
@@ -17077,6 +17259,12 @@ export interface components {
              */
             change: boolean;
             /**
+             * History
+             * @description Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.
+             * @default false
+             */
+            history: boolean;
+            /**
              * Name
              * @description What it is called.
              */
@@ -17114,6 +17302,12 @@ export interface components {
              * @description The folders in it.
              */
             folders: components["schemas"]["Folder"][];
+            /**
+             * History
+             * @description Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.
+             * @default false
+             */
+            history: boolean;
             /**
              * Machine
              * @description What the computer is called whose folder this is.
@@ -18343,6 +18537,49 @@ export interface components {
              * @description The Heinzel.
              */
             session_id: string;
+        };
+        /**
+         * HeinzelDeleted
+         * @description What stays after a Heinzel was deleted for good.
+         */
+        HeinzelDeleted: {
+            /**
+             * Copies Unknown
+             * @description Whether hz can't tell now which other computers still have a copy.
+             * @default false
+             */
+            copies_unknown: boolean;
+            /**
+             * Deleted At
+             * @description When the deletion finished; none while something is still there.
+             */
+            deleted_at: string | null;
+            /**
+             * Session Id
+             * @description The identity of the deleted Heinzel; nothing else about it is kept.
+             */
+            session_id: string;
+            /**
+             * Stays On
+             * @description Computers that are not connected any more and may keep a copy of its page.
+             */
+            stays_on?: string[];
+            /**
+             * Unclear Chats
+             * @description Damaged chats that may be with it or with another Heinzel: they stay until you say otherwise.
+             */
+            unclear_chats?: components["schemas"]["UnclearChat"][];
+            /**
+             * Unfinished
+             * @description Why something of it is still there. It is gone from the app, and hz goes on by itself.
+             * @default
+             */
+            unfinished: string;
+            /**
+             * Waits For
+             * @description Your other computers that still have a copy of its page; it goes there as well.
+             */
+            waits_for?: string[];
         };
         /**
          * HeinzelHeard
@@ -32144,6 +32381,23 @@ export interface components {
             requests: number;
         };
         /**
+         * UnclearChat
+         * @description A damaged chat that can't be read, so nobody can tell which Heinzel it is with.
+         */
+        UnclearChat: {
+            /**
+             * Changed
+             * Format: date-time
+             * @description When it was last written to.
+             */
+            changed: string;
+            /**
+             * Name
+             * @description Its name on the disk.
+             */
+            name: string;
+        };
+        /**
          * UndoHere
          * @description One Undo button under an answer, after somebody else's words were in this chat (ADR 0220).
          */
@@ -34601,6 +34855,51 @@ export interface components {
              */
             when_busy: "follow_up" | "steer";
         };
+        /** heinzel_code_send_Input */
+        heinzel_code_send_Input: {
+            /**
+             * Changes
+             * @description What is different.
+             * @default
+             */
+            changes: string;
+            /**
+             * Commit
+             * @description The commit that is sent.
+             */
+            commit: string;
+            /**
+             * Pull Request
+             * @description Whether a pull request is opened.
+             * @default false
+             */
+            pull_request: boolean;
+            /**
+             * Session Id
+             * @description Whose work it is.
+             */
+            session_id: string;
+            /**
+             * Text
+             * @description What the pull request says.
+             */
+            text: string;
+            /**
+             * Title
+             * @description The title of the pull request.
+             */
+            title: string;
+            /**
+             * To
+             * @description Where the branch goes.
+             */
+            to: string;
+            /**
+             * Work
+             * @description Which copy of the code.
+             */
+            work: string;
+        };
         /** heinzel_command_stop_Input */
         heinzel_command_stop_Input: {
             /**
@@ -34612,6 +34911,37 @@ export interface components {
             /**
              * Session Id
              * @description Which Heinzel.
+             */
+            session_id: string;
+        };
+        /** heinzel_delete_for_good_Input */
+        heinzel_delete_for_good_Input: {
+            /**
+             * Cannot Be Undone
+             * @description That you know there is no way back.
+             */
+            cannot_be_undone: boolean;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
+        /** heinzel_delete_unclear_chat_Input */
+        heinzel_delete_unclear_chat_Input: {
+            /**
+             * Chat
+             * @description Which, as the deletion named it.
+             */
+            chat: string;
+            /**
+             * May Be Of Another
+             * @description That you know it may be another Heinzel's, and can't come back.
+             */
+            may_be_of_another: boolean;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
         };
@@ -36951,6 +37281,7 @@ export type SchemaCleared = components['schemas']['Cleared'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
 export type SchemaClickSaving = components['schemas']['ClickSaving'];
 export type SchemaCloth = components['schemas']['Cloth'];
+export type SchemaCodeWork = components['schemas']['CodeWork'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaComingDays = components['schemas']['ComingDays'];
 export type SchemaComingEntry = components['schemas']['ComingEntry'];
@@ -37008,6 +37339,7 @@ export type SchemaDayAsk = components['schemas']['DayAsk'];
 export type SchemaDayLimit = components['schemas']['DayLimit'];
 export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];
+export type SchemaDeletionPreview = components['schemas']['DeletionPreview'];
 export type SchemaDelivered = components['schemas']['Delivered'];
 export type SchemaDelivery = components['schemas']['Delivery'];
 export type SchemaDesktopApp = components['schemas']['DesktopApp'];
@@ -37093,6 +37425,7 @@ export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance']
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
 export type SchemaHeinzelChange = components['schemas']['HeinzelChange'];
 export type SchemaHeinzelChanges = components['schemas']['HeinzelChanges'];
+export type SchemaHeinzelDeleted = components['schemas']['HeinzelDeleted'];
 export type SchemaHeinzelHeard = components['schemas']['HeinzelHeard'];
 export type SchemaHeinzelHome = components['schemas']['HeinzelHome'];
 export type SchemaHeinzelIntelligence = components['schemas']['HeinzelIntelligence'];
@@ -37480,6 +37813,7 @@ export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnSearches = components['schemas']['TurnSearches'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
 export type SchemaTurnUse = components['schemas']['TurnUse'];
+export type SchemaUnclearChat = components['schemas']['UnclearChat'];
 export type SchemaUndoHere = components['schemas']['UndoHere'];
 export type SchemaUndoOffer = components['schemas']['UndoOffer'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
@@ -37556,7 +37890,10 @@ export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel
 export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChangeArtifactInput = components['schemas']['heinzel_change_artifact_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
+export type SchemaHeinzelCodeSendInput = components['schemas']['heinzel_code_send_Input'];
 export type SchemaHeinzelCommandStopInput = components['schemas']['heinzel_command_stop_Input'];
+export type SchemaHeinzelDeleteForGoodInput = components['schemas']['heinzel_delete_for_good_Input'];
+export type SchemaHeinzelDeleteUnclearChatInput = components['schemas']['heinzel_delete_unclear_chat_Input'];
 export type SchemaHeinzelDreamNowInput = components['schemas']['heinzel_dream_now_Input'];
 export type SchemaHeinzelDropOwnEntryInput = components['schemas']['heinzel_drop_own_entry_Input'];
 export type SchemaHeinzelEndAlertRightInput = components['schemas']['heinzel_end_alert_right_Input'];
@@ -39363,6 +39700,72 @@ export interface operations {
             };
         };
     };
+    heinzel_code_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_code_send_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_code_work: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description Only this copy, with the difference itself. */
+                work?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeWork"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_coming: {
         parameters: {
             query?: {
@@ -39811,6 +40214,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataRights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_delete_for_good: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_delete_for_good_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelDeleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_delete_unclear_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_delete_unclear_chat_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnclearChat"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_deletion_preview: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionPreview"];
                 };
             };
             /** @description Validation Error */

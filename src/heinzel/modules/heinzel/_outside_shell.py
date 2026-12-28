@@ -109,7 +109,9 @@ def register_outside_shell(module: Module) -> None:
         kernel: Kernel,
         task: Annotated[str, Field(min_length=1, max_length=MAX_TASK, description="What to do, with all it needs.")],
         named: AsName = "An agent",
-        to: Annotated[str, Field(max_length=200, description="The Heinzel's name; left out: whoever fits.")] = "",
+        to: Annotated[
+            str, Field(max_length=200, description="The Heinzel's name, or the id of its chat; left out: whoever fits.")
+        ] = "",
         done_when: Annotated[str, Field(max_length=2_000, description="How one sees that it is done.")] = "",
         request: Request = None,
         program: Program = "",
